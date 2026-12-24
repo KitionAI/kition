@@ -59,6 +59,7 @@ pub mod files;
 pub mod fonts;
 pub mod host;
 pub mod outputs;
+pub mod paging;
 pub mod premise;
 pub mod raster;
 pub mod schema;
@@ -1384,6 +1385,11 @@ macro_rules! __export_kit_document_paste {
                 pub fn execute(&mut self, command: &str, params: &str) -> Result<String, JsError> {
                     let params = $crate::parse_params(params).map_err(error)?;
                     $crate::KitDocument::execute(&mut self.0, command, params).map(|value| value.to_string()).map_err(error)
+                }
+
+                /// One line on what the document is (`KitDocument::summary`).
+                pub fn summary(&self) -> String {
+                    $crate::KitDocument::summary(&self.0)
                 }
 
                 pub fn inspect(&self) -> Result<String, JsError> {

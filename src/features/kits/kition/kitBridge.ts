@@ -73,12 +73,19 @@ class BridgeRefusal extends Error {
 /** `draft: true` works on the agent's draft of the document instead of the document. */
 type DraftOption = { draft?: boolean }
 
-/** A run is the agent's, unless a host feature makes the change (`ai/run`'s `origin`): then `originLabel` names the feature. */
-type RunOptions = DraftOption & { origin?: 'system'; originLabel?: string }
+/**
+ * A run is the agent's, unless a host feature makes the change (`ai/run`'s `origin`): then
+ * `originLabel` names the feature, and `form` says its steps are written as the kit's tools list them.
+ */
+type RunOptions = DraftOption & { origin?: 'system'; originLabel?: string; form?: 'published' }
 
-function hostOrigin(args: Record<string, unknown>): Pick<RunOptions, 'origin' | 'originLabel'> {
+function hostOrigin(args: Record<string, unknown>): Pick<RunOptions, 'origin' | 'originLabel' | 'form'> {
   if (args.origin !== 'system') return {}
-  return { origin: 'system', ...(typeof args.originLabel === 'string' ? { originLabel: args.originLabel } : {}) }
+  return {
+    origin: 'system',
+    ...(typeof args.originLabel === 'string' ? { originLabel: args.originLabel } : {}),
+    ...(args.form === 'published' ? { form: 'published' } : {}),
+  }
 }
 
 /**

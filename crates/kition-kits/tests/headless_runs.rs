@@ -722,6 +722,87 @@ async fn system_a_hosts_run_writes_as_the_app_and_is_not_refused_after_a_change_
     f.shutdown().await;
 }
 
+/// regressions/issue-host-call-takes-agents-notice
+#[tokio::test]
+async fn system_a_hosts_call_leaves_the_agent_its_refusal_after_a_change_outside() {
+    let Some(f) = Fixture::new("hostleaves", "", &[("a.hostleaves", "hello")]) else { return };
+    let path = "a.hostleaves";
+    f.ok("hostleaves_run", json!({ "path": path, "steps": [append(" mine")] })).await;
+    f.ok_with("hostleaves_inspect", json!({ "path": path }), system("emailsync")).await;
+
+    // The host reads and writes between the change and the agent's next write, as a desktop app does.
+    let theirs = "someone else's text";
+    f.write_outside(path, theirs, earlier(&f, path));
+    let told = f.ok_with("hostleaves_inspect", json!({ "path": path }), system("emailsync")).await;
+    assert_eq!(told["changedOutside"]["path"], path, "the host is told too: {told}");
+    let ran = f.ok_with("hostleaves_run", json!({ "path": path, "steps": [append(" synced")] }), system("emailsync")).await;
+    assert!(ran.get("changedOutside").is_none(), "the host is told once: {ran}");
+
+    let refused = f.refused("hostleaves_run", json!({ "path": path, "steps": [append(" again")] })).await;
+    assert_eq!(refused["changedOutside"]["path"], path, "{refused}");
+    assert_eq!(f.read(path), format!("{theirs} synced"), "the refused run changed nothing");
+    f.ok("hostleaves_run", json!({ "path": path, "steps": [append(" again")] })).await;
+    assert_eq!(f.read(path), format!("{theirs} synced again"));
+    f.shutdown().await;
+}
+
+/// regressions/issue-host-call-takes-agents-notice
+#[tokio::test]
+async fn system_a_caller_that_never_called_on_a_file_is_not_told_of_a_change_only_the_other_saw() {
+    let Some(f) = Fixture::new("hostonly", "", &[("a.hostonly", "hello"), ("b.hostonly", "hello")]) else { return };
+    let path = "a.hostonly";
+    f.ok_with("hostonly_inspect", json!({ "path": path }), system("emailsync")).await;
+    f.write_outside(path, "someone else's text", earlier(&f, path));
+    f.ok_with("hostonly_inspect", json!({ "path": path }), system("emailsync")).await;
+    let first = f.ok("hostonly_run", json!({ "path": path, "steps": [append("!")] })).await;
+    assert!(first.get("changedOutside").is_none(), "the agent remembers nothing of the file: {first}");
+
+    let path = "b.hostonly";
+    f.ok("hostonly_inspect", json!({ "path": path })).await;
+    f.write_outside(path, "someone else's text", earlier(&f, path));
+    let first = f.ok_with("hostonly_inspect", json!({ "path": path }), system("emailsync")).await;
+    assert!(first.get("changedOutside").is_none(), "nor does the host: {first}");
+    let agent = f.ok("hostonly_inspect", json!({ "path": path })).await;
+    assert_eq!(agent["changedOutside"]["path"], path, "the agent is told: {agent}");
+    f.shutdown().await;
+}
+
+// ---- Whose `canUndo` ----
+
+/// regressions/issue-can-undo-is-the-callers
+#[tokio::test]
+async fn can_undo_says_whether_the_callers_own_edit_undo_takes_a_step_back() {
+    let Some(f) = Fixture::new("canundo", "", &[("a.canundo", "hello")]) else { return };
+    let path = "a.canundo";
+    let as_agent = |agent: &'static str, tool: &'static str, input: Value| {
+        let kits = &f.kits;
+        async move {
+            let answer = tools::call_as(kits, tool, &input, tools::CallOptions::default(), agent).await;
+            answer.and_then(Result::ok).unwrap_or_else(|| panic!("{tool} by {agent}")).output
+        }
+    };
+    let can = |document: &Value| (document["canUndo"].clone(), document["canRedo"].clone());
+    let (yes, no) = (json!(true), json!(false));
+
+    let read = as_agent("ada", "canundo_inspect", json!({ "path": path })).await;
+    assert_eq!(can(&read), (no.clone(), no.clone()), "nothing was done yet: {read}");
+    let ran = as_agent("ada", "canundo_run", json!({ "path": path, "steps": [append(" one")] })).await;
+    assert_eq!(can(&ran["document"]), (yes.clone(), no.clone()), "{ran}");
+    let read = as_agent("ada", "canundo_inspect", json!({ "path": path })).await;
+    assert_eq!(can(&read), (yes.clone(), no.clone()), "{read}");
+    // An undo by another agent would take back ada's step, so it is refused: `canUndo` is false.
+    let read = as_agent("bob", "canundo_inspect", json!({ "path": path })).await;
+    assert_eq!(can(&read), (no.clone(), no.clone()), "{read}");
+    // Nor does a host's system call undo anything.
+    let read = f.ok_with("canundo_inspect", json!({ "path": path }), system("emailsync")).await;
+    assert_eq!(can(&read), (no.clone(), no.clone()), "{read}");
+
+    let undone = as_agent("ada", "canundo_run", json!({ "path": path, "steps": [{ "command": "edit.undo" }] })).await;
+    assert_eq!(can(&undone["document"]), (no, yes), "{undone}");
+    assert_eq!(f.read(path), "hello");
+    f.shutdown().await;
+}
+
 #[tokio::test]
 async fn system_a_hosts_write_neither_undoes_nor_batches() {
     let Some(f) = Fixture::new("hostno", "", &[("a.hostno", "hello")]) else { return };

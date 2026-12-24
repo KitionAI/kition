@@ -1224,9 +1224,14 @@ async fn a_hosts_system_run_reaches_the_editor_as_the_app_it_names() {
     assert_eq!(sent.len(), 1, "{sent:?}");
     assert_eq!((sent[0]["origin"].as_str(), sent[0]["originLabel"].as_str()), (Some("system"), Some("emailsync")), "{sent:?}");
 
+    // The steps are in the form the tools take, the published one: the editor runs them so, not in
+    // the form of its own person's calls (regressions/issue-host-run-in-open-editor).
+    assert_eq!(sent[0]["form"], "published", "{sent:?}");
+
     // An agent's run carries no origin: the editor runs it as the agent.
     editor.call("run", json!({ "steps": [{ "command": "text.append", "params": { "text": "y" } }] })).await.unwrap_or_else(|err| panic!("{err}"));
     let sent = editor.got("run");
     assert!(sent[1].get("origin").is_none(), "{sent:?}");
+    assert!(sent[1].get("form").is_none(), "an agent's steps are always in it: {sent:?}");
     editor.close().await;
 }

@@ -78,6 +78,8 @@ struct Journal {
     /// Who made each step of the agents' undo history, oldest first, and the steps they undid.
     undo: Vec<String>,
     undone: Vec<String>,
+    /// The kit session whose undo history that is ([`Journals::undo_in`]).
+    session: Option<String>,
     /// The open editor's KDM state version the journal is up to (C3b): what changed after it was
     /// made by no call of this server yet.
     seen: Option<String>,
@@ -102,6 +104,7 @@ impl Journal {
             objects: 0,
             undo: Vec::new(),
             undone: Vec::new(),
+            session: None,
             seen: None,
             state: None,
             inputs: None,
@@ -278,6 +281,24 @@ impl Journals {
             journal.undo.clear();
             journal.undone.clear();
         });
+    }
+
+    /// The kit holds the document as `session` now. An earlier session's undo history is gone with
+    /// it: its process stopped as idle, or the file was opened anew.
+    pub fn undo_in(&self, document: &str, session: String) {
+        self.with(document, |journal| {
+            if journal.session.as_ref().is_some_and(|earlier| *earlier != session) {
+                journal.undo.clear();
+                journal.undone.clear();
+            }
+            journal.session = Some(session);
+        });
+    }
+
+    /// Whether the agents' last undo step (`redo`: the last undone one) is `author`'s: whether its
+    /// `edit.undo` (`edit.redo`) takes a step back (does it again), which another agent's may not.
+    pub fn may_undo(&self, document: &str, author: &str, redo: bool) -> bool {
+        self.undo_authors(document, redo, 1).first().is_some_and(|last| last == author)
     }
 
     /// Who made the agents' last `count` undo steps (`undo`), or the last `count` undone ones

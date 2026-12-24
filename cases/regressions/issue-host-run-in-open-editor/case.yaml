@@ -1,0 +1,26 @@
+format: 1
+id: regressions/issue-host-run-in-open-editor
+feature: kition.agent.kit-object-model
+intent: >-
+  A host's system run on a file open in an editor window is told to the editor as steps in the form
+  the kit's tools list (`form: "published"`), as the runtime marks it, so an open file takes the
+  parameters a closed one takes. The bridge dropped the mark, and the editor read the steps in the
+  form of its own calls. An agent's run never carries the mark.
+layer: gate
+source:
+  kind: issue
+  from: an app that writes into open and closed files through the gateway
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/kitBridge.spec.ts]
+  - cargo-test:
+      package: kition-kits
+      test: live_editor
+      filter: a_hosts_system_run_reaches_the_editor_as_the_app_it_names
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-23"

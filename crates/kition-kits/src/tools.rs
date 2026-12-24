@@ -46,6 +46,8 @@ use crate::bridge::{BridgeFailure, LiveDocument};
 use crate::definitions::{KitExport, known};
 use crate::drafts::{self, DraftState};
 use crate::manager::{Caller, DocumentView, ExecuteFailure, KitDefinition, KitError, KitManager, PreviewRequest, SaveFailure};
+use kition_kit::paging::STEP_RESULT_LIMIT;
+use kition_kit::schema::editor_only_instead;
 use kition_kit_process_protocol::Origin;
 
 const PREVIEW_SIZE: u32 = 1024;
@@ -2330,11 +2332,14 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
     }
     let mut notice = None;
     if let Some((_, file)) = &watched {
-        if basis.is_some() {
+        if options.system.is_some() {
+            // The host is told for itself (or by `others`), and the agents' notice stays theirs.
+            notice = outside::take_for_host(file).filter(|_| basis.is_none());
+        } else if basis.is_some() {
             // Told what others changed (`others`) instead.
             outside::clear(file);
         } else if writes && !refuses_outside(options) {
-            // `--guard off` (or a host's system write) is told, not refused.
+            // `--guard off` is told, not refused.
             notice = outside::take_refusal(file);
         } else if writes {
             if let Some(found) = outside::take_refusal(file) {
@@ -2367,7 +2372,9 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
                 },
             );
         }
-        if basis.is_some() {
+        if options.system.is_some() {
+            notice = outside::take_for_host(notice_key).filter(|_| basis.is_none());
+        } else if basis.is_some() {
             outside::clear(notice_key);
         } else if writes && !refuses_outside(options) {
             notice = outside::take_refusal(notice_key);
@@ -2516,6 +2523,17 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
             answer.as_ref().ok().and_then(|out| out.output.get("summary").or_else(|| out.output["document"].get("summary"))).and_then(Value::as_str);
         outside::remember(file, summary);
         outside::served(file, served(kits, path).await);
+        outside::called(file, options.system.is_some());
+    }
+    if let (Some(document), Some(key)) = (followed, &key) {
+        outside::called(std::path::Path::new(key), options.system.is_some());
+        kits.inner.journals.undo_in(key, format!("editor/{}", document.session));
+    }
+    if !closed
+        && let (Some((path, _)), Some(key)) = (&watched, &key)
+        && let Some(session) = kits.session_of(path).await
+    {
+        kits.inner.journals.undo_in(key, session);
     }
     let recorded = call.recorded.lock().ok().and_then(|mut recorded| recorded.take());
     let version_after = call.version.lock().ok().and_then(|mut version| version.take());
@@ -2575,6 +2593,7 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
                 if let Some(revision) = revision.filter(|_| action != Action::Check) {
                     out.output["revision"] = json!(revision);
                 }
+                say_whose_undo(kits, key, agent, options.system.is_some(), &mut out.output);
             } else if basis.is_some() && in_editor {
                 let unchecked = format!(
                     "the file is open in its {} editor, whose edits this server does not journal yet: what others changed is not known and the write was not checked against it",
@@ -2606,6 +2625,9 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
             Ok(out)
         }
         Err(mut failure) => {
+            if let (Some(key), Some(output)) = (&key, &mut failure.output) {
+                say_whose_undo(kits, key, agent, options.system.is_some(), output);
+            }
             // Steps that stay in the document after a failed run (a save whose follow-up read
             // failed, steps that could not be rolled back) are the agent's writes all the same:
             // the journal records them, their changes not known.
@@ -2986,6 +3008,26 @@ fn refuse_system(action: Action, input: &Value, draft: bool) -> Result<(), KitTo
         return Err(KitToolError::invalid("a system write (`origin: \"system\"`) is in no undo history, so it cannot undo or redo: nothing was run"));
     }
     Ok(())
+}
+
+/// `canUndo` and `canRedo` of an answer, as the caller's own `edit.undo` and `edit.redo` would find
+/// them: true when the agents' last step is this agent's. The kit answers its editor's, the
+/// person's, which says nothing of an agent's steps; an undo of another agent's step is refused
+/// ([`undo_refusal`]), and a host's system call has none.
+fn say_whose_undo(kits: &KitManager, key: &str, agent: &str, system: bool, output: &mut Value) {
+    let may = |redo: bool| !system && kits.inner.journals.may_undo(key, agent, redo);
+    let (undo, redo) = (may(false), may(true));
+    let say = |document: &mut Value| {
+        for (member, may) in [("canUndo", undo), ("canRedo", redo)] {
+            if let Some(told) = document.get_mut(member).filter(|told| told.is_boolean()) {
+                *told = Value::Bool(may);
+            }
+        }
+    };
+    say(output);
+    if let Some(document) = output.get_mut("document") {
+        say(document);
+    }
 }
 
 /// The running call's system origin, when it is a host's system write.
@@ -4131,7 +4173,7 @@ async fn commands(kits: &KitManager, kit: &KitDefinition, input: &Value) -> KitT
     let page = if query.is_empty() { Some(Page::from_input(input)?) } else { None };
     if let Some(document) = live(kits, kit, &path).await {
         let answer = kits.bridge().call(&document, "commands", json!({ "query": query })).await?;
-        let found = answer["commands"]
+        let found: Vec<Value> = answer["commands"]
             .as_array()
             .into_iter()
             .flatten()
@@ -4145,11 +4187,12 @@ async fn commands(kits: &KitManager, kit: &KitDefinition, input: &Value) -> KitT
                 command
             })
             .collect();
-        return Ok(answer_commands(kit, &query, page, found, detail));
+        let persons = person_commands(kits, kit, None, &query, &found).await;
+        return Ok(answer_commands(kit, &query, page, found, &persons, detail));
     }
     let view = kits.open(Caller::Agent, &path).await?;
     let found = kits.commands(Caller::Agent, view.kit_id, Some(&view.document_id), Some(&query)).await?;
-    let found = found
+    let found: Vec<Value> = found
         .into_iter()
         .map(|command| {
             let mut entry = json!({
@@ -4170,13 +4213,125 @@ async fn commands(kits: &KitManager, kit: &KitDefinition, input: &Value) -> KitT
             entry
         })
         .collect();
-    Ok(answer_commands(kit, &query, page, found, detail))
+    let persons = person_commands(kits, kit, Some(&view.document_id), &query, &found).await;
+    Ok(answer_commands(kit, &query, page, found, &persons, detail))
+}
+
+/// A command the kit keeps for a person (`agent.editorOnly`), as a search finds it.
+#[derive(Clone, Debug, PartialEq)]
+struct PersonCommand {
+    id: String,
+    /// `None` when only the manifest names it here.
+    title: Option<String>,
+    /// It has every word of the query.
+    every_word: bool,
+}
+
+/// What the search `query` finds among the commands the kit keeps for a person, best first, when
+/// `found`, what an agent may run, does not answer it ([`persons_found`]). They are never listed,
+/// so a search for one answered commands that have nothing to do with it, as if the kit could not
+/// do the thing at all. Their titles and descriptions are the headless kit's, asked as the person;
+/// where it cannot be asked, the ids the manifest names are searched.
+async fn person_commands(kits: &KitManager, kit: &KitDefinition, document_id: Option<&str>, query: &str, found: &[Value]) -> Vec<PersonCommand> {
+    if query.trim().is_empty() || kit.agent.editor_only.is_empty() || answers_search(kit, query, found) {
+        return Vec::new();
+    }
+    let listed = if kits.has_executable(kit.id) {
+        kits.commands(Caller::User, kit.id, document_id, Some(query)).await.unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let listed = listed
+        .into_iter()
+        .map(|command| (PersonCommand { id: command.id, title: Some(command.title), every_word: command.all_words }, command.closest))
+        .collect();
+    persons_found(kit, query, found, listed)
+}
+
+/// Whether `found` holds a command an agent may run with every word of `query`, and `query` is not
+/// the id of one it may not.
+fn answers_search(kit: &KitDefinition, query: &str, found: &[Value]) -> bool {
+    let words: Vec<String> = query.to_lowercase().split_whitespace().map(str::to_owned).collect();
+    editor_only(kit, query.trim()).is_none()
+        && found.iter().any(|command| {
+            command["id"].as_str().is_some_and(|id| editor_only(kit, id).is_none())
+                && command["closest"] != true
+                // An open editor answers only commands with every word, and does not say so.
+                && command["allWords"].as_bool().unwrap_or(!words.is_empty())
+        })
+}
+
+/// The commands of `listed` (each with whether it is only one of the closest by spelling) and of the
+/// manifest that the kit keeps for a person and `query` finds: the one it names by its id; else
+/// those with every word of it; else, when no command an agent may run has a word of it either,
+/// those with some.
+fn persons_found(kit: &KitDefinition, query: &str, found: &[Value], listed: Vec<(PersonCommand, bool)>) -> Vec<PersonCommand> {
+    let words: Vec<String> = query.to_lowercase().split_whitespace().map(str::to_owned).collect();
+    let mut kept: Vec<PersonCommand> =
+        listed.into_iter().filter(|(command, closest)| !closest && editor_only(kit, &command.id).is_some()).map(|(command, _)| command).collect();
+    for (id, instead) in kit.agent.editor_only {
+        let names_a_command = !id.contains(['#', '*']) && instead.is_some();
+        if names_a_command && !kept.iter().any(|command| command.id == *id) {
+            let lower = id.to_lowercase();
+            if words.iter().all(|word| lower.contains(word.as_str())) {
+                kept.push(PersonCommand { id: (*id).to_owned(), title: None, every_word: true });
+            }
+        }
+    }
+    if let Some(named) = kept.iter().find(|command| command.id == query.trim()) {
+        return vec![named.clone()];
+    }
+    if kept.iter().any(|command| command.every_word) {
+        kept.retain(|command| command.every_word);
+    } else if found.iter().any(|command| command["closest"] != true && command["id"].as_str().is_some_and(|id| editor_only(kit, id).is_none())) {
+        kept.clear();
+    }
+    kept
+}
+
+/// The most commands of a person a search names.
+const MAX_PERSON_COMMANDS: usize = 8;
+
+/// What a search says of the commands it found that an agent does not run, and their rows
+/// (`editorOnly`): each with what an agent uses instead.
+fn tell_person_commands(kit: &KitDefinition, query: &str, persons: &[PersonCommand]) -> Option<(String, Value)> {
+    let instead = |command: &PersonCommand| editor_only(kit, &command.id).unwrap_or_default();
+    let first = persons.first()?;
+    let shown = persons.iter().take(MAX_PERSON_COMMANDS);
+    let rows: Vec<Value> = shown
+        .clone()
+        .map(|command| {
+            let mut row = json!({ "id": command.id, "instead": instead(command) });
+            if let Some(title) = &command.title {
+                row["title"] = json!(title);
+            }
+            row
+        })
+        .collect();
+    let told = if persons.len() == 1 {
+        format!("`{}` is the editor's, not an agent's command{}.", first.id, editor_only_instead(instead(first)))
+    } else {
+        let names = shown.map(|command| format!("`{}`", command.id)).collect::<Vec<_>>().join(", ");
+        let more = if persons.len() > MAX_PERSON_COMMANDS { ", ..." } else { "" };
+        let same = persons.iter().all(|command| instead(command) == instead(first));
+        let goes_on = if same { editor_only_instead(instead(first)) } else { "; `editorOnly` says what an agent uses instead of each".to_owned() };
+        format!("{} commands that match `{query}` are the editor's, not an agent's ({names}{more}){goes_on}.", persons.len())
+    };
+    Some((told, json!(rows)))
 }
 
 /// `<prefix>_commands`' answer from the commands `found`, of the open editor or the headless kit: a
 /// page of all of them, or what the search `query` matched. A search for exporting or creating files
-/// names the tool that does it, and an export's `options` as that tool takes them.
-fn answer_commands(kit: &KitDefinition, query: &str, page: Option<Page>, found: Vec<Value>, detail: bool) -> KitToolOutput {
+/// names the tool that does it, and an export's `options` as that tool takes them; one that finds
+/// only what the kit keeps for a person (`persons`) names it, with what an agent uses instead.
+fn answer_commands(
+    kit: &KitDefinition,
+    query: &str,
+    page: Option<Page>,
+    found: Vec<Value>,
+    persons: &[PersonCommand],
+    detail: bool,
+) -> KitToolOutput {
     let hint = if page.is_none() { file_tool_hint(kit, query) } else { None };
     let options = hint.as_ref().and_then(|_| export_options(kit, query, &found));
     let (found, used) = with_shared_types(found, kit);
@@ -4191,6 +4346,9 @@ fn answer_commands(kit: &KitDefinition, query: &str, page: Option<Page>, found: 
     if let Some(hint) = hint {
         answer.summary = format!("{hint}\n{}", answer.summary);
         answer.output["hint"] = json!(hint);
+    } else if let Some((told, rows)) = tell_person_commands(kit, query, persons) {
+        answer.summary = format!("{told}\n{}", answer.summary);
+        answer.output["editorOnly"] = rows;
     }
     answer
 }
@@ -4944,6 +5102,9 @@ async fn run_in_editor(
     if let Some(system) = current_system() {
         args["origin"] = json!("system");
         args["originLabel"] = json!(system.label());
+        // The steps are in the form the tools list, which the headless kit takes from the host too;
+        // without it the editor reads a host's steps in the form of its own person's calls.
+        args["form"] = json!("published");
     }
     let mut answer = kits.bridge().call(document, "run", args).await.map_err(|failure| {
         let mut err = live_run_failure(kit, editor.len(), failure);
@@ -5392,7 +5553,8 @@ fn refuse_editor_only(kit: &KitDefinition, action: Action, input: &Value) -> Res
             if params.get(index).copied().flatten().and_then(|params| params.get(param)).is_some() {
                 let what = if action == Action::Run { "step" } else { "op" };
                 return Err(KitToolError::invalid(format!(
-                    "{what} {index}: `{param}` of `{command}` is the editor's, not an agent's parameter: use {instead}. Nothing was run."
+                    "{what} {index}: `{param}` of `{command}` is the editor's, not an agent's parameter{}. Nothing was run.",
+                    editor_only_instead(instead)
                 ))
                 .at(Some(index)));
             }
@@ -5401,7 +5563,7 @@ fn refuse_editor_only(kit: &KitDefinition, action: Action, input: &Value) -> Res
             let what = if action == Action::Run { "step" } else { "op" };
             return Err(KitToolError::new(
                 ErrorCode::UnknownCommand,
-                format!("{what} {index}: `{command}` is the editor's, not an agent's command: use {instead}. Nothing was run."),
+                format!("{what} {index}: `{command}` is the editor's, not an agent's command{}. Nothing was run.", editor_only_instead(instead)),
             )
             .at(Some(index)));
         }
@@ -6115,7 +6277,14 @@ fn step_entry(command: &str, changed: bool, result: Option<Value>) -> Value {
         entry["changed"] = Value::Bool(false);
     }
     if let Some(mut result) = result.filter(|result| !result.is_null()) {
-        if let Some(cut) = shorten(&mut result, MAX_STEP_RESULT) {
+        if let Some(mut cut) = shorten(&mut result, STEP_RESULT_LIMIT) {
+            if forget_page_end(&mut result, &cut) {
+                cut["hint"] = json!(format!(
+                    "the answer was cut to fit: the first {shown} of the {total} items of this page. Where to read on is left out, as it would skip the others: ask again for at most that many (`limit`: {shown})",
+                    shown = cut["shown"],
+                    total = cut["total"]
+                ));
+            }
             entry["truncated"] = cut;
         }
         entry["result"] = result;
@@ -6123,9 +6292,33 @@ fn step_entry(command: &str, changed: bool, result: Option<Value>) -> Value {
     entry
 }
 
-/// The most characters one step's `result` brings into the agent's context. Listings that
-/// exceed this limit are cut to fit and say so; the kit's own API is untouched.
-const MAX_STEP_RESULT: usize = 8_000;
+/// Takes out of a page that was cut (`cut`, as [`shorten`] answers it) what it says of its end, which
+/// holds only for the whole page: the place to read on (`next`, `nextOffset`) would skip the items cut
+/// off, and `to` and `returned` count them as given. Answers whether there was any. A kit that sizes
+/// its pages itself ([`kition_kit::paging`]) is never cut here.
+fn forget_page_end(result: &mut Value, cut: &Value) -> bool {
+    let Some(fields) = result.as_object_mut() else { return false };
+    let whole = cut["total"].as_u64();
+    let counted = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+    let ends = [
+        ("next", fields.get("next").is_some_and(|next| next.is_u64() || next.as_str().is_some_and(counted) || next["params"]["cursor"].is_string())),
+        ("nextOffset", fields.get("nextOffset").is_some_and(Value::is_u64)),
+        ("returned", fields.get("returned").and_then(Value::as_u64).is_some_and(|returned| Some(returned) == whole)),
+        (
+            "to",
+            fields
+                .get("from")
+                .and_then(Value::as_u64)
+                .zip(fields.get("to").and_then(Value::as_u64))
+                .is_some_and(|(from, to)| (to + 1).checked_sub(from) == whole),
+        ),
+    ];
+    let mut any = false;
+    for (name, _) in ends.iter().filter(|(_, found)| *found) {
+        any |= fields.remove(*name).is_some();
+    }
+    any
+}
 
 /// Cuts the longest array in `value` (the value itself, or one of its fields) to the items that fit
 /// in `limit` characters, and answers what was cut: `{field?, shown, total, hint}`. None when the
@@ -7119,16 +7312,16 @@ mod tests {
         };
         let every = json!({ "format": { "type": "string" }, "path": { "type": "string" }, "printer": { "type": "string" }, "sheet": sheet });
         for query in ["export", "write csv", "file.export"] {
-            let answer = answer_commands(x, query, None, found(every.clone()), false);
+            let answer = answer_commands(x, query, None, found(every.clone()), &[], false);
             assert_eq!(answer.output["export"], json!({ "tool": "x_export", "options": { "sheet": sheet } }), "{query}");
             assert!(answer.output["hint"].as_str().is_some_and(|hint| hint.contains("x_export")), "{query}");
             let listed = answer.output["commands"].as_array().cloned().unwrap_or_default();
             assert_eq!(listed.iter().map(|command| command["id"].clone()).collect::<Vec<_>>(), [json!("chart.export")], "{query}");
         }
-        assert!(answer_commands(x, "sheet", None, found(every.clone()), false).output.get("export").is_none(), "not asked");
-        let nothing_more = answer_commands(x, "export", None, found(json!({ "format": { "type": "string" } })), false);
+        assert!(answer_commands(x, "sheet", None, found(every.clone()), &[], false).output.get("export").is_none(), "not asked");
+        let nothing_more = answer_commands(x, "export", None, found(json!({ "format": { "type": "string" } })), &[], false);
         assert!(nothing_more.output.get("export").is_none(), "the tool's own parameters say it all");
-        let all = answer_commands(x, "", Page::from_input(&json!({})).ok(), found(every), false);
+        let all = answer_commands(x, "", Page::from_input(&json!({})).ok(), found(every), &[], false);
         assert!(all.output.get("export").is_none(), "a page of every command asks for nothing");
     }
 
@@ -7660,12 +7853,43 @@ mod tests {
     fn a_long_step_result_is_cut_to_fit_and_says_so() {
         let families: Vec<Value> = (0..2000).map(|i| json!({ "family": format!("Font {i}"), "styles": ["Regular", "Bold"] })).collect();
         let entry = step_entry("text.fonts", false, Some(json!({ "count": 2000, "families": families })));
-        assert!(entry["result"].to_string().len() <= MAX_STEP_RESULT + 200, "{}", entry["result"].to_string().len());
+        assert!(entry["result"].to_string().len() <= STEP_RESULT_LIMIT + 200, "{}", entry["result"].to_string().len());
         assert_eq!(entry["truncated"]["field"], "families");
         assert_eq!(entry["truncated"]["total"], 2000);
         assert_eq!(entry["result"]["count"], 2000, "the kit's own count stays");
         let small = step_entry("shape.insert", true, Some(json!({ "id": 24 })));
         assert!(small.get("truncated").is_none());
+    }
+
+    /// regressions/issue-cut-page-skips-items: what a page said of its end no longer holds once
+    /// the list is cut, and a `next` of the whole page would skip what was not given.
+    #[test]
+    fn a_page_cut_to_fit_does_not_say_it_was_given_whole() {
+        let item = |i: usize| json!({ "id": format!("record:{i}"), "text": "x".repeat(1500) });
+        let page = |from: usize, len: usize| (from..from + len).map(item).collect::<Vec<_>>();
+        for ends in [
+            json!({ "from": 1, "to": 50, "next": { "command": "file.read", "params": { "cursor": "50" } } }),
+            json!({ "from": 1, "to": 50 }),
+            json!({ "next": "50" }),
+            json!({ "offset": 0, "returned": 50, "nextOffset": 50 }),
+        ] {
+            let mut answer = ends.clone();
+            answer["records"] = json!(page(0, 50));
+            answer["total"] = json!(70);
+            let entry = step_entry("file.read", false, Some(answer));
+            let shown = entry["truncated"]["shown"].as_u64().unwrap_or_default();
+            assert!(shown > 0 && shown < 50, "{ends}: {}", entry["truncated"]);
+            assert_eq!(entry["result"]["records"].as_array().map(Vec::len), usize::try_from(shown).ok());
+            for told in ["to", "next", "nextOffset", "returned"] {
+                assert!(entry["result"].get(told).is_none(), "{ends}: `{told}` speaks of the whole page: {}", entry["result"][told]);
+            }
+            assert_eq!(entry["result"]["total"], 70, "how many there are stays");
+            let hint = entry["truncated"]["hint"].as_str().unwrap_or_default();
+            assert!(hint.contains(&format!("`limit`: {shown}")), "it says how to read on: {hint}");
+        }
+        // A page that fits keeps all it says.
+        let fits = json!({ "records": page(0, 2), "from": 1, "to": 2, "total": 70, "next": "2" });
+        assert_eq!(step_entry("file.read", false, Some(fits.clone()))["result"], fits);
     }
 
     #[test]

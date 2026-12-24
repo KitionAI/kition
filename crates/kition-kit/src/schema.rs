@@ -1138,6 +1138,15 @@ pub fn editor_only_text<'a>(entries: impl IntoIterator<Item = (&'a str, Option<&
     family.map(|(_, text)| text)
 }
 
+/// How the refusal of what `agent.editorOnly` keeps for a person goes on once it has named it, from
+/// the manifest's text: `: use <text>`. A text that begins with `nothing` names no call (`nothing: an
+/// agent has no selection`, `nothing yet: ...`) and says so: `. For an agent there is <text>`.
+#[must_use]
+pub fn editor_only_instead(text: &str) -> String {
+    let none = text.strip_prefix("nothing").is_some_and(|rest| !rest.starts_with(|c: char| c.is_alphanumeric() || matches!(c, '.' | '_' | '-')));
+    if none { format!(". For an agent there is {text}") } else { format!(": use {text}") }
+}
+
 /// The namespace an `agent.editorOnly` family key closes (`effect` of `effect.*`); `None` for a key
 /// that names one command, a parameter or a written form.
 #[must_use]
@@ -2009,6 +2018,18 @@ mod tests {
         assert!(from_kit_params(r##"{"a":[1,2"##).is_err());
         // A result description after the parameters is ignored.
         assert_eq!(convert(r##"{} → {groups:[{name}],count}"##), json!({}));
+    }
+
+    /// regressions/issue-search-names-the-editors-commands: a text that names no call is not put after
+    /// "use" ("use nothing yet: ...").
+    #[test]
+    fn a_refusal_with_nothing_to_use_instead_says_there_is_nothing() {
+        assert_eq!(editor_only_instead("layer.set {ids, name}"), ": use layer.set {ids, name}");
+        assert_eq!(editor_only_instead("nothing yet: a part of the editor"), ". For an agent there is nothing yet: a part of the editor");
+        assert_eq!(editor_only_instead("nothing: an agent has no selection"), ". For an agent there is nothing: an agent has no selection");
+        assert_eq!(editor_only_instead("nothing"), ". For an agent there is nothing");
+        assert_eq!(editor_only_instead("nothingness.set {id}"), ": use nothingness.set {id}", "a command of that name is a command");
+        assert_eq!(editor_only_instead("nothing.set {id}"), ": use nothing.set {id}");
     }
 
     /// `agent.editorOnly` families: `effect.*` closes every `effect.` command with one text, an

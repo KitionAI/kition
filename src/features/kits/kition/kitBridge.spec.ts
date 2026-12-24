@@ -171,6 +171,34 @@ describe('kitBridge on the shared bridge stream', () => {
     withdraw()
   })
 
+  it("tells the editor that a host's steps are in the form the kit's tools list, and says it of no agent's", async () => {
+    const { registerBridgeEditor } = await import('./kitBridge')
+    const options: unknown[] = []
+    const withdraw = registerBridgeEditor({
+      path: 'data/Leads.ktable',
+      kitId: 'kit.table',
+      revision: () => 1,
+      dirty: () => false,
+      inspect: () => ({ path: 'data/Leads.ktable', summary: '1 table', dirty: true, canUndo: false, canRedo: false, details: {} }),
+      commands: async () => [],
+      run: async (_steps, _save, given) => {
+        options.push(given)
+        return { completed: [], saved: false }
+      },
+      preview: async () => '',
+    })
+    const stream = FakeEventSource.streams.at(-1)!
+    stream.emit({ method: 'bridge.ready', params: { session: 9 } })
+    const run = (id: number, args: Record<string, unknown>) =>
+      stream.emit({ id, method: 'kit/call', params: { path: 'data/Leads.ktable', kit: 'kit.table', tool: 'run', arguments: { steps: [{ command: 'record.add' }], save: false, ...args } } })
+    run(51, { origin: 'system', originLabel: 'mail', form: 'published' })
+    await settle()
+    run(52, { form: 'published' })
+    await settle()
+    expect(options).toEqual([{ origin: 'system', originLabel: 'mail', form: 'published' }, {}])
+    withdraw()
+  })
+
   it("reads the part an agent's inspect names, on the document and on its draft", async () => {
     const { registerBridgeEditor } = await import('./kitBridge')
     const seen: unknown[] = []

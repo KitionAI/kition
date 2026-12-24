@@ -73,8 +73,8 @@ fn document_schema() -> Value {
             "path": { "type": ["string", "null"], "description": "The file's workspace path." },
             "summary": { "type": "string", "description": "One line on the document." },
             "dirty": { "type": "boolean", "description": "It has unsaved changes." },
-            "canUndo": { "type": "boolean" },
-            "canRedo": { "type": "boolean" },
+            "canUndo": { "type": "boolean", "description": "Whether your own `edit.undo` takes a step back now." },
+            "canRedo": { "type": "boolean", "description": "Whether your own `edit.redo` does a step again now." },
             "details": { "description": "What the kit reports about the document." },
             "warnings": {
                 "type": "array",
@@ -378,6 +378,19 @@ pub fn output_schema(action: Action) -> Value {
                 "closest": { "type": "boolean", "description": "No command matches the query: the commands listed are the nearest, marked `closest` (KHP A49)." },
                 "types": { "type": "object", "description": "The shared value types the listed parameters reference (`#/types/<name>`), each once." },
                 "hint": { "type": "string", "description": "The tool that does what the search asks, when a tool and not a command does it." },
+                "editorOnly": {
+                    "type": "array",
+                    "description": "What the search found among the editor's commands, which an agent does not run: at most 8, when no command an agent runs answers it.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "id": { "type": "string" },
+                            "title": { "type": "string" },
+                            "instead": { "type": "string", "description": "What an agent uses instead; it begins with `nothing` when there is no such call." }
+                        },
+                        "required": ["id", "instead"]
+                    }
+                },
                 "export": {
                     "type": "object",
                     "properties": {

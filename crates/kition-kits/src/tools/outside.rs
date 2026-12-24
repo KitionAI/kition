@@ -10,6 +10,10 @@
 //! (`<prefix>_run` or `<prefix>_batch`) is refused once rather than run against whatever is now at
 //! the place the agent remembers; a read does not clear that. A call that passes `basis` is told
 //! instead what changed (`others`), and the notice is dropped.
+//!
+//! The host's own calls (a system origin) are told apart, once, and refused nothing: they leave the
+//! agents' notice and refusal where they are. A caller of either kind that never called on the file
+//! remembers nothing of it, and is told nothing.
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
@@ -27,6 +31,11 @@ struct Seen {
     report: Option<Outside>,
     /// A change found and not yet refused to a write.
     refusal: Option<Outside>,
+    /// A change found and not yet told to the host (its system calls).
+    host: Option<Outside>,
+    /// Whether an agent, and whether the host, has called on the file.
+    by_agent: bool,
+    by_host: bool,
     /// The document the kit held for the file when the agent's last call on it ended, and its
     /// object model's version then.
     served: Option<(String, String)>,
@@ -95,12 +104,31 @@ pub(crate) fn changed(file: &Path, path: &str, now: &str) -> Option<Outside> {
     })
 }
 
-/// Keeps `found` for the next read to report and the next write to be refused.
+/// Keeps `found` for the agents' next read to report and their next write to be refused, and for
+/// the host's next call to be told: each when it has called on the file before.
 pub(crate) fn note(file: &Path, found: &Outside) {
     let Ok(mut table) = table().lock() else { return };
     let seen = table.entry(file.to_path_buf()).or_default();
-    seen.report = Some(found.clone());
-    seen.refusal = Some(found.clone());
+    if seen.by_agent {
+        seen.report = Some(found.clone());
+        seen.refusal = Some(found.clone());
+    }
+    if seen.by_host {
+        seen.host = Some(found.clone());
+    }
+}
+
+/// An agent, or the host (`system`), called on `file`: from now on a change made outside the calls
+/// is told to it.
+pub(crate) fn called(file: &Path, system: bool) {
+    let Ok(mut table) = table().lock() else { return };
+    let seen = table.entry(file.to_path_buf()).or_default();
+    if system { seen.by_host = true } else { seen.by_agent = true }
+}
+
+/// The change the host's call should be told, once; the agents' notice stays.
+pub(crate) fn take_for_host(file: &Path) -> Option<Outside> {
+    table().lock().ok()?.get_mut(file)?.host.take()
 }
 
 /// The change a read should report, once.
@@ -116,7 +144,7 @@ pub(crate) fn take_refusal(file: &Path) -> Option<Outside> {
     seen.refusal.take()
 }
 
-/// Drops what was kept to report and refuse: the call was told another way.
+/// Drops what was kept to report and refuse to an agent: the call was told another way.
 pub(crate) fn clear(file: &Path) {
     if let Ok(mut table) = table().lock()
         && let Some(seen) = table.get_mut(file)

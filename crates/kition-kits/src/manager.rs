@@ -787,6 +787,13 @@ impl KitManager {
         crate::document_data::keep_outcome(self, kit, &running, path, document_id).await
     }
 
+    /// The kit session that holds `path` for the agent, as text that another session of the same
+    /// file does not share: `None` when no kit holds it.
+    pub(crate) async fn session_of(&self, path: &str) -> Option<String> {
+        let (_, document_id) = self.held_id(Caller::Agent, path).await?;
+        self.current_incarnation(&document_id).await.map(|incarnation| format!("{}/{}", incarnation.namespace, incarnation.wire))
+    }
+
     /// The document `document_id` as a running kit holds it now (its process and the kit's id of it),
     /// without starting a kit or opening anything; `None` when no running kit holds it.
     pub(crate) async fn current_incarnation(&self, document_id: &str) -> Option<crate::document_data::Incarnation> {

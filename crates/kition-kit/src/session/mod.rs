@@ -31,9 +31,9 @@ pub use web::KitSessionDocument;
 pub use web::NoKdmStatePort;
 #[doc(hidden)]
 pub use web::{
-    __author_schema_version, __can_redo, __can_undo, __changes_since, __compare_changes, __execute_as, __export_changes, __import_changes,
-    __invalid_values, __live_receive, __merge_changes, __model_batch, __model_describe, __model_reply, __reconcile_comments, __redo,
-    __remote_axis_moves, __restore_state, __schema_version, __set_comment_name, __set_comment_role, __snapshot, __undo, __version,
+    __author_schema_version, __can_redo, __can_undo, __changes_since, __compare_changes, __execute_as, __execute_published, __export_changes,
+    __import_changes, __invalid_values, __live_receive, __merge_changes, __model_batch, __model_describe, __model_reply, __reconcile_comments,
+    __redo, __remote_axis_moves, __restore_state, __schema_version, __set_comment_name, __set_comment_role, __snapshot, __undo, __version,
 };
 
 /// A failure of a kit session: the KDM's, or the kit's own message.

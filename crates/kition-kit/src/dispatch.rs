@@ -108,6 +108,23 @@ pub fn with_gate<T>(gate: Arc<dyn Gate>, run: impl FnOnce() -> T) -> T {
     run()
 }
 
+/// Runs `run` as a call in the form the tools publish, for a caller of `role`, where no host sets a
+/// gate: the editor's page, when a host's step reaches it from the tools (Kit UI protocol, `ai/run`
+/// `form`). The engine sees [`role`] as in its headless kit, so it reads the parameters as it reads
+/// them there. The page checked the steps before it sent them: this gate refuses none.
+pub fn in_published_form<T>(role: Role, run: impl FnOnce() -> T) -> T {
+    struct Checked(Role);
+    impl Gate for Checked {
+        fn role(&self) -> Role {
+            self.0
+        }
+        fn check(&self, _command: &str, _params: &Value) -> Result<(), Refusal> {
+            Ok(())
+        }
+    }
+    with_gate(Arc::new(Checked(role)), run)
+}
+
 /// Whom the call the engine is running is for; `None` when no host set a gate.
 #[must_use]
 pub fn role() -> Option<Role> {

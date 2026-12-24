@@ -2,7 +2,7 @@
 //! The contract 2 members of the JavaScript class, as plain functions the export macro wraps.
 
 use kition_kdm::tool_ids::ToolIds;
-use kition_kdm::{Origin, UndoScope, Version};
+use kition_kdm::{Origin, OriginKind, UndoScope, Version};
 use serde_json::{Value, json};
 
 use super::{Damage, KitModel, KitSession};
@@ -207,6 +207,19 @@ pub fn __execute_as<D: KitSessionDocument>(document: &mut D, command: &str, para
     KitSessionDocument::execute_as(document, command, params, &origin).map(|value| value.to_string())
 }
 
+/// [`__execute_as`] for a step in the form the tools publish ([`crate::dispatch::in_published_form`]):
+/// a host's step that reached the editor from the tools, read as the headless kit reads it.
+#[doc(hidden)]
+pub fn __execute_published<D: KitSessionDocument>(document: &mut D, command: &str, params: &str, origin: &str) -> Result<String, String> {
+    use crate::dispatch::Role;
+    let role = match origin_of(origin)?.kind {
+        OriginKind::Agent => Role::Agent,
+        OriginKind::System => Role::System,
+        _ => Role::Person,
+    };
+    crate::dispatch::in_published_form(role, || __execute_as(document, command, params, origin))
+}
+
 /// A draft's changes taken into the document as one undo step of the person, recorded with
 /// `origin` (`[kind, principal, label]`): `{"damage": Damage, "summary": StateDiff, "scope":
 /// "person" | null}`, the summary the comparison of the document's states before and after, the
@@ -299,7 +312,7 @@ pub fn __model_batch<D: KitSessionDocument>(document: &mut D, request: &str) -> 
 /// Adds the contract 2 members to the class [`export_kit_document!`](crate::export_kit_document)
 /// made, for a [`KitSessionDocument`]: `version()`, `exportChanges(since)`, and `snapshot()` as
 /// bytes; `importChanges(bytes)` answering damage JSON; `undo()` and `redo()` answering
-/// `{"done", "damage"}`; `canUndo()`, `canRedo()`; `executeAs(command, params, origin)`; the
+/// `{"done", "damage"}`; `canUndo()`, `canRedo()`; `executeAs(command, params, origin, published?)`; the
 /// object model, `modelDescribe()` and `modelBatch(request)` (JSON text in and out); a draft's
 /// `mergeChanges(changes, origin)` and `compareChanges(changes)`; `restoreState(snapshot, origin)`;
 /// the receipt `changesSince(since)`; `modelReply(value)`, an agent's reply in tool ids;
@@ -448,8 +461,9 @@ macro_rules! __export_kit_session_paste {
                 }
 
                 #[wasm_bindgen(js_name = executeAs)]
-                pub fn execute_as(&mut self, command: &str, params: &str, origin: &str) -> Result<String, JsError> {
-                    session::__execute_as(&mut self.0, command, params, origin).map_err(error)
+                pub fn execute_as(&mut self, command: &str, params: &str, origin: &str, published: Option<bool>) -> Result<String, JsError> {
+                    let execute = if published == Some(true) { session::__execute_published } else { session::__execute_as };
+                    execute(&mut self.0, command, params, origin).map_err(error)
                 }
 
                 #[wasm_bindgen(js_name = modelDescribe)]

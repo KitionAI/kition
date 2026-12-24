@@ -20,7 +20,9 @@ import { execFileSync } from 'node:child_process'
 
 const repo = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: path.dirname(new URL(import.meta.url).pathname) }).toString().trim()
 const checkout = process.env.KITION_SDK || path.join(repo, '..', 'kition-sdk')
-// kition-sdk after the 0.2.11 release (a write is refused when the guard could not read all that may
+// kition-sdk after the 0.2.12 release (a host's system run says its steps are in the form the kit's
+// tools list, a host's call does not take the agents' notice, a cut page says no wrong place to read
+// on, canUndo is the caller's), on what came after 0.2.11 (a write is refused when the guard could not read all that may
 // hold what others changed, and every reference a command names is held; the steps a failed run took
 // back tell seconds; a stored value the schema does not allow is told, a kit tool refuses
 // an argument it does not take, a kit that did not start in time ends the call, which can be made again, an
@@ -41,11 +43,11 @@ const checkout = process.env.KITION_SDK || path.join(repo, '..', 'kition-sdk')
 // person's own by that name; OwnComments), phases 6 and 7 (links name their target by fileId; one
 // comment permission rule by role) and phases 3 to 5A (KDM state names, the document store, the
 // comments part).
-const revision = '0a76ab86284206d45ac8601386e5b4d72a9657f0'
+const revision = '5fac59a2b683e29d1346e30ec3348bf705ec2977'
 // Later kition-sdk commits Kition carries on top of `revision`, until it copies a newer revision.
 // Each patch in scripts/kit-host-backports/ is the kition-sdk commit its name starts with, made on
 // `revision`'s sources; they are applied in this order before anything is copied.
-const backports = ['f04118b7-mock-export-times-name-order.patch']
+const backports = []
 let sdk = checkout
 if (fs.existsSync(path.join(checkout, '.git'))) {
   sdk = fs.mkdtempSync(path.join(os.tmpdir(), 'kition-sdk-snapshot-'))
