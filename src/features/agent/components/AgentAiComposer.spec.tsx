@@ -174,6 +174,15 @@ describe('AgentAiComposer without a model', () => {
     expect(agent?.classList.contains('is-muted')).toBe(false)
     expect(trigger?.title).toContain('Set up a model')
   })
+
+  it('has no set-up button of its own while the AI choice above offers every way', async () => {
+    await mount(makeProps({ needsModelConfig: true, hostedAccountStatus: 'signed_out', setupAbove: true }))
+
+    expect(container.querySelector('[data-testid="agent-composer-configure"]')).toBeNull()
+    expect(container.querySelector('[data-testid="agent-composer-kition-account"]')).toBeNull()
+    // The agents on this computer stay one click away.
+    expect(container.querySelector('[data-testid="agent-model-control-trigger"]')).not.toBeNull()
+  })
 })
 
 // Issue #90: the open document joins the chat by itself; @ and + still add it on purpose, so that it stays

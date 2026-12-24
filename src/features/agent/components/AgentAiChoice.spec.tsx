@@ -169,6 +169,29 @@ describe('AgentAiChoice', () => {
     expect(accountMock.current.cancelConnect).toHaveBeenCalledTimes(1)
   })
 
+  it('has one primary button, the account, and says what to do while the browser is open', async () => {
+    await mount()
+    const primary = Array.from(container.querySelectorAll('[data-variant="primary"]')).map((button) => button.getAttribute('data-testid'))
+    expect(primary).toEqual(['agent-ai-choice-account'])
+
+    await act(async () => root?.unmount())
+    container.remove()
+    accountMock.current.state.status = 'connecting'
+    await mount()
+    expect(container.querySelector('[data-variant="primary"]')).toBeNull()
+    expect(container.querySelector('[aria-live="polite"]')?.textContent).toBe('Finish signing in in your browser.')
+  })
+
+  it('offers one install for two agents of one install page, and none for what is installed', async () => {
+    const page = 'https://example.com/install-codex'
+    const codex = { id: 'codex', name: 'Codex', kind: 'app-server', installed: false, install_url: page }
+    const terminal = { id: 'codex-terminal', name: 'Codex (terminal)', kind: 'terminal', installed: false, install_url: page }
+    await mount([codex, terminal] as AgentStatus[])
+    expect(buttonNamed('Install Codex')).toBeDefined()
+    expect(buttonNamed('Install Codex (terminal)')).toBeUndefined()
+    expect(container.textContent).toContain('Install one to use it here')
+  })
+
   it('can be put off with Not now without choosing a provider', async () => {
     await mount()
     await click('[data-testid="agent-ai-choice-not-now"]')

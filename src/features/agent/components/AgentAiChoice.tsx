@@ -1,19 +1,29 @@
 import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
-  CloudIcon, KeyRoundIcon, LaptopIcon, LoaderCircleIcon,
+  ChevronRightIcon, CloudIcon, ExternalLinkIcon, KeyRoundIcon, LaptopIcon, LoaderCircleIcon,
 } from '@kition/tessera/icons/react'
 import { Button } from '@kition/tessera/ui'
 import type { AgentStatus } from '@/api/agent'
 import { isKitionAccountSessionUsable, useKitionAccount } from '@/features/account/public'
+import { useDelayedFlag } from '@/lib/useDelayedFlag'
 import { writeLastLocalAgent } from '../lib/agentDefault'
-import { AgentMonogram } from './AgentPicker'
 
 /** The marker that stands for the Settings link in the "change this later" line. */
 const SETTINGS_SLOT = '\u0000'
 
+/** The agents to install, each install page once: Codex and Codex (terminal) are one install. */
+function agentsToInstall(agents: AgentStatus[]) {
+  const pages = new Set(agents.filter((agent) => agent.installed).map((agent) => agent.install_url).filter(Boolean))
+  return agents.filter((agent) => {
+    if (agent.installed || (agent.install_url && pages.has(agent.install_url))) return false
+    if (agent.install_url) pages.add(agent.install_url)
+    return true
+  })
+}
+
 type AgentAiChoiceProps = {
-  /** The open workspace's name: its files stay on this computer whatever is chosen. */
+  /** The open workspace's name: it works whatever is chosen. */
   workspaceName: string
   /** The agents that can run on this computer, installed or not. */
   agents: AgentStatus[]
@@ -32,8 +42,10 @@ type AgentAiChoiceProps = {
 
 /**
  * "Choose how to use AI": what AI Chat shows in place of its starters the first time it opens with
- * no AI set up. A Kition account, an API key of the person's own, an agent on this computer, or not
- * now; nothing here needs a network until a choice is made, and nothing blocks the workspace.
+ * no AI set up, as one card with a row for each way: a Kition account (the one primary button), an
+ * API key of the person's own (the whole row opens its settings), an agent on this computer (a
+ * button for each), or not now. Nothing here needs a network until a choice is made, and nothing
+ * blocks the workspace.
  */
 export function AgentAiChoice({
   workspaceName, agents, onAccountReady, onApiKey, onUseAgent, onInstallAgent, onNotNow, onOpenAiSettings,
@@ -79,46 +91,53 @@ export function AgentAiChoice({
     onUseAgent(agent)
   }
 
+  const waiting = useDelayedFlag(busy || connecting, 200)
+  const installed = agents.filter((agent) => agent.installed)
+  const missing = agentsToInstall(agents)
   const [before = '', after = ''] = t('aiChoice.changeLater', { settings: SETTINGS_SLOT }).split(SETTINGS_SLOT)
 
   return (
     <section className="agent-ai-choice" aria-labelledby={titleId} data-testid="agent-ai-choice">
-      <div className="agent-ai-choice__intro">
-        <h3 id={titleId} className="agent-ai-choice__title">{t('aiChoice.title')}</h3>
-        <p className="agent-ai-choice__description">{t('aiChoice.description', { workspace: workspaceName })}</p>
-      </div>
+      <h3 id={titleId} className="agent-ai-choice__title">{t('aiChoice.title')}</h3>
 
       <ul className="agent-ai-choice__options">
         <li className="agent-ai-choice__option">
-          <span className="agent-ai-choice__icon is-primary" aria-hidden="true"><CloudIcon /></span>
+          <span className="agent-ai-choice__icon" aria-hidden="true">
+            {waiting ? <LoaderCircleIcon className="animate-spin" /> : <CloudIcon />}
+          </span>
           <div className="agent-ai-choice__copy">
             <span className="agent-ai-choice__name">{t('aiChoice.account.title')}</span>
-            <span className="agent-ai-choice__note">{t('aiChoice.account.description')}</span>
-            <Button size="sm" variant="primary"
-              className="agent-ai-choice__action"
-              onClick={() => void signIn()}
-              disabled={kitionAccount.state.status === 'loading' || (busy && !connecting)}
-              data-testid="agent-ai-choice-account"
-            >
-              {busy || connecting ? <LoaderCircleIcon className="size-4 animate-spin" aria-hidden="true" /> : null}
-              {connecting ? t('aiChoice.account.cancel') : t('aiChoice.account.action')}
-            </Button>
+            <span className="agent-ai-choice__note" aria-live="polite">
+              {connecting ? t('aiChoice.account.waiting') : t('aiChoice.account.description')}
+            </span>
           </div>
+          <Button size="sm" variant={connecting ? 'ghost' : 'primary'}
+            className="agent-ai-choice__action"
+            onClick={() => void signIn()}
+            disabled={kitionAccount.state.status === 'loading' || (busy && !connecting)}
+            data-testid="agent-ai-choice-account"
+          >
+            {connecting ? t('aiChoice.account.cancel') : t('aiChoice.account.action')}
+          </Button>
+          {error ? <p className="agent-ai-choice__error" role="alert">{error}</p> : null}
         </li>
 
-        <li className="agent-ai-choice__option">
+        <li className="agent-ai-choice__option is-link">
           <span className="agent-ai-choice__icon" aria-hidden="true"><KeyRoundIcon /></span>
           <div className="agent-ai-choice__copy">
             <span className="agent-ai-choice__name">{t('aiChoice.apiKey.title')}</span>
             <span className="agent-ai-choice__note">{t('aiChoice.apiKey.description')}</span>
-            <Button size="sm" variant="secondary"
-              className="agent-ai-choice__action"
-              onClick={onApiKey}
-              data-testid="agent-ai-choice-api-key"
-            >
-              {t('aiChoice.apiKey.action')}
-            </Button>
           </div>
+          {/* The button covers its row, so a click anywhere in it opens the settings page it names. */}
+          <button type="button"
+            className="agent-ai-choice__open"
+            title={t('aiChoice.apiKey.action')}
+            onClick={onApiKey}
+            data-testid="agent-ai-choice-api-key"
+          >
+            <span className="sr-only">{t('aiChoice.apiKey.action')}</span>
+            <ChevronRightIcon aria-hidden="true" />
+          </button>
         </li>
 
         {agents.length ? (
@@ -126,42 +145,43 @@ export function AgentAiChoice({
             <span className="agent-ai-choice__icon" aria-hidden="true"><LaptopIcon /></span>
             <div className="agent-ai-choice__copy">
               <span className="agent-ai-choice__name">{t('aiChoice.agents.title')}</span>
-              <span className="agent-ai-choice__note">{t('aiChoice.agents.description')}</span>
-              <ul className="agent-ai-choice__agents" aria-label={t('aiChoice.agents.title')}>
-                {agents.map((agent) => (
-                  <li key={agent.id} className="agent-ai-choice__agent" data-testid={`agent-ai-choice-agent-${agent.id}`}>
-                    <AgentMonogram id={agent.id} />
-                    <span className="agent-ai-choice__agent-name">{agent.name}</span>
-                    <span className={agent.installed ? 'agent-ai-choice__status is-installed' : 'agent-ai-choice__status'}>
-                      {agent.installed ? t('aiChoice.agents.installed') : t('aiChoice.agents.notInstalled')}
-                    </span>
-                    {agent.installed ? (
-                      <Button size="xs" variant="secondary"
-                        aria-label={t('aiChoice.agents.useLabel', { agent: agent.name })}
-                        onClick={() => chooseAgent(agent)}
-                      >
-                        {t('aiChoice.agents.use')}
-                      </Button>
-                    ) : agent.install_url ? (
-                      <Button size="xs" variant="ghost"
-                        aria-label={t('emptyState.localAgents.install', { agent: agent.name })}
-                        onClick={() => onInstallAgent(agent)}
-                      >
-                        {t('aiChoice.agents.install')}
-                      </Button>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
+              <span className="agent-ai-choice__note">{installed.length ? t('aiChoice.agents.description') : t('aiChoice.agents.installDescription')}</span>
             </div>
+            <ul className="agent-ai-choice__agents" aria-label={t('aiChoice.agents.title')}>
+              {installed.map((agent) => (
+                <li key={agent.id} data-testid={`agent-ai-choice-agent-${agent.id}`}>
+                  <Button size="xs" variant="secondary"
+                    aria-label={t('aiChoice.agents.useLabel', { agent: agent.name })}
+                    onClick={() => chooseAgent(agent)}
+                  >
+                    {agent.name}
+                  </Button>
+                  <span className="sr-only">{t('aiChoice.agents.installed')}</span>
+                </li>
+              ))}
+              {missing.map((agent) => (
+                <li key={agent.id} data-testid={`agent-ai-choice-agent-${agent.id}`}>
+                  {agent.install_url ? (
+                    <Button size="xs" variant="secondary"
+                      className="agent-ai-choice__install"
+                      onClick={() => onInstallAgent(agent)}
+                    >
+                      {t('emptyState.localAgents.install', { agent: agent.name })}
+                      <ExternalLinkIcon aria-hidden="true" />
+                    </Button>
+                  ) : <span className="agent-ai-choice__note">{agent.name}</span>}
+                  <span className={agent.install_url ? 'sr-only' : 'agent-ai-choice__note'}>{t('aiChoice.agents.notInstalled')}</span>
+                </li>
+              ))}
+            </ul>
           </li>
         ) : null}
       </ul>
 
-      {error ? <p className="agent-ai-choice__error" role="alert">{error}</p> : null}
-
       <div className="agent-ai-choice__footer">
         <p className="agent-ai-choice__later">
+          {/* Two sentences: a language that parts them with a space ends the first with it. */}
+          {t('aiChoice.optional', { workspace: workspaceName })}
           {before}
           <button type="button" className="agent-ai-choice__link" onClick={onOpenAiSettings} data-testid="agent-ai-choice-settings">
             {t('aiChoice.settingsPath')}

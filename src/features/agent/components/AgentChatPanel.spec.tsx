@@ -719,6 +719,15 @@ describe('AgentChatPanel AI choice', () => {
     expect(choice.onNotNow).toHaveBeenCalledTimes(1)
   })
 
+  it('has one set-up at a time: the composer repeats none of the choice', async () => {
+    await mount(createElement(AgentChatPanel, makeMinimalProps({ needsModelConfig: true, aiChoice: aiChoice() })))
+    expect(container.querySelector('[data-testid="agent-composer-configure"]')).toBeNull()
+
+    await render(createElement(AgentChatPanel, makeMinimalProps({ needsModelConfig: true, aiSetupDeferred: true })))
+    expect(container.querySelector('[data-testid="agent-composer-configure"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="agent-empty-configure-model"]')?.getAttribute('data-variant')).toBe('link')
+  })
+
   it('does not ask while a model is set up, nor for an agent of this computer', async () => {
     await mount(createElement(AgentChatPanel, makeMinimalProps({ currentDocumentPath: 'Notes.txt', needsModelConfig: false, aiChoice: aiChoice() })))
     expect(container.querySelector('[data-testid="agent-ai-choice"]')).toBeNull()

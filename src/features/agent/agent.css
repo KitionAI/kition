@@ -28,6 +28,11 @@
   @apply flex flex-col;
 }
 
+/* Nothing scrolls past yet: its edges line up with the composer's, with no room kept for a scrollbar. */
+.app-shell .agent-chat-messages.is-empty {
+  scrollbar-gutter: auto;
+}
+
 /* Scrolled up while content comes in: Tessera's divider before the first content not seen (a turn, or the next
    paragraph of a reply), and Jump to latest held at the bottom of the transcript. */
 .agent-chat-new-divider {
@@ -119,39 +124,34 @@
   @apply text-xs leading-4 text-muted-foreground;
 }
 
-/* "Choose how to use AI": the first time AI Chat opens with no AI set up, in the starters' place. */
+/* "Choose how to use AI": the first time AI Chat opens with no AI set up, in the starters' place.
+   One card, a row for each way with a hairline between them; what a row does sits at its end. */
 .agent-ai-choice {
-  @apply flex flex-col gap-3;
-}
-
-.agent-ai-choice__intro {
-  @apply flex flex-col gap-0.5;
+  @apply mt-1 flex flex-col gap-2;
 }
 
 .agent-ai-choice__title {
-  @apply text-sm font-semibold leading-5 text-foreground;
-}
-
-.agent-ai-choice__description {
-  @apply text-xs leading-5 text-muted-foreground;
-  overflow-wrap: anywhere;
+  @apply text-[13px] font-medium leading-5 text-muted-foreground;
 }
 
 .agent-ai-choice__options {
-  @apply m-0 grid list-none gap-2 p-0;
-}
-
-.agent-ai-choice__option {
-  @apply flex items-start gap-3 rounded-xl border bg-background px-3 py-2.5;
+  @apply m-0 list-none divide-y overflow-hidden rounded-xl border bg-background p-0;
   border-color: var(--document-border, hsl(var(--border)));
 }
 
-.agent-ai-choice__icon {
-  @apply grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground;
+.agent-ai-choice__option {
+  @apply relative grid items-center gap-x-2.5 px-3 py-2.5;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  border-color: inherit;
 }
 
-.agent-ai-choice__icon.is-primary {
-  @apply bg-accent text-accent-foreground;
+.agent-ai-choice__option.is-link {
+  @apply transition-colors hover:bg-muted/70;
+}
+
+/* At the height of the row's first line. */
+.agent-ai-choice__icon {
+  @apply grid h-5 w-4 place-items-center self-start text-muted-foreground;
 }
 
 .agent-ai-choice__icon svg {
@@ -159,7 +159,7 @@
 }
 
 .agent-ai-choice__copy {
-  @apply flex min-w-0 flex-1 flex-col items-start gap-0.5;
+  @apply flex min-w-0 flex-col;
   overflow-wrap: anywhere;
 }
 
@@ -168,45 +168,60 @@
 }
 
 .agent-ai-choice__note {
-  @apply text-xs leading-4 text-muted-foreground;
+  @apply text-xs leading-[1.125rem] text-muted-foreground;
 }
 
 .agent-ai-choice__action {
-  @apply mt-2;
+  @apply shrink-0;
+}
+
+/* The row's one button: its click area is the row. */
+.agent-ai-choice__open {
+  @apply grid size-5 place-items-center text-muted-foreground outline-none;
+}
+
+.agent-ai-choice__open::after {
+  @apply absolute inset-0;
+  content: '';
+}
+
+.agent-ai-choice__open:focus-visible::after {
+  @apply ring-2 ring-inset ring-ring;
+}
+
+.agent-ai-choice__open svg {
+  @apply size-4;
 }
 
 .agent-ai-choice__agents {
-  @apply m-0 mt-2 flex w-full list-none flex-col gap-1 p-0;
+  @apply m-0 mt-2 flex list-none flex-wrap items-center gap-1.5 p-0;
+  grid-column: 2 / -1;
 }
 
-.agent-ai-choice__agent {
-  @apply flex min-h-8 w-full items-center gap-2;
+.agent-ai-choice__agents > li {
+  @apply flex min-w-0 items-center gap-1;
 }
 
-.agent-ai-choice__agent-name {
-  @apply min-w-0 flex-1 truncate text-[13px] text-foreground;
+.agent-ai-choice__install {
+  @apply text-muted-foreground;
 }
 
-.agent-ai-choice__status {
-  @apply shrink-0 text-xs text-muted-foreground;
-}
-
-.agent-ai-choice__status.is-installed {
-  @apply text-success-foreground;
+.agent-ai-choice__install svg {
+  @apply size-3;
 }
 
 .agent-ai-choice__error {
-  @apply rounded-lg border px-3 py-2 text-xs leading-5 text-destructive;
-  background: hsl(var(--destructive-background));
-  border-color: hsl(var(--destructive-border));
+  @apply mt-2 text-xs leading-[1.125rem] text-destructive;
+  grid-column: 2 / -1;
 }
 
 .agent-ai-choice__footer {
-  @apply flex flex-wrap items-center justify-between gap-x-3 gap-y-1;
+  @apply flex items-center justify-between gap-x-3;
 }
 
 .agent-ai-choice__later {
   @apply min-w-0 flex-1 text-xs leading-5 text-muted-foreground;
+  overflow-wrap: anywhere;
 }
 
 .agent-ai-choice__link {

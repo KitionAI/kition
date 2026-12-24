@@ -784,10 +784,10 @@
   },
   "aiChoice": {
     "title": "Choose how to use AI",
-    "description": "{{workspace}} works without AI. Pick how the agent answers, or come back to this later.",
     "account": {
       "title": "Kition account",
-      "description": "Includes free credits. You sign in in your browser.",
+      "description": "Includes free credits.",
+      "waiting": "Finish signing in in your browser.",
       "action": "Sign in",
       "cancel": "Cancel sign-in",
       "creditsEmpty": "Your Kition credits are used up. Top up in your Kition account, or choose another way.",
@@ -800,14 +800,14 @@
     },
     "agents": {
       "title": "An agent on this computer",
-      "description": "It uses its own sign-in and works in this workspace.",
+      "description": "Pick one to use it here, with its own sign-in.",
+      "installDescription": "Install one to use it here, with its own sign-in.",
       "installed": "Installed",
       "notInstalled": "Not installed",
-      "use": "Use",
-      "useLabel": "Use {{agent}}",
-      "install": "Install"
+      "useLabel": "Use {{agent}}"
     },
     "notNow": "Not now",
+    "optional": "“{{workspace}}” works without AI. ",
     "changeLater": "You can change this any time in {{settings}}.",
     "settingsPath": "Settings › AI"
   },

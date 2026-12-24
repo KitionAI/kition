@@ -794,10 +794,10 @@
   },
   "aiChoice": {
     "title": "Elige cómo usar la IA",
-    "description": "{{workspace}} funciona sin IA. Elige cómo responde el agente o vuelve a esto más tarde.",
     "account": {
       "title": "Cuenta de Kition",
-      "description": "Incluye créditos gratuitos. Inicias sesión en tu navegador.",
+      "description": "Incluye créditos gratuitos.",
+      "waiting": "Termina de iniciar sesión en el navegador.",
       "action": "Iniciar sesión",
       "cancel": "Cancelar inicio de sesión",
       "creditsEmpty": "Se han agotado tus créditos de Kition. Recarga en tu cuenta de Kition o elige otra opción.",
@@ -810,14 +810,14 @@
     },
     "agents": {
       "title": "Un agente en este equipo",
-      "description": "Usa su propio inicio de sesión y trabaja en este espacio de trabajo.",
+      "description": "Elige uno para usarlo aquí, con su propia sesión.",
+      "installDescription": "Instala uno para usarlo aquí, con su propia sesión.",
       "installed": "Instalado",
       "notInstalled": "No instalado",
-      "use": "Usar",
-      "useLabel": "Usar {{agent}}",
-      "install": "Instalar"
+      "useLabel": "Usar {{agent}}"
     },
     "notNow": "Ahora no",
+    "optional": "«{{workspace}}» funciona sin IA. ",
     "changeLater": "Puedes cambiarlo cuando quieras en {{settings}}.",
     "settingsPath": "Ajustes › IA"
   },

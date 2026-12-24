@@ -8,8 +8,9 @@ import {
   type DesktopAiChoice,
 } from '@/services/desktopState'
 
-// Help & feedback › Getting started asks the question again, until it is answered; kept for this
-// window only, so a reload goes back to the stored answer.
+// Help & feedback › Getting started asks the question again, until it is answered, and an API key
+// that is chosen is still to be typed in Settings; kept for this window only, so a reload goes back
+// to the stored answer.
 let askedAgain = false
 const askListeners = new Set<() => void>()
 
@@ -57,7 +58,9 @@ export function useAiChoice() {
   }, [])
 
   const choose = useCallback((next: DesktopAiChoice) => {
-    settleAsk()
+    // An API key is typed in Settings: without one there, the other ways still show on the way back.
+    if (next === 'apiKey') askAiChoiceAgain()
+    else settleAsk()
     // Shown at once; the stored answer follows.
     setChoice((current) => (next === 'notNow' && current ? current : next))
     void recordAiChoice(next)

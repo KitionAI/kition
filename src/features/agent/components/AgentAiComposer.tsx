@@ -62,6 +62,8 @@ type AgentAiComposerProps = {
   mentionableDocuments: AgentMentionableDocument[]
   modelOptions: AgentModelOption[]
   needsModelConfig: boolean
+  /** The AI choice shows above and offers every way to set AI up, so the row has no set-up button of its own. */
+  setupAbove?: boolean
   hostedAccountStatus?: KitionAccountStatus
   selectedModelKey: string
   /** Kition Agent and the agents on this computer. */
@@ -116,6 +118,7 @@ export function AgentAiComposer({
   mentionableDocuments,
   modelOptions,
   needsModelConfig,
+  setupAbove = false,
   hostedAccountStatus,
   selectedModelKey,
   agents = [],
@@ -150,7 +153,7 @@ export function AgentAiComposer({
   const { t } = useTranslation('agent')
   const external = agentId !== 'kition'
   // With the credits used up, the banner above the composer offers the top-up.
-  const accountAction = hostedAccountStatus === 'credits_empty' ? null : hostedAccountAction(hostedAccountStatus)
+  const accountAction = setupAbove || hostedAccountStatus === 'credits_empty' ? null : hostedAccountAction(hostedAccountStatus)
   // An agent on this computer edits documents live only.
   const writeModeShown = agentTakesWriteMode(agentId, agents)
   const editMode = useAgentKitEditMode()
@@ -595,7 +598,7 @@ export function AgentAiComposer({
           onConfigureModel={onConfigureModel}
         />
         {/* With no model set up, sending is off: the one primary action opens the model settings. */}
-        {needsModelConfig ? (
+        {needsModelConfig && !setupAbove ? (
           <Button size="sm" variant="primary" className="agent-ai-configure-model" onClick={onConfigureModel} data-testid="agent-composer-configure">
             {t('emptyState.needsModelConfig.label')}
           </Button>

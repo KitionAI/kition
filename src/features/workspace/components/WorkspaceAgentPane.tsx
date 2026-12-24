@@ -193,7 +193,7 @@ export function WorkspaceAgentPane({
           onOpenAiSettings: () => openAiSettings({ page: 'models' }),
         }
         : null,
-      aiSetupDeferred: aiChoice.choice === 'notNow',
+      aiSetupDeferred: aiChoice.choice !== null,
     }
     : null
 

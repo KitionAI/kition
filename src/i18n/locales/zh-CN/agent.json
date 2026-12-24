@@ -766,10 +766,10 @@
   },
   "aiChoice": {
     "title": "选择如何使用 AI",
-    "description": "不用 AI 也能使用「{{workspace}}」。选一种方式让智能体回答，或者以后再说。",
     "account": {
       "title": "Kition 账号",
-      "description": "含免费额度。在浏览器中登录。",
+      "description": "含免费额度。",
+      "waiting": "请在浏览器中完成登录。",
       "action": "登录",
       "cancel": "取消登录",
       "creditsEmpty": "你的 Kition 额度已用完。请在 Kition 账号中充值，或选择其他方式。",
@@ -782,14 +782,14 @@
     },
     "agents": {
       "title": "本机上的智能体",
-      "description": "使用它自己的登录，在这个工作区中工作。",
+      "description": "点一个就能在这里用，沿用它自己的登录。",
+      "installDescription": "装一个就能在这里用，沿用它自己的登录。",
       "installed": "已安装",
       "notInstalled": "未安装",
-      "use": "使用",
-      "useLabel": "使用 {{agent}}",
-      "install": "安装"
+      "useLabel": "使用 {{agent}}"
     },
     "notNow": "以后再说",
+    "optional": "不用 AI 也能使用「{{workspace}}」。",
     "changeLater": "你可以随时在{{settings}}中更改。",
     "settingsPath": "设置 › AI"
   },

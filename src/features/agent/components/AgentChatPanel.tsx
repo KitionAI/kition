@@ -135,7 +135,7 @@ type AgentChatPanelProps = {
    * takes the place of the one action that unblocks the agent.
    */
   aiChoice?: ComponentProps<typeof AgentAiChoice> | null
-  /** The person put the AI choice off: the action that unblocks the agent is a quiet link. */
+  /** The AI choice was answered or put off: the composer has the one set-up button, and the empty state a quiet link. */
   aiSetupDeferred?: boolean
 }
 
@@ -227,6 +227,9 @@ export function AgentChatPanel({
   const [menuLayer, setMenuLayer] = useState<HTMLDivElement | null>(null)
   const [newContentFrom, setNewContentFrom] = useState<AgentNewContentAnchor | null>(null)
 
+  // A branched chat opens on the conversation it carries.
+  const isEmptyChat = !view.turns.length && !pendingUserText && !busy && !sendFailure && !chatHistory?.branch
+
   useEffect(() => {
     // A new message of the user's always scrolls back to the latest content.
     if (pendingUserText && pendingUserText !== previousPendingUserTextRef.current) {
@@ -248,8 +251,9 @@ export function AgentChatPanel({
       }
       return
     }
-    container.scrollTop = container.scrollHeight
-  }, [busy, pendingUserText, view])
+    // Before the first message there is nothing below to follow: a low window shows the start.
+    container.scrollTop = isEmptyChat ? 0 : container.scrollHeight
+  }, [busy, isEmptyChat, pendingUserText, view])
 
   function handleMessagesScroll() {
     const container = messagesContainerRef.current
@@ -346,8 +350,6 @@ export function AgentChatPanel({
     }
   }
 
-  // A branched chat opens on the conversation it carries.
-  const isEmptyChat = !view.turns.length && !pendingUserText && !busy && !sendFailure && !chatHistory?.branch
   const agentName = usesModels
     ? agents.find((agent) => agent.id === 'kition')?.name ?? 'Kition Agent'
     : externalAgentName
@@ -518,6 +520,7 @@ export function AgentChatPanel({
             mentionableDocuments={mentionableDocuments}
             modelOptions={modelOptions}
             needsModelConfig={modelConfigMissing}
+            setupAbove={isEmptyChat && showsAiChoice}
             hostedAccountStatus={usesModels ? hostedAccountStatus : undefined}
             selectedModelKey={selectedModelKey}
             onConfigureModel={onConfigureModel}
