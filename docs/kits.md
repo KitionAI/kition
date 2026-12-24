@@ -748,8 +748,12 @@ since Kition serves it from the app's own address. Who asks the person differs:
 | Windows | WebView2's own prompt | Nothing |
 | Linux | Nobody: WebKitGTK has no prompt, and refuses what the app leaves open | The app allows the microphone (`src-tauri/src/web_permissions.rs`) |
 
-So a kit records only when the person starts it, shows that it is recording, and stops the tracks
-(`track.stop()`) when it ends. `getUserMedia` fails with `NotAllowedError` when the person or the
+None of this tells one kit from another: every kit's frame may ask, and on Linux the answer is always
+yes. A kit is an installed program that already runs with the person's rights, so the frame is no
+boundary against it; a page with a document's own scripts is never shown in the main window with
+access to the microphone (the sandboxed frames of extensions have none). What keeps recording honest
+is the kit: it records only when the person starts it, shows that it is recording, and stops the
+tracks (`track.stop()`) when it ends. `getUserMedia` fails with `NotAllowedError` when the person or the
 system says no, and with another error when there is no microphone; the kit says which.
 
 The microphone is the only device Kition asks for. On macOS it ships no usage sentence for the
