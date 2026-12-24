@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-107
+feature: kition.shell.window-menu
+intent: >-
+  With several workspaces open in windows of their own, the Window menu of macOS listed none of
+  them, as each window is a process of its own and macOS lists only a process's own windows. The
+  Window menu of every Kition window now ends with all of Kition's open windows, by the name of the
+  workspace (two of one name also say their folders), its own checked. Choosing another brings it
+  to the front, also when it is minimized. A window that closes, shows another workspace or whose
+  process ended is no longer listed as it was.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: https://github.com/KitionAI/kition/issues/107
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-app, filter: "open_windows::tests" }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+tags: [headless]
+since: "2026-12-24"
