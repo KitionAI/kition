@@ -1379,6 +1379,21 @@ features:
     cases:
       - kition.shell.help-menu/rows-and-palette
     since: "2026-12-20"
+  - id: kition.shell.window-menu
+    title: The Window menu of macOS lists every open Kition window by its workspace, with this one checked; choosing another brings it to the front
+    dimension: [function, platform]
+    priority: P2
+    status: has
+    paths:
+      - src-tauri/src/open_windows.rs
+      - src-tauri/src/window_menu.rs
+      - src-tauri/src/app_focus.rs
+      - src-tauri/src/menu.rs
+      - src-tauri/src/workspace_window.rs
+    gap: "Each workspace window is its own process, so the Dock shows one Kition icon for each. No test presses the native menu (it needs a running app); the Rust tests cover the list and the request to come to the front."
+    cases:
+      - regressions/issue-107
+    since: "2026-12-24"
   - id: kition.support.feedback
     title: Send feedback opens one dialog from the Help menu, Settings › Help & feedback and the command palette; the draft stays on this computer until it is sent, one report is sent at a time, a failed send keeps the dialog and says what happened, and a toast names the ticket
     dimension: [function, data-safety]

@@ -11,12 +11,15 @@ pub struct WindowFocus<R: Runtime>(pub AppHandle<R>);
 impl<R: Runtime> kition_desktop::AppFocus for WindowFocus<R> {
     fn bring_to_front(&self) {
         let app = self.0.clone();
-        let _ = self.0.run_on_main_thread(move || {
-            #[cfg(target_os = "macos")]
-            activate_app();
-            crate::window::show_main(&app);
-        });
+        let _ = self.0.run_on_main_thread(move || bring_to_front(&app));
     }
+}
+
+/// Brings this process's window in front of every other app. Runs on the main thread.
+pub fn bring_to_front<R: Runtime>(app: &AppHandle<R>) {
+    #[cfg(target_os = "macos")]
+    activate_app();
+    crate::window::show_main(app);
 }
 
 /// Makes Kition the active application, so its window comes in front of the browser.
@@ -27,6 +30,24 @@ fn activate_app() {
     if let Some(mtm) = MainThreadMarker::new() {
         #[allow(deprecated)]
         NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
+    }
+}
+
+/// Lets `process`, another Kition window's, take the front from this one: from macOS 14 on, an app
+/// becomes active only when the active one yields to it. Runs on the main thread.
+#[cfg(target_os = "macos")]
+pub fn yield_to(process: u32) {
+    use objc2::{MainThreadMarker, sel};
+    use objc2_app_kit::{NSApplication, NSRunningApplication};
+    use objc2_foundation::NSObjectProtocol;
+    let target = i32::try_from(process)
+        .ok()
+        .and_then(NSRunningApplication::runningApplicationWithProcessIdentifier);
+    if let (Some(mtm), Some(target)) = (MainThreadMarker::new(), target) {
+        let app = NSApplication::sharedApplication(mtm);
+        if app.respondsToSelector(sel!(yieldActivationToApplication:)) {
+            app.yieldActivationToApplication(&target);
+        }
     }
 }
 

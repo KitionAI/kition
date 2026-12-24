@@ -136,6 +136,8 @@ pub fn create_main<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindo
     if theme == "auto" && window.theme().is_ok_and(|current| current == Theme::Dark) {
         let _ = window.set_background_color(Some(DARK_BACKGROUND));
     }
+    #[cfg(target_os = "macos")]
+    crate::window_menu::set_open(app, true);
     Ok(window)
 }
 

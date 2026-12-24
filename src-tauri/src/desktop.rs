@@ -244,6 +244,8 @@ impl Desktop {
     fn refresh_title<R: Runtime>(&self, app: &AppHandle<R>) {
         if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
             let _ = window.set_title(&self.window_title());
+            #[cfg(target_os = "macos")]
+            crate::window_menu::set_open(app, true);
         }
     }
 

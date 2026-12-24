@@ -15,6 +15,9 @@ mod kit_files;
 mod mail;
 mod menu;
 mod open_files;
+// The tests run on every Unix; the menu that lists the windows is macOS's.
+#[cfg(any(target_os = "macos", all(test, unix)))]
+mod open_windows;
 mod pdf;
 mod policy;
 mod printing;
@@ -28,6 +31,8 @@ mod transfers;
 mod updates;
 mod web_permissions;
 mod window;
+#[cfg(target_os = "macos")]
+mod window_menu;
 mod workspace;
 mod workspace_window;
 
@@ -108,6 +113,10 @@ fn answer_star_prompt(app: &AppHandle, action: &'static str) {
 }
 
 fn on_menu_event(app: &AppHandle, event: tauri::menu::MenuEvent) {
+    #[cfg(target_os = "macos")]
+    if window_menu::choose(app, event.id().as_ref()) {
+        return;
+    }
     match menu::action(&event) {
         // Quit with no window open has no page to ask: it quits at once.
         Some(menu::MenuAction::Renderer(menu::QUIT))
@@ -187,6 +196,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         app.set_menu(menu)?;
     }
     app.on_menu_event(on_menu_event);
+    #[cfg(target_os = "macos")]
+    window_menu::start(&handle);
 
     let desktop = app.state::<Desktop>();
     // `tauri dev` serves the renderer from the dev server, an origin the runtime must allow.
@@ -274,6 +285,8 @@ fn on_exit_requested(app: &AppHandle, code: Option<i32>, api: &tauri::ExitReques
         let desktop = app.state::<Desktop>();
         desktop.stop_watcher();
         desktop.store_locks.release();
+        #[cfg(target_os = "macos")]
+        window_menu::leave(&app);
         desktop.supervisor.stop().await;
         // A star prompt answer the Help menu is still storing (it may wait for another
         // process's lock) is stored before the app quits.
@@ -511,6 +524,12 @@ pub fn run() {
         }
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } => window::show_main(app),
+        #[cfg(target_os = "macos")]
+        RunEvent::WindowEvent {
+            label,
+            event: tauri::WindowEvent::Destroyed,
+            ..
+        } if label == MAIN_WINDOW => window_menu::set_open(app, false),
         _ => {}
     });
 }

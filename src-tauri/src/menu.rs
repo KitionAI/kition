@@ -319,6 +319,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Option<Menu<R>>> {
     .build(app)?;
     let minimize = MenuItemBuilder::with_id("window:minimise", row_label("window:minimise"))
         .accelerator("CmdOrCtrl+M");
+    // Kition's open windows follow these rows (`window_menu.rs`).
     let mut window = SubmenuBuilder::with_id(app, "window", row_label("window"));
     for row in ["window:center", "window:fullscreen", RELOAD_WINDOW] {
         window = window.item(&MenuItemBuilder::with_id(row, row_label(row)).build(app)?);
