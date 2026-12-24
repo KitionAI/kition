@@ -1,7 +1,9 @@
+import { act, createElement, useRef } from 'react'
+import { createRoot } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { resolveAppShortcuts } from '@/services/appShortcuts'
 import type { DesktopShortcutBindings } from '@/types/desktopSettings'
-import { watchAppShortcuts } from './kitAppShortcuts'
+import { useKitAppShortcuts, watchAppShortcuts } from './kitAppShortcuts'
 
 type Mods = Partial<Record<'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey', boolean>>
 
@@ -87,5 +89,52 @@ describe('watchAppShortcuts', () => {
     asked.mockRejectedValueOnce(new Error('the kit is closing'))
     await press('o', 'KeyO', { metaKey: true, shiftKey: true })
     expect(pressed).toEqual(['KeyO'])
+  })
+})
+
+describe('useKitAppShortcuts', () => {
+  type Kit = Parameters<typeof useKitAppShortcuts>[2]
+
+  /** A frame whose kit is `kit`, and the keys Kition's own window got. */
+  async function openFrame(kit: Kit) {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+    const container = document.createElement('div')
+    document.body.append(container)
+    const root = createRoot(container)
+    function Frame({ open }: { open: Kit }) {
+      const frame = useRef<HTMLIFrameElement>(null)
+      useKitAppShortcuts(frame, 0, open)
+      return createElement('iframe', { ref: frame })
+    }
+    const show = (open: Kit) => act(async () => root.render(createElement(Frame, { open })))
+    await show(kit)
+    const got: string[] = []
+    const listen = (event: KeyboardEvent) => got.push(event.code)
+    window.addEventListener('keydown', listen)
+    stop = () => {
+      window.removeEventListener('keydown', listen)
+      act(() => root.unmount())
+    }
+    const page = container.querySelector('iframe')!.contentWindow as Window & typeof globalThis
+    const press = () => page.dispatchEvent(new page.KeyboardEvent('keydown', { key: 'o', code: 'KeyO', metaKey: true, shiftKey: true, cancelable: true }))
+    return { show, got, press }
+  }
+
+  it('waits for a kit still opening its document to say whether the key is its own', async () => {
+    const outlines = [{ id: 'type.createOutlines', shortcut: 'Cmd+Shift+O', enabled: false }]
+    const commands = vi.fn(async () => outlines).mockRejectedValueOnce(new Error('the document is still opening'))
+    const { show, got, press } = await openFrame(null)
+    press()
+    await show({ ai: { commands } })
+    await vi.waitFor(() => expect(commands).toHaveBeenCalledTimes(2), { timeout: 3_000 })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(got).toEqual([])
+  })
+
+  it('hands Kition the key once the document is open, when the kit has no use for it', async () => {
+    const commands = vi.fn(async () => [{ id: 'edit.undo', shortcut: 'Cmd+Z' }]).mockRejectedValueOnce(new Error('the document is still opening'))
+    const { got, press } = await openFrame({ ai: { commands } })
+    press()
+    await vi.waitFor(() => expect(got).toEqual(['KeyO']), { timeout: 3_000 })
   })
 })

@@ -58,6 +58,23 @@ export function watchAppShortcuts(frame: Window, shortcuts: () => Shortcuts, com
 /** The open kit, as `useKitAppShortcuts` asks it for its commands; null while it opens. */
 type OpenKit = { ai: { commands: (query: string) => Promise<KitCommands> } } | null
 
+/** How long, and how often, a kit still opening its document is asked again, in milliseconds. */
+const OPENING = { wait: 5_000, every: 100 }
+
+/** The commands of the kit `open` answers, once it has opened its document: until then it refuses to list them. */
+async function commandsOnceOpen(open: () => OpenKit): Promise<KitCommands> {
+  for (let waited = 0; ; waited += OPENING.every) {
+    const kit = open()
+    try {
+      if (kit) return await kit.ai.commands('')
+    } catch (error) {
+      if (waited >= OPENING.wait) throw error
+    }
+    if (waited >= OPENING.wait) return []
+    await new Promise((resolve) => setTimeout(resolve, OPENING.every))
+  }
+}
+
 /** Watches the kit `frame` shows (`reopened` counts its reloads), and presses the shortcuts it leaves alone in Kition. */
 export function useKitAppShortcuts(frame: RefObject<HTMLIFrameElement | null>, reopened: number, kit: OpenKit) {
   const shortcuts = useAppShortcuts()
@@ -66,7 +83,7 @@ export function useKitAppShortcuts(frame: RefObject<HTMLIFrameElement | null>, r
   useEffect(() => {
     const element = frame.current
     if (!element) return undefined
-    const commands = async () => latest.current.kit?.ai.commands('') ?? []
+    const commands = () => commandsOnceOpen(() => latest.current.kit)
     const press = ({ key, code, metaKey, ctrlKey, shiftKey, altKey }: KeyboardEvent) => relayShortcut({ key, code, meta: metaKey, ctrl: ctrlKey, shift: shiftKey, alt: altKey })
     let stop: (() => void) | null = null
     const attach = () => {
