@@ -483,6 +483,8 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
   // Counts the kits opened again (after a failed open), each in a new page: a kit page answers one handshake.
   const [reopened, setReopened] = useState(0)
   const reopen = () => (setFailure(null), setReopened((count) => count + 1))
+  // The frame whose page was asked for its handshake: opening again in it would wait forever.
+  const asked = useRef<HTMLIFrameElement | null>(null)
   const [conflict] = useState(documentDataConflict)
   const src = `/kits/${kit.dir}/${kit.entry ?? 'index.html'}`
   // A document a newer kit edited (Kition platform rules M5a and M20): its notice names
@@ -495,6 +497,10 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
   useEffect(() => {
     const element = frame.current
     if (!element) return undefined
+    if (asked.current === element) {
+      setReopened((count) => count + 1)
+      return undefined
+    }
     let mounted: KitConnection | null = null
     let closed = false
     let state = { dirty: false, revision: 0 }
@@ -538,6 +544,7 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
         let fromPreview = preview && fileStamp ? { snapshot: preview.snapshot, blobs: preview.blobs, fileStamp } : null
         const lend = KITION_KIT_HOST.lend?.(path) ?? undefined
         const theme = kitionTheme()
+        asked.current = element
         mounted = await mountKit(element, {
           signal: abandon.signal,
           origin: window.location.origin,

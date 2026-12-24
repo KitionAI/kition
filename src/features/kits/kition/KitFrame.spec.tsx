@@ -418,6 +418,18 @@ describe('KitFrame', () => {
     expect(document.querySelector('[data-testid="kit-open-url-dialog"]')).toBeNull()
   })
 
+  it('opens the document again in a new page, since a kit page answers one handshake', async () => {
+    await mount()
+    expect(opened).toHaveLength(1)
+    await act(async () => root!.render(createElement(KitFrame, { kit: KIT, path: 'Shared/Kit.test', active: true })))
+    await settle()
+    expect(opened).toHaveLength(2)
+    expect(opened[0]!.closed).toBe(true)
+    expect(opened[1]!.element).toBeInstanceOf(HTMLIFrameElement)
+    expect(opened[1]!.element).not.toBe(opened[0]!.element)
+    expect(container.querySelector('[data-testid="kit-opening"]')).toBeNull()
+  })
+
   it('names the file it could not open, says it was not changed, and opens it again on request', async () => {
     vi.mocked(mountKit).mockRejectedValueOnce(new Error('codec: unrecognized image format'))
     await mount()
