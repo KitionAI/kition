@@ -23,7 +23,7 @@ export type BridgeEditor = {
   /** The document as the agent sees it (or its draft, with `draft`), at the part it asked for; an embedded kit UI answers asynchronously. */
   inspect: (options?: InspectOptions) => KitsBridgeLiveDocument | Promise<KitsBridgeLiveDocument>
   commands: (query: string) => Promise<KitsBridgeCommand[]>
-  run: (steps: Array<{ command: string; params?: Record<string, unknown> }>, save: boolean, options?: DraftOption) => Promise<{ completed: KitsBridgeRunStep[]; saved: boolean }>
+  run: (steps: Array<{ command: string; params?: Record<string, unknown> }>, save: boolean, options?: RunOptions) => Promise<{ completed: KitsBridgeRunStep[]; saved: boolean }>
   /** A PNG of the whole document (or its draft), at most `maxSize` pixels on its longer side, as base64. */
   preview: (maxSize: number, options?: DraftOption) => Promise<string>
   /**
@@ -72,6 +72,14 @@ class BridgeRefusal extends Error {
 
 /** `draft: true` works on the agent's draft of the document instead of the document. */
 type DraftOption = { draft?: boolean }
+
+/** A run is the agent's, unless a host feature makes the change (`ai/run`'s `origin`): then `originLabel` names the feature. */
+type RunOptions = DraftOption & { origin?: 'system'; originLabel?: string }
+
+function hostOrigin(args: Record<string, unknown>): Pick<RunOptions, 'origin' | 'originLabel'> {
+  if (args.origin !== 'system') return {}
+  return { origin: 'system', ...(typeof args.originLabel === 'string' ? { originLabel: args.originLabel } : {}) }
+}
 
 /**
  * Where an agent's inspect looks (`ai/inspect`): the runtime reads the tool's `target` into the
@@ -134,7 +142,7 @@ async function handle(method: string, params: Record<string, unknown>) {
           if (onDraft.draft && !editor.draft) throw new Error(`${editor.path} is open in an editor that keeps no drafts; edit it live`)
           const saves = !onDraft.draft && args.save !== false
           if (saves) await checkpointFirst(editor)
-          const { completed, saved } = await editor.run(steps, saves, onDraft)
+          const { completed, saved } = await editor.run(steps, saves, { ...onDraft, ...hostOrigin(args) })
           return { completed, saved, document: await editor.inspect(onDraft) }
         }
         case 'describe':

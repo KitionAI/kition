@@ -345,7 +345,7 @@ async fn the_agent_checks_previews_and_exports_a_design() {
         .find(|diagnostic| diagnostic["code"] == "design.off-pixel")
         .map(|diagnostic| diagnostic["target"].clone())
         .unwrap_or_default();
-    assert!(target["path"].as_str().is_some_and(|path| path.starts_with("shape:")), "{target}");
+    assert!(target["objectId"].as_str().is_some_and(|id| id.starts_with("shape:")), "{target}");
 
     // The diagnostic's layer, drawn by the kit on whole pixels, then twice the size.
     let layer = call("design_inspect", json!({ "path": "work/Screen.kdesign", "target": target, "preview": true })).await;

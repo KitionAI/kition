@@ -173,7 +173,7 @@ test('a host write reaches the open table live, keeps the person’s unsaved edi
             path: 'Leads.ktable',
             kit: 'kit.table',
             tool: 'run',
-            arguments: { steps: [{ command: 'record.add', params: { tableId, values: { title: 'From the host' }, asOrigin: 'system:scenario' } }], save: false },
+            arguments: { steps: [{ command: 'record.add', params: { tableId, values: { title: 'From the host' } } }], save: false, origin: 'system', originLabel: 'scenario' },
           },
         },
       ]

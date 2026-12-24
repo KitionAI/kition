@@ -580,7 +580,8 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
             openAgent: !detached && latest.current.onOpenAgent ? () => latest.current.onOpenAgent?.() : undefined,
             ...(preview ? {} : linkHandlers(latest, detached ? undefined : { path, exports })),
             changed: (next) => {
-              const agentEdit = next.by === 'agent'
+              // A host feature's change (`system`) is not the person's: it counts with the agent's here.
+              const agentEdit = next.by !== 'person'
               state = { dirty: next.dirty, revision: next.revision }
               lastBy = agentEdit ? 'agent' : 'person'
               // Typing in the kit's frame reaches no key listener of this window.
