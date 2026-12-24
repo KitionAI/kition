@@ -36,6 +36,10 @@
 //!   view member it does not take is `invalid-params` and nothing is drawn
 //!   (`regressions/issue-live-render-view-schema`).
 //!
+//! - The tools' own reads: a preview and an export run in the editor also when the kit keeps their
+//!   commands from agents (`agent.editorOnly`), as headless: the refused step runs again as the
+//!   host's (`regressions/issue-live-own-reads-kept`).
+//!
 //! - Content: `<prefix>_inspect` answers the rows or paragraphs its target names from the document
 //!   in the editor, unsaved edits included, as headless (`regressions/issue-live-inspect-content`).
 //!
@@ -44,7 +48,8 @@
 //!
 //! Cases: `sdk.agent.live-editor/atomic-run`, `sdk.agent.live-editor/call-context`,
 //! `sdk.agent.live-editor/receipts`, `sdk.agent.live-editor/premise-guard`,
-//! `regressions/issue-live-render-view-schema`, `regressions/issue-live-inspect-content`.
+//! `regressions/issue-live-render-view-schema`, `regressions/issue-live-inspect-content`,
+//! `regressions/issue-live-own-reads-kept`.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -54,11 +59,15 @@ use kition_kits::{KitDefinition, KitManager};
 use serde_json::{Value, json};
 
 /// A kit `kit.<name>` editing `.<name>` files, with no headless kit: every call goes to the editor.
-/// A name starting `lvrender` declares the render command `file.render` (`agent.render`).
+/// A name starting `lvrender` declares the render command `file.render` (`agent.render`), and one
+/// starting `lvrenderkeep` the export command `file.export` too, for `.txt`.
 fn kit(name: &str) -> &'static KitDefinition {
     let mut agent = json!({ "prefix": name, "tools": "document" });
     if name.starts_with("lvrender") {
         agent["render"] = json!("file.render");
+    }
+    if name.starts_with("lvrenderkeep") {
+        agent["export"] = json!({ "command": "file.export", "data": "data" });
     }
     if matches!(name, "lvterminal" | "lvdoc") {
         agent["drafts"] = json!(true);
@@ -69,6 +78,7 @@ fn kit(name: &str) -> &'static KitDefinition {
     let manifest = json!({
         "khp": "1.0", "id": format!("kit.{name}"), "name": format!("Kition {name}"), "version": "0.0.0",
         "formats": [{ "id": name, "extensions": [name], "role": "edit" }],
+        "exports": if name.starts_with("lvrenderkeep") { json!([{ "extension": "txt", "mime": "text/plain", "command": "file.export" }]) } else { json!([]) },
         "agent": agent
     });
     KitDefinition::from_manifest(&manifest).unwrap_or_else(|error| panic!("{error}"))
@@ -1111,6 +1121,76 @@ async fn render_the_view_reaches_the_editor_s_render_command_intact() {
     assert_eq!(runs[0]["steps"][0]["command"], "file.render");
     assert_eq!(runs[0]["steps"][0]["params"]["target"], json!({ "time": 3, "id": "sequence:2" }), "the view as asked");
     assert_eq!(runs[0]["save"], false, "a preview is never saved");
+    editor.close().await;
+}
+
+// ---- The tools' own reads of a command the kit keeps from agents ----
+
+/// A kit whose render and export commands are kept from agents, as its editor refuses them: the
+/// words of Note, HTML and Vector. A host's step runs them.
+fn keeping_editor(name: &str, words: &'static str) -> Editor {
+    Editor::open(
+        name,
+        &[],
+        Box::new(move |tool, arguments| {
+            let command = arguments["steps"][0]["command"].as_str().unwrap_or_default().to_owned();
+            match tool {
+                "commands" => json!({ "result": { "commands": [], "total": 0 } }),
+                "inspect" => json!({ "result": { "document": { "summary": "a note" } } }),
+                "run" if arguments["origin"] == "system" => {
+                    json!({ "result": { "completed": [{ "command": command, "changed": false, "result": { "png": "iVBORw0KGgo=", "data": "aGk=" } }], "saved": false } })
+                }
+                "run" => {
+                    json!({ "error": { "code": -32000, "message": format!("step 0 (`{command}`) failed: {}", words.replace("{command}", &command)) } })
+                }
+                _ => json!({ "error": { "code": -32000, "message": "unexpected call" } }),
+            }
+        }),
+    )
+}
+
+const KEPT: [&str; 3] = [
+    "unknown-command: `{command}` is the editor's, not an agent's command: use the note_inspect tool {path, preview: true, target?}",
+    "`{command}` is the editor's, not an agent's command: use html_inspect {path, preview: true}",
+    "unknown-command: `{command}` is a command of the person's editor; vector_commands lists the commands an agent runs",
+];
+
+#[tokio::test]
+async fn own_reads_a_preview_and_an_export_run_in_the_editor_though_the_kit_keeps_the_commands_from_agents() {
+    for (index, words) in KEPT.into_iter().enumerate() {
+        let editor = keeping_editor(["lvrenderkeepa", "lvrenderkeepb", "lvrenderkeepc"][index], words);
+        let answer = editor.call("inspect", json!({ "preview": true })).await.unwrap_or_else(|error| panic!("{words}: {error}"));
+        assert_eq!(answer["live"], true, "{answer}");
+        editor.call("export", json!({ "to": "out.txt" })).await.unwrap_or_else(|error| panic!("{words}: {error}"));
+        let runs = editor.got("run");
+        let asked: Vec<_> =
+            runs.iter().map(|run| (run["steps"][0]["command"].as_str().unwrap_or_default(), run["origin"].as_str(), run["form"].as_str())).collect();
+        let host = (Some("system"), Some("published"));
+        assert_eq!(
+            asked,
+            [("file.render", None, None), ("file.render", host.0, host.1), ("file.export", None, None), ("file.export", host.0, host.1)],
+            "as the agent first, then as the host: {words}"
+        );
+        assert!(runs.iter().all(|run| run["save"] == false), "a read is never saved");
+        editor.close().await;
+    }
+}
+
+#[tokio::test]
+async fn own_reads_another_refusal_is_not_asked_again_as_the_host() {
+    let editor = keeping_editor("lvrenderbad", "invalid-params: {command}'s scale is 9: at most 2");
+    let refused = editor.refused("inspect", json!({ "preview": true, "scale": 9 })).await;
+    assert!(refused["error"]["message"].as_str().is_some_and(|message| message.contains("scale is 9")), "{refused}");
+    assert_eq!(editor.got("run").len(), 1, "what the kit refuses an agent is not run as the host's");
+    editor.close().await;
+}
+
+#[tokio::test]
+async fn own_reads_an_agents_own_step_is_never_run_as_the_host() {
+    let editor = keeping_editor("lvrenderstep", KEPT[0]);
+    editor.refused("run", json!({ "steps": [{ "command": "text.keep", "params": {} }] })).await;
+    let runs = editor.got("run");
+    assert!(runs.iter().all(|run| run.get("origin").is_none()), "{runs:?}");
     editor.close().await;
 }
 

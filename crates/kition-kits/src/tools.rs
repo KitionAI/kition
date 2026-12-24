@@ -1530,7 +1530,34 @@ fn part_alone(kit: &KitDefinition, params: &Map<String, Value>, refusal: &str) -
     Some(narrowed)
 }
 
-/// [`rendered_preview`] from the file's open editor (A7), through its `ai/run`, never saved.
+/// Runs `step`, a read of the tools' own (the render command of a preview, an export, what an
+/// inspect goes with), in the file's open editor, never saved: the answer of its `ai/run`.
+///
+/// The editor runs it as the agent. A kit may keep such a command from agents, who have the tool
+/// for it (`agent.editorOnly`: "use the note_export tool"), and then refuses it; the tools' own
+/// reads run all the same, as they do headless, so it runs again as the host's (`origin:
+/// "system"`), in the form the tools list. It is not the host's from the start: an editor that
+/// does not know `form` takes a host's step as a call of its person's.
+async fn own_read(kits: &KitManager, document: &LiveDocument, step: Value) -> Result<Value, BridgeFailure> {
+    let mut run = json!({ "steps": [step], "save": false });
+    match kits.bridge().call(document, "run", run.clone()).await {
+        Err(refused) if kept_from_agents(&refused.message) => {
+            run["origin"] = json!("system");
+            run["form"] = json!("published");
+            kits.bridge().call(document, "run", run).await
+        }
+        answer => answer,
+    }
+}
+
+/// Whether an open editor refused a step because its kit keeps the command from agents: the code
+/// `unknown-command` before the refusal, or the words every kit refuses with.
+fn kept_from_agents(refusal: &str) -> bool {
+    refusal.contains("unknown-command: ") || refusal.contains("is the editor's, not an agent's command")
+}
+
+/// [`rendered_preview`] from the file's open editor (A7), through its `ai/run`, never saved
+/// ([`own_read`]).
 async fn live_rendered_preview(
     kits: &KitManager,
     kit: &KitDefinition,
@@ -1543,7 +1570,7 @@ async fn live_rendered_preview(
     let caption = rendered_caption(kit, &params, &document.path);
     let mut params = params;
     let answer = loop {
-        match kits.bridge().call(document, "run", json!({ "steps": [{ "command": command, "params": params }], "save": false })).await {
+        match own_read(kits, document, json!({ "command": command, "params": params })).await {
             Err(error) if let Some(narrowed) = part_alone(kit, &params, &error.to_string()) => params = narrowed,
             other => break other,
         }
@@ -1596,12 +1623,12 @@ async fn live_content(kits: &KitManager, document: &LiveDocument, inspection: &V
         if let Some(context) = inspection.get("context") {
             step["context"] = context.clone();
         }
-        let mut run = json!({ "steps": [step], "save": false });
-        if inspection["draft"] == true {
-            run["draft"] = json!(true);
-        }
-        let ran = kits.bridge().call(document, "run", run).await.ok()?;
-        export::first_result(&ran).cloned()
+        let ran = if inspection["draft"] == true {
+            kits.bridge().call(document, "run", json!({ "steps": [step], "save": false, "draft": true })).await
+        } else {
+            own_read(kits, document, step).await
+        };
+        export::first_result(&ran.ok()?).cloned()
     };
     if answer["document"]["details"]["blocks"].is_array() {
         let result = read("file.inspect", Map::from_iter([("text".to_owned(), json!(true))])).await?;

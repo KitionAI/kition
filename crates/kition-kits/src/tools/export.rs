@@ -218,8 +218,10 @@ pub(super) async fn export(kits: &KitManager, kit: &'static KitDefinition, input
                 let comp = if let Some(comp) = params.get("comp") {
                     Some(comp.clone())
                 } else {
-                    let inspect_comp = json!({"steps":[{"command":"comp.info","params":{}}],"save":false});
-                    kits.bridge().call(&document, "run", inspect_comp).await.ok().and_then(|answer| first_result(&answer)?.get("id").cloned())
+                    super::own_read(kits, &document, json!({"command":"comp.info","params":{}}))
+                        .await
+                        .ok()
+                        .and_then(|answer| first_result(&answer)?.get("id").cloned())
                 };
                 comp.map(|comp| (view, on_comp(params.clone(), comp)))
             }
@@ -391,14 +393,20 @@ async fn in_editor(
     draft: bool,
 ) -> Result<Exported, KitToolError> {
     let place = format!("{} the open {} editor: ", if draft { "on the draft in" } else { "in" }, short(kit));
+    let failed = |error| KitToolError::from(error).context(&place);
     let ask = async |tool: &str, mut arguments: Value| {
         if draft {
             arguments["draft"] = json!(true);
         }
-        kits.bridge().call(document, tool, arguments).await.map_err(|error| KitToolError::from(error).context(&place))
+        kits.bridge().call(document, tool, arguments).await.map_err(failed)
     };
-    let steps = json!([{ "command": export.command, "params": params }]);
-    let answer = ask("run", json!({ "steps": steps, "save": false })).await?;
+    let step = json!({ "command": export.command, "params": params });
+    // A draft is the agent's: the host runs nothing on it.
+    let answer = if draft {
+        ask("run", json!({ "steps": [step], "save": false })).await?
+    } else {
+        super::own_read(kits, document, step).await.map_err(failed)?
+    };
     let result = first_result(&answer);
     let files = match outputs_of(export, result).filter(|_| document.can("outputs")) {
         None => Files::One(decode(export, result)?),

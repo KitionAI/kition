@@ -111,13 +111,13 @@ impl KitHome {
 
     /// [`KitHome::create`]; with `own_base`, `base` is removed when it is empty after the folder
     /// goes. Another host may remove an empty `base` between this one making it and taking its
-    /// lock in it: then it is made again.
+    /// lock in it: then it is made again ([`base_went`]).
     fn create_in(base: &Path, own_base: bool) -> io::Result<Self> {
         let mut attempt = 0;
         loop {
             attempt += 1;
             match Self::create_once(base, own_base) {
-                Err(error) if own_base && error.kind() == io::ErrorKind::NotFound && attempt < 8 => {}
+                Err(error) if own_base && base_went(&error) && attempt < 8 => {}
                 made => return made,
             }
         }
@@ -190,6 +190,13 @@ impl KitHome {
         }
         folders.into_iter().map(|(name, path)| (OsString::from(name), path.into_os_string())).collect()
     }
+}
+
+/// Whether `error` is what making a folder answers when another host removes the base meanwhile:
+/// the base was there when it was to be made and gone when it was looked at (`AlreadyExists`), or
+/// it went before a file was made in it (`NotFound`, on macOS `InvalidInput`, `EINVAL`, as well).
+fn base_went(error: &io::Error) -> bool {
+    matches!(error.kind(), io::ErrorKind::AlreadyExists | io::ErrorKind::NotFound | io::ErrorKind::InvalidInput)
 }
 
 impl Drop for KitHome {
@@ -335,6 +342,27 @@ mod tests {
         let left: Vec<_> = std::fs::read_dir(&base).unwrap().flatten().map(|entry| entry.file_name()).collect();
         assert!(left.is_empty(), "every home is gone with its host: {left:?}");
         let _ = std::fs::remove_dir_all(base);
+    }
+
+    /// The last folder to go takes the host's own base with it, and a launch at that moment makes
+    /// the base again, whichever error the system answers for a file made in a folder that is being
+    /// removed: macOS says "Invalid argument" as well as "No such file or directory".
+    #[test]
+    fn a_launch_makes_the_base_again_when_the_last_home_takes_it() {
+        let base = base("own-race");
+        let failures: Vec<String> = std::thread::scope(|scope| {
+            let launches: Vec<_> = (0..3)
+                .map(|_| {
+                    scope.spawn(|| {
+                        let made = (0..1_500).map(|_| KitHome::create_in(&base, true).map(drop));
+                        made.filter_map(|made| made.err().map(|error| error.to_string())).collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            launches.into_iter().flat_map(|launch| launch.join().unwrap_or_else(|_| vec!["a launch panicked".to_owned()])).collect()
+        });
+        assert!(failures.is_empty(), "{} of 4500 launches failed, first: {}", failures.len(), failures[0]);
+        assert!(!base.exists(), "the base goes with its last home");
     }
 
     #[test]
