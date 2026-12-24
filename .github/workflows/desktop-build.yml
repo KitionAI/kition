@@ -277,6 +277,20 @@ jobs:
           console.log(JSON.stringify({ outputs }))
           NODE
 
+      - name: Verify the layout of the macOS installer window
+        # Finder keeps the window's size, the icons' places and the background in .DS_Store.
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          volume="$RUNNER_TEMP/kition-dmg"
+          mkdir "$volume"
+          hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$volume" dist-desktop/*.dmg < <(yes) > /dev/null
+          ls -la "$volume" "$volume/.background"
+          layout="$(LC_ALL=C tr -d '\000' < "$volume/.DS_Store")"
+          hdiutil detach "$volume"
+          grep -aFq dmg-background.tiff <<<"$layout"
+
       - name: Verify the web process of the AppImage
         if: runner.os == 'Linux'
         timeout-minutes: 5

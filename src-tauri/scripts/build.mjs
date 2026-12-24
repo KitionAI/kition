@@ -107,6 +107,9 @@ await run(process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm', tauriArgs, {
     ...process.env,
     KITION_BUILD_IDENTITY: buildIdentity,
     KITION_BUILD_PORTAL_BASE_URL: portalBaseURL,
+    // With CI=true the bundler leaves out the installer window's layout (bundle.macOS.dmg in
+    // tauri.conf.json): the window then opens in Finder's default size and order, with no arrow.
+    TAURI_BUNDLER_DMG_IGNORE_CI: 'true',
   },
 })
 
