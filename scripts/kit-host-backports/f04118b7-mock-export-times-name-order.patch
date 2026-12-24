@@ -1,0 +1,49 @@
+From f04118b7d6713e956df02856d5607ecab4d4f221 Mon Sep 17 00:00:00 2001
+From: yoeren <allenyotata@gmail.com>
+Date: Wed, 23 Dec 2026 21:21:05 -0800
+Subject: [PATCH] The mock kit says an export's times with their members in
+ name order (problems-1223)
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+In a workspace whose JSON maps keep insertion order (Kition Desktop) the same answer read
+{"start":…,"end":…}, and an_exports_times_are_seconds failed there. The test is unchanged.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ crates/kition-kit-mock/src/outputs.rs | 14 ++++++++++++--
+ 1 file changed, 12 insertions(+), 2 deletions(-)
+
+diff --git a/crates/kition-kit-mock/src/outputs.rs b/crates/kition-kit-mock/src/outputs.rs
+index 00ecdb5f..aa8b0a87 100644
+--- a/crates/kition-kit-mock/src/outputs.rs
++++ b/crates/kition-kit-mock/src/outputs.rs
+@@ -58,12 +58,22 @@ pub fn export(outputs: &mut Outputs, params: &Map<String, Value>) -> Value {
+         said["note"] = note.clone();
+     }
+     if timed() {
+-        said["note"] =
+-            json!(format!("time {}, timeSpan {}", params.get("time").unwrap_or(&Value::Null), params.get("timeSpan").unwrap_or(&Value::Null)));
++        let given = |name: &str| in_name_order(params.get(name).unwrap_or(&Value::Null));
++        said["note"] = json!(format!("time {}, timeSpan {}", given("time"), given("timeSpan")));
+     }
+     said
+ }
+ 
++/// `value` as JSON, an object's members by name: a workspace whose JSON maps keep insertion order
++/// says the same text.
++fn in_name_order(value: &Value) -> String {
++    let Value::Object(members) = value else { return value.to_string() };
++    let mut members: Vec<_> = members.iter().collect();
++    members.sort_by_key(|(name, _)| *name);
++    let members: Vec<String> = members.into_iter().map(|(name, value)| format!("{}:{}", json!(name), in_name_order(value))).collect();
++    format!("{{{}}}", members.join(","))
++}
++
+ fn files(outputs: &mut Outputs, params: &Map<String, Value>) -> Value {
+     outputs.clear();
+     let pages = params.get("pages").and_then(Value::as_str);
+-- 
+2.50.1 (Apple Git-155)
+

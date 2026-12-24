@@ -59,10 +59,20 @@ pub fn export(outputs: &mut Outputs, params: &Map<String, Value>) -> Value {
         said["note"] = note.clone();
     }
     if timed() {
-        said["note"] =
-            json!(format!("time {}, timeSpan {}", params.get("time").unwrap_or(&Value::Null), params.get("timeSpan").unwrap_or(&Value::Null)));
+        let given = |name: &str| in_name_order(params.get(name).unwrap_or(&Value::Null));
+        said["note"] = json!(format!("time {}, timeSpan {}", given("time"), given("timeSpan")));
     }
     said
+}
+
+/// `value` as JSON, an object's members by name: a workspace whose JSON maps keep insertion order
+/// says the same text.
+fn in_name_order(value: &Value) -> String {
+    let Value::Object(members) = value else { return value.to_string() };
+    let mut members: Vec<_> = members.iter().collect();
+    members.sort_by_key(|(name, _)| *name);
+    let members: Vec<String> = members.into_iter().map(|(name, value)| format!("{}:{}", json!(name), in_name_order(value))).collect();
+    format!("{{{}}}", members.join(","))
 }
 
 fn files(outputs: &mut Outputs, params: &Map<String, Value>) -> Value {
