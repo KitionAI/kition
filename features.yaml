@@ -753,6 +753,7 @@ features:
       - kition.onboarding.sample-project/first-run
       - kition.onboarding.sample-project/first-run-desktop
       - kition.onboarding.sample-project/import-keeps-files
+      - regressions/issue-first-run-examples-refused
     since: "2026-12-05"
   - id: kition.onboarding.launcher
     title: With no workspace open, the launcher opens a folder, makes a new workspace or opens the sample workspace, in the language picked there

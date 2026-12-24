@@ -401,23 +401,23 @@ steps:
         - widgetId: open
           x: 0
           y: 0
-          w: 4
-          h: 2
+          width: 4
+          height: 2
         - widgetId: won
           x: 4
           y: 0
-          w: 4
-          h: 2
+          width: 4
+          height: 2
         - widgetId: by-stage
           x: 0
           y: 2
-          w: 8
-          h: 4
+          width: 8
+          height: 4
         - widgetId: by-owner
           x: 8
           y: 0
-          w: 4
-          h: 6
+          width: 4
+          height: 6
       widgets:
         - id: open
           title: Open deals

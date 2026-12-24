@@ -23,34 +23,22 @@ steps:
     params:
       name: Deep Sea
       color:
-        c: 92
-        m: 62
-        y: 45
-        k: 38
+        cmyk: [0.92, 0.62, 0.45, 0.38]
   - command: swatch.add
     params:
       name: Kelp
       color:
-        c: 62
-        m: 18
-        y: 52
-        k: 4
+        cmyk: [0.62, 0.18, 0.52, 0.04]
   - command: swatch.add
     params:
       name: Coral
       color:
-        c: 0
-        m: 66
-        y: 62
-        k: 0
+        cmyk: [0, 0.66, 0.62, 0]
   - command: swatch.add
     params:
       name: Sand
       color:
-        c: 3
-        m: 6
-        y: 16
-        k: 0
+        cmyk: [0.03, 0.06, 0.16, 0]
   - command: style.paragraph.add
     params:
       name: Kicker
@@ -305,22 +293,13 @@ steps:
       stops:
         - location: 0
           color:
-            c: 95
-            m: 65
-            y: 45
-            k: 45
+            cmyk: [0.95, 0.65, 0.45, 0.45]
         - location: 45
           color:
-            c: 70
-            m: 20
-            y: 35
-            k: 0
+            cmyk: [0.7, 0.2, 0.35, 0]
         - location: 100
           color:
-            c: 18
-            m: 4
-            y: 8
-            k: 0
+            cmyk: [0.18, 0.04, 0.08, 0]
   - command: frame.add
     params:
       spread: 0
@@ -404,16 +383,10 @@ steps:
       stops:
         - location: 0
           color:
-            c: 2
-            m: 18
-            y: 24
-            k: 0
+            cmyk: [0.02, 0.18, 0.24, 0]
         - location: 100
           color:
-            c: 30
-            m: 8
-            y: 12
-            k: 0
+            cmyk: [0.3, 0.08, 0.12, 0]
   - command: frame.add
     params:
       spread: 1
@@ -433,16 +406,10 @@ steps:
       stops:
         - location: 0
           color:
-            c: 95
-            m: 65
-            y: 45
-            k: 45
+            cmyk: [0.95, 0.65, 0.45, 0.45]
         - location: 100
           color:
-            c: 62
-            m: 18
-            y: 45
-            k: 4
+            cmyk: [0.62, 0.18, 0.45, 0.04]
   - command: frame.add
     params:
       spread: 1

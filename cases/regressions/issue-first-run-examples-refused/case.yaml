@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-first-run-examples-refused
+feature: kition.onboarding.sample-project
+intent: >-
+  Every document Kition ships for a new workspace (the first-run examples, the table templates and
+  the guides under public/onboarding) opens in the kit this Kition pins, and the kit finds no value
+  in it that its schema does not allow.
+layer: gate
+dimension: data-safety
+source:
+  kind: probe
+  from: "Kition Desktop 0.2.2026122321 (draft): four first-run examples were refused and a fifth hung the window, 2026-12-23"
+  license: owned
+input: []
+steps:
+  - cargo-test:
+      package: kition-kits
+      test: sdk_kits
+      filter: every_first_run_example_opens_in_its_pinned_kit
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+tags: [headless]
+since: "2026-12-23"

@@ -614,3 +614,90 @@ async fn the_agent_reads_the_libraries_a_design_links() {
     assert!(missing["error"].as_str().is_some_and(|error| error.starts_with("Design System.kdesign")), "{missing}");
     again.shutdown().await;
 }
+
+/// The kit of each kind of file among the documents Kition ships.
+const EXAMPLE_KITS: &[(&str, &str)] = &[
+    ("dxf", "kit.cad"),
+    ("docx", "kit.doc"),
+    ("html", "kit.html"),
+    ("kboard", "kit.board"),
+    ("kdesign", "kit.design"),
+    ("kfilm", "kit.film"),
+    ("klayout", "kit.layout"),
+    ("kmotion", "kit.motion"),
+    ("kscene", "kit.scene"),
+    ("ktable", "kit.table"),
+    ("kvector", "kit.vector"),
+    ("md", "kit.note"),
+    ("pdf", "kit.pdf"),
+    ("pptx", "kit.slide"),
+    ("psd", "kit.photo"),
+    ("xlsx", "kit.sheet"),
+];
+
+/// The documents under `folder`, at any depth: the files of a kind [`EXAMPLE_KITS`] names.
+fn documents(folder: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(folder).unwrap_or_else(|err| panic!("{}: {err}", folder.display())) {
+        let path = entry.unwrap_or_else(|err| panic!("{}: {err}", folder.display())).path();
+        if path.is_dir() {
+            found.extend(documents(&path));
+        } else if path.extension().is_some_and(|extension| EXAMPLE_KITS.iter().any(|(known, _)| extension == *known)) {
+            found.push(path);
+        }
+    }
+    found.sort();
+    found
+}
+
+/// Every document Kition ships for a new workspace (`public/onboarding`: the first-run examples,
+/// the table templates and the guides) opens in the kit this Kition pins, which finds no value its
+/// schema does not allow: a kit that renames a stored member leaves the documents of an earlier
+/// build unreadable, or readable without it. Case: regressions/issue-first-run-examples-refused.
+#[tokio::test]
+async fn every_first_run_example_opens_in_its_pinned_kit() {
+    let shipped = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../public/onboarding");
+    let files = documents(&shipped);
+    for (extension, id) in EXAMPLE_KITS {
+        let examples = shipped.join("project");
+        let shown = files.iter().any(|file| file.starts_with(&examples) && file.extension().is_some_and(|known| known == *extension));
+        assert!(shown, "no first-run example shows {id} (.{extension})");
+    }
+    let mut refused = Vec::new();
+    for file in &files {
+        let name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let extension = file.extension().unwrap_or_default().to_string_lossy().into_owned();
+        let Some((_, id)) = EXAMPLE_KITS.iter().find(|(known, _)| *known == extension) else { panic!("{name}: no kit is named for .{extension}") };
+        let executable = match binary(id, file) {
+            Executable::Found(executable) => executable,
+            Executable::Missing | Executable::Stale(_) => {
+                skip(format!("{name}: build {id}'s executable or set {}", variable(id)));
+                continue;
+            }
+        };
+        let kit = definition(&executable, id);
+        let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+        std::fs::copy(file, dir.path().join(&name)).unwrap_or_else(|err| panic!("{name}: {err}"));
+        let kits = KitManager::new(Some(dir.path().to_path_buf()), vec![(kit, Some(executable))]);
+        let tool = format!("{}_check", id.trim_start_matches("kit."));
+        match kition_kits::tools::call(&kits, &tool, &json!({ "path": name })).await {
+            None => refused.push(format!("{name}: {tool} is no tool of {id}")),
+            Some(Err(error)) => refused.push(format!("{name}: {}", error.message)),
+            Some(Ok(checked)) => {
+                let diagnostics = checked.output["diagnostics"].as_array().cloned().unwrap_or_default();
+                refused.extend(
+                    diagnostics
+                        .iter()
+                        .filter(|diagnostic| diagnostic["code"].as_str().is_some_and(|code| code.ends_with(".invalid-value")))
+                        .map(|diagnostic| format!("{name}: {}", diagnostic["message"])),
+                );
+            }
+        }
+        kits.shutdown().await;
+    }
+    assert!(
+        refused.is_empty(),
+        "these need the form the pinned kits read (the examples: scripts/build-starter-project.mjs):\n{}",
+        refused.join("\n")
+    );
+}
