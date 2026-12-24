@@ -117,7 +117,7 @@ fn start(
     if let Some(mcp) = &mcp {
         env.push(("KITION_MCP_TOKEN".into(), mcp.token.clone()));
     }
-    let args = terminal::args(
+    let mut args = terminal::args(
         spec.id,
         mcp.as_ref().map(|mcp| mcp.kits_url.as_str()),
         mcp.as_ref().map(|mcp| mcp.context_url.as_str()),
@@ -127,6 +127,14 @@ fn start(
             crate::external::guide::Channel::Terminal,
         ),
     );
+    if spec.id == "claude" {
+        let path = |name| std::env::var_os(name).map(std::path::PathBuf::from);
+        let theme = terminal::claude_theme(
+            path("CLAUDE_CONFIG_DIR").as_deref(),
+            path("HOME").or_else(|| path("USERPROFILE")).as_deref(),
+        );
+        args.extend(terminal::claude_colors(theme.as_deref()));
+    }
     let cwd = agent.workspace().root().to_path_buf();
     let terminal = Terminal::start(Launch {
         program: &program,

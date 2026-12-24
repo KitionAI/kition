@@ -283,6 +283,40 @@ fn write_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
     file.write_all(bytes).map_err(|error| error.to_string())
 }
 
+/// The arguments that make Claude Code take its colors from the terminal it
+/// runs in, for this start only: it asks the terminal for its background
+/// (`auto`) and draws for a light or a dark one. Its own setting is for the
+/// person's other terminals, and `dark` in Kition's light one is black text
+/// on dark gray. A theme chosen for more than light or dark (for color
+/// blindness, the terminal's own colors, a custom one) stays.
+pub fn claude_colors(theme: Option<&str>) -> Vec<String> {
+    match theme {
+        None | Some("dark" | "light") => {
+            vec!["--settings".to_owned(), r#"{"theme":"auto"}"#.to_owned()]
+        }
+        Some(_) => Vec::new(),
+    }
+}
+
+/// The theme the person set in Claude Code: `settings.json` in its folder
+/// (`CLAUDE_CONFIG_DIR`, else `.claude` in `home`), or the older
+/// `.claude.json`. `None` when none is set or it cannot be read.
+pub fn claude_theme(config_dir: Option<&Path>, home: Option<&Path>) -> Option<String> {
+    let files = match (config_dir, home) {
+        (Some(dir), _) => [dir.join("settings.json"), dir.join(".claude.json")],
+        (None, Some(home)) => [
+            home.join(".claude").join("settings.json"),
+            home.join(".claude.json"),
+        ],
+        (None, None) => return None,
+    };
+    files.iter().find_map(|file| {
+        let settings: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
+        settings["theme"].as_str().map(str::to_owned)
+    })
+}
+
 /// The arguments that start `agent` with Kition's MCP servers and
 /// `instructions` (`guide::instructions`, empty for none): Claude Code reads
 /// the servers from `claude_config` and the instructions from
@@ -425,6 +459,48 @@ mod tests {
         assert!(codex.contains(
             &"mcp_servers.kition.omit_tools_from=[\"code_mode\", \"deferred\"]".to_owned()
         ));
+    }
+
+    #[test]
+    fn claude_code_draws_for_the_terminal_kition_shows_it_in() {
+        let follows = ["--settings", r#"{"theme":"auto"}"#];
+        assert_eq!(claude_colors(None), follows);
+        assert_eq!(claude_colors(Some("dark")), follows);
+        assert_eq!(claude_colors(Some("light")), follows);
+        // Chosen for more than light or dark: it stays.
+        assert_eq!(claude_colors(Some("dark-daltonized")), [""; 0]);
+        assert_eq!(claude_colors(Some("light-ansi")), [""; 0]);
+    }
+
+    #[test]
+    fn claude_code_s_theme_is_read_where_it_keeps_it() {
+        let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let write = |file: &str, text: &str| {
+            let path = dir.path().join(file);
+            let made = path.parent().map(std::fs::create_dir_all);
+            assert!(made.is_some_and(|made| made.is_ok()));
+            std::fs::write(path, text).unwrap_or_else(|error| panic!("{error}"));
+        };
+        let home = Some(dir.path());
+        assert_eq!(claude_theme(None, home), None, "none set");
+        write(".claude.json", r#"{"theme":"light-daltonized"}"#);
+        assert_eq!(
+            claude_theme(None, home).as_deref(),
+            Some("light-daltonized")
+        );
+        write(".claude/settings.json", r#"{"theme":"dark"}"#);
+        assert_eq!(claude_theme(None, home).as_deref(), Some("dark"));
+        write("other/settings.json", r#"{"theme":"dark-ansi"}"#);
+        let other = dir.path().join("other");
+        assert_eq!(
+            claude_theme(Some(&other), home).as_deref(),
+            Some("dark-ansi")
+        );
+        write(".claude/settings.json", "not json");
+        assert_eq!(
+            claude_theme(None, home).as_deref(),
+            Some("light-daltonized")
+        );
     }
 
     #[cfg(unix)]
