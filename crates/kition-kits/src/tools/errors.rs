@@ -124,6 +124,10 @@ pub struct KitToolError {
     /// a step of a premise plan, of an editor's `ai/run`): that step failed, not the request
     /// around it. Not part of the tool's answer.
     pub step: Option<usize>,
+    /// The kit answered `invalid_params` and named no wrong parameter (`data.errors`): what it
+    /// answers for a command that ran and failed too (Kit Process Protocol section 10). For a
+    /// step's error, [`Self::of_command`].
+    pub(crate) unnamed: bool,
     pub retryable: bool,
     /// What the tool had done before it stopped (completed steps, the document).
     pub output: Option<Value>,
@@ -131,11 +135,26 @@ pub struct KitToolError {
 
 impl KitToolError {
     pub fn new(code: ErrorCode, message: impl Into<String>) -> Self {
-        Self { code, message: message.into(), index: None, step: None, retryable: code.retryable(), output: None }
+        Self { code, message: message.into(), index: None, step: None, unnamed: false, retryable: code.retryable(), output: None }
     }
 
     pub fn invalid(message: impl Into<String>) -> Self {
         Self::new(ErrorCode::InvalidParams, message)
+    }
+
+    /// This error as one of a command that was run: `command-failed` where the kit answered
+    /// `invalid_params` and named no parameter ([`Self::unnamed`]; KHP A18), without the
+    /// protocol's words for wrong parameters.
+    #[must_use]
+    pub(crate) fn of_command(mut self) -> Self {
+        if self.unnamed {
+            self.unnamed = false;
+            self.code = ErrorCode::COMMAND_FAILED;
+            if let Some(own) = self.message.strip_prefix("invalid command parameters: ") {
+                self.message = own.to_owned();
+            }
+        }
+        self
     }
 
     #[must_use]
@@ -254,7 +273,8 @@ impl From<KitError> for KitToolError {
             KitError::Kit { step, .. } | KitError::Model { step, .. } => *step,
             _ => None,
         };
-        let mut failure = Self { step, ..Self::new(code, message).at(index) };
+        let unnamed = matches!(&error, KitError::Kit { reason: Some(ErrorReason::InvalidParams), errors, .. } if errors.is_empty());
+        let mut failure = Self { step, unnamed, ..Self::new(code, message).at(index) };
         // A stopped kit restarts on the next call.
         failure.retryable |= matches!(error, KitError::Stopped { .. });
         failure

@@ -1210,6 +1210,16 @@ pub enum CallRefusal {
     Params(Vec<ParamError>),
 }
 
+/// The parameter error of the first key of `params` the `schema` does not name, with the `message`
+/// that refuses it ([`CallRefusal::Unknown`]): what `data.errors` lists for it. `None` when the
+/// schema names every key.
+#[must_use]
+pub fn unknown_key(schema: &Value, params: &Value, message: &str) -> Option<ParamError> {
+    let names = schema.as_object()?;
+    let key = params.as_object()?.keys().find(|key| !names.contains_key(*key))?;
+    Some(ParamError { path: format!("/{}", pointer_token(key)), message: message.to_owned(), expected: "a parameter the command takes".to_owned() })
+}
+
 /// The check of one call's parameters against its command's `ParameterSchemaSpec` (KHP A5, A18),
 /// which kition-headless's gate applies to every call and [`refuse_call`] applies in a kit's own
 /// binding: a key the schema does not name is refused first ([`refuse_unoffered`] with `withheld`

@@ -86,6 +86,18 @@ async fn execute(kits: &KitManager, project: &DocumentView, id: &str, params: Ma
     run.result.filter(Value::is_object).ok_or_else(|| failed(format!("{id} returned no result")))
 }
 
+/// The frame rate `media.probe` answers as a decimal number, as commands take one (`{numerator,
+/// denominator}`): 29.97 is 30000 frames in 1001 seconds, as are its like (23.976, 59.94).
+fn exact_rate(rate: f64) -> Value {
+    let near = |rate: f64| (rate - rate.round()).abs() < 1e-3;
+    let (numerator, denominator) = match rate {
+        whole if near(whole) => (whole.round(), 1),
+        ntsc if near(ntsc * 1.001) => ((ntsc * 1.001).round() * 1000.0, 1001),
+        other => ((other * 1000.0).round(), 1000),
+    };
+    json!({ "numerator": (numerator as u64).max(1), "denominator": denominator })
+}
+
 /// Motion limits the size of a contact-sheet tile. A source larger than a tile can still
 /// be exported as a PNG from a composition at its original dimensions and frame rate. Its times
 /// are Motion's ticks.
@@ -104,18 +116,24 @@ async fn source_frame(kits: &KitManager, project: &DocumentView, mut params: Map
     }
 
     // Contact sheets use display aspect. Export the original raster for non-square pixels
-    // and for sources that exceed the contact sheet's tile limits.
+    // and for sources that exceed the contact sheet's tile limits. The steps are in the form
+    // `motion_commands` lists, as every step of the tools is.
+    let comp = project.details.get("comps").and_then(|comps| comps[0].get("id")).cloned();
+    let comp = comp.ok_or_else(|| failed("The project has no composition."))?;
     let settings = Map::from_iter([
+        ("id".into(), comp.clone()),
         ("width".into(), json!(width)),
         ("height".into(), json!(height)),
-        ("frameRate".into(), video["frameRate"].clone()),
+        ("frameRate".into(), exact_rate(video["frameRate"].as_f64().unwrap_or(30.0))),
         ("duration".into(), probe["duration"].clone()),
     ]);
     execute(kits, project, "comp.settings", settings).await?;
-    let imported = execute(kits, project, "file.import", Map::from_iter([("path".into(), json!([file])), ("addToComp".into(), json!(true))])).await?;
+    let imported = execute(kits, project, "file.import", Map::from_iter([("path".into(), file)])).await?;
     if let Some(error) = imported["errors"].get(0) {
         return Err(failed(format!("Could not import the frame source: {error}")));
     }
+    let layer = Map::from_iter([("comp".into(), comp), ("kind".into(), json!("item")), ("item".into(), imported["ids"][0].clone())]);
+    execute(kits, project, "layer.add", layer).await?;
     let mut frame = execute(kits, project, "file.export", Map::from_iter([("format".into(), json!("png")), ("time".into(), time)])).await?;
     if frame["width"] != width || frame["height"] != height || !frame["data"].is_string() {
         return Err(failed("Motion did not export a PNG at the source dimensions."));
@@ -256,4 +274,23 @@ async fn run(kits: &KitManager, input: &Value, resolve: impl Fn(&str) -> Result<
         answer["bytes"] = json!(bytes.len());
     }
     Ok(KitToolOutput::new(format!("Ran {command} on {file}."), answer))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_decimal_frame_rate_is_written_as_the_fraction_it_stands_for() {
+        for (rate, numerator, denominator) in [
+            (30.0, 30, 1),
+            (30_000.0 / 1001.0, 30_000, 1001),
+            (29.97, 30_000, 1001),
+            (24_000.0 / 1001.0, 24_000, 1001),
+            (59.94, 60_000, 1001),
+            (12.5, 12_500, 1000),
+        ] {
+            assert_eq!(exact_rate(rate), json!({ "numerator": numerator, "denominator": denominator }), "{rate}");
+        }
+    }
 }

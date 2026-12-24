@@ -2966,7 +2966,7 @@ fn about_the_step_itself(code: super::ErrorCode) -> bool {
 fn earlier_step_failed(error: super::KitToolError, what: &str, index: usize, prior: &str) -> Result<super::KitToolError, super::KitToolError> {
     match error.step {
         Some(_) if about_the_step_itself(error.code) => {
-            Ok(error.context(&format!("{what} {index} (`{prior}`) failed, so nothing was run: ")).at(Some(index)))
+            Ok(error.of_command().context(&format!("{what} {index} (`{prior}`) failed, so nothing was run: ")).at(Some(index)))
         }
         _ => Err(error),
     }
@@ -5919,6 +5919,23 @@ mod tests {
     unknown_message!(unknown_cause_messages_are_specific_renumbered, Renumbered, "Objects renumbered:");
     unknown_message!(unknown_cause_messages_are_specific_type, Type, "Object type changed:");
     unknown_message!(unknown_cause_messages_are_specific_selector, Selector, "Selector identity unprovable:");
+
+    /// An earlier step whose command ran and failed (the kit answers `invalid_params` and names no
+    /// parameter) is still the step's own error, and is `command-failed`, as when the step runs.
+    #[test]
+    fn an_earlier_step_whose_command_failed_is_command_failed() {
+        use super::super::{ErrorCode, KitToolError};
+        use crate::manager::KitError;
+        let failed = KitToolError::from(KitError::Kit {
+            reason: Some(kition_kit_process_protocol::ErrorReason::InvalidParams),
+            message: "invalid command parameters: the text recognition models are not installed".into(),
+            errors: Vec::new(),
+            step: Some(0),
+        });
+        let reported = earlier_step_failed(failed, "step", 0, "ocr.recognize").unwrap_or_else(|error| panic!("{}", error.message));
+        assert_eq!((reported.code, reported.index), (ErrorCode::COMMAND_FAILED, Some(0)));
+        assert_eq!(reported.message, "step 0 (`ocr.recognize`) failed, so nothing was run: the text recognition models are not installed");
+    }
 
     /// A kit that cannot plan past a step because the step itself fails names the step
     /// (`data.step`): the call answers that step's error (step index, field, allowed values). An

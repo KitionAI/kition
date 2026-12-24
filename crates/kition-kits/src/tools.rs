@@ -48,7 +48,7 @@ use crate::drafts::{self, DraftState};
 use crate::manager::{Caller, DocumentView, ExecuteFailure, KitDefinition, KitError, KitManager, PreviewRequest, SaveFailure};
 use kition_kit::paging::STEP_RESULT_LIMIT;
 use kition_kit::schema::editor_only_instead;
-use kition_kit_process_protocol::Origin;
+use kition_kit_process_protocol::{ErrorReason, Origin};
 
 const PREVIEW_SIZE: u32 = 1024;
 const MAX_COMMANDS: usize = 12;
@@ -1794,7 +1794,7 @@ async fn part_command(
     for command in commands {
         match kits.execute(Caller::User, view.kit_id, &view.document_id, command, params.clone()).await {
             Ok(executed) => return Ok(Some(executed)),
-            Err(KitError::Kit { reason: Some(kition_kit_process_protocol::ErrorReason::CommandNotFound), .. }) => {}
+            Err(KitError::Kit { reason: Some(ErrorReason::CommandNotFound), .. }) => {}
             Err(error) => return Err(KitToolError::from(error).context(context)),
         }
     }
@@ -1866,7 +1866,7 @@ fn asks_more(request: &PreviewRequest) -> bool {
 /// `target`, or a scale its engine would only enlarge) is `unsupported`, with the kit's reason
 /// and the call that previews instead (KHP A18, A24, A39, A48); never another image instead.
 fn preview_failed(kit: &KitDefinition, file: &str, request: &PreviewRequest, error: KitError) -> KitToolError {
-    let refused = matches!(&error, KitError::Kit { reason: Some(kition_kit_process_protocol::ErrorReason::InvalidParams), .. });
+    let refused = matches!(&error, KitError::Kit { reason: Some(ErrorReason::InvalidParams), .. });
     if !refused {
         return KitToolError::from(error).context(&format!("{} cannot preview `{file}`: ", short(kit)));
     }
@@ -3788,11 +3788,7 @@ async fn run_on_headless_draft(
                 view = document;
             }
             Err(error) => {
-                let mut error = KitToolError::from(error);
-                if !keeps_its_code(error.code) {
-                    error.code = ErrorCode::COMMAND_FAILED;
-                }
-                failure = Some(step_failed(index, &step.command, error));
+                failure = Some(step_failed(index, &step.command, step_error(error)));
                 break;
             }
         }
@@ -5393,12 +5389,9 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
                 view = document;
             }
             Err(error) => {
-                let mut failure = KitToolError::from(error);
+                let mut failure = step_error(error);
                 if matches!(failure.code, ErrorCode::UnknownCommand) {
                     failure.message.push_str(&nearest_commands(kits, &view, &step.command).await);
-                }
-                if !keeps_its_code(failure.code) {
-                    failure.code = ErrorCode::COMMAND_FAILED;
                 }
                 let failure = step_failed(index, &step.command, failure);
                 return Err(rolled_back(kits, &path, &view, &was, done, &saved, failure).await);
@@ -6224,11 +6217,16 @@ fn lean_params(params: &Value) -> Value {
 /// and they are not kept out of the file either.
 pub(crate) const UNSAVED_NOTE: &str = "Not saved yet: the changes stay in the open document, and are written to the file by the next call that saves (any run or batch without `save: false`), with its own, or when this session ends or the kit closes after a while unused. To drop them, undo them (`edit.undo`).";
 
-/// Whether the error of a step keeps the code it came with: one that says what the caller corrects
-/// (a command that does not exist, one it may not run, parameters the kit refused), or that the kit
-/// is not there. Any other is the command's own failure, `command-failed` (KHP A18).
-fn keeps_its_code(code: ErrorCode) -> bool {
-    matches!(code, ErrorCode::UnknownCommand | ErrorCode::NotAllowed | ErrorCode::InvalidParams | ErrorCode::Unavailable)
+/// The error of a step that did not run. It keeps the code it came with when that says what the
+/// caller corrects (a command that does not exist, one it may not run, parameters the kit refused
+/// and names in `data.errors`), or that the kit is not there. Any other is the command's own
+/// failure, `command-failed` (KHP A18; [`KitToolError::of_command`]).
+fn step_error(error: KitError) -> KitToolError {
+    let mut failure = KitToolError::from(error).of_command();
+    if !matches!(failure.code, ErrorCode::UnknownCommand | ErrorCode::NotAllowed | ErrorCode::InvalidParams | ErrorCode::Unavailable) {
+        failure.code = ErrorCode::COMMAND_FAILED;
+    }
+    failure
 }
 
 /// A kit's refusal of step `index` (`command`) as one statement: `step 2 (`x`) failed: …`, or
@@ -6969,6 +6967,31 @@ mod tests {
         let bare = failed("invalid command parameters: invalid parameters for `text.set`: invalid: give `text`");
         assert_eq!(bare.message, "step 1 (`text.set`) has invalid parameters: give `text`.");
         assert_eq!(failed("nothing to undo.").message, "step 1 (`text.set`) failed: nothing to undo.");
+    }
+
+    /// A step the kit refused for its parameters, which it names (`data.errors`), is
+    /// `invalid-params`; one whose command ran and failed is `command-failed`, also where the kit
+    /// answers `invalid_params` for want of another reason (KHP A18).
+    #[test]
+    fn a_step_that_failed_is_not_a_refusal_of_its_parameters() {
+        let code = |reason, errors: Vec<Value>| {
+            step_error(KitError::Kit { reason: Some(reason), message: "invalid command parameters: no".into(), errors, step: None }).code
+        };
+        let named = vec![json!({ "path": "/ids/0", "message": "no" })];
+        assert_eq!(code(ErrorReason::InvalidParams, named), ErrorCode::InvalidParams);
+        assert_eq!(code(ErrorReason::InvalidParams, Vec::new()), ErrorCode::COMMAND_FAILED);
+        assert_eq!(code(ErrorReason::CommandNotFound, Vec::new()), ErrorCode::UnknownCommand);
+        assert_eq!(code(ErrorReason::RoleForbidden, Vec::new()), ErrorCode::NotAllowed);
+        assert_eq!(code(ErrorReason::CommandDisabled, Vec::new()), ErrorCode::COMMAND_FAILED);
+        assert_eq!(step_error(KitError::Unavailable("away".into())).code, ErrorCode::Unavailable);
+        let missing = KitError::Kit {
+            reason: Some(ErrorReason::InvalidParams),
+            message: "invalid command parameters: the text recognition models are not installed".into(),
+            errors: Vec::new(),
+            step: None,
+        };
+        let told = step_failed(1, "ocr.recognize", step_error(missing)).message;
+        assert_eq!(told, "step 1 (`ocr.recognize`) failed: the text recognition models are not installed.", "its parameters are fine");
     }
 
     /// A path a step gives a file parameter (`x-khp-file`) is checked before anything runs
