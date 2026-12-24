@@ -81,7 +81,7 @@
 }
 
 .agent-monogram.is-large {
-  @apply size-8 rounded-lg text-xs;
+  @apply size-8 text-xs;
 }
 
 .agent-chat-empty__title {
@@ -206,7 +206,7 @@
   @apply text-muted-foreground;
 }
 
-.agent-ai-choice__install svg {
+.agent-ai-choice__install > svg {
   @apply size-3;
 }
 

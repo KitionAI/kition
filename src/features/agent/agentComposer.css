@@ -274,12 +274,13 @@ textarea.agent-composer-queue__edit {
 }
 
 /* A neutral monogram per agent; selection is the brand outline, never a fill. */
+/* An agent's logo (AgentLogo), or its letters when it has none. */
 .agent-monogram {
-  @apply inline-grid h-5 min-w-5 shrink-0 place-items-center rounded-md border border-border bg-muted px-1 text-[10px] font-semibold leading-none text-foreground;
+  @apply inline-grid size-4 shrink-0 place-items-center text-[10px] font-semibold leading-none text-foreground;
 }
 
-.agent-monogram.is-selected {
-  border-color: hsl(var(--brand));
+.agent-monogram > * {
+  @apply size-full;
 }
 
 .agent-picker__option {

@@ -1,13 +1,14 @@
 import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
-  ChevronRightIcon, CloudIcon, ExternalLinkIcon, KeyRoundIcon, LaptopIcon, LoaderCircleIcon,
+  ChevronRightIcon, ExternalLinkIcon, KeyRoundIcon, LaptopIcon, LoaderCircleIcon,
 } from '@kition/tessera/icons/react'
 import { Button } from '@kition/tessera/ui'
 import type { AgentStatus } from '@/api/agent'
 import { isKitionAccountSessionUsable, useKitionAccount } from '@/features/account/public'
 import { useDelayedFlag } from '@/lib/useDelayedFlag'
 import { writeLastLocalAgent } from '../lib/agentDefault'
+import { AgentLogo } from './AgentLogo'
 
 /** The marker that stands for the Settings link in the "change this later" line. */
 const SETTINGS_SLOT = '\u0000'
@@ -103,7 +104,7 @@ export function AgentAiChoice({
       <ul className="agent-ai-choice__options">
         <li className="agent-ai-choice__option">
           <span className="agent-ai-choice__icon" aria-hidden="true">
-            {waiting ? <LoaderCircleIcon className="animate-spin" /> : <CloudIcon />}
+            {waiting ? <LoaderCircleIcon className="animate-spin" /> : <AgentLogo id="kition" />}
           </span>
           <div className="agent-ai-choice__copy">
             <span className="agent-ai-choice__name">{t('aiChoice.account.title')}</span>
@@ -154,6 +155,7 @@ export function AgentAiChoice({
                     aria-label={t('aiChoice.agents.useLabel', { agent: agent.name })}
                     onClick={() => chooseAgent(agent)}
                   >
+                    <AgentLogo id={agent.id} />
                     {agent.name}
                   </Button>
                   <span className="sr-only">{t('aiChoice.agents.installed')}</span>
@@ -166,6 +168,7 @@ export function AgentAiChoice({
                       className="agent-ai-choice__install"
                       onClick={() => onInstallAgent(agent)}
                     >
+                      <AgentLogo id={agent.id} />
                       {t('emptyState.localAgents.install', { agent: agent.name })}
                       <ExternalLinkIcon aria-hidden="true" />
                     </Button>

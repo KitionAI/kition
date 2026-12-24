@@ -9,7 +9,7 @@ import {
 import { useTranslation } from 'react-i18next'
 import type { AgentSession } from '@/api/agent'
 import {
-  AgentMonogram, matchAgentChat, sessionAgentId, type AgentChatHighlight, type AgentChatIndex, type AgentChatMatch,
+  AgentLogo, matchAgentChat, sessionAgentId, type AgentChatHighlight, type AgentChatIndex, type AgentChatMatch,
 } from '@/features/agent/public'
 import { formatRelativeWorkspaceTime } from '@/features/workspace/lib/workspace'
 import { getCurrentLocale } from '@/i18n'
@@ -219,7 +219,7 @@ export function WorkspaceAgentHistory({
                           data-testid="agent-history-row"
                           data-session-id={session.id}
                         >
-                          <AgentMonogram id={sessionAgentId(session)} />
+                          <AgentLogo id={sessionAgentId(session)} />
                           <span className="workspace-agent-history-text">
                             <span className="workspace-agent-history-heading">
                               {isRenaming ? (

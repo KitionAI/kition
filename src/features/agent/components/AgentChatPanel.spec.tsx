@@ -614,12 +614,13 @@ describe('AgentChatPanel empty state', () => {
 
   const starterLabels = () => Array.from(container.querySelectorAll('.agent-chat-suggestion-card__label')).map((n) => n.textContent)
 
-  it("names the document and the agent, with the agent's badge and no brand logo", async () => {
+  it("names the document and the agent, with the agent's logo and no other", async () => {
     await mount(createElement(AgentChatPanel, makeMinimalProps({ currentDocumentPath: 'Plans/Report.kdoc' })))
     expect(container.querySelector('.agent-chat-empty__title')?.textContent).toBe('Work on Report.kdoc with Kition Agent')
     expect(container.querySelector('.agent-chat-empty__description')?.textContent).toBe('It reads this document and makes the changes you ask for.')
     expect(container.querySelector('.agent-chat-empty .agent-monogram.is-large')?.getAttribute('data-agent')).toBe('kition')
-    expect(container.querySelector('.agent-chat-empty img:not([data-kit-icon])')).toBeNull()
+    expect(container.querySelectorAll('.agent-chat-empty .agent-monogram img')).toHaveLength(1)
+    expect(container.querySelector('.agent-chat-empty img:not([data-kit-icon], .agent-monogram img)')).toBeNull()
   })
 
   it('names an agent on this computer by its name', async () => {

@@ -8,7 +8,7 @@ import {
 import type { AgentId, AgentStatus } from '@/api/agent'
 import { KitIcon } from '@/components/KitIcon'
 import type { AgentEmptyStarter } from '../lib/paneEmptyState'
-import { AgentMonogram } from './AgentPicker'
+import { AgentLogo } from './AgentLogo'
 
 /** The icon of a starter that is not a kit's, by its key. */
 const ACTION_ICONS: Record<string, IconComponent> = {
@@ -89,7 +89,7 @@ export function AgentChatEmptyState({
       <header>
         <Empty
           className="agent-chat-empty__body"
-          image={<AgentMonogram id={agentId} size="large" />}
+          image={<AgentLogo id={agentId} size="large" />}
           title={<h2 className="agent-chat-empty__title">{title}</h2>}
           description={<p className="agent-chat-empty__description">{description}</p>}
         />

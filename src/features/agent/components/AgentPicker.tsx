@@ -6,29 +6,7 @@ import type { AgentId, AgentStatus } from '@/api/agent'
 import { readLastLocalAgent, writeLastLocalAgent } from '@/features/agent/lib/agentDefault'
 import { formatAgentCredits } from '@/features/agent/lib/agentCredits'
 import { cn } from '@/lib/cn'
-
-/** The neutral monogram of an agent: no vendor logos in Kition's chrome. */
-const MONOGRAMS: Record<AgentId, string> = {
-  kition: 'K',
-  codex: 'Cx',
-  'codex-terminal': 'Cx',
-  claude: 'C',
-  gemini: 'G',
-  grok: 'Gk',
-}
-
-/** `large` is the 32 px badge that heads AI Chat's empty state. */
-export function AgentMonogram({ id, selected = false, size = 'small' }: { id: AgentId; selected?: boolean; size?: 'small' | 'large' }) {
-  return (
-    <span
-      aria-hidden="true"
-      className={cn('agent-monogram', selected && 'is-selected', size === 'large' && 'is-large')}
-      data-agent={id}
-    >
-      {MONOGRAMS[id] ?? id.slice(0, 2)}
-    </span>
-  )
-}
+import { AgentLogo } from './AgentLogo'
 
 type AgentPickerProps = {
   agents: AgentStatus[]
@@ -67,7 +45,7 @@ export function AgentPicker({ agents, value, disabled = false, locked = false, o
         title={t('agentPicker.lockedHint')}
         data-testid="agent-picker-locked"
       >
-        <AgentMonogram id={value} />
+        <AgentLogo id={value} />
         <span className="truncate">{selected?.name ?? value}</span>
       </span>
     )
@@ -113,7 +91,7 @@ export function AgentPicker({ agents, value, disabled = false, locked = false, o
         className={cn('agent-picker__option', isSelected && 'is-selected', !agent.installed && 'is-missing')}
         onClick={() => pick(agent)}
       >
-        <AgentMonogram id={agent.id} selected={isSelected} />
+        <AgentLogo id={agent.id} />
         <span className="agent-picker__name">{agent.name}</span>
         {agent.installed && agent.kind === 'terminal' ? (
           <span className="agent-picker__note is-plain">{t('agentPicker.terminal')}</span>
@@ -175,7 +153,7 @@ export function AgentPicker({ agents, value, disabled = false, locked = false, o
                 data-testid="agent-picker-menu"
                 title={selected?.name}
               >
-                <AgentMonogram id={value} />
+                <AgentLogo id={value} />
                 <span className="truncate">{selected?.name ?? value}</span>
                 <ChevronDown className={cn('size-3.5 shrink-0 transition-transform duration-200', open && 'rotate-180')} />
               </button>

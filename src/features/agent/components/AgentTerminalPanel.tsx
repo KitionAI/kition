@@ -17,7 +17,7 @@ import {
 import { agentTerminalStatus, TERMINAL_QUIET_MS, type AgentTerminalStatus } from '../lib/agentTerminalStatus'
 import { agentTerminalTheme, watchAgentTerminalTheme } from '../lib/agentTerminalTheme'
 import type { AgentDocumentChanges } from '../lib/agentTurnChanges'
-import { AgentMonogram } from './AgentPicker'
+import { AgentLogo } from './AgentLogo'
 import { resolveLocale } from '@/i18n/types'
 
 /** The changes card, loaded only when a session that changed documents ends. */
@@ -216,7 +216,7 @@ export function AgentTerminalPanel({
   return (
     <div className="agent-terminal" data-testid="agent-terminal" data-agent={agentId}>
       <div className="agent-terminal__bar">
-        <AgentMonogram id={agentId} />
+        <AgentLogo id={agentId} />
         <span className="agent-terminal__name">{agentName}</span>
         <span className={`agent-terminal__status is-${status}`} data-testid="agent-terminal-status">
           {t(`terminal.status.${status}`)}

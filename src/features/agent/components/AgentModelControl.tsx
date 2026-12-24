@@ -9,7 +9,7 @@ import { writeLastLocalAgent } from '@/features/agent/lib/agentDefault'
 import { formatAgentCredits } from '@/features/agent/lib/agentCredits'
 import type { AgentModelOption } from '@/features/agent/lib/agentConfig'
 import { cn } from '@/lib/cn'
-import { AgentMonogram } from './AgentPicker'
+import { AgentLogo } from './AgentLogo'
 
 type AgentModelControlProps = {
   /** Every agent Kition knows: Kition Agent and the agents on this computer. */
@@ -97,7 +97,7 @@ export function AgentModelControl({
             title={title}
             data-testid="agent-model-control-trigger"
           >
-            {external ? <AgentMonogram id={agentId} /> : null}
+            {external ? <AgentLogo id={agentId} /> : null}
             <span className="agent-model-control__label">
               {/* With no model the agent's name is the whole label: never muted, so a narrow composer keeps it. */}
               <span className={cn('agent-model-control__agent', !external && !needsModelConfig && 'is-muted')}>{agentName}</span>
@@ -174,7 +174,7 @@ export function AgentModelControl({
                             onSelect={() => pickAgent(agent)}
                             data-testid={`agent-model-control-agent-${agent.id}`}
                           >
-                            <AgentMonogram id={agent.id} selected={selected} />
+                            <AgentLogo id={agent.id} />
                             <span className="agent-model-control__option-name">{agent.name}</span>
                             {agent.installed && agent.kind === 'terminal' ? (
                               <span className="agent-model-control__option-note">{t('agentPicker.terminal')}</span>
