@@ -122,10 +122,28 @@ export function whenUntitledDocumentOpens(id: string, timeoutMs = 10_000): Promi
   })
 }
 
-/** Saves the file from outside the workspace that `document` opened, in its place. */
-export async function saveExternalDocument(document: UntitledKitDocument, bytes: Uint8Array) {
+/** The version on disk now of the file from outside the workspace that `document` opened; `null` when it is not there. */
+export async function stampExternalDocument(document: UntitledKitDocument): Promise<string | null> {
+  if (!document.external) return null
+  return (await getDesktopBridge()?.StampExternalFile?.(document.external)) ?? null
+}
+
+/** That file as it is on disk now. Its version is taken first, so a change during the read shows as one. */
+export async function readExternalDocument(document: UntitledKitDocument): Promise<{ bytes: ArrayBuffer; stamp: string | null }> {
+  const read = getDesktopBridge()?.ReadExternalFile
+  if (!document.external || !read) return { bytes: document.bytes.slice(0), stamp: null }
+  const stamp = await stampExternalDocument(document)
+  return { bytes: await read(document.external), stamp }
+}
+
+/**
+ * Saves that file in its place and answers its new version. With `expected`, the version its editor
+ * read or last wrote, a file another app changed since is not replaced.
+ */
+export async function saveExternalDocument(document: UntitledKitDocument, bytes: Uint8Array, expected?: string | null) {
   const write = getDesktopBridge()?.WriteExternalFile
-  if (!document.external || !write || !(await write(document.external, bytes))) throw new Error(`${document.name} could not be saved`)
+  if (!document.external || !write) throw new Error(`${document.name} could not be saved`)
+  return write(document.external, bytes, expected)
 }
 
 /** Its tab closed: the document is gone (a file from outside the workspace is no longer reachable). */

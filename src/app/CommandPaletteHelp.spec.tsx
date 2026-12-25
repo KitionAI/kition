@@ -94,6 +94,13 @@ describe('the command palette: Help, Getting Started and New workspace', () => {
     expect(keys('help.sendFeedback')).toBeNull()
   })
 
+  it('writes the palette\'s keys in the header\'s tooltip as this keyboard shows them', async () => {
+    await open()
+    expect(container.querySelector('header span[title]')?.getAttribute('title')).toBe(
+      `${shortcutLabel('Mod+K')} opens the palette; inside a kit editor, press ${shortcutLabel('Mod+.')}`,
+    )
+  })
+
   it('runs each as the Help menu runs its row, closing the palette first', async () => {
     const props = await open()
     const rows = [

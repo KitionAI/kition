@@ -21,6 +21,7 @@ features:
       - src/features/workspace/components/WorkspaceScreen.tsx
     cases:
       - regressions/issue-desktop-open-with
+      - regressions/issue-outside-file-overwritten
     since: "2026-12-13"
   - id: kition.kits.doc-scroll
     title: Word documents scroll within their page bounds without moving onto empty canvas
@@ -68,6 +69,8 @@ features:
       - regressions/issue-rename-kit-files
       - regressions/issue-closed-tab-returns-sidebar
       - regressions/issue-104
+      - regressions/issue-tree-keyboard
+      - regressions/issue-duplicate-letter-case
     since: "2026-11-10"
   - id: kition.agent.kit-adaptation
     title: Every installed kit accepts agent edits while preserving saved files, drafts and read-only access
@@ -102,6 +105,7 @@ features:
       - regressions/issue-inspect-editor-state
       - regressions/issue-editor-only-kit-tools
       - regressions/issue-agent-editor-steps
+      - regressions/issue-headless-draft-overwrite-versions
     since: "2026-10-31"
   - id: kition.kits.html-preview
     title: HTML previews run canvas interactions after the edited source is ready
@@ -330,6 +334,7 @@ features:
       - src/features/workspace/components/WorkspaceScreen.tsx
       - src/features/workspace/components/WorkspaceScreenSidebar.tsx
       - src/features/kits/kition/kitAppShortcuts.ts
+      - kits/app-shortcut-keys.json
       - e2e/shortcuts.spec.ts
     cases:
       - kition.settings.shortcuts/rebind
@@ -395,6 +400,7 @@ features:
     cases:
       - kition.shell.localization/no-hardcoded-text
       - kition.shell.localization/native-menu
+      - regressions/issue-platform-wording
     since: "2026-12-20"
   - id: kition.shell.viewer
     title: A file no kit edits opens read only in the Viewer, centred, with one toolbar for every kind
@@ -1296,6 +1302,7 @@ features:
     gap: "No agent runtime copies or shortens a session, so Branch starts a new chat that sends the conversation up to the branch point to the agent as context, and Edit or Regenerate sends a new turn while the replaced turns stay in the session's log; Kition tells the agent to disregard them."
     cases:
       - kition.agent.message-actions/actions-and-code
+      - regressions/issue-windows-clipboard-crlf
     since: "2026-12-18"
   - id: kition.agent.empty-state
     title: AI Chat before the first message names the document and the agent and offers three starters for the open kit (or the workspace), each saying what it will change; a starter fills the composer
@@ -1369,6 +1376,7 @@ features:
     cases:
       - kition.agent.chat-history/search-rename-delete
       - kition.agent.chat-history/new-messages
+      - regressions/issue-chat-folders-kept
     since: "2026-12-20"
   - id: kition.onboarding.checklist
     title: The Getting Started checklist checks off six milestones when the person does each one, shows on the workspace home (hideable), in Settings › Help & feedback and in the Help menu, and each item takes the person where it is done

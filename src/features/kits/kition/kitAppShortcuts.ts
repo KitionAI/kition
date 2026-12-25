@@ -9,6 +9,7 @@ import { useEffect, useRef, type RefObject } from 'react'
 import { useAppShortcuts } from '@/features/settings/public'
 import { matchesShortcut, normalizeShortcut } from '@/lib/shortcuts'
 import type { AppShortcutId } from '@/services/appShortcuts'
+import kitKeys from '../../../../kits/app-shortcut-keys.json'
 
 type Shortcuts = Record<AppShortcutId, string>
 type KitCommands = Array<Record<string, unknown>>
@@ -17,22 +18,12 @@ type KitCommands = Array<Record<string, unknown>>
 const KEPT_BY_KITS: ReadonlySet<string> = new Set<AppShortcutId>(['commandPalette'])
 
 /**
- * The app shortcuts, at their defaults, that a command of a kit has too. A kit's list of commands
- * (`ai/commands`) does not name their keys yet, so they are listed here; once it does, its own
- * answer is enough. Without this Cmd+R in Slide with nothing selected (Align Right, which cannot
- * run then) would reload the window.
+ * The app shortcuts, at their defaults, that a command of a kit has too, by kit id. A kit's list of
+ * commands (`ai/commands`) does not name their keys yet, so `kits/app-shortcut-keys.json` lists
+ * them; once it does, its own answer is enough. Without this Cmd+R in Slide with nothing selected
+ * (Align Right, which cannot run then) would reload the window.
  */
-const KIT_KEYS: Readonly<Record<string, readonly string[]>> = {
-  'kit.cad': ['F11'],
-  'kit.design': ['Mod+Shift+O', 'Mod+R', 'Mod+/', 'F11'],
-  'kit.film': ['Mod+Shift+O', 'Mod+R', 'Mod+/'],
-  'kit.layout': ['Mod+Shift+O'],
-  'kit.motion': ['Mod+R', 'Mod+/', 'F11'],
-  'kit.note': ['Mod+/'],
-  'kit.sheet': ['Mod+R'],
-  'kit.slide': ['Mod+R'],
-  'kit.vector': ['Mod+Shift+O'],
-}
+const KIT_KEYS: Readonly<Record<string, string | readonly string[]>> = kitKeys
 
 /** `host/shortcut`: Kition's own shortcuts, pressed inside the kit, reach Kition as if pressed here. */
 export function relayShortcut(key: { key: string; code: string; meta?: boolean; ctrl?: boolean; shift?: boolean; alt?: boolean }) {

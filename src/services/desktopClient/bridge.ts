@@ -121,8 +121,10 @@ type KitionDesktopBridge = {
   TakeOpenFiles?: (expectedRoot: string) => Promise<DesktopFileOpen[]>
   /** The bytes of a file outside the workspace that Open With opened (its token), as they are on disk now. */
   ReadExternalFile?: (token: string) => Promise<ArrayBuffer>
-  /** Saves that file in its place. */
-  WriteExternalFile?: (token: string, bytes: Uint8Array) => Promise<boolean>
+  /** The version of that file on disk now; null when it is not there. */
+  StampExternalFile?: (token: string) => Promise<string | null>
+  /** Saves that file in its place and answers its new version; refused when the file is not at version `expected` any more. */
+  WriteExternalFile?: (token: string, bytes: Uint8Array, expected?: string | null) => Promise<string>
   /** Its tab closed: the token reads and saves nothing any more. */
   ForgetExternalFile?: (token: string) => Promise<void>
   OpenWorkspaceFile?: (request: WorkspaceDocumentPathRequest) => Promise<string>

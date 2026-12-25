@@ -1,8 +1,8 @@
 import type { KitCreationItem } from '@/features/workspace/hooks/useKitCreations'
 import { ChevronRightIcon as ChevronRight, CopyIcon as Copy, CornerUpRightIcon as CornerUpRight, FilePlusCornerIcon as FilePlus2, FileTextIcon as FileText, FolderOpenIcon as FolderOpen, GripVerticalIcon as GripVertical, MessageSquareDashedIcon as MessageSquareDashed, MessageSquarePlusIcon as MessageSquarePlus, EllipsisIcon as MoreHorizontal, PencilIcon as Pencil, PlusIcon as Plus, FaceSlightlySmilingIcon as Smile, BookmarkIcon as Bookmark, TrashIcon as Trash2 } from '@kition/tessera/icons/react'
-import type { DragEvent as ReactDragEvent, ReactNode } from 'react'
+import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 import { useEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { createPortal, flushSync } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { HeadlessDraftBadge } from '@/features/kits/public'
 import { WorkspaceCreateMenu, useAnchoredMenuCoords } from '@/features/workspace/components/WorkspaceCreateMenu'
@@ -22,9 +22,19 @@ import { getMoveDestinations } from '@/features/workspace/lib/workspaceTree'
 import { parseKitPartPath } from '@/features/workspace/lib/kitOutlineChildren'
 import { hasWorkspaceOutline } from '@/services/workspaceFormats'
 import { cn } from '@/lib/cn'
+import { fileManagerContext } from '@/lib/fileManager'
 import { useDismissableLayer } from '@kition/tessera/ui'
 
 type WorkspaceTreeDropIndicator = { path: string; position: WorkspaceTreeDropPosition }
+
+/** A menu that has just opened takes the keyboard. */
+function focusFirstButton(menu: HTMLElement | null) {
+  menu?.querySelector('button')?.focus()
+}
+
+function focusTreeRow(inside: Element | null) {
+  inside?.closest<HTMLElement>('.document-tree-row')?.focus()
+}
 
 export function WorkspaceTree({
   nodes,
@@ -179,6 +189,26 @@ export function WorkspaceTree({
     }
   }, [currentActionMenuPath, managesActionMenuState, setCurrentActionMenuPath])
 
+  // A row's menus hang off <body>: the keyboard stays in the open one until Escape or a choice
+  // gives it back to the row.
+  function handleRowMenuKeyDown(event: ReactKeyboardEvent<HTMLElement>) {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      focusTreeRow(actionMenuAnchorEl)
+      closeRowMenus()
+      return
+    }
+    const forward = event.key === 'ArrowDown' || (event.key === 'Tab' && !event.shiftKey)
+    const backward = event.key === 'ArrowUp' || (event.key === 'Tab' && event.shiftKey)
+    if (!forward && !backward) {
+      return
+    }
+    event.preventDefault()
+    const items = Array.from(event.currentTarget.querySelectorAll('button'))
+    const index = items.indexOf(event.target as HTMLButtonElement)
+    items[(index + (forward ? 1 : -1) + items.length) % items.length]?.focus()
+  }
+
   function openActionMenu(path: string, trigger: HTMLElement) {
     setMoveMenuPath('')
     // Flip the menu above the trigger when the row sits near the viewport bottom.
@@ -253,6 +283,15 @@ export function WorkspaceTree({
         const dropPosition = currentDropIndicator?.path === node.path ? currentDropIndicator.position : null
 
         const moveOptions = getMoveDestinations(node, moveTargets)
+
+        function activateRow() {
+          closeRowMenus()
+          if (node.type === 'file') {
+            onOpen(node.path)
+            return
+          }
+          onToggleFolder(node.path)
+        }
 
         function handleDragOver(event: ReactDragEvent<HTMLDivElement>) {
           event.preventDefault()
@@ -346,12 +385,15 @@ export function WorkspaceTree({
                   if (isRenaming) {
                     return
                   }
-                  closeRowMenus()
-                  if (node.type === 'file') {
-                    onOpen(node.path)
+                  activateRow()
+                }}
+                onKeyDown={(event) => {
+                  // Keys of the row's own buttons and menus bubble here: those are theirs.
+                  if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) {
                     return
                   }
-                  onToggleFolder(node.path)
+                  event.preventDefault()
+                  activateRow()
                 }}
                 role="button"
                 tabIndex={0}
@@ -398,13 +440,14 @@ export function WorkspaceTree({
                     onBlur={() => commitRename(node)}
                     onKeyDown={(event) => {
                       event.stopPropagation()
-                      if (event.key === 'Enter') {
-                        event.preventDefault()
-                        commitRename(node)
-                      } else if (event.key === 'Escape') {
-                        event.preventDefault()
-                        setRenamingPath('')
+                      if (event.key !== 'Enter' && event.key !== 'Escape') {
+                        return
                       }
+                      event.preventDefault()
+                      const row = event.currentTarget.parentElement
+                      // The field leaves the page first: losing focus while in it would commit the name.
+                      flushSync(() => (event.key === 'Enter' ? commitRename(node) : setRenamingPath('')))
+                      focusTreeRow(row)
                     }}
                   />
                 ) : (
@@ -476,7 +519,11 @@ export function WorkspaceTree({
                             data-placement={menuPlacement}
                             data-window-drag-exclude="true"
                             style={{ position: 'fixed', left: actionMenuCoords.left, top: actionMenuCoords.top, right: 'auto', bottom: 'auto' }}
+                            ref={focusFirstButton}
                             onClick={(event) => event.stopPropagation()}
+                            // Before the choice acts, so that what it opens can take the keyboard next.
+                            onClickCapture={() => focusTreeRow(actionMenuAnchorEl)}
+                            onKeyDown={handleRowMenuKeyDown}
                           >
                             {canAddToChat ? (
                               <button
@@ -563,7 +610,7 @@ export function WorkspaceTree({
                                 }}
                               >
                                 <FolderOpen className="size-4" />
-                                {t('tree.showInFinder')}
+                                {t('tree.showInFinder', fileManagerContext())}
                               </button>
                             ) : null}
                             {canDelete ? (
@@ -588,7 +635,10 @@ export function WorkspaceTree({
                             data-placement={menuPlacement}
                             data-window-drag-exclude="true"
                             style={{ position: 'fixed', left: moveMenuCoords.left, top: moveMenuCoords.top, right: 'auto', bottom: 'auto' }}
+                            ref={focusFirstButton}
                             onClick={(event) => event.stopPropagation()}
+                            onClickCapture={() => focusTreeRow(actionMenuAnchorEl)}
+                            onKeyDown={handleRowMenuKeyDown}
                           >
                             <span className="document-tree-move-title">{t('tree.moveToTitle')}</span>
                             {node.parentPath ? (
@@ -690,11 +740,20 @@ function WorkspaceRowIconPicker({
 }) {
   const popoverRef = useRef<HTMLSpanElement | null>(null)
   const { t } = useTranslation('workspace')
-  useDismissableLayer(popoverRef, true, onClose)
+  // Closing the picker while it has the keyboard gives it back to the row.
+  function returnFocus() {
+    if (popoverRef.current?.contains(document.activeElement)) {
+      focusTreeRow(popoverRef.current)
+    }
+  }
+  useDismissableLayer(popoverRef, true, () => {
+    returnFocus()
+    onClose()
+  })
 
   return (
-    <span ref={popoverRef} className="document-emoji-popover" onClick={(event) => event.stopPropagation()}>
-      <span className="grid grid-cols-6 gap-1">
+    <span ref={popoverRef} className="document-emoji-popover" onClick={(event) => event.stopPropagation()} onClickCapture={returnFocus}>
+      <span ref={focusFirstButton} className="grid grid-cols-6 gap-1">
         {workspaceEmojiOptions.map((emoji) => (
           <button
             key={emoji}

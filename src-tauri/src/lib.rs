@@ -488,6 +488,7 @@ pub fn run() {
             commands::open_workspace_file,
             open_files::take_open_files,
             open_files::read_external_file,
+            open_files::stamp_external_file,
             open_files::write_external_file,
             open_files::forget_external_file,
             commands::import_workspace_file,

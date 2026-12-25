@@ -347,7 +347,7 @@ build menu tabs).
   Cmd+. opens the command palette from inside a kit, whose own Cmd+K stays
   the kit's; the other app shortcuts, with the combos the person gave them,
   are the kit's first and Kition's when no command of the kit has the key,
-  `kitAppShortcuts.ts`), and the Kit AI
+  `kitAppShortcuts.ts`; `kits/app-shortcut-keys.json` lists the keys kits have), and the Kit AI
   bridge forwarded to the frame as `ai/*`. Kition also answers `host/generate`
   with the person's models (`kitGenerate.ts`, `POST /v1/ai/generate`,
   `contracts/runtime/ai-generate.schema.json`) for the defined purposes of
@@ -656,7 +656,9 @@ The shell queues file URLs from Finder and paths from Explorer until the workspa
 A file in the active workspace opens in place. A file outside it opens where it is, in a tab of
 its own, as any editor opens a file it is given: nothing is copied into the workspace, whatever
 the file's size. The page gets a token for the file, never its path; the tab reads the file
-through it once and saves back to the same file, and the token ends when the tab closes. Such a
+through it when it opens and when the person reloads it, and saves back to the same file, and the
+token ends when the tab closes. The shell compares the file's time and size with the version the
+editor knows, and refuses a save over what another app wrote since; the editor then asks. Such a
 tab is a look at one file: it is not in the tree, and it has no history, document store or agent.
 Closing it asks first only when its editor has edits it has not saved. A format no kit of the build
 opens shows in the read-only Viewer. A second request for the same file shows its open tab.

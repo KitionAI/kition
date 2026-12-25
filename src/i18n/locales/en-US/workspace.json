@@ -87,6 +87,8 @@
     "duplicate": "Duplicate",
     "moveTo": "Move to...",
     "showInFinder": "Show in Finder",
+    "showInFinder_win32": "Show in File Explorer",
+    "showInFinder_linux": "Show in File Manager",
     "delete": "Delete",
     "moveToTitle": "Move to",
     "moveToRoot": "Root",
@@ -158,6 +160,8 @@
     "imageCopyFailed": "Could not copy image",
     "openInSystem": "Open in system",
     "showInFinder": "Show in Finder",
+    "showInFinder_win32": "Show in File Explorer",
+    "showInFinder_linux": "Show in File Manager",
     "previewUnsupported": "{{label}} · In-app preview is not supported yet",
     "previewTip": "You can still @-mention this file so the AI can parse it directly, or click \"Open in system\" to view it with a native app.",
     "readOnly": "Read only",
@@ -357,6 +361,8 @@
     "sendCopy": {
       "title": "Send a Copy",
       "reveal": "Show in Finder",
+      "reveal_win32": "Show in File Explorer",
+      "reveal_linux": "Show in File Manager",
       "saved": "Saved {{name}}.",
       "missing": "Saved {{name}}, but {{count}} attachments it refers to are missing from this workspace and are not in the copy.",
       "failed": "The copy could not be made: {{reason}}"

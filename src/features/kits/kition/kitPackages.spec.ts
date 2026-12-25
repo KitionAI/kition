@@ -77,6 +77,17 @@ describe('Send a Copy', () => {
     expect(RevealChosenFile).toHaveBeenCalledWith('token-1')
   })
 
+  it('asks for the label of the system\'s file manager', async () => {
+    Object.assign(window, { __KITION_DESKTOP__: { platform: 'win32' } })
+    try {
+      window.kitionDesktop = { SendWorkspaceCopy: async () => ({ path: 'C:/Trip.zip', reveal: 'token-1', name: 'Trip.zip', assets: 1, missing: [] }), RevealChosenFile: async () => true }
+      await kitSendCopy({ path: 'notes/Trip.md', kitId: 'kit.example', t, beforePacking: async () => {} })!()
+      expect(notify.success.mock.calls[0][1]).toMatchObject({ action: { label: 'kitEditor.sendCopy.reveal {"context":"win32"}' } })
+    } finally {
+      delete (window as any).__KITION_DESKTOP__
+    }
+  })
+
   it('reports a copy that could not be made', async () => {
     window.kitionDesktop = { SendWorkspaceCopy: async () => { throw new Error('disk full') } }
     const send = kitSendCopy({ path: 'Report.kexample', kitId: 'kit.example', t, beforePacking: async () => {} })!

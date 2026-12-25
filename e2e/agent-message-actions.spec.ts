@@ -46,7 +46,8 @@ test('AI Chat replies have Copy, Regenerate and Branch, messages Edit, and code 
   const reply = panel.locator('.agent-message.is-assistant').last()
   await expect(reply.getByRole('button', { name: 'Regenerate' })).toBeVisible()
   await reply.getByRole('button', { name: 'Copy', exact: true }).click()
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(FIRST_REPLY)
+  // The Windows clipboard gives text back with CRLF line ends.
+  expect((await page.evaluate(() => navigator.clipboard.readText())).replace(/\r\n/g, '\n')).toBe(FIRST_REPLY)
 
   // Regenerate sends the same message again in this chat and folds the first answer into "Replaced".
   await reply.getByRole('button', { name: 'Regenerate' }).click()

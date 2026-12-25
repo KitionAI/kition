@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-platform-wording
+feature: kition.shell.localization
+intent: >-
+  Kition names the system's file manager and keys: the file tree's menu, the Viewer's toolbar and a
+  sent copy's toast say Finder on macOS, File Explorer on Windows and File Manager on Linux, and the
+  command palette's tooltip writes its keys as the keyboard shows them. On Windows they said
+  "Show in Finder" and "⌘K".
+layer: gate
+dimension: function
+source:
+  kind: probe
+  from: src/features/workspace/components/WorkspaceTree.spec.tsx
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/workspace/components/WorkspaceTree.spec.tsx, src/features/workspace/components/WorkspaceFileViewerPane.spec.tsx, src/features/kits/kition/kitPackages.spec.ts, src/app/CommandPaletteHelp.spec.tsx]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [headless]
+since: "2026-12-24"
+timeout_s: 60

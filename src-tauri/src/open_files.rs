@@ -19,6 +19,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::desktop::{Desktop, MAIN_WINDOW, blocking};
 use crate::kit_files::workspace_relative;
+use crate::workspace::guarded::SAVE_CONFLICT;
 use crate::workspace::safety::{invalid, write_atomically};
 use crate::workspace::{files, formats};
 
@@ -131,22 +132,58 @@ pub async fn read_external_file(token: String) -> Result<tauri::ipc::Response, S
     Ok(tauri::ipc::Response::new(bytes))
 }
 
-/// Saves the external file the header `kition-external-file` names in its place: the raw body is
-/// the whole file.
+/// The version of the file at `path` as it is on disk now, from its time and size; `None` when it
+/// is not there.
+fn version_of(path: &Path) -> io::Result<Option<String>> {
+    let metadata = match fs::metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let time = metadata
+        .modified()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |time| time.as_nanos());
+    Ok(Some(format!("{time}-{}", metadata.len())))
+}
+
+/// Replaces the file at `path` with `bytes` and answers its new version. With `expected`, the
+/// version the editor read or last wrote, a file changed since is left as it is.
+fn save_external(path: &Path, expected: Option<&str>, bytes: &[u8]) -> io::Result<String> {
+    if let (Some(expected), Some(now)) = (expected, version_of(path)?)
+        && now != expected
+    {
+        return Err(io::Error::other(SAVE_CONFLICT));
+    }
+    write_atomically(path, bytes)?;
+    Ok(version_of(path)?.unwrap_or_default())
+}
+
+/// The version of the external file `token` on disk now; `null` when it is not there.
 #[tauri::command]
-pub async fn write_external_file(request: tauri::ipc::Request<'_>) -> Result<bool, String> {
+pub async fn stamp_external_file(token: String) -> Result<Option<String>, String> {
+    let path = external_path(&token)?;
+    blocking(move || version_of(&path)).await
+}
+
+/// Saves the external file the header `kition-external-file` names in its place: the raw body is
+/// the whole file. The header `kition-external-expected` holds the version it replaces
+/// (`save_external`). Answers the version written.
+#[tauri::command]
+pub async fn write_external_file(request: tauri::ipc::Request<'_>) -> Result<String, String> {
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
         return Err("write_external_file takes the file as raw bytes".into());
     };
-    let token = request
-        .headers()
-        .get("kition-external-file")
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or_default();
-    let path = external_path(token)?;
+    let header = |name: &str| {
+        request
+            .headers()
+            .get(name)
+            .and_then(|value| value.to_str().ok())
+    };
+    let path = external_path(header("kition-external-file").unwrap_or_default())?;
+    let expected = header("kition-external-expected").map(str::to_owned);
     let bytes = bytes.clone();
-    blocking(move || write_atomically(&path, &bytes)).await?;
-    Ok(true)
+    blocking(move || save_external(&path, expected.as_deref(), &bytes)).await
 }
 
 /// Its tab closed: the page can no longer read or save the file.
@@ -316,6 +353,34 @@ mod tests {
         forget_external_file(external.clone());
         assert!(external_path(external).is_err());
         assert_eq!(fs::read(outside)?, b"outside");
+        Ok(())
+    }
+
+    #[test]
+    fn a_save_never_replaces_an_outside_file_changed_since_it_was_read() -> io::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("Budget.xlsx");
+        fs::write(&path, b"as opened")?;
+        let opened = version_of(&path)?;
+        assert!(opened.is_some());
+        fs::write(&path, b"changed by another app")?;
+        let refused = save_external(&path, opened.as_deref(), b"mine");
+        assert_eq!(
+            refused.err().map(|error| error.to_string()).as_deref(),
+            Some(SAVE_CONFLICT)
+        );
+        assert_eq!(fs::read(&path)?, b"changed by another app");
+        // Kept over the change on purpose: the editor then names the version it saw.
+        let seen = version_of(&path)?;
+        let saved = save_external(&path, seen.as_deref(), b"mine")?;
+        assert_eq!(fs::read(&path)?, b"mine");
+        assert_eq!(version_of(&path)?.as_deref(), Some(saved.as_str()));
+        // The next save goes over its own; a file moved away is written again.
+        save_external(&path, Some(&saved), b"mine too")?;
+        fs::remove_file(&path)?;
+        assert_eq!(version_of(&path)?, None);
+        save_external(&path, Some(&saved), b"again")?;
+        assert_eq!(fs::read(&path)?, b"again");
         Ok(())
     }
 }

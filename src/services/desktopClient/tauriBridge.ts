@@ -128,9 +128,10 @@ export function createTauriBridge(
     ListenForFileOpens: (wake: () => void) => subscribe('desktop:open-files', wake),
     TakeOpenFiles: (expectedRoot: string) => command<DesktopFileOpen[]>('take_open_files', { expectedRoot }),
     ReadExternalFile: (token: string) => command<ArrayBuffer>('read_external_file', { token }),
-    // The file as the raw body; its token in a header.
-    WriteExternalFile: (token: string, bytes: Uint8Array) =>
-      call('write_external_file', bytes, { headers: { 'kition-external-file': token } }).then((written) => written === true, (error: unknown) => { throw asError(error) }),
+    StampExternalFile: (token: string) => command<string | null>('stamp_external_file', { token }),
+    // The file as the raw body; its token, and the version it replaces, in headers.
+    WriteExternalFile: (token: string, bytes: Uint8Array, expected?: string | null) =>
+      call('write_external_file', bytes, { headers: { 'kition-external-file': token, ...(expected ? { 'kition-external-expected': expected } : {}) } }).then((version) => String(version), (error: unknown) => { throw asError(error) }),
     ForgetExternalFile: (token: string) => command<void>('forget_external_file', { token }),
     OpenWorkspaceFile: request('open_workspace_file'),
     ImportWorkspaceFile: request('import_workspace_file'),

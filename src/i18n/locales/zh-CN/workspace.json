@@ -87,6 +87,8 @@
     "duplicate": "复制",
     "moveTo": "移动到…",
     "showInFinder": "在访达中显示",
+    "showInFinder_win32": "在文件资源管理器中显示",
+    "showInFinder_linux": "在文件管理器中显示",
     "delete": "删除",
     "moveToTitle": "移动到",
     "moveToRoot": "根目录",
@@ -158,6 +160,8 @@
     "imageCopyFailed": "无法复制图片",
     "openInSystem": "用系统应用打开",
     "showInFinder": "在访达中显示",
+    "showInFinder_win32": "在文件资源管理器中显示",
+    "showInFinder_linux": "在文件管理器中显示",
     "previewUnsupported": "{{label}} · 暂不支持应用内预览",
     "previewTip": "你仍可以用 @ 提及此文件，让 AI 直接解析，或点击“用系统应用打开”使用原生应用查看。",
     "readOnly": "只读",
@@ -357,6 +361,8 @@
     "sendCopy": {
       "title": "发送副本",
       "reveal": "在访达中显示",
+      "reveal_win32": "在文件资源管理器中显示",
+      "reveal_linux": "在文件管理器中显示",
       "saved": "已保存 {{name}}。",
       "missing": "已保存 {{name}}，但它引用的 {{count}} 个附件不在这个工作区里，副本中没有它们。",
       "failed": "无法生成副本：{{reason}}"

@@ -249,7 +249,8 @@ agent drives; a person rides along and can take over.
 Download Kition Desktop for macOS, Windows or Linux from
 [kition.ai/download](https://kition.ai/download) or
 [GitHub Releases](https://github.com/KitionAI/kition/releases). It is free. The hosted AI is
-optional and paid by use; with your own model provider you pay nothing to Kition.
+optional: you rent its compute by the month. With your own model provider you pay nothing to
+Kition.
 
 The current release is a beta. Linux builds are experimental.
 

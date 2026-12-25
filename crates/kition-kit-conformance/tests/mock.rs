@@ -1,21 +1,17 @@
 //! The mock kit (`kition-kit-mock`) passes the conformance suite, and each injected fault makes
 //! exactly the check that guards it fail. The mock is built with the workspace (`cargo test
-//! --workspace`, or `cargo build -p kition-kit-mock`); when it is missing the tests say so and pass.
+//! --workspace`, or `cargo build -p kition-kit-mock`); when it is missing the tests say so
+//! and pass, except on CI, where they fail.
 
 use std::path::PathBuf;
 
 use kition_kit_conformance::{Fixture, Options, Outcome, Report, run};
 use serde_json::{Map, Value, json};
 
-/// The mock kit's executable beside this test's (`target/<profile>/kition-kit-mock`).
-fn mock() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let path = exe
-        .parent()?
-        .parent()?
-        .join(format!("kition-kit-mock{}", std::env::consts::EXE_SUFFIX));
-    path.is_file().then_some(path)
-}
+#[rustfmt::skip] // synced from kition-sdk, in its format
+#[path = "../../kition-kits/tests/support/binary.rs"]
+mod binary;
+use binary::mock_binary as mock;
 
 fn options(executable: PathBuf, fault: Option<&str>) -> Options {
     let Value::Object(edit_params) = json!({ "text": " world" }) else {

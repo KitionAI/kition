@@ -672,6 +672,11 @@
   },
   "credits": {
     "usedUp": "Kition credits are used up",
+    "wayOn": {
+      "rent": "Rent compute by the month, or buy a credit pack.",
+      "renews": "Your rental adds new credits on {{date}}. To go on before then, add compute in your Kition account.",
+      "pack": "Buy a credit pack to go on."
+    },
     "topUp": "Top up",
     "ownKey": "Use your own API key",
     "low": "Kition credits are running low: {{balance}} left.",
@@ -790,7 +795,7 @@
       "waiting": "Finish signing in in your browser.",
       "action": "Sign in",
       "cancel": "Cancel sign-in",
-      "creditsEmpty": "Your Kition credits are used up. Top up in your Kition account, or choose another way.",
+      "creditsEmpty": "Your Kition credits are used up. Rent compute or top up in your Kition account, or choose another way.",
       "unavailable": "Your Kition account can't be reached right now. Try again, or choose another way."
     },
     "apiKey": {

@@ -50,11 +50,10 @@ fn api_key() -> Option<String> {
     (!key.is_empty()).then_some(key)
 }
 
-fn mock_kit() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let path = exe.parent()?.parent()?.join("kition-kit-mock");
-    path.is_file().then_some(path)
-}
+#[rustfmt::skip] // synced from kition-sdk, in its format
+#[path = "../../kition-kits/tests/support/binary.rs"]
+mod binary;
+use binary::mock_binary as mock_kit;
 
 /// A launcher that starts the mock kit as `kit.vector` for `.kvector` files.
 fn as_vector(dir: &Path, mock: &Path) -> PathBuf {

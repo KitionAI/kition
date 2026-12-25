@@ -1,0 +1,26 @@
+format: 1
+id: regressions/issue-tree-keyboard
+feature: kition.workspace.organize-files
+intent: >-
+  The file tree works from the keyboard: Enter or Space on a row opens its file, or opens and closes
+  its folder, and a row's menu, opened with Shift+F10 or its More actions button, takes the keyboard,
+  keeps it until Escape or a choice, and gives it back to the row. A file could not be opened from the
+  keyboard at all, and the menu's items could not be reached.
+layer: gate
+dimension: function
+source:
+  kind: probe
+  from: e2e/workspace-tree-keyboard.spec.ts
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, playwright, test, --config, tooling/playwright.config.ts, e2e/workspace-tree-keyboard.spec.ts, --workers=1, --output=target/gate/tree-keyboard]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [browser]
+requires: [chromium]
+timeout_s: 60
+since: "2026-12-24"

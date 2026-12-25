@@ -104,6 +104,16 @@ describe('WorkspaceFileViewerPane read-only Viewer', () => {
     expect(actions()).not.toContain('Zoom in')
   })
 
+  it('names File Explorer on Windows', async () => {
+    Object.assign(window, { __KITION_DESKTOP__: { platform: 'win32' } })
+    try {
+      await render()
+      expect(actions().slice(-1)).toEqual(['Show in File Explorer'])
+    } finally {
+      delete (window as any).__KITION_DESKTOP__
+    }
+  })
+
   it('switches a picture between fit and actual size', async () => {
     await render()
     const image = container.querySelector('img')!

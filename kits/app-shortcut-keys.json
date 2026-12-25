@@ -1,0 +1,12 @@
+{
+  "$comment": "The app shortcuts, at their defaults, that a command of a kit has too, by kit id: src/features/kits/kition/kitAppShortcuts.ts leaves them to the kit though its command cannot run now. A kit's list of commands (`ai/commands`) does not name their keys yet; once it does, this file goes.",
+  "kit.cad": ["F11"],
+  "kit.design": ["Mod+Shift+O", "Mod+R", "Mod+/", "F11"],
+  "kit.film": ["Mod+Shift+O", "Mod+R", "Mod+/"],
+  "kit.layout": ["Mod+Shift+O"],
+  "kit.motion": ["Mod+R", "Mod+/", "F11"],
+  "kit.note": ["Mod+/"],
+  "kit.sheet": ["Mod+R"],
+  "kit.slide": ["Mod+R"],
+  "kit.vector": ["Mod+Shift+O"]
+}

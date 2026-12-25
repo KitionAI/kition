@@ -11,7 +11,7 @@ type Opened = {
   /** What `host/kdmStateRead` answered as the kit opened. */
   stored: { snapshot: ArrayBuffer; blobs: ArrayBuffer; fileStamp: string } | null
   closed: boolean
-  write: (params: { path: string; bytes: ArrayBuffer; mode: 'save' | 'export' | 'create' }) => Promise<{ path: string; version: string }>
+  write: (params: { path: string; bytes: ArrayBuffer; mode: 'save' | 'export' | 'create'; expected?: string | null }) => Promise<{ path: string; version: string }>
   read: (params: { path: string; offset?: number; length?: number }) => Promise<{ bytes: ArrayBuffer; version: string; size: number }>
   stamp: (params: { path: string }) => Promise<{ version: string | null }>
   shortcuts: string[]
@@ -818,6 +818,37 @@ describe('KitCommon host', () => {
     } finally {
       window.removeEventListener(UNTITLED_SAVED_EVENT, tab)
       delete (window as { kitionDesktop?: unknown }).kitionDesktop
+    }
+  })
+
+  it('opens a file from outside the workspace at its version on disk, and saves over no version another app wrote', async () => {
+    const { forgetUntitledDocument, openExternalDocument } = await import('./untitledDocuments')
+    const disk = { text: 'on disk', version: 'v1' }
+    window.kitionDesktop = {
+      StampExternalFile: async () => disk.version,
+      ReadExternalFile: async () => encode(disk.text),
+      WriteExternalFile: async (_token, bytes, expected) => {
+        if (expected !== disk.version) throw new Error('WORKSPACE_SAVE_CONFLICT')
+        Object.assign(disk, { text: new TextDecoder().decode(bytes), version: 'v2' })
+        return disk.version
+      },
+    }
+    const { id } = openExternalDocument({ token: 'outside', name: 'Room.ktest', bytes: encode('as first read') })
+    const save = (text: string, expected: string) => opened[0]!.write({ path: 'Room.ktest', bytes: encode(text), mode: 'save', expected })
+    try {
+      await mount({ path: 'Room.ktest', untitled: { id } })
+      const options = vi.mocked(mountKit).mock.calls.at(-1)?.[1] as unknown as FakeOptions
+      expect([new TextDecoder().decode(options.document.bytes), options.document.version]).toEqual(['on disk', 'v1'])
+      expect(await save('mine', 'v1')).toEqual({ path: 'Room.ktest', version: 'v2' })
+      // Another app writes the file: the editor sees another version, a reload reads it, and a save is refused.
+      Object.assign(disk, { text: 'theirs', version: 'v3' })
+      expect(await opened[0]!.stamp({ path: 'Room.ktest' })).toEqual({ version: 'v3' })
+      expect(new TextDecoder().decode((await opened[0]!.read({ path: 'Room.ktest' })).bytes)).toBe('theirs')
+      await expect(save('mine again', 'v2')).rejects.toThrow()
+      expect(disk.text).toBe('theirs')
+    } finally {
+      delete window.kitionDesktop
+      forgetUntitledDocument(id)
     }
   })
 

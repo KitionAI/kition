@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-duplicate-letter-case
+feature: kition.workspace.organize-files
+intent: >-
+  On macOS and Windows, Duplicate wrote its copy over a file whose name differed only in letter case.
+  Names are compared as those systems do, and the copy is written only as a new file.
+layer: gate
+source:
+  kind: synthetic
+  from: src/features/workspace/hooks/useWorkspaceTreeNodeActions.documentIdentity.spec.ts
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/workspace/hooks/useWorkspaceTreeNodeActions.documentIdentity.spec.ts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-25"

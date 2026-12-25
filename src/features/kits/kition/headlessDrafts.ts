@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { discardKitDraft, kitDraftRefusal, listKitDrafts, mergeKitDraft, type KitsHeadlessDraft } from '@/api/kits'
+import { discardKitDraft, kitDraftRefusal, listKitDrafts, mergeKitDraft, type KitsDraftVersions, type KitsHeadlessDraft } from '@/api/kits'
 import { mountedKitDocument } from './kitConnections'
 import { KITION_KIT_HOST } from './kitionHost'
 
@@ -96,18 +96,19 @@ export function closeHeadlessDraftReview() {
 }
 
 /**
- * What a merge did: `merged`; `stale` when the file changed since the draft forked (merging would
- * drop those edits; the person may merge with `overwrite`); `dirty` when the file is open in a kit
+ * What a merge did: `merged`; `stale` when the file or its comments changed since the draft forked
+ * (merging would drop those edits; the person may merge with `overwrite`, naming the `versions` of
+ * the comparison they reviewed) or, with `overwrite`, since that comparison; `dirty` when the file is open in a kit
  * editor with unsaved edits, which a merge never replaces (standard H6).
  */
 export type HeadlessDraftMerge = 'merged' | 'stale' | 'dirty'
 
 /** Merges the draft of `path` as the person's decision; an open, clean kit editor reloads the file. */
-export async function mergeHeadlessDraft(path: string, overwrite = false): Promise<HeadlessDraftMerge> {
+export async function mergeHeadlessDraft(path: string, overwrite = false, reviewed?: KitsDraftVersions): Promise<HeadlessDraftMerge> {
   const open = mountedKitDocument(path)
   if (open && (await open.connection.state()).dirty) return 'dirty'
   try {
-    await mergeKitDraft(path, overwrite)
+    await mergeKitDraft(path, overwrite, reviewed)
   } catch (error) {
     if (kitDraftRefusal(error) === 'stale') return 'stale'
     throw error
