@@ -1,6 +1,6 @@
 // The fonts and other files the kits bring (kition-sdk docs/standards/kit-resources.md): in no kit's
 // package, listed by content in its `resources.lock.json`. Kition ships those every document may
-// need (`install: "kit"`) once for all kits, in public/kits/resources/<sha256>.<extension>; the
+// need (`install: "kit"`) once for all kits, in public/kits/resources/<kind>/<sha256>.<extension>; the
 // runtime gets the others when a document needs one (crates/kition-api/src/kit_resources.rs).
 import crypto from 'node:crypto'
 import { execFileSync } from 'node:child_process'
@@ -14,7 +14,7 @@ const LOCK = 'resources.lock.json'
 const FOLDER = 'resources'
 const FROM = /^(@[a-z0-9][a-z0-9-]*\/resource-[a-z0-9-]+)@(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/
 
-const nameOf = (file) => `${file.sha256}${path.posix.extname(file.path)}`
+const nameOf = (file) => `${file.path.split('/')[0]}/${file.sha256}${path.posix.extname(file.path)}`
 const holds = (bytes, file) => bytes.length === file.size && crypto.createHash('sha256').update(bytes).digest('hex') === file.sha256
 const readIf = (file) => (fs.existsSync(file) ? fs.readFileSync(file) : null)
 
@@ -89,7 +89,7 @@ export async function installKitResources(kitsDir, list, fetchImpl = globalThis.
   const brought = []
   const packages = new Map()
   const put = (name, bytes) => {
-    fs.mkdirSync(folder, { recursive: true })
+    fs.mkdirSync(path.join(folder, path.dirname(name)), { recursive: true })
     fs.writeFileSync(path.join(folder, name), bytes)
     brought.push(name)
   }
@@ -106,7 +106,9 @@ export async function installKitResources(kitsDir, list, fetchImpl = globalThis.
       files.forEach((file, at) => put(nameOf(file), bytes[at]))
     }),
   )
-  const removed = fs.existsSync(folder) ? fs.readdirSync(folder).filter((name) => !wanted.has(name)) : []
-  for (const name of removed) fs.rmSync(path.join(folder, name), { recursive: true })
+  const kept = fs.existsSync(folder) ? fs.readdirSync(folder, { recursive: true, withFileTypes: true }).filter((entry) => !entry.isDirectory()) : []
+  const names = kept.map((entry) => path.relative(folder, path.join(entry.parentPath, entry.name)).split(path.sep).join('/'))
+  const removed = names.filter((name) => !wanted.has(name)).sort()
+  for (const name of removed) fs.rmSync(path.join(folder, name))
   return { brought: brought.sort(), removed }
 }

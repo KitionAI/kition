@@ -1,7 +1,7 @@
-//! `GET /kit-resources/<sha256>.<extension>`: the fonts and other files the kits bring, which are in
-//! no kit's package or engine (kition-sdk, "Kit resources"). Each kit's `resources.lock.json` lists its
-//! own; a machine keeps each once, by its content, in `~/.kition/resources/`, which the `kition` command
-//! line uses too. One that is not there is taken from what this Kition was installed with, else
+//! `GET /kit-resources/<kind>/<sha256>.<extension>`: the fonts and other files the kits bring, which are
+//! in no kit's package or engine (kition-sdk, "Kit resources"). Each kit's `resources.lock.json` lists
+//! its own; a machine keeps each once, by its kind and content, in `~/.kition/resources/`, which the
+//! `kition` command line uses too. One that is not there is taken from what this Kition was installed with, else
 //! downloaded from the npm package its lock names; the request is answered once it is there.
 //!
 //! - `200`: the file. It never changes under its name.
@@ -25,7 +25,7 @@ use kition_resources::{
 use tower_http::services::ServeFile;
 
 /// Reads a file of the kit packages this build ships by its path among them
-/// (`note-ui/resources.lock.json`, `resources/<sha256>.ttf`); `None` when there is none.
+/// (`note-ui/resources.lock.json`, `resources/fonts/<sha256>.ttf`); `None` when there is none.
 pub type KitPackages = Arc<dyn Fn(&str) -> Option<Vec<u8>> + Send + Sync>;
 
 static PACKAGES: OnceLock<KitPackages> = OnceLock::new();
@@ -101,7 +101,9 @@ impl KitResources {
 
     /// The router of the files; mount it at `/kit-resources`.
     pub fn router(self) -> Router {
-        Router::new().route("/{name}", get(serve)).with_state(self)
+        Router::new()
+            .route("/{kind}/{file}", get(serve))
+            .with_state(self)
     }
 }
 
@@ -131,12 +133,12 @@ fn merged(locks: impl IntoIterator<Item = Lock>) -> Lock {
 
 async fn serve(
     State(resources): State<KitResources>,
-    Name(name): Name<String>,
+    Name((kind, file)): Name<(String, String)>,
     request: Request,
 ) -> Response {
     let found = tokio::task::spawn_blocking(move || {
         let Inner { lock, fetches } = &*resources.0;
-        fetches.named(lock, &name, WAIT)
+        fetches.named(lock, &format!("{kind}/{file}"), WAIT)
     })
     .await;
     let path = match found {
@@ -195,7 +197,7 @@ mod tests {
                 if !file.path.ends_with("b.ttf") {
                     return Err(format!("{from} could not be downloaded"));
                 }
-                std::fs::write(into.join(file.name()), b"face b")
+                std::fs::write(into.join(&file.sha256), b"face b")
                     .map_err(|error| error.to_string())?;
             }
             Ok(())
@@ -218,7 +220,7 @@ mod tests {
     }
 
     fn name(bytes: &[u8]) -> String {
-        format!("{}.ttf", sha256_of(bytes))
+        format!("fonts/{}.ttf", sha256_of(bytes))
     }
 
     async fn ask(router: &Router, name: &str) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
@@ -314,6 +316,8 @@ mod tests {
             name(b"another"),
             "resources.lock.json".to_owned(),
             "%2e%2e%2fx.ttf".to_owned(),
+            "fonts/%2e%2e%2fx.ttf".to_owned(),
+            format!("other/{}.ttf", sha256_of(b"face a")),
         ] {
             assert_eq!(
                 ask(&router, &unlisted).await.0,

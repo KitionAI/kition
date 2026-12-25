@@ -16,7 +16,7 @@ use crate::{Folder, Lock, LockedFile, sha256_of};
 /// Where the packages come from.
 pub trait Source: Send + Sync + 'static {
     /// Writes each of `files`, which the package `from` (`<name>@<version>`) holds at their paths,
-    /// into the empty folder `into`, named [`LockedFile::name`]. Their bytes are checked afterwards;
+    /// into the empty folder `into`, named by its SHA-256 alone. Their bytes are checked afterwards;
     /// a source with several places to ask gives up on one whose bytes are wrong (`checked`).
     fn get(&self, from: &str, files: &[LockedFile], into: &Path, checked: &dyn Fn(&LockedFile, &Path) -> bool) -> Result<(), String>;
 }
@@ -32,7 +32,7 @@ impl<R: Fn(&LockedFile) -> Option<Vec<u8>> + Send + Sync + 'static, S: Source> S
     fn get(&self, from: &str, files: &[LockedFile], into: &Path, checked: &dyn Fn(&LockedFile, &Path) -> bool) -> Result<(), String> {
         let mut left = Vec::new();
         for file in files {
-            let to = into.join(file.name());
+            let to = into.join(&file.sha256);
             // One whose bytes are others is as one that is not there.
             if !(self.read)(file).is_some_and(|bytes| std::fs::write(&to, bytes).is_ok() && checked(file, &to)) {
                 left.push(file.clone());
@@ -183,7 +183,7 @@ impl Inner {
         let checked = |file: &LockedFile, at: &Path| std::fs::read(at).is_ok_and(|bytes| sha256_of(&bytes) == file.sha256);
         let got = self.source.get(from, &missing, &work, &checked);
         // Those that came are kept also when another of the package did not.
-        let placed = got.and_then(|()| missing.iter().map(|file| self.folder.place(&work.join(file.name()), file)).fold(Ok(()), Result::and));
+        let placed = got.and_then(|()| missing.iter().map(|file| self.folder.place(&work.join(&file.sha256), file)).fold(Ok(()), Result::and));
         let _ = std::fs::remove_dir_all(&work);
         placed
     }

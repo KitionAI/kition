@@ -25,7 +25,7 @@ impl Source for Npm {
         for registry in &self.0.0 {
             let got =
                 download_unchecked(registry, package, &version, limit, &archive).and_then(|()| take(&archive, files, into)).and_then(
-                    |()| match files.iter().find(|file| !checked(file, &into.join(file.name()))) {
+                    |()| match files.iter().find(|file| !checked(file, &into.join(&file.sha256))) {
                         Some(file) => Err(format!("{} in it is not the file the kit's lock names: refused", file.path)),
                         None => Ok(()),
                     },
@@ -54,8 +54,8 @@ fn package_of(from: &str) -> Result<(&str, String), String> {
     Ok((package, version.to_string()))
 }
 
-/// Takes `files` out of the package `archive` (`package/<path>`) into the folder `into`, by the names
-/// the lock gives them. Nothing else of the archive is written, whatever its names are.
+/// Takes `files` out of the package `archive` (`package/<path>`) into the folder `into`, each named by
+/// the SHA-256 the lock gives it. Nothing else of the archive is written, whatever its names are.
 fn take(archive: &Path, files: &[LockedFile], into: &Path) -> Result<(), String> {
     use std::io::Read as _;
     let broken = |error: std::io::Error| format!("not a .tar.gz archive: {error}");
@@ -66,7 +66,7 @@ fn take(archive: &Path, files: &[LockedFile], into: &Path) -> Result<(), String>
         let path = entry.path().map_err(broken)?.into_owned();
         let Some(at) = left.iter().position(|file| path == Path::new("package").join(&file.path)) else { continue };
         let file = left.swap_remove(at);
-        let mut out = std::fs::File::create(into.join(file.name())).map_err(|error| error.to_string())?;
+        let mut out = std::fs::File::create(into.join(&file.sha256)).map_err(|error| error.to_string())?;
         std::io::copy(&mut entry.take(file.size + 1), &mut out).map_err(|error| format!("unpacking {} failed: {error}", file.path))?;
     }
     left.first().map_or(Ok(()), |file| Err(format!("it holds no {}", file.path)))
@@ -105,7 +105,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_files_the_lock_lists_are_taken_out_by_the_names_it_gives_them() {
+    fn only_the_files_the_lock_lists_are_taken_out_named_by_their_hashes() {
         let dir = tempfile::tempdir().unwrap();
         let archive = dir.path().join("package.tgz");
         let into = dir.path().join("into");
@@ -114,9 +114,9 @@ mod tests {
         let wanted = file("fonts/a/A.ttf", b"face a");
         take(&archive, std::slice::from_ref(&wanted), &into).unwrap();
         let found: Vec<_> = std::fs::read_dir(&into).unwrap().map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect();
-        assert_eq!(found, [wanted.name()]);
+        assert_eq!(found, [wanted.sha256.clone()]);
         assert!(!dir.path().join("out.ttf").exists());
-        assert_eq!(std::fs::read(into.join(wanted.name())).unwrap().len(), 7, "no more than one byte past the lock's size is read");
+        assert_eq!(std::fs::read(into.join(&wanted.sha256)).unwrap().len(), 7, "no more than one byte past the lock's size is read");
 
         let missing = take(&archive, &[file("fonts/b/B.ttf", b"b")], &into).unwrap_err();
         assert!(missing.contains("fonts/b/B.ttf"), "{missing}");

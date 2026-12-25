@@ -13,7 +13,7 @@ const NAME = '@kition/resource-fonts-face'
 
 type Listed = { path: string; text: string; install?: 'kit' | 'use' }
 const sha = (text: string) => crypto.createHash('sha256').update(text).digest('hex')
-const named = (text: string) => `${sha(text)}.ttf`
+const named = (text: string) => `fonts/${sha(text)}.ttf`
 
 let work: string
 let kits: string
@@ -56,7 +56,7 @@ describe('the files the kits share, in the app', () => {
       { path: 'fonts/face/b.ttf', text: 'face b' },
     ])
     fs.mkdirSync(path.join(kits, 'old-ui'))
-    fs.mkdirSync(path.join(kits, 'resources'))
+    fs.mkdirSync(path.join(kits, 'resources/fonts'), { recursive: true })
     fs.writeFileSync(path.join(kits, 'resources', named('of an older version')), 'of an older version')
     const problems = kitResourceProblems(kits)
     expect(problems).toHaveLength(2)
@@ -74,14 +74,15 @@ describe('the files the kits share, in the app', () => {
     const done = await installKitResources(kits, [A, B], fetchImpl)
     expect(done).toEqual({ brought: [named('face a'), named('face b')].sort(), removed: [named('of an older version')] })
     expect(asked).toEqual([tarballUrl(A, NAME, '1.0.0'), tarballUrl(B, NAME, '1.0.0')])
-    expect(fs.readdirSync(path.join(kits, 'resources')).sort()).toEqual(done.brought)
+    expect(fs.readdirSync(path.join(kits, 'resources'))).toEqual(['fonts'])
+    expect(fs.readdirSync(path.join(kits, 'resources/fonts')).map((name) => `fonts/${name}`).sort()).toEqual(done.brought)
     expect(kitResourceProblems(kits)).toEqual([])
     expect(await installKitResources(kits, [], nothing)).toEqual({ brought: [], removed: [] })
   })
 
   it("takes a local build's own copies", async () => {
     const note = kit('note', [{ path: 'fonts/face/a.ttf', text: 'face a' }])
-    fs.mkdirSync(path.join(note, 'resources'))
+    fs.mkdirSync(path.join(note, 'resources/fonts'), { recursive: true })
     fs.writeFileSync(path.join(note, 'resources', named('face a')), 'face a')
     await installKitResources(kits, [], nothing)
     expect(fs.readFileSync(path.join(kits, 'resources', named('face a')), 'utf8')).toBe('face a')

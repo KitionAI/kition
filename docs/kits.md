@@ -132,8 +132,9 @@ Kition (this repository)
                                   model/schema.json (the KDM schema, when kit.json names one),
                                   agent/checks.json and agent/guide.md (KHP K17, when the kit has them)
                                   (not committed; scripts/build-kit-ui.sh <kit>, make kit-uis)
-  public/kits/resources/          the files the kits share, their fonts first: each once, named by
-                                  its content (not committed; scripts/fetch-kits.mjs --resources)
+  public/kits/resources/          the files the kits share, their fonts first: each once, in a folder
+                                  for its kind (fonts/) and named by its content (not committed;
+                                  scripts/fetch-kits.mjs --resources)
   src/features/kits/kition/       KitFrame (the kit's editor in an iframe), the workspace
                                   host, and the Kit AI bridge
   src/features/kits/kition/createKitFile.ts  makes a new file with a kit's engine, which
@@ -394,9 +395,9 @@ build menu tabs).
   sha256, its size, and the npm package it is in.
   - The files a kit cannot do without at first (`install: "kit"`) are in the app:
     `scripts/fetch-kits.mjs --resources` puts each into
-    `public/kits/resources/<sha256>.<extension>`, one time for all kits, and
+    `public/kits/resources/<kind>/<sha256>.<extension>`, one time for all kits, and
     `--check` finds a missing one before a build.
-  - The page gets a file from `GET /kit-resources/<sha256>.<extension>`
+  - The page gets a file from `GET /kit-resources/<kind>/<sha256>.<extension>`
     (`crates/kition-api/src/kit_resources.rs`): from `~/.kition/resources/`
     (`KITION_HOME`), which Kition's command line and the kits' programs use too; else
     from the app itself; else downloaded from npm, checked against the sha256, and kept

@@ -37,8 +37,9 @@ export function requireKitPackage(kit: string, ready: boolean, problem: string) 
  * (`.kition/`, rule LR2). The files the kits share are those the build ships.
  */
 export async function serveWorkspace(page: Page, root: string) {
-  await page.route(/\/kit-resources\/[^/]+$/, async (route: Route) => {
-    const file = path.join(process.cwd(), 'public', 'kits', 'resources', path.basename(new URL(route.request().url()).pathname))
+  await page.route(/\/kit-resources\/[^/]+\/[^/]+$/, async (route: Route) => {
+    const [kind, name] = new URL(route.request().url()).pathname.split('/').slice(-2)
+    const file = path.join(process.cwd(), 'public', 'kits', 'resources', kind, name)
     return existsSync(file) ? route.fulfill({ status: 200, contentType: 'application/octet-stream', body: await fs.readFile(file) }) : route.fulfill({ status: 404, body: '' })
   })
   await page.route(/\/(workspace|kit)-files\//, async (route: Route) => {

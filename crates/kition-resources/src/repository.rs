@@ -44,9 +44,9 @@ impl RepositoryFiles {
         let kept = Folder::new(folder.join("resources"));
         std::fs::create_dir_all(kept.root()).map_err(|error| format!("{}: {error}", kept.root().display()))?;
         for file in self.files().filter(|file| !kept.has(file)) {
-            let part = kept.root().join(format!(".{}-{}", std::process::id(), file.name()));
-            let written = std::fs::write(&part, self.read(&file.path)?).and_then(|()| std::fs::rename(&part, kept.path(file)));
-            written.map_err(|error| format!("{}: {error}", kept.path(file).display()))?;
+            let part = kept.root().join(format!(".{}-{}", std::process::id(), file.sha256));
+            std::fs::write(&part, self.read(&file.path)?).map_err(|error| format!("{}: {error}", part.display()))?;
+            kept.place(&part, file)?;
         }
         Ok(())
     }
@@ -120,8 +120,8 @@ mod tests {
         }
         files.place(&programs).unwrap();
         files.place(&programs).unwrap();
-        let kept: Vec<_> = std::fs::read_dir(programs.join("resources")).unwrap().map(|entry| entry.unwrap().file_name()).collect();
-        assert_eq!(kept, [std::ffi::OsString::from(format!("{}.ttf", sha256_of(b"song")))]);
+        let kept: Vec<_> = Folder::new(programs.join("resources")).files().into_iter().map(|(name, _, _)| name).collect();
+        assert_eq!(kept, [format!("fonts/{}.ttf", sha256_of(b"song"))]);
         std::fs::remove_dir_all(&repo).unwrap();
     }
 }

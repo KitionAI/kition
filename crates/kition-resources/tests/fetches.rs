@@ -56,8 +56,8 @@ impl Source for Slow {
             let (_, name) = file.path.rsplit_once('/').unwrap();
             let kind = if name.ends_with(".cube") { "table" } else { "face" };
             let text = if self.wrong.load(Ordering::Relaxed) { "tampered".into() } else { format!("{kind} {}", &name[..1]) };
-            std::fs::write(into.join(file.name()), text).unwrap();
-            assert_eq!(checked(file, &into.join(file.name())), !self.wrong.load(Ordering::Relaxed));
+            std::fs::write(into.join(&file.sha256), text).unwrap();
+            assert_eq!(checked(file, &into.join(&file.sha256)), !self.wrong.load(Ordering::Relaxed));
         }
         Ok(())
     }
@@ -85,7 +85,7 @@ impl Machine {
     }
 
     fn kept(&self) -> usize {
-        std::fs::read_dir(self.root.path().join("resources")).map_or(0, Iterator::count)
+        Folder::new(self.root.path().join("resources")).files().len()
     }
 }
 
@@ -167,7 +167,7 @@ fn bytes_the_lock_does_not_name_are_never_kept() {
     assert_eq!(machine.kept(), 0);
     // One changed on the disk later is not read either.
     let a = &lock.files[0];
-    std::fs::create_dir_all(fetches.folder().root()).unwrap();
+    std::fs::create_dir_all(fetches.folder().path(a).parent().unwrap()).unwrap();
     std::fs::write(fetches.folder().path(a), b"face x").unwrap();
     assert_eq!(fetches.folder().read(a), None);
 }
@@ -197,7 +197,9 @@ fn what_a_program_was_installed_with_is_not_downloaded() {
     let lock = lock();
     let (a, b, c) = (&lock.files[0], &lock.files[1], &lock.files[2]);
     let installed = Folder::new(machine.root.path().join("installed"));
-    std::fs::create_dir(installed.root()).unwrap();
+    for file in [a, c] {
+        std::fs::create_dir_all(installed.path(file).parent().unwrap()).unwrap();
+    }
     std::fs::write(installed.path(a), b"face a").unwrap();
     // One that was changed on the disk is not taken.
     std::fs::write(installed.path(c), b"table x").unwrap();

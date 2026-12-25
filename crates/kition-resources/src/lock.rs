@@ -100,10 +100,16 @@ impl Lock {
 }
 
 impl LockedFile {
-    /// Its name in the folder: `<sha256>.<extension>`.
+    /// Its name in the folder: `<kind>/<sha256>.<extension>`, `fonts/29160a80….ttf`.
     #[must_use]
     pub fn name(&self) -> String {
-        format!("{}.{}", self.sha256, self.extension())
+        format!("{}/{}.{}", self.kind(), self.sha256, self.extension())
+    }
+
+    /// What it is, the first part of its path: `fonts`.
+    #[must_use]
+    pub fn kind(&self) -> &str {
+        self.path.split_once('/').map_or("", |(kind, _)| kind)
     }
 
     fn extension(&self) -> &str {
@@ -114,6 +120,10 @@ impl LockedFile {
         let plain = |name: &str| !name.is_empty() && !name.starts_with('.') && !name.contains(['\\', ':', '\0']);
         if !self.path.contains('/') || !self.path.split('/').all(plain) {
             return Err("is no path of the form <kind>/<file>");
+        }
+        // A folder's name, and a part of an address, on every system.
+        if !self.kind().bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') {
+            return Err("has a kind that is not lower-case letters, digits and hyphens");
         }
         let extension = self.extension();
         if extension.is_empty() || !extension.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()) {
@@ -138,11 +148,11 @@ mod tests {
     }
 
     #[test]
-    fn a_file_is_named_by_its_content() {
+    fn a_file_is_named_by_its_kind_and_its_content() {
         let hash = "ab".repeat(32);
         let lock = lock("fonts/inter/Inter-Variable.ttf", &hash, "").unwrap();
         let file = lock.file("fonts/inter/Inter-Variable.ttf").unwrap();
-        assert_eq!(file.name(), format!("{hash}.ttf"));
+        assert_eq!(file.name(), format!("fonts/{hash}.ttf"));
         assert_eq!(lock.named(&file.name()), Some(file));
         assert!(lock.file("fonts/other.ttf").is_none());
     }
@@ -157,9 +167,19 @@ mod tests {
     #[test]
     fn a_name_that_could_leave_the_folder_is_refused() {
         let hash = "0".repeat(64);
-        for path in
-            ["../secret.ttf", "fonts/../../x.ttf", "/etc/x.ttf", "loose.ttf", "fonts/x", "fonts/x.t/t", "fonts/.x.ttf", "C:/x.ttf", "fonts/x.TTF"]
-        {
+        for path in [
+            "../secret.ttf",
+            "fonts/../../x.ttf",
+            "/etc/x.ttf",
+            "loose.ttf",
+            "fonts/x",
+            "fonts/x.t/t",
+            "fonts/.x.ttf",
+            "C:/x.ttf",
+            "fonts/x.TTF",
+            "Fonts/x.ttf",
+            "my fonts/x.ttf",
+        ] {
             assert!(lock(path, &hash, "").is_err(), "{path}");
         }
         for sha256 in ["", "../../../etc/passwd", &"AB".repeat(32), &"0".repeat(63)] {
