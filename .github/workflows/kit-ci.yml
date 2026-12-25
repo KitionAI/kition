@@ -423,6 +423,19 @@ jobs:
       - name: Build the editor
         run: pnpm --dir "kition-$KIT/web" run build
 
+      # The engine is built before the editor, so it is good when only the editor fails (a kit that needs
+      # an @kition/sdk npm does not have yet): kept for a day, for trying the kit elsewhere.
+      - name: Keep the engine of a failed editor
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: engine-without-editor
+          path: |
+            kition-${{ inputs.kit }}/web/public/engine/
+            kition-${{ inputs.kit }}/web/public/resources/
+          retention-days: 1
+          if-no-files-found: ignore
+
       - name: Share the engine and the build
         uses: actions/upload-artifact@v7
         with:
