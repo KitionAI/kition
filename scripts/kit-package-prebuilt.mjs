@@ -17,7 +17,8 @@
 // at the commit, byte for byte), package.json and the executable, which is an executable of the
 // platform (Mach-O, ELF or PE of its CPU, read from the file's header); for a kit at level
 // agent-ready or agent-ready-complete also agent/checks.json and agent/guide.md (when the kit has
-// it), byte for byte the kit's files beside its kit.json (KHP K17).
+// it), byte for byte the kit's files beside its kit.json (KHP K17); and for a kit whose repository
+// has resources.lock.json that file, byte for byte.
 //
 // `find` looks at the pools of --pools (default scripts/kit-ci-pools.json) for successful dry runs of
 // exactly that kit and commit, newest first, and takes the first whose artifacts hold every
@@ -100,6 +101,9 @@ export function prebuiltMatrix(matrix) {
   return matrix.map((entry) => (entry.platform.startsWith('darwin-') ? { ...entry, runner: 'ubuntu-latest' } : entry))
 }
 
+/** The list of a kit's resource files, beside its kit.json. */
+const LOCK_FILE = 'resources.lock.json'
+
 const PLATFORM_FORMATS = {
   'darwin-arm64': 'Mach-O arm64',
   'darwin-x64': 'Mach-O x86_64',
@@ -156,8 +160,12 @@ export function checkHeadless({ dir, kit, platform, version, commit, repository,
   const level = JSON.parse(fs.readFileSync(kitJson, 'utf8')).level ?? 'basic'
   const agentFiles = level.startsWith('agent-ready') ? ['checks.json', 'guide.md'].filter((name) => fs.statSync(path.join(kitRepo, 'agent', name), { throwIfNoEntry: false })?.isFile()) : []
   if (level.startsWith('agent-ready') && !agentFiles.includes('checks.json')) return [`${kitRepo} is at level ${level} but has no agent/checks.json (KHP K17)`]
+  // A kit whose kit.json names resources has the list of their files beside it, and its package
+  // carries it (kition-sdk tools/kit-npm-package.mjs, writeHeadless).
+  const hasLock = Boolean(fs.statSync(path.join(kitRepo, LOCK_FILE), { throwIfNoEntry: false })?.isFile())
+  if (JSON.parse(fs.readFileSync(kitJson, 'utf8')).resources && !hasLock) return [`${kitRepo} has no ${LOCK_FILE}, and its kit.json names resources`]
   const files = fs.readdirSync(dir).sort()
-  const expected = ['README.md', 'kit.json', exe, 'package.json', ...(agentFiles.length ? ['agent'] : [])].sort()
+  const expected = ['README.md', 'kit.json', exe, 'package.json', ...(agentFiles.length ? ['agent'] : []), ...(hasLock ? [LOCK_FILE] : [])].sort()
   if (JSON.stringify(files) !== JSON.stringify(expected)) return [`${dir} holds ${files.join(', ')}, not ${expected.join(', ')}`]
   if (agentFiles.length) {
     const held = fs.readdirSync(path.join(dir, 'agent')).sort()
@@ -169,6 +177,7 @@ export function checkHeadless({ dir, kit, platform, version, commit, repository,
   for (const name of agentFiles) {
     if (!fs.readFileSync(path.join(dir, 'agent', name)).equals(fs.readFileSync(path.join(kitRepo, 'agent', name)))) problems.push(`its agent/${name} is not ${path.join(kitRepo, 'agent', name)}`)
   }
+  if (hasLock && !fs.readFileSync(path.join(dir, LOCK_FILE)).equals(fs.readFileSync(path.join(kitRepo, LOCK_FILE)))) problems.push(`its ${LOCK_FILE} is not ${path.join(kitRepo, LOCK_FILE)}`)
   const format = executableFormat(fs.readFileSync(path.join(dir, exe)))
   if (format !== PLATFORM_FORMATS[platform]) problems.push(`${exe} is ${format}, not ${PLATFORM_FORMATS[platform]}`)
   if (!platform.startsWith('win32-') && process.platform !== 'win32' && !(fs.statSync(path.join(dir, exe)).mode & 0o111)) problems.push(`${exe} is not executable`)
