@@ -15,6 +15,7 @@
 use std::path::{Path, PathBuf};
 
 use kition_kits::{Caller, KitDefinition, KitManager};
+use kition_resources::{Fetches, Folder, LockedFile, Source};
 use serde_json::{Map, Value, json};
 
 struct Case {
@@ -24,6 +25,29 @@ struct Case {
     params: fn() -> Value,
     /// A command that names a file, which the agent must not be able to run.
     file_command: (&'static str, fn() -> Value),
+}
+
+/// The files Kition ships with its kits (their fonts), as `scripts/fetch-kits.mjs` lays them out in
+/// `public/kits/resources/`: a kit that needs another one fails its test, naming the file.
+struct Shipped;
+
+impl Source for Shipped {
+    fn get(&self, from: &str, files: &[LockedFile], into: &Path, _checked: &dyn Fn(&LockedFile, &Path) -> bool) -> Result<(), String> {
+        let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../public/kits/resources");
+        for file in files {
+            let at = shipped.join(file.name());
+            std::fs::copy(&at, into.join(&file.sha256)).map_err(|err| format!("{} of {from}: {}: {err}", file.path, at.display()))?;
+        }
+        Ok(())
+    }
+}
+
+/// The kit `kit` in `workspace`, as a program that starts kits has it: the kit gets the files its
+/// package's `resources.lock.json` lists.
+fn manager(workspace: &Path, kit: &'static KitDefinition, executable: PathBuf) -> KitManager {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("kit-resources");
+    let fetches = Fetches::new(Folder::new(folder.join("resources")), folder.join("tmp"), Shipped);
+    KitManager::new(Some(workspace.to_path_buf()), vec![(kit, Some(executable))]).with_resources(fetches)
 }
 
 const CASES: &[Case] = &[
@@ -232,7 +256,7 @@ async fn the_agent_edits_files_of_every_sdk_kit_through_its_headless_executable(
         std::fs::create_dir_all(dir.path().join("work")).unwrap_or_else(|err| panic!("{err}"));
         let original = std::fs::read(&fixture).unwrap_or_else(|err| panic!("{}: {err}", fixture.display()));
         std::fs::write(dir.path().join("work").join(case.fixture), &original).unwrap_or_else(|err| panic!("{err}"));
-        let kits = KitManager::new(Some(dir.path().to_path_buf()), vec![(kit, Some(executable))]);
+        let kits = manager(dir.path(), kit, executable);
         let path = format!("work/{}", case.fixture);
 
         let opened = kits.open(Caller::Agent, &path).await.unwrap_or_else(|err| panic!("{}: open: {err}", kit.id));
@@ -312,7 +336,7 @@ async fn the_agent_checks_previews_and_exports_a_design() {
     let original = std::fs::read(&fixture).unwrap_or_else(|err| panic!("{err}"));
     let file = dir.path().join("work/Screen.kdesign");
     std::fs::write(&file, &original).unwrap_or_else(|err| panic!("{err}"));
-    let kits = KitManager::new(Some(dir.path().to_path_buf()), vec![(kit, Some(executable))]);
+    let kits = manager(dir.path(), kit, executable);
     let call = |name: &'static str, input: Value| {
         let kits = &kits;
         async move {
@@ -427,7 +451,7 @@ async fn the_agent_reads_and_edits_a_design_through_its_object_model() {
     let file = dir.path().join("work/Screen.kdesign");
     std::fs::copy(&fixture, &file).unwrap_or_else(|err| panic!("{err}"));
     let path = "work/Screen.kdesign";
-    let kits = KitManager::new(Some(dir.path().to_path_buf()), vec![(kit, Some(executable.clone()))]);
+    let kits = manager(dir.path(), kit, executable.clone());
     let call = |name: &'static str, input: Value| {
         let kits = &kits;
         async move { kition_kits::tools::call(kits, name, &input).await.unwrap_or_else(|| panic!("{name} is a kit tool")) }
@@ -528,7 +552,7 @@ async fn the_agent_reads_and_edits_a_design_through_its_object_model() {
     kits.shutdown().await;
 
     // Opened again, the design is its saved KDM state: the same objects, the rename kept.
-    let again = KitManager::new(Some(dir.path().to_path_buf()), vec![(kit, Some(executable))]);
+    let again = manager(dir.path(), kit, executable);
     assert_eq!(design_layers(&again, path).await, edited);
     again.shutdown().await;
 }
@@ -558,7 +582,7 @@ async fn the_agent_reads_the_libraries_a_design_links() {
         std::fs::copy(fixtures.join(name), dir.path().join("work").join(name)).unwrap_or_else(|err| panic!("{err}"));
     }
     let path = "work/App.kdesign";
-    let kits = KitManager::new(Some(dir.path().to_path_buf()), vec![(kit, Some(executable))]);
+    let kits = manager(dir.path(), kit, executable);
     let call = |name: &'static str, input: Value| {
         let kits = &kits;
         async move { kition_kits::tools::call(kits, name, &input).await.unwrap_or_else(|| panic!("{name} is a kit tool")) }
@@ -602,7 +626,7 @@ async fn the_agent_reads_the_libraries_a_design_links() {
     }) else {
         panic!("the executable is still there")
     };
-    let again = KitManager::new(Some(dir.path().to_path_buf()), vec![(kit, Some(executable))]);
+    let again = manager(dir.path(), kit, executable);
     let opened = again.open(Caller::User, path).await.unwrap_or_else(|err| panic!("open: {err}"));
     let missing = again
         .execute(Caller::User, "kit.design", &opened.document_id, "library.list", Map::new())
@@ -678,7 +702,7 @@ async fn every_first_run_example_opens_in_its_pinned_kit() {
         let kit = definition(&executable, id);
         let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
         std::fs::copy(file, dir.path().join(&name)).unwrap_or_else(|err| panic!("{name}: {err}"));
-        let kits = KitManager::new(Some(dir.path().to_path_buf()), vec![(kit, Some(executable))]);
+        let kits = manager(dir.path(), kit, executable);
         let tool = format!("{}_check", id.trim_start_matches("kit."));
         match kition_kits::tools::call(&kits, &tool, &json!({ "path": name })).await {
             None => refused.push(format!("{name}: {tool} is no tool of {id}")),
