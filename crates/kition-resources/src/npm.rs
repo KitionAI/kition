@@ -114,7 +114,7 @@ mod tests {
         let wanted = file("fonts/a/A.ttf", b"face a");
         take(&archive, std::slice::from_ref(&wanted), &into).unwrap();
         let found: Vec<_> = std::fs::read_dir(&into).unwrap().map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect();
-        assert_eq!(found, [wanted.sha256.clone()]);
+        assert_eq!(found, std::slice::from_ref(&wanted.sha256));
         assert!(!dir.path().join("out.ttf").exists());
         assert_eq!(std::fs::read(into.join(&wanted.sha256)).unwrap().len(), 7, "no more than one byte past the lock's size is read");
 
