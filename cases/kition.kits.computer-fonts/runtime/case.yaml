@@ -1,0 +1,20 @@
+format: 1
+id: kition.kits.computer-fonts/runtime
+feature: kition.kits.computer-fonts
+intent: >-
+  The runtime lends the fonts of the computer to a kit's editor: the families, the faces for a family a
+  document names, and a font file by the name a match gave it. Nothing is lent before a match, no answer
+  names a path, a file that was not lent is not found, and without a source of fonts the answers are empty.
+layer: unit
+dimension: function
+source:
+  kind: synthetic
+  from: crates/kition-kits-http/tests/fonts.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-kits-http, test: fonts }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-24"

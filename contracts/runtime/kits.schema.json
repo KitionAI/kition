@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://kition.ai/contracts/runtime/kits.schema.json",
   "title": "Kition Kits",
-  "description": "GET /v1/kits, POST /v1/kits/documents, and /v1/kits/{kitId}/documents/{documentId}[/commands|/save|/preview]. JSON answers use the runtime envelope; /v1/kits/drafts[/compare|/merge|/discard] review the drafts an agent keeps beside files over kition-kits-mcp --drafts; /preview answers image/png. Errors carry data.reason: not_installed, stopped, or a Kit Protocol reason such as document_not_found. /v1/kits/grants serves file grants to in-page kit editors (Kition platform KitFiles 1.0): sessions, handles, reads, staged writes, and releases; their refusals carry a KitFiles reason (fileErrorReason). POST /v1/kits/images/fetch downloads a picture a kit's person pasted by its web address (Kit UI protocol host/fetchImage, section 7l) and answers its bytes with its image Content-Type; its refusals carry fetchImageErrorReason.",
+  "description": "GET /v1/kits, POST /v1/kits/documents, and /v1/kits/{kitId}/documents/{documentId}[/commands|/save|/preview]. JSON answers use the runtime envelope; /v1/kits/drafts[/compare|/merge|/discard] review the drafts an agent keeps beside files over kition-kits-mcp --drafts; /preview answers image/png. Errors carry data.reason: not_installed, stopped, or a Kit Protocol reason such as document_not_found. GET /v1/kits/fonts, POST /v1/kits/fonts/match and GET /v1/kits/fonts/{font} lend the fonts installed on this computer to the kit editors (Kit UI protocol lend-fonts, section 7o); the last answers a font file's bytes. /v1/kits/grants serves file grants to in-page kit editors (Kition platform KitFiles 1.0): sessions, handles, reads, staged writes, and releases; their refusals carry a KitFiles reason (fileErrorReason). POST /v1/kits/images/fetch downloads a picture a kit's person pasted by its web address (Kit UI protocol host/fetchImage, section 7l) and answers its bytes with its image Content-Type; its refusals carry fetchImageErrorReason.",
   "$ref": "#/$defs/kitList",
   "$defs": {
     "kitId": {
@@ -193,6 +193,68 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/commandView"
+          }
+        }
+      }
+    },
+    "fontUse": {
+      "description": "A family a document names: every face of it, or the one nearest a weight and a slant.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fontFamily"],
+      "properties": {
+        "fontFamily": { "type": "string", "minLength": 1 },
+        "weight": { "type": "integer", "minimum": 1, "maximum": 1000 },
+        "italic": { "type": "boolean" }
+      }
+    },
+    "fontList": {
+      "description": "GET /v1/kits/fonts: the font families installed on this computer, each once.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fontFamilies"],
+      "properties": {
+        "fontFamilies": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["fontFamily"],
+            "properties": {
+              "fontFamily": { "type": "string" },
+              "localName": { "description": "Its name in another language, when the font has one.", "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "fontMatchRequest": {
+      "description": "POST /v1/kits/fonts/match: the families a document uses.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fontFamilies"],
+      "properties": { "fontFamilies": { "type": "array", "items": { "$ref": "#/$defs/fontUse" } } }
+    },
+    "fontMatch": {
+      "description": "The faces lent for them. GET /v1/kits/fonts/{font} reads a face's file; faces of one file have the same name.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["faces"],
+      "properties": {
+        "faces": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["font", "fontFamily", "weight", "italic", "index", "byteLength"],
+            "properties": {
+              "font": { "type": "string" },
+              "fontFamily": { "type": "string" },
+              "weight": { "type": "integer" },
+              "italic": { "type": "boolean" },
+              "index": { "description": "The face's place in the file; 0 for a file with one face.", "type": "integer", "minimum": 0 },
+              "byteLength": { "type": "integer", "minimum": 0 }
+            }
           }
         }
       }

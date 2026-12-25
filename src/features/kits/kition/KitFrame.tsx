@@ -14,6 +14,7 @@ import { useDocumentSchemaNotice } from '@/services/documentSchema'
 import { mountKit, type KitConnection, type KitHostHandlers, type KitLinksPickParams, type KitOpenParams, type KitOpenResult, type KitUiConfig } from '@kition/sdk/host'
 import { KITION_CAPABILITY_SETS } from './capabilitySets'
 import { kitSchemaNotices } from './kitSchemaNotices'
+import { COMPUTER_FONTS } from './computerFonts'
 import { KITION_KIT_HOST, readKitFile, readKitKdmState, stampKitFile, type HeldDocumentData } from './kitionHost'
 import { documentDataConflict, DocumentDataConflictBanner } from './documentDataConflict'
 import { checkpointBeforeAgentWrite, kitHistoryHandlers } from './kitCheckpoints'
@@ -596,6 +597,7 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
               if (!detached) reportBridgeChange({ path, revision: next.revision, by: agentEdit ? 'agent' : 'person' })
             },
             notify: showKitNotice,
+            fonts: COMPUTER_FONTS,
             draftChanged: (info) => setKitDraft(path, info),
             // The workspace files the document links (KitLinks LK4), packed with a copy it sends.
             linksChanged: preview || detached ? undefined : (links) => setKitLinks(path, links),

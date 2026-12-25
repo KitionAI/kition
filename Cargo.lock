@@ -2928,6 +2928,7 @@ dependencies = [
  "kition-core",
  "kition-desktop",
  "kition-http",
+ "kition-kit-host",
  "kition-kits",
  "kition-kits-http",
  "kition-resources",

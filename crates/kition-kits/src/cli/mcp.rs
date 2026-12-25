@@ -95,6 +95,9 @@ server options:
                          no other file and no network (macOS: sandbox-exec; Linux: Landlock and
                          seccomp). Elsewhere, or on a Linux kernel without Landlock, it refuses to
                          start. Off by default for now; meant to become the default
+  --no-system-fonts      do not lend the kits the fonts installed on this machine: a document that
+                         names one is drawn with the kits' own. For a server, whose fonts are not
+                         the reader's
   --call-timeout-secs <n> maximum time per kit request (default 120; shorter protocol limits apply)
   --idle-timeout-secs <n> save and stop a process with no calls for this long (default 600)
   --memory-limit-mib <n>  optional per-process memory ceiling (Linux/macOS); unsupported platforms
@@ -148,6 +151,7 @@ struct Options {
     guard: tools::Guard,
     require_basis: bool,
     sandbox: bool,
+    system_fonts: bool,
     limits: crate::control::Limits,
     schemas: bool,
     list_kits: bool,
@@ -170,6 +174,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Options, String> {
         guard: tools::Guard::default(),
         require_basis: false,
         sandbox: false,
+        system_fonts: true,
         limits: crate::control::Limits::default(),
         schemas: false,
         list_kits: false,
@@ -198,6 +203,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Options, String> {
             }
             "--require-basis" => options.require_basis = true,
             "--sandbox" => options.sandbox = true,
+            "--no-system-fonts" => options.system_fonts = false,
             "--call-timeout-secs" | "--idle-timeout-secs" | "--memory-limit-mib" => options.limits.set_flag(&arg, &value(&arg)?)?,
             "--schemas" => options.schemas = true,
             "--list-kits" => options.list_kits = true,
@@ -352,11 +358,16 @@ pub fn prepare(program: &str, args: impl Iterator<Item = String>, store: Option<
         Err(error) => eprintln!("{program}: could not remove the stores .kition/data/ replaced: {error}"),
     }
     let (sandbox, limits) = (options.sandbox, options.limits);
+    let fonts = super::system_fonts(options.system_fonts);
     let remake = {
         let (workspace, found, supply) = (workspace.clone(), found.clone(), supply.clone());
         move || {
             let kits = KitManager::new(Some(workspace.clone()), found.clone()).with_headless_drafts().with_limits(limits)?;
             let kits = if sandbox { kits.with_sandbox() } else { kits };
+            let kits = match &fonts {
+                Some(fonts) => kits.with_fonts(Arc::clone(fonts)),
+                None => kits,
+            };
             let kits = match &resources {
                 Some(fetches) => kits.with_resources(fetches.clone()),
                 None => kits,

@@ -5,6 +5,7 @@ import { resolveKitFilesRootURL, resolveKitFileURL, resolveWorkspaceFileURL } fr
 import { stampFromHeaders, type KitHost } from '@kition/sdk/editor/engine'
 import type { KdmStateAndComments, KitCheckpoint, KitionComments, WrittenKdmState } from '@kition/sdk/host'
 import type { StoredCommentsOnly } from '@kition/sdk/protocol'
+import { COMPUTER_FONTS } from './computerFonts'
 import { saveFailureText } from './kitFailures'
 import { runtimeFetch } from '@/services/runtimeAuth'
 
@@ -51,6 +52,11 @@ export const KITION_KIT_HOST: KitHost = {
   lend: (path) => {
     const root = new URL(resolveKitFilesRootURL(), window.location.href).href
     return { root, folder: path.split('/').filter(Boolean).slice(0, -1).join('/') }
+  },
+  // The same fonts the kit's editor is lent, so a file Kition converts has the layout it shows.
+  fonts: {
+    list: async () => (await COMPUTER_FONTS.list()).fontFamilies,
+    match: async (fontFamilies) => (await COMPUTER_FONTS.match({ fontFamilies })).faces,
   },
 }
 

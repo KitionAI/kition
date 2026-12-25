@@ -80,6 +80,52 @@ export type KitsCommandList = {
 }
 
 /**
+ * A family a document names: every face of it, or the one nearest a weight and a slant.
+ */
+export type KitsFontUse = {
+  fontFamily: string
+  weight?: number
+  italic?: boolean
+}
+
+/**
+ * GET /v1/kits/fonts: the font families installed on this computer, each once.
+ */
+export type KitsFontList = {
+  fontFamilies: Array<{
+    fontFamily: string
+    /**
+     * Its name in another language, when the font has one.
+     */
+    localName?: string
+  }>
+}
+
+/**
+ * POST /v1/kits/fonts/match: the families a document uses.
+ */
+export type KitsFontMatchRequest = {
+  fontFamilies: KitsFontUse[]
+}
+
+/**
+ * The faces lent for them. GET /v1/kits/fonts/{font} reads a face's file; faces of one file have the same name.
+ */
+export type KitsFontMatch = {
+  faces: Array<{
+    font: string
+    fontFamily: string
+    weight: number
+    italic: boolean
+    /**
+     * The face's place in the file; 0 for a file with one face.
+     */
+    index: number
+    byteLength: number
+  }>
+}
+
+/**
  * PUT /v1/kits/files?path=&document=: writes the raw request body (application/octet-stream, up to 2 GiB) to a workspace file. With document, it saves the document an in-page editor opened: path must be that document, a file a kit edits, and only it is replaced. Without document, it makes a new file a kit edits or a kit export (for example an .mp4 from a video project) and never replaces an existing file. In-page editors save, export, and make new files through it.
  */
 export type KitsWriteFileQuery = {
@@ -638,6 +684,6 @@ export type KitsBridgeChanged = {
 }
 
 /**
- * GET /v1/kits, POST /v1/kits/documents, and /v1/kits/{kitId}/documents/{documentId}[/commands|/save|/preview]. JSON answers use the runtime envelope; /v1/kits/drafts[/compare|/merge|/discard] review the drafts an agent keeps beside files over kition-kits-mcp --drafts; /preview answers image/png. Errors carry data.reason: not_installed, stopped, or a Kit Protocol reason such as document_not_found. /v1/kits/grants serves file grants to in-page kit editors (Kition platform KitFiles 1.0): sessions, handles, reads, staged writes, and releases; their refusals carry a KitFiles reason (fileErrorReason). POST /v1/kits/images/fetch downloads a picture a kit's person pasted by its web address (Kit UI protocol host/fetchImage, section 7l) and answers its bytes with its image Content-Type; its refusals carry fetchImageErrorReason.
+ * GET /v1/kits, POST /v1/kits/documents, and /v1/kits/{kitId}/documents/{documentId}[/commands|/save|/preview]. JSON answers use the runtime envelope; /v1/kits/drafts[/compare|/merge|/discard] review the drafts an agent keeps beside files over kition-kits-mcp --drafts; /preview answers image/png. Errors carry data.reason: not_installed, stopped, or a Kit Protocol reason such as document_not_found. GET /v1/kits/fonts, POST /v1/kits/fonts/match and GET /v1/kits/fonts/{font} lend the fonts installed on this computer to the kit editors (Kit UI protocol lend-fonts, section 7o); the last answers a font file's bytes. /v1/kits/grants serves file grants to in-page kit editors (Kition platform KitFiles 1.0): sessions, handles, reads, staged writes, and releases; their refusals carry a KitFiles reason (fileErrorReason). POST /v1/kits/images/fetch downloads a picture a kit's person pasted by its web address (Kit UI protocol host/fetchImage, section 7l) and answers its bytes with its image Content-Type; its refusals carry fetchImageErrorReason.
  */
 export type KitsContract = KitsKitList

@@ -19,6 +19,7 @@ path = "src/main.rs"
 [dependencies]
 kition-agent = { workspace = true }
 kition-ai = { workspace = true }
+kition-kit-host = { workspace = true }
 kition-kits = { workspace = true }
 kition-kits-http = { workspace = true }
 kition-resources = { workspace = true, features = ["npm"] }

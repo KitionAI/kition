@@ -663,6 +663,23 @@ features:
       - kition.kits.shared-resources/runtime
       - kition.kits.shared-resources/page
     since: "2026-12-24"
+  - id: kition.kits.computer-fonts
+    title: A document that names a font installed on the computer is drawn with it, in its editor and in a file Kition makes of it; a kit is lent only the faces the document names, and never a path
+    dimension: [function, fidelity, security]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-kits-http/src/fonts.rs
+      - crates/kition-kits-http/tests/fonts.rs
+      - crates/kition-kit-host/src/fonts.rs
+      - contracts/runtime/kits.schema.json
+      - src/features/kits/kition/computerFonts.ts
+      - src/features/kits/kition/kitionHost.ts
+      - src/features/kits/kition/KitFrame.tsx
+      - docs/kits.md
+    cases:
+      - kition.kits.computer-fonts/runtime
+    since: "2026-12-24"
   - id: kition.kits.checkpoints
     title: A kit's saved versions and the person's view state of a document survive closing it (Kit UI protocol checkpoints, view-state)
     dimension: [function, data-safety]

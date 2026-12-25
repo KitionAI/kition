@@ -408,6 +408,13 @@ build menu tabs).
   - Without a file a document opens and can be written in; what would store a wrong
     measure (an import, an agent's command, an export) waits for it, or is refused with
     the document unchanged. The shared editor tells the person.
+- The fonts of the computer: a document that names a font installed on the computer is drawn with
+  it, before the kit's own and the shared ones (Kit UI protocol `lend-fonts`, section 7o). `GET
+  /v1/kits/fonts`, `POST /v1/kits/fonts/match` and `GET /v1/kits/fonts/{font}`
+  (`crates/kition-kits-http/src/fonts.rs`) lend them; `KitFrame` gives them to the kit's editor and
+  `KITION_KIT_HOST` to the engines Kition runs itself (`computerFonts.ts`). Only the faces a
+  document names are read, and no answer names a path. A kit takes them when its engine has the
+  font hooks (engine contract E9b).
 - What a kit reads: `host/read` and `host/stamp` answer its own document
   (through `/workspace-files/`, wherever it is) and any other workspace file
   whose path has no hidden segment, through `/kit-files/`: the files beside

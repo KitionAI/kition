@@ -210,18 +210,25 @@ impl HostFonts {
     /// Answers `method` when it is one of `fonts.*`; `None` for any other method.
     pub fn serve(&self, method: &str, params: Value) -> Option<Result<Value, RpcError>> {
         let answer = match method {
-            "fonts.list" => to_json(&FontsListResult { font_families: self.source.families() }),
-            "fonts.match" => self.match_fonts(params),
+            "fonts.list" => to_json(&self.list()),
+            "fonts.match" => serde_json::from_value(params)
+                .map_err(|error| RpcError::invalid_params(error.to_string()))
+                .and_then(|params| to_json(&self.matched(&params))),
             "fonts.read" => self.read(params),
             _ => return None,
         };
         Some(answer)
     }
 
-    fn match_fonts(&self, params: Value) -> Result<Value, RpcError> {
-        let params: FontsMatchParams = serde_json::from_value(params).map_err(|error| RpcError::invalid_params(error.to_string()))?;
+    /// Every family there is to lend.
+    pub fn list(&self) -> FontsListResult {
+        FontsListResult { font_families: self.source.families() }
+    }
+
+    /// The faces lent for what a document uses, each with the id its file is read by.
+    pub fn matched(&self, uses: &FontsMatchParams) -> FontsMatchResult {
         let mut wanted: Vec<FontFace> = Vec::new();
-        for face in params.font_families.iter().flat_map(|family| self.source.faces(family)) {
+        for face in uses.font_families.iter().flat_map(|family| self.source.faces(family)) {
             if !wanted.iter().any(|known| known.path == face.path && known.index == face.index) {
                 wanted.push(face);
             }
@@ -238,7 +245,14 @@ impl HostFonts {
                 byte_length,
             });
         }
-        to_json(&FontsMatchResult { faces })
+        FontsMatchResult { faces }
+    }
+
+    /// The whole font file lent as `font`; `None` when none was. For an editor page, whose engine
+    /// takes a font whole.
+    pub fn file(&self, font: &str) -> Option<std::io::Result<Vec<u8>>> {
+        let file = self.lent(font)?;
+        Some(file.length().and_then(|length| file.read(0, length)))
     }
 
     fn read(&self, params: Value) -> Result<Value, RpcError> {

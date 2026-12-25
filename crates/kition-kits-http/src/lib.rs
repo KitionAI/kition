@@ -3,6 +3,8 @@
 //! headless drafts, and the kits' MCP server as Streamable HTTP (`/mcp/kits`). JSON answers use
 //! the runtime envelope; previews are bare `image/png`.
 
+mod fonts;
+
 use axum::Router;
 use axum::extract::{FromRef, Path, Query, State};
 use axum::response::{IntoResponse, Response};
@@ -29,6 +31,7 @@ impl FromRef<KitsState> for AuthConfig {
 }
 
 pub fn router(state: KitsState) -> Router {
+    let fonts = fonts::router(&state);
     Router::new()
         .route("/kits", get(list))
         .route("/kits/outline", get(outline))
@@ -72,6 +75,7 @@ pub fn router(state: KitsState) -> Router {
         .route("/kits/bridge", get(bridge_stream).post(bridge_message))
         .route("/mcp/kits", post(mcp))
         .with_state(state)
+        .merge(fonts)
 }
 
 /// Ends a bridge session when its stream is dropped (the renderer window went away).
