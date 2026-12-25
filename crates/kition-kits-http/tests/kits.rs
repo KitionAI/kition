@@ -2,9 +2,7 @@
 //! the agent, see the change version move, save, and stay inside the workspace.
 //!
 //! The mock kit executable is built with the workspace (`cargo test --workspace`); when it is
-//! missing the tests say so and pass.
-
-use std::path::PathBuf;
+//! missing the tests say so and pass, except on CI, where they fail.
 
 use axum::Router;
 use axum::body::Body;
@@ -16,6 +14,12 @@ use kition_kits_http::{KitsState, router};
 use kition_store::Db;
 use serde_json::{Value, json};
 use tower::ServiceExt;
+
+#[rustfmt::skip] // synced from kition-sdk, in its format
+#[path = "../../kition-kits/tests/support/binary.rs"]
+mod binary;
+
+use binary::mock_binary;
 
 static MOCK: KitDefinition = KitDefinition {
     id: "kit.mock",
@@ -53,13 +57,6 @@ static MOCK: KitDefinition = KitDefinition {
         export: None,
     },
 };
-
-fn mock_binary() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let dir = exe.parent()?.parent()?;
-    let path = dir.join(format!("kition-kit-mock{}", std::env::consts::EXE_SUFFIX));
-    path.is_file().then_some(path)
-}
 
 struct Fixture {
     app: Router,

@@ -126,7 +126,7 @@ function Comparison({ comparison }: { comparison: KitsDraftComparison }) {
 /**
  * The review of a headless draft (KHP A27): the file now and with the draft merged, and
  * the person's Merge and Discard (A14). A merge the runtime refuses because the file changed since
- * the draft forked asks before replacing those edits; a file open in a kit editor with unsaved
+ * the draft forked compares again and asks before replacing those edits; a file open in a kit editor with unsaved
  * edits is never replaced.
  */
 function HeadlessDraftReviewSheet({ path }: { path: string }) {
@@ -158,8 +158,12 @@ function HeadlessDraftReviewSheet({ path }: { path: string }) {
   const merge = async (overwrite: boolean) => {
     setBusy(true)
     try {
-      const outcome = await mergeHeadlessDraft(path, overwrite)
-      if (outcome === 'stale') setConfirmOverwrite(true)
+      const outcome = await mergeHeadlessDraft(path, overwrite, overwrite ? comparison?.versions : undefined)
+      if (outcome === 'stale') {
+        // Shown again as it is now: an overwrite replaces only what the person saw.
+        setComparison(await compareKitDraft(path))
+        setConfirmOverwrite(true)
+      }
       else if (outcome === 'dirty') notify.error(t('kitEditor.draft.mergeFailed'), { description: t('kitEditor.headlessDraft.dirty') })
       else {
         // The person kept the agent's change (Getting Started, kept on this computer only).
@@ -203,7 +207,7 @@ function HeadlessDraftReviewSheet({ path }: { path: string }) {
               {t('kitEditor.draft.discard')}
             </Button>
             {confirmOverwrite ? (
-              <Button variant="danger" size="sm" type="button" disabled={busy} onClick={() => void merge(true)} data-testid="headless-draft-overwrite">
+              <Button variant="danger" size="sm" type="button" disabled={busy || !comparison} onClick={() => void merge(true)} data-testid="headless-draft-overwrite">
                 <AlertTriangle />
                 {t('kitEditor.headlessDraft.overwrite')}
               </Button>

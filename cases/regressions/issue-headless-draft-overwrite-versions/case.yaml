@@ -1,0 +1,26 @@
+format: 1
+id: regressions/issue-headless-draft-overwrite-versions
+feature: kition.agent.kit-adaptation
+intent: >-
+  A draft an agent kept beside a file is refused as stale when the file or its comments changed since
+  the draft forked, and the person may overwrite. The runtime replaces changed comments only for an
+  overwrite that names the versions the person reviewed, and refuses one when either changed since.
+  The review never named them: with changed comments every overwrite was refused without a word, and
+  an edit saved to the file after the review was replaced unseen. The review now names the versions of
+  the comparison it shows, and after a refusal compares again before it asks. The contract of the
+  drafts lists those versions; its route tests had been skipped on CI, where they did not find the
+  mock kit in the target folder of a newer Cargo.
+layer: gate
+dimension: data-safety
+source:
+  kind: issue
+  from: External review of Kition Desktop 0.2.2026122418 on Windows, 2026-12-24
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-kits-http, test: draft_routes, filter: the_person_reviews_merges_and_discards_headless_drafts }
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/HeadlessDraftReview.spec.tsx]
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-24"

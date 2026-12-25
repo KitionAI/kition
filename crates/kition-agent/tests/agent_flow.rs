@@ -1608,11 +1608,11 @@ async fn panes_offer_the_expected_tools_and_prompt() {
 /// The mock kit executable, built with the workspace (`cargo build -p
 /// kition-kit-mock`).
 #[cfg(unix)]
-fn mock_kit() -> Option<std::path::PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let path = exe.parent()?.parent()?.join("kition-kit-mock");
-    path.is_file().then_some(path)
-}
+#[rustfmt::skip] // synced from kition-sdk, in its format
+#[path = "../../kition-kits/tests/support/binary.rs"]
+mod binary;
+#[cfg(unix)]
+use binary::mock_binary as mock_kit;
 
 /// The agent calls a kit tool the model asked for, end to end: a model
 /// (replayed) asks for `vector_inspect`, the agent runs it against the mock

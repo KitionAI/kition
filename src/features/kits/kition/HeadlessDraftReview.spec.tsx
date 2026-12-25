@@ -1,7 +1,7 @@
 import { act, createElement, Fragment } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { KitsDraftComparison, KitsHeadlessDraft } from '@/api/kits'
+import type { KitsDraftComparison, KitsDraftVersions, KitsHeadlessDraft } from '@/api/kits'
 import { HeadlessDraftBadge, HeadlessDraftReviewHost } from './HeadlessDraftReview'
 import { refreshHeadlessDrafts, resetHeadlessDraftsForTest } from './headlessDrafts'
 
@@ -11,14 +11,18 @@ const api = vi.hoisted(() => ({
   drafts: [] as KitsHeadlessDraft[],
   comparison: null as KitsDraftComparison | null,
   stale: false,
+  // The versions stored now, once a test sets them: an overwrite naming others is refused, as the runtime does.
+  stored: null as KitsDraftVersions | null,
+  reviewed: [] as Array<KitsDraftVersions | undefined>,
   merged: [] as Array<{ path: string; overwrite: boolean }>,
   discarded: [] as string[],
 }))
 vi.mock('@/api/kits', () => ({
   listKitDrafts: async () => api.drafts,
-  compareKitDraft: async () => api.comparison,
-  mergeKitDraft: async (path: string, overwrite: boolean) => {
-    if (api.stale && !overwrite) throw Object.assign(new Error('stale'), { response: { status: 409, data: { data: { reason: 'stale' } } } })
+  compareKitDraft: async () => (api.stored ? { ...api.comparison, versions: api.stored } : api.comparison),
+  mergeKitDraft: async (path: string, overwrite: boolean, versions?: KitsDraftVersions) => {
+    if (overwrite) api.reviewed.push(versions)
+    if ((api.stale && !overwrite) || (api.stored && JSON.stringify(versions) !== JSON.stringify(api.stored))) throw Object.assign(new Error('stale'), { response: { status: 409, data: { data: { reason: 'stale' } } } })
     api.merged.push({ path, overwrite })
     api.drafts = []
     return { path, merged: true, sha256: '0'.repeat(64) }
@@ -50,7 +54,7 @@ vi.mock('@/lib/notify', () => ({
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 function draft(overrides: Partial<KitsHeadlessDraft> = {}): KitsHeadlessDraft {
-  return { version: 1, path: PATH, kit: 'kit.sheet', mode: 'kdmState', state: 'ready', baseSha256: 'a'.repeat(64), created: 1, updated: 1, stale: false, ...overrides }
+  return { version: 'd'.repeat(64), path: PATH, kit: 'kit.sheet', mode: 'kdmState', state: 'ready', baseSha256: 'a'.repeat(64), created: 1, updated: 1, stale: false, changed: [], versions: { file: 'a'.repeat(64), data: 'none' }, ...overrides }
 }
 
 const comparison: KitsDraftComparison = {
@@ -58,7 +62,10 @@ const comparison: KitsDraftComparison = {
   kit: 'kit.sheet',
   mode: 'kdmState',
   state: 'ready',
+  version: 'd'.repeat(64),
   stale: false,
+  changed: [],
+  versions: { file: 'a'.repeat(64), data: 'none' },
   diff: { created: [{ id: 'c1', type: 'Cell', fields: ['value'] }], changed: [], deleted: [], texts: [{ id: 'c1', field: 'value', before: '', after: 'Q3' }] },
   summary: { base: '1 sheet', draft: '1 sheet, 1 cell more' },
   previews: { base: 'QkFTRQ==' },
@@ -75,7 +82,7 @@ async function render() {
 
 describe('headless drafts in the workspace', () => {
   beforeEach(() => {
-    Object.assign(api, { drafts: [draft()], comparison, stale: false, merged: [], discarded: [] })
+    Object.assign(api, { drafts: [draft()], comparison, stale: false, stored: null, reviewed: [], merged: [], discarded: [] })
     open.document = null
     notices.length = 0
     host = document.createElement('div')
@@ -126,6 +133,29 @@ describe('headless drafts in the workspace', () => {
     expect(api.merged).toEqual([])
     await act(async () => byTestId('headless-draft-overwrite')?.click())
     await vi.waitFor(() => expect(api.merged).toEqual([{ path: PATH, overwrite: true }]))
+  })
+
+  it('overwrites only the versions the person reviewed, and shows newer ones before asking again', async () => {
+    const versions = (n: number): KitsDraftVersions => ({ file: String(n).repeat(64), data: String(n) })
+    const overwrite = () => byTestId('headless-draft-overwrite') as HTMLButtonElement | null
+    api.stale = true
+    api.stored = versions(1)
+    await render()
+    await act(async () => byTestId('headless-draft-badge')?.click())
+    await vi.waitFor(() => expect((byTestId('headless-draft-merge') as HTMLButtonElement | null)?.disabled).toBe(false))
+    // The file's comments change after the comparison was made: the refused merge compares again.
+    api.stored = versions(2)
+    await act(async () => byTestId('headless-draft-merge')?.click())
+    await vi.waitFor(() => expect(overwrite()?.disabled).toBe(false))
+    // They change again before the person answers: nothing newer than what was shown is replaced.
+    api.stored = versions(3)
+    await act(async () => overwrite()?.click())
+    await vi.waitFor(() => expect(api.reviewed).toEqual([versions(2)]))
+    expect(api.merged).toEqual([])
+    await vi.waitFor(() => expect(overwrite()?.disabled).toBe(false))
+    await act(async () => overwrite()?.click())
+    await vi.waitFor(() => expect(api.merged).toEqual([{ path: PATH, overwrite: true }]))
+    expect(api.reviewed).toEqual([versions(2), versions(3)])
   })
 
   it('never replaces unsaved edits in an open editor', async () => {

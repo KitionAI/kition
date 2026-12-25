@@ -21,6 +21,7 @@
         "id",
         "name",
         "extensions",
+        "views",
         "creates",
         "installed"
       ],
@@ -34,6 +35,14 @@
         },
         "extensions": {
           "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+$"
+          }
+        },
+        "views": {
+          "type": "array",
+          "description": "Extensions the kit opens read-only.",
           "items": {
             "type": "string",
             "pattern": "^[a-z0-9]+$"
@@ -725,6 +734,29 @@
       ],
       "description": "kdmState: the draft is a KDM state the kit compares object by object; file: a copy of the file, compared by summaries and renders."
     },
+    "draftVersions": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The versions a person reviewed a draft against, which a merge with overwrite names: the file's SHA-256 (null: it does not read) and the document data's version (none: nothing stored; null: it does not read).",
+      "required": [
+        "file",
+        "data"
+      ],
+      "properties": {
+        "file": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "data": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
     "headlessDraft": {
       "type": "object",
       "additionalProperties": false,
@@ -738,11 +770,17 @@
         "baseSha256",
         "created",
         "updated",
-        "stale"
+        "stale",
+        "changed",
+        "versions"
       ],
       "properties": {
         "version": {
-          "const": 1
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The version of the draft's content, as the agent's tools answer it; null when it does not read."
         },
         "path": {
           "$ref": "#/$defs/workspacePath"
@@ -777,7 +815,20 @@
         },
         "stale": {
           "type": "boolean",
-          "description": "The file changed since the draft forked: merging would drop those edits."
+          "description": "The file or its document data changed since the draft forked: merging would drop those edits."
+        },
+        "changed": {
+          "type": "array",
+          "description": "What changed since the draft forked: the file, its document data (comments), or both.",
+          "items": {
+            "enum": [
+              "file",
+              "data"
+            ]
+          }
+        },
+        "versions": {
+          "$ref": "#/$defs/draftVersions"
         }
       }
     },
@@ -919,7 +970,10 @@
         "kit",
         "mode",
         "state",
+        "version",
         "stale",
+        "changed",
+        "versions",
         "diff",
         "summary"
       ],
@@ -939,8 +993,28 @@
             "ready"
           ]
         },
+        "version": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The version of the draft's content, as the agent's tools answer it; null when it does not read."
+        },
         "stale": {
           "type": "boolean"
+        },
+        "changed": {
+          "type": "array",
+          "description": "What changed since the draft forked: the file, its document data (comments), or both.",
+          "items": {
+            "enum": [
+              "file",
+              "data"
+            ]
+          }
+        },
+        "versions": {
+          "$ref": "#/$defs/draftVersions"
         },
         "diff": {
           "oneOf": [
@@ -972,7 +1046,7 @@
     "draftMergeRequest": {
       "type": "object",
       "additionalProperties": false,
-      "description": "POST /v1/kits/drafts/merge: writes the draft as the file. 409 reason stale when the file changed since the draft forked, unless overwrite; 404 reason not-found when there is no draft.",
+      "description": "POST /v1/kits/drafts/merge: writes the draft as the file. 409 reason stale when the file or its document data changed since the draft forked, unless overwrite; changed data is replaced only by an overwrite that names versions, and an overwrite is refused as stale again when either moved since those. 404 reason not-found when there is no draft.",
       "required": [
         "path"
       ],
@@ -983,6 +1057,9 @@
         "overwrite": {
           "type": "boolean",
           "description": "Replace the file anyway, dropping its newer edits."
+        },
+        "versions": {
+          "$ref": "#/$defs/draftVersions"
         }
       }
     },
@@ -992,7 +1069,8 @@
       "required": [
         "path",
         "merged",
-        "sha256"
+        "sha256",
+        "versions"
       ],
       "properties": {
         "path": {
@@ -1004,6 +1082,19 @@
         "sha256": {
           "type": "string",
           "pattern": "^[0-9a-f]{64}$"
+        },
+        "versions": {
+          "$ref": "#/$defs/draftVersions"
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "draftKept": {
+          "const": true,
+          "description": "The draft was not removed; warnings say why."
         }
       }
     },

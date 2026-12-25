@@ -8,9 +8,11 @@ import { dismissFirstRunActivation } from './helpers/onboarding'
 
 const FILE = 'Budget.xlsx'
 
+const VERSIONS = { file: 'c'.repeat(64), data: 'none' }
+
 /** A draft an agent kept beside the file over `kition-kits-mcp --drafts`, as the runtime lists it. */
 function draft(stale: boolean) {
-  return { version: 1, path: FILE, kit: 'kit.sheet', mode: 'kdmState', state: 'ready', baseSha256: 'a'.repeat(64), created: 1, updated: 1, stale }
+  return { version: 'd'.repeat(64), path: FILE, kit: 'kit.sheet', mode: 'kdmState', state: 'ready', baseSha256: 'a'.repeat(64), created: 1, updated: 1, stale, changed: stale ? ['file'] : [], versions: VERSIONS }
 }
 
 const comparison = {
@@ -18,7 +20,10 @@ const comparison = {
   kit: 'kit.sheet',
   mode: 'kdmState',
   state: 'ready',
+  version: 'd'.repeat(64),
   stale: true,
+  changed: ['file'],
+  versions: VERSIONS,
   diff: {
     created: [{ id: 'c1', type: 'Cell', fields: ['value'] }],
     changed: [{ id: 'sheet1', type: 'Sheet', fields: ['cells'] }],
@@ -40,11 +45,12 @@ test('a headless agent draft is marked in the tree, reviewed, and merged by the 
       if (url.pathname.endsWith('/kits/drafts')) return fulfillJson(route, { code: 200, message: 'success', data: { drafts } })
       if (url.pathname.endsWith('/kits/drafts/compare')) return fulfillJson(route, { code: 200, message: 'success', data: comparison })
       if (url.pathname.endsWith('/kits/drafts/merge')) {
-        const body = route.request().postDataJSON() as { path: string; overwrite?: boolean }
+        const body = route.request().postDataJSON() as { path: string; overwrite?: boolean; versions?: unknown }
         merges.push({ path: body.path, overwrite: Boolean(body.overwrite) })
+        if (body.overwrite) expect(body.versions).toEqual(VERSIONS)
         if (!body.overwrite) return fulfillJson(route, { code: 40905, message: 'changed since the draft forked', data: { reason: 'stale' } }, 409)
         drafts = []
-        return fulfillJson(route, { code: 200, message: 'success', data: { path: FILE, merged: true, sha256: 'b'.repeat(64) } })
+        return fulfillJson(route, { code: 200, message: 'success', data: { path: FILE, merged: true, sha256: 'b'.repeat(64), versions: { file: 'b'.repeat(64), data: 'none' } } })
       }
       return route.fallback()
     })
