@@ -24,7 +24,7 @@
     "extensions": "Extensions",
     "runScript": "Run script…",
     "runScriptHint": "Run a workspace .mjs script on this document",
-    "shortcuts": "⌘K opens the palette; inside a kit editor, press ⌘.",
+    "shortcuts": "{{palette}} opens the palette; inside a kit editor, press {{editor}}",
     "settings": "Settings",
     "help": "Help",
     "sendFeedback": "Send feedback",

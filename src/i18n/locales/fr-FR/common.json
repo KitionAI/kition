@@ -24,7 +24,7 @@
     "extensions": "Extensions",
     "runScript": "Exécuter un script…",
     "runScriptHint": "Exécute un script .mjs de l’espace de travail sur ce document",
-    "shortcuts": "⌘K ouvre la palette ; dans un éditeur de kit, appuyez sur ⌘.",
+    "shortcuts": "{{palette}} ouvre la palette ; dans un éditeur de kit, appuyez sur {{editor}}",
     "settings": "Paramètres",
     "help": "Aide",
     "sendFeedback": "Envoyer un avis",

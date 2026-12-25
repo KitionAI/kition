@@ -87,6 +87,8 @@
     "duplicate": "Duplicar",
     "moveTo": "Mover a...",
     "showInFinder": "Mostrar en Finder",
+    "showInFinder_win32": "Mostrar en el Explorador de archivos",
+    "showInFinder_linux": "Mostrar en el gestor de archivos",
     "delete": "Eliminar",
     "moveToTitle": "Mover a",
     "moveToRoot": "Raíz",
@@ -158,6 +160,8 @@
     "imageCopyFailed": "No se pudo copiar la imagen",
     "openInSystem": "Abrir en el sistema",
     "showInFinder": "Mostrar en Finder",
+    "showInFinder_win32": "Mostrar en el Explorador de archivos",
+    "showInFinder_linux": "Mostrar en el gestor de archivos",
     "previewUnsupported": "{{label}} · La vista previa en la aplicación aún no es compatible",
     "previewTip": "Aún puedes mencionar este archivo con @ para que la IA lo analice directamente, o hacer clic en \"Abrir en el sistema\" para verlo con una aplicación nativa.",
     "readOnly": "Solo lectura",
@@ -357,6 +361,8 @@
     "sendCopy": {
       "title": "Enviar una copia",
       "reveal": "Mostrar en Finder",
+      "reveal_win32": "Mostrar en el Explorador de archivos",
+      "reveal_linux": "Mostrar en el gestor de archivos",
       "saved": "Se guardó {{name}}.",
       "missing": "Se guardó {{name}}, pero faltan en este espacio de trabajo {{count}} adjuntos a los que hace referencia y no están en la copia.",
       "failed": "No se pudo hacer la copia: {{reason}}"

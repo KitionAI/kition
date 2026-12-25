@@ -87,6 +87,8 @@
     "duplicate": "Duplicar",
     "moveTo": "Mover para...",
     "showInFinder": "Mostrar no Finder",
+    "showInFinder_win32": "Mostrar no Explorador de Arquivos",
+    "showInFinder_linux": "Mostrar no gerenciador de arquivos",
     "delete": "Excluir",
     "moveToTitle": "Mover para",
     "moveToRoot": "Raiz",
@@ -158,6 +160,8 @@
     "imageCopyFailed": "Não foi possível copiar a imagem",
     "openInSystem": "Abrir no sistema",
     "showInFinder": "Mostrar no Finder",
+    "showInFinder_win32": "Mostrar no Explorador de Arquivos",
+    "showInFinder_linux": "Mostrar no gerenciador de arquivos",
     "previewUnsupported": "{{label}} · A visualização no app ainda não é suportada",
     "previewTip": "Você ainda pode usar @ para mencionar este arquivo e a IA analisá-lo diretamente, ou clicar em \"Abrir no sistema\" para visualizá-lo com um aplicativo nativo.",
     "readOnly": "Somente leitura",
@@ -357,6 +361,8 @@
     "sendCopy": {
       "title": "Enviar uma cópia",
       "reveal": "Mostrar no Finder",
+      "reveal_win32": "Mostrar no Explorador de Arquivos",
+      "reveal_linux": "Mostrar no gerenciador de arquivos",
       "saved": "{{name}} salvo.",
       "missing": "{{name}} salvo, mas {{count}} anexos a que ele se refere faltam neste espaço de trabalho e não estão na cópia.",
       "failed": "Não foi possível fazer a cópia: {{reason}}"

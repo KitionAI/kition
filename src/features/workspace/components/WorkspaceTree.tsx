@@ -22,6 +22,7 @@ import { getMoveDestinations } from '@/features/workspace/lib/workspaceTree'
 import { parseKitPartPath } from '@/features/workspace/lib/kitOutlineChildren'
 import { hasWorkspaceOutline } from '@/services/workspaceFormats'
 import { cn } from '@/lib/cn'
+import { fileManagerContext } from '@/lib/fileManager'
 import { useDismissableLayer } from '@kition/tessera/ui'
 
 type WorkspaceTreeDropIndicator = { path: string; position: WorkspaceTreeDropPosition }
@@ -563,7 +564,7 @@ export function WorkspaceTree({
                                 }}
                               >
                                 <FolderOpen className="size-4" />
-                                {t('tree.showInFinder')}
+                                {t('tree.showInFinder', fileManagerContext())}
                               </button>
                             ) : null}
                             {canDelete ? (

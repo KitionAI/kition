@@ -1,6 +1,6 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { WorkspaceTreeNode } from '@/features/workspace/lib/workspace'
 import { WorkspaceTree } from './WorkspaceTree'
@@ -268,5 +268,31 @@ describe('WorkspaceTree context menu', () => {
     const menu = document.body.querySelector('.document-tree-menu')
     expect(menu?.textContent).toContain('Rename')
     expect(menu?.textContent).toContain('Move')
+  })
+})
+
+describe('WorkspaceTree names the file manager of the system', () => {
+  beforeEach(async () => {
+    await unmount()
+    document.querySelectorAll('.document-tree-menu').forEach((menu) => menu.remove())
+  })
+  afterEach(() => {
+    delete (window as any).__KITION_DESKTOP__
+  })
+
+  it.each([
+    ['darwin', 'Show in Finder'],
+    ['win32', 'Show in File Explorer'],
+    ['linux', 'Show in File Manager'],
+  ])('on %s the row menu says %s', async (platform, label) => {
+    Object.assign(window, { __KITION_DESKTOP__: { platform } })
+    await mount(createElement(WorkspaceTree, makeProps({ nodes: [makeFileNode()], onRevealInOS: vi.fn() })))
+
+    await act(async () => {
+      findRow('a.md').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+    })
+
+    const items = Array.from(document.body.querySelectorAll('.document-tree-menu button')).map((item) => item.textContent)
+    expect(items).toContain(label)
   })
 })

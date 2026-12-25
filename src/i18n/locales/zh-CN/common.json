@@ -24,7 +24,7 @@
     "extensions": "扩展",
     "runScript": "运行脚本…",
     "runScriptHint": "对此文档运行工作区中的 .mjs 脚本",
-    "shortcuts": "⌘K 打开命令面板；在套件编辑器中请按 ⌘.",
+    "shortcuts": "{{palette}} 打开命令面板；在套件编辑器中请按 {{editor}}",
     "settings": "设置",
     "help": "帮助",
     "sendFeedback": "发送反馈",
