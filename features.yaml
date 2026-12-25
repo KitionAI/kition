@@ -330,6 +330,7 @@ features:
       - src/features/workspace/components/WorkspaceScreen.tsx
       - src/features/workspace/components/WorkspaceScreenSidebar.tsx
       - src/features/kits/kition/kitAppShortcuts.ts
+      - kits/app-shortcut-keys.json
       - e2e/shortcuts.spec.ts
     cases:
       - kition.settings.shortcuts/rebind
