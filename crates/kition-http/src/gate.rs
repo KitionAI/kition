@@ -147,6 +147,7 @@ impl ApiGate {
             signable: vec![
                 "/workspace-files/".to_owned(),
                 "/kit-files/".to_owned(),
+                "/kit-resources/".to_owned(),
                 "/uploads/".to_owned(),
                 format!("{prefix}/kits/bridge"),
             ],

@@ -19,6 +19,7 @@ use crate::client::{ClientError, KitClient};
 use crate::files::{FilesManifest, GrantStore};
 use crate::kit_files::{HostService, KitFiles, file_error};
 use crate::process::{KitProcess, LaunchOptions};
+use crate::resources::WithResources;
 
 /// The person a headless host acts for, in its grant log.
 pub const HOST_PRINCIPAL: &str = "person:local";
@@ -67,8 +68,12 @@ impl HeadlessKit {
             }
         };
         let initialize_timeout = options.initialize_timeout;
+        let resources = options.resources.clone();
         let process = KitProcess::launch(options).await?;
-        let service = files.clone().map(|files| files as Arc<dyn HostService>);
+        let mut service = files.clone().map(|files| files as Arc<dyn HostService>);
+        if let Some(resources) = resources {
+            service = Some(Arc::new(WithResources::new(service, resources)));
+        }
         let host_services = service.as_ref().map(|service| service.services()).unwrap_or_default();
         let client = Arc::new(process.connect_serving(service).await?);
         let params = InitializeParams {

@@ -1,0 +1,24 @@
+format: 1
+id: kition.kits.shared-resources/page
+feature: kition.kits.shared-resources
+intent: >-
+  The files the app brings are put in one folder for all kits, each once, and a missing or a changed
+  one is found before a build. The page signs that folder for as long as the app is open, gives its
+  address to every kit's editor and to the engines Kition starts itself, and a kit of this build has
+  the lock of its package.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: scripts/lib/kitResources.spec.ts, src/services/runtimeAuth.spec.ts, src/services/workspaceFiles.spec.ts, src/lib/kitCatalog.spec.ts, src/features/kits/kition/convertToPdf.spec.ts
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, scripts/lib/kitResources.spec.ts, src/services/runtimeAuth.spec.ts, src/services/workspaceFiles.spec.ts, src/lib/kitCatalog.spec.ts, src/features/kits/kition/convertToPdf.spec.ts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-24"

@@ -8,6 +8,7 @@
 //   ... --kits-dir <dir>                          put the editor packages into <dir> instead of public/kits
 //   ... --headless <dir>                          also fetch each pin's platform packages into <dir>/<kit>-<platform>
 //   ... --platform <platform>                     with --headless, only that platform's packages (linux-x64, ...)
+//   node scripts/fetch-kits.mjs --resources       only bring the fonts and other files the packages there list
 //
 // A pin's editor package (`<scope>/<kit>`: the pin's `scope`, scripts/lib/kitNpm.mjs) is downloaded
 // from the first registry that serves it with the pinned integrity and size
@@ -18,6 +19,9 @@
 // the app ships none of them today. `--platform` limits `--headless` to one platform, which every
 // pin must name; CI fetches the runner's own (.github/workflows/ci.yml, "Kit tests").
 //
+// The fonts and other files the packages list and every document may need come with them, each once
+// for all kits, in public/kits/resources/ (scripts/lib/kitResources.mjs).
+//
 // A fetched package gets a stamp (.kition-package.json) with what it was fetched by. A package
 // without it, or with another one (a local build by scripts/build-kit-ui.sh, or another package), is
 // not the pinned one even when its version matches, so it is fetched again and `--check` fails. Set
@@ -25,6 +29,7 @@
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { configuredRegistries } from './lib/kitNpm.mjs'
+import { installKitResources, kitResourceProblems } from './lib/kitResources.mjs'
 import { fetchHeadlessPackages, fetchKitPackage, kitPackageProblem, pinnedPackage, readKitLockFile } from './lib/kitPackages.mjs'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -42,6 +47,11 @@ function option(flag, fallback) {
   return given === null ? fallback : path.resolve(given)
 }
 
+async function bringResources(kitsDir, list) {
+  const { brought, removed } = await installKitResources(kitsDir, list)
+  if (brought.length || removed.length) console.log(`the kits' shared files: ${brought.length} brought, ${removed.length} removed`)
+}
+
 async function main() {
   const lock = readKitLockFile(option('--lock', path.join(repoRoot, 'kits', 'kits.lock.json')))
   const kitsDir = option('--kits-dir', path.join(repoRoot, 'public', 'kits'))
@@ -52,6 +62,10 @@ async function main() {
   const checkOnly = args.includes('--check')
   const keepLocal = process.env.KITION_KEEP_LOCAL_KITS === '1'
   let problems = 0
+  if (args.includes('--resources')) {
+    await bringResources(kitsDir, list)
+    return 0
+  }
   for (const [kit, pinned] of Object.entries(lock)) {
     const problem = kitPackageProblem(kitsDir, kit, pinned)
     if (!problem) {
@@ -78,6 +92,12 @@ async function main() {
     }
   }
   if (!Object.keys(lock).length) console.log('the lock pins no kits')
+  if (checkOnly) {
+    for (const problem of kitResourceProblems(kitsDir)) {
+      console.error(problem)
+      problems += 1
+    }
+  } else await bringResources(kitsDir, list)
   return problems
 }
 

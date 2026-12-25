@@ -1,0 +1,33 @@
+# Copied from kition-sdk crates/kition-resources/Cargo.toml by scripts/sync-kit-host.mjs; change it there, not here.
+[package]
+name = "kition-resources"
+description = "The files the kits bring that not every document needs, kept once for every kit of a machine: the lock that lists a kit's, and the folder that holds them by their content."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# The npm registries, where kits and their files are published: `registry` and `Npm`. A program that
+# only reads the folder, or gets its files from its host, does without them.
+npm = ["dep:flate2", "dep:semver", "dep:tar", "dep:ureq"]
+
+[dependencies]
+# Downloads: rustls with ring and the Mozilla roots built in (no OpenSSL, no system TLS library,
+# cross-compiles to every platform the SDK releases for); proxies from HTTPS_PROXY, HTTP_PROXY,
+# ALL_PROXY and NO_PROXY. Archives: tar over flate2's pure-Rust inflater.
+flate2 = { version = "1", optional = true }
+hex = "0.4"
+semver = { version = "1", optional = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = "0.10"
+tar = { version = "0.4", default-features = false, optional = true }
+ureq = { version = "3", default-features = false, features = ["rustls"], optional = true }
+
+[dev-dependencies]
+tempfile = "3"

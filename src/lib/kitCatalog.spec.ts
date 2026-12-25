@@ -54,6 +54,8 @@ describe('the kit catalog', () => {
       exportBytes: null,
     })
     expect(kitByName('memo')).toMatchObject({ id: 'kit.memo', text: true, agentPrefix: null, noun: 'Memo', creates: [], outline: false })
+    installKitCatalog([{ ...MEMO, resources: { kit: ['fonts/inter'] } }])
+    expect(kitByName('memo')?.engine.locked).toBe(true)
     installKitCatalog([{ ...MEMO, outline: { command: 'memo.outline' } }])
     expect(kitByName('memo')?.outline).toBe(true)
     installKitCatalog([{ ...MEMO, imports: [{ extensions: ['.WAV', 'mp3'], action: 'project-from-clip' }] }])

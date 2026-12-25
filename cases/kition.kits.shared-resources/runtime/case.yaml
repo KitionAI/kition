@@ -1,0 +1,21 @@
+format: 1
+id: kition.kits.shared-resources/runtime
+feature: kition.kits.shared-resources
+intent: >-
+  The runtime answers a font of a kit by its content (its sha256), from the one folder every kit and
+  the command line share, else from the files the app brings, which it then keeps in that folder. A
+  file no kit lists is not found, one that cannot be had now is an error with the reason and is there
+  once it can be, and a name that is no content is refused.
+layer: unit
+dimension: function
+source:
+  kind: synthetic
+  from: crates/kition-api/src/kit_resources.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-api, filter: "kit_resources::tests::" }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-24"

@@ -76,12 +76,17 @@ fn usage(program: &str) -> String {
     USAGE.replace("kition-kits", program)
 }
 
-/// The kits a program keeps in a store (`kition serve`), used when neither `--kit` nor
-/// `--kits-dir` is given; a kit the environment names keeps its executable.
-pub type StoreKits = Box<dyn FnOnce() -> Vec<definitions::Found>>;
+/// What a program keeps in a store (`kition serve`).
+pub struct Store {
+    /// The kits, used when neither `--kit` nor `--kits-dir` is given; a kit the environment names
+    /// keeps its executable.
+    pub kits: Box<dyn FnOnce() -> Vec<definitions::Found>>,
+    /// Gets the files the kits' `resources.lock.json` lists, once for all of them.
+    pub resources: Option<kition_resources::Fetches>,
+}
 
 /// Runs `<program> serve` with `args`: the arguments after the program's name, `serve` first.
-pub fn main(program: &str, args: impl Iterator<Item = String>, store: Option<StoreKits>) -> ExitCode {
+pub fn main(program: &str, args: impl Iterator<Item = String>, store: Option<Store>) -> ExitCode {
     let options = match parse(args) {
         Ok(options) => options,
         Err(message) if message.is_empty() => {
@@ -112,8 +117,9 @@ pub fn main(program: &str, args: impl Iterator<Item = String>, store: Option<Sto
             return ExitCode::from(2);
         }
     };
+    let resources = store.as_ref().and_then(|store| store.resources.clone());
     if let Some(store) = store.filter(|_| options.kits.is_empty() && options.kits_dir.is_none()) {
-        definitions::merge(&mut found, store());
+        definitions::merge(&mut found, (store.kits)());
     }
     for reason in found.iter().filter_map(definitions::missing) {
         eprintln!("{program}: {reason}");
@@ -133,6 +139,10 @@ pub fn main(program: &str, args: impl Iterator<Item = String>, store: Option<Sto
         }
     };
     let kits = if options.sandbox { kits.with_sandbox() } else { kits };
+    let kits = match resources {
+        Some(fetches) => kits.with_resources(fetches),
+        None => kits,
+    };
     match runtime.block_on(crate::serve::serve(kits, tokio::io::stdin(), tokio::io::stdout())) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {

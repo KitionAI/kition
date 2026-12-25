@@ -642,6 +642,27 @@ features:
       - kition.kits.fetch-image/public-only
       - kition.kits.fetch-image/reasons
     since: "2026-11-10"
+  - id: kition.kits.shared-resources
+    title: The fonts and other files the kits need are kept once on a computer, whichever kit uses them; the app brings those needed at first, and downloads the others when a document needs them
+    dimension: [function, performance, security]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-api/src/kit_resources.rs
+      - crates/kition-resources/**
+      - scripts/fetch-kits.mjs
+      - scripts/lib/kitResources.mjs
+      - scripts/lib/kitResources.spec.ts
+      - src/features/kits/kition/KitFrame.tsx
+      - src/features/kits/kition/convertToPdf.ts
+      - src/lib/kitCatalog.ts
+      - src/services/runtimeAuth.ts
+      - src/services/workspaceFiles.ts
+      - docs/kits.md
+    cases:
+      - kition.kits.shared-resources/runtime
+      - kition.kits.shared-resources/page
+    since: "2026-12-24"
   - id: kition.kits.checkpoints
     title: A kit's saved versions and the person's view state of a document survive closing it (Kit UI protocol checkpoints, view-state)
     dimension: [function, data-safety]
@@ -1072,9 +1093,8 @@ features:
     priority: P2
     status: has
     paths:
-      - src/features/kits/engine/kitModule.ts
-      - src/features/kits/engine/kitModule.spec.ts
-      - src/features/kits/engine/createKitFile.ts
+      - src/features/kits/kition/createKitFile.ts
+      - src/features/kits/kition/createKitFile.spec.ts
       - src/features/workspace/hooks/useKitCreations.ts
       - docs/kits.md
     cases:

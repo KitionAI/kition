@@ -16,6 +16,7 @@ use serde_json::{Map, Value, json};
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::list::longest_increasing;
 use crate::tool_ids::ToolIds;
 use crate::{FieldKind, ObjectId, Schema};
 
@@ -1166,34 +1167,6 @@ impl Places {
     }
 }
 
-/// The indices of a longest strictly increasing subsequence of `seq`: patience sorting, each
-/// value placed on the leftmost pile whose top is not smaller, read back from the last pile. The
-/// TypeScript twin picks the same one.
-fn longest_increasing(seq: &[usize]) -> BTreeSet<usize> {
-    let mut tops: Vec<usize> = Vec::new();
-    let mut previous: Vec<Option<usize>> = vec![None; seq.len()];
-    for (at, value) in seq.iter().enumerate() {
-        let pile = tops.partition_point(|&top| seq.get(top).is_some_and(|top| top < value));
-        if pile > 0
-            && let Some(slot) = previous.get_mut(at)
-        {
-            *slot = tops.get(pile - 1).copied();
-        }
-        if pile == tops.len() {
-            tops.push(at);
-        } else if let Some(top) = tops.get_mut(pile) {
-            *top = at;
-        }
-    }
-    let mut kept = BTreeSet::new();
-    let mut at = tops.last().copied();
-    while let Some(index) = at {
-        kept.insert(index);
-        at = previous.get(index).copied().flatten();
-    }
-    kept
-}
-
 /// The difference of the objects `ids` (sorted) between two sides, each the canonical objects it
 /// has among them; `type_of_id` answers the type of an object of either side (after, else
 /// before), `None` for an id that names none. Answers with `texts` when `full_texts`.
@@ -1350,6 +1323,7 @@ pub(crate) fn diff_objects(
     for items in kept_in.values_mut() {
         items.sort_by_key(|(_, _, index)| *index);
         let order: Vec<usize> = items.iter().map(|(_, was_index, _)| *was_index).collect();
+        // The TypeScript twin picks the same run.
         for at in longest_increasing(&order) {
             if let Some((id, _, _)) = items.get(at) {
                 stayed.insert(*id);

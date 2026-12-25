@@ -2930,6 +2930,7 @@ dependencies = [
  "kition-http",
  "kition-kits",
  "kition-kits-http",
+ "kition-resources",
  "kition-store",
  "kition-workspace",
  "kition-workspacestorage",
@@ -3054,6 +3055,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "kition-fontbook"
+version = "0.0.0"
+dependencies = [
+ "kition-fontbook",
+ "ttf-parser",
+]
+
+[[package]]
 name = "kition-harness"
 version = "0.0.0"
 dependencies = [
@@ -3140,9 +3149,11 @@ version = "0.0.0"
 dependencies = [
  "fontdb",
  "hex",
+ "kition-fontbook",
  "kition-kdm",
  "kition-kit-process-protocol",
  "kition-package",
+ "kition-resources",
  "landlock",
  "rand 0.9.5",
  "seccompiler",
@@ -3152,6 +3163,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "ttf-parser",
 ]
 
 [[package]]
@@ -3197,6 +3209,7 @@ dependencies = [
  "kition-kit-process-protocol",
  "kition-office-core",
  "kition-package",
+ "kition-resources",
  "rand 0.9.5",
  "serde",
  "serde_json",
@@ -3249,6 +3262,21 @@ dependencies = [
  "kition-kdm",
  "serde_json",
  "zip 9.1.3",
+]
+
+[[package]]
+name = "kition-resources"
+version = "0.0.0"
+dependencies = [
+ "flate2",
+ "hex",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tar",
+ "tempfile",
+ "ureq",
 ]
 
 [[package]]
@@ -5269,6 +5297,7 @@ version = "0.23.46"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "48e13bd8c0e9365c43cfa5c9e8f9ad49d3c8444926c9aac819e0e4dc503c8fdf"
 dependencies = [
+ "log",
  "once_cell",
  "ring",
  "rustls-pki-types",
@@ -7152,6 +7181,34 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 
 [[package]]
+name = "ureq"
+version = "3.5.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3ac5cecf619ca81f66a96482db09687c9f7465af65f4300a8c30cca05bd5a59d"
+dependencies = [
+ "base64 0.23.1",
+ "log",
+ "percent-encoding",
+ "rustls",
+ "rustls-pki-types",
+ "ureq-proto",
+ "utf8-zero",
+ "webpki-roots",
+]
+
+[[package]]
+name = "ureq-proto"
+version = "0.7.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cab9375d563e483ef4fa1268fbd7c0fefc0e39598920872e1e7eff4f05210b57"
+dependencies = [
+ "base64 0.23.1",
+ "http",
+ "httparse",
+ "log",
+]
+
+[[package]]
 name = "url"
 version = "2.5.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7187,6 +7244,12 @@ name = "utf-8"
 version = "0.7.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "09cc8ee72d2a9becf2f2febe0205bbed8fc6615b7cb429ad062dc7b7ddd036a9"
+
+[[package]]
+name = "utf8-zero"
+version = "0.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b8c0a043c9540bae7c578c88f91dda8bd82e59ae27c21baca69c8b191aaf5a6e"
 
 [[package]]
 name = "utf8_iter"

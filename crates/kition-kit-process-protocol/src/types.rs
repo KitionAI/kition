@@ -70,6 +70,9 @@ pub const HOST_SERVICE_FILES_PRINT: &str = "storage.print";
 /// The host lends the fonts installed where it runs (`fonts.list`, `fonts.match`, `fonts.read`;
 /// section 5.1a). A kit never reads a font folder itself (engine contract E22).
 pub const HOST_SERVICE_FONTS: &str = "fonts";
+/// The host gets the files of the kit's lock that are not on the machine (`resources.fetch`;
+/// section 5.1b). A kit never downloads one itself.
+pub const HOST_SERVICE_RESOURCES: &str = "resources";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KitInfo {
@@ -665,6 +668,42 @@ pub struct FontsReadParams {
 pub struct FontsReadResult {
     /// Base64.
     pub data: String,
+}
+
+/// `resources.fetch`: files of the kit's `resources.lock.json` it needs, by their paths there. The
+/// host answers at once; one it does not have is on its way from then on.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResourcesFetchParams {
+    pub paths: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResourcesFetchResult {
+    /// One for each path, in the order asked.
+    pub files: Vec<ResourceFile>,
+}
+
+/// Where a file of the kit's lock stands.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResourceFile {
+    pub path: String,
+    pub status: ResourceStatus,
+    /// Why it cannot be had now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ResourceStatus {
+    /// It is in the folder the kit reads.
+    Here,
+    /// It is on its way: ask again a little later.
+    Coming,
+    /// It cannot be had now; asking again tries again.
+    Unavailable,
+    /// The kit's lock does not list it.
+    Unlisted,
 }
 
 /// One family the host can lend (`fonts.list`): what a font picker offers.

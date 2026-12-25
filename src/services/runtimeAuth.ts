@@ -31,6 +31,8 @@ const HOUR_SECONDS = 3600
  * working day.
  */
 const SIGNED_HOURS = 25
+/** The expiry of a `lasting` signature (the year 2100): it ends with the launch, whose token made it. */
+const LASTING_EXPIRY = 4_102_444_800
 
 function takeToken() {
   if (typeof window === 'undefined') return ''
@@ -103,15 +105,16 @@ function signedExpiry(nowMs: number) {
  * `path` (from `/`, percent-encoded, with any query or fragment) as a signed path on the
  * runtime, for `GET` and `HEAD`. `scope: 'file'` signs the path itself; `scope: 'folder'` signs
  * `path`, which ends in `/`, and lets the reader append the rest (a kit engine's lent root).
- * Without a token (the web build) the path is returned as it is.
+ * `lasting` is for a folder that holds nothing of the person's (the files the kits share): a page open
+ * for days still reads it. Without a token (the web build) the path is returned as it is.
  */
-export function signRuntimePath(path: string, { scope = 'file', now = Date.now() }: { scope?: 'file' | 'folder'; now?: number } = {}) {
+export function signRuntimePath(path: string, { scope = 'file', now = Date.now(), lasting = false }: { scope?: 'file' | 'folder'; now?: number; lasting?: boolean } = {}) {
   if (!token || !path.startsWith('/') || path.startsWith(SIGNED_ROOT)) return path
   const match = /^([^?#]*)(.*)$/.exec(path)
   const pathname = match?.[1] ?? path
   const suffix = match?.[2] ?? ''
   if (scope === 'folder' && !pathname.endsWith('/')) return path
-  const expires = signedExpiry(now)
+  const expires = lasting ? LASTING_EXPIRY : signedExpiry(now)
   const signature = hmacSha256Hex(token, `${expires}\n${pathname}`)
   return `${SIGNED_ROOT}${expires}.${pathname.length}.${signature}${pathname}${suffix}`
 }

@@ -103,6 +103,16 @@ export function resolveKitFilesRootURL() {
   return resolvePublicFolderURL('/kit-files/')
 }
 
+/**
+ * The folder of the fonts and other files the kits share, each named by its content, as an absolute
+ * URL (Kit UI protocol `resources`): the runtime's, which gets one that is not on this machine yet;
+ * in the web build, those that came with the kit packages.
+ */
+export function resolveKitResourcesURL() {
+  const url = isDesktopRuntime() ? resolvePublicFolderURL('/kit-resources/', { lasting: true }) : '/kits/resources/'
+  return new URL(url, window.location.href).href
+}
+
 function resolveFileServiceURL(service: string, path: string) {
   const normalized = normalizeWorkspacePath(path)
     .map((part) => encodeURIComponent(part))

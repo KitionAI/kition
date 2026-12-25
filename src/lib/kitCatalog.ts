@@ -22,6 +22,8 @@ export type KitManifest = {
   imports?: readonly KitImport[]
   /** The formats it writes as new files (`kit.json` `exports[]`). */
   exports?: readonly { extension: string }[]
+  /** The fonts and other files it brings, by group; its package lists them in `resources.lock.json`. */
+  resources?: object
 }
 
 /**
@@ -47,8 +49,8 @@ export type KitCatalogEntry = {
   title: string
   /** The kit's package: its editor, shown in a frame. */
   embedded: { kitId: string; dir: string }
-  /** The kit's engine inside its package; Kition makes new files with it. */
-  engine: { kitId: string; dir: string; module: string; documentClass: string }
+  /** The kit's engine inside its package; Kition makes new files with it. `locked`: its package lists the files it asks for by their content. */
+  engine: { kitId: string; dir: string; module: string; documentClass: string; locked?: boolean }
   /** Lowercase extensions, without the dot, it opens and saves in place. */
   edits: readonly string[]
   /** Lowercase extensions it opens read-only and does not also edit. */
@@ -96,7 +98,7 @@ function kitCatalogEntry(manifest: KitManifest): KitCatalogEntry | null {
     name,
     title: manifest.name || name,
     embedded: { kitId: manifest.id, dir },
-    engine: { kitId: manifest.id, dir: `${dir}/engine`, module: manifest.engine.module, documentClass: manifest.engine.class },
+    engine: { kitId: manifest.id, dir: `${dir}/engine`, module: manifest.engine.module, documentClass: manifest.engine.class, ...(manifest.resources ? { locked: true } : {}) },
     edits,
     views: extensionsOf(manifest, 'view').filter((extension) => !edits.includes(extension)),
     creates: manifest.creates ?? [],

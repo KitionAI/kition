@@ -16,6 +16,7 @@ import { collectArtifacts, describeTarget } from './release-artifacts.mjs'
 import { macAppIconProblems } from './validate-desktop-assets.mjs'
 import { validateDesktopRenderer } from './validate-desktop-renderer.mjs'
 import { kitPackageProblems } from '../../scripts/lib/kitPackages.mjs'
+import { kitResourceProblems } from '../../scripts/lib/kitResources.mjs'
 
 const moduleDir = path.dirname(fileURLToPath(import.meta.url))
 const appDir = path.resolve(moduleDir, '..', '..')
@@ -80,7 +81,8 @@ await run(process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm', ['exec', 'vite', '
 await validateDesktopRenderer({ rootDir: appDir })
 
 // Kition ships every kit: official builds need the pinned packages (`node scripts/fetch-kits.mjs`).
-const kitProblems = kitPackageProblems(appDir, path.join(appDir, 'dist', 'kits'))
+const kitsDir = path.join(appDir, 'dist', 'kits')
+const kitProblems = [...kitPackageProblems(appDir, kitsDir), ...kitResourceProblems(kitsDir)]
 if (kitProblems.length && buildIdentity !== 'dev') {
   throw new Error(`[build] official builds ship every pinned kit; run node scripts/fetch-kits.mjs first:\n${kitProblems.join('\n')}`)
 }
@@ -93,7 +95,7 @@ const signed = Boolean(process.env.TAURI_SIGNING_PRIVATE_KEY)
 fs.mkdirSync(configDir, { recursive: true })
 const configOverride = path.join(configDir, 'build.conf.json')
 const updaterPubkey = (process.env.KITION_UPDATER_PUBKEY || '').trim()
-const associations = desktopFileAssociations({ os, kitsDir: path.join(appDir, 'dist', 'kits'), configDir })
+const associations = desktopFileAssociations({ os, kitsDir, configDir })
 const override = { bundle: { createUpdaterArtifacts: signed, ...associations } }
 // The bundler verifies the update signatures it writes against this key.
 if (updaterPubkey) override.plugins = { updater: { pubkey: updaterPubkey } }

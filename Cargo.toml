@@ -25,6 +25,7 @@ kition-kit-host = { path = "crates/kition-kit-host" }
 kition-kits = { path = "crates/kition-kits" }
 kition-kits-http = { path = "crates/kition-kits-http" }
 kition-harness = { path = "crates/kition-harness" }
+kition-resources = { path = "crates/kition-resources" }
 
 anyhow = "1"
 dom_smoothie = "0.18"

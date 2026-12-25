@@ -81,11 +81,12 @@ export function resolvePublicFileURL(path: string) {
 
 /**
  * The runtime's URL of the folder `path` (from `/`, ending in `/`) under which a reader appends
- * relative paths: a kit engine's lent root. Signed for that folder, never with the token itself.
+ * relative paths: a kit engine's lent root. Signed for that folder, never with the token itself;
+ * `lasting` as `signRuntimePath` has it.
  */
-export function resolvePublicFolderURL(path: string) {
+export function resolvePublicFolderURL(path: string, { lasting = false } = {}) {
   const normalizedPath = path.startsWith('/') ? path : `/${path}`
-  return isDesktopRuntime() ? `${getDesktopBackendOrigin()}${signRuntimePath(normalizedPath, { scope: 'folder' })}` : normalizedPath
+  return isDesktopRuntime() ? `${getDesktopBackendOrigin()}${signRuntimePath(normalizedPath, { scope: 'folder', lasting })}` : normalizedPath
 }
 
 export function getDesktopBackendHealthURL() {

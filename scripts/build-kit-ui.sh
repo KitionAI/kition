@@ -46,9 +46,10 @@ if [[ "${2:-}" == "--ui-only" ]]; then
 else
   pnpm --dir "$web" run engine
 fi
-# The faces a kit's editor and engine draw with go into the package (UI-K1: self-contained), when
-# the kit has a `fonts` script: it copies them from the kition-fonts checkout beside the kit
-# repository (KITION_FONTS_DIR to use another path) into web/public/resources/fonts/, checked by hash.
+# The fonts and other files the kit's resources.lock.json lists, when the kit has a `fonts` script: it
+# copies them from the kition-fonts checkout beside the kit repository (KITION_FONTS_DIR to use
+# another path) into web/public/resources/, named by their content and checked. The published
+# package leaves them out: they are packages of their own.
 if [[ -n "$(node -p "require('$web/package.json').scripts?.fonts ?? ''")" ]]; then
   KITION_FONTS_DIR="${KITION_FONTS_DIR:-$kit_repo/../kition-fonts}" pnpm --dir "$web" run fonts
 fi
@@ -119,4 +120,5 @@ version="$(node -p "require('$out/kit-ui.json').version")"
 # one of the same version (docs/kits.md, section 4b). The npm package scripts/package-kit.sh packs leaves it out.
 sdk_commit="$(git -C "${KITION_SDK_REPO:-$kit_repo/../kition-sdk}" rev-parse HEAD 2>/dev/null || echo unknown)"
 printf '{ "local": true, "kitCommit": "%s", "sdkCommit": "%s", "builtAt": "%s" }\n' "$commit" "$sdk_commit" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$out/.kition-package.json"
+node "$repo_root/scripts/fetch-kits.mjs" --resources
 echo "built $kit_id $version into public/kits/$kit-ui"

@@ -130,3 +130,17 @@ describe('workspace image file URLs', () => {
     }
   })
 })
+
+describe('the files the kits share', () => {
+  it("is the runtime's folder in the desktop app and the build's own in the web build, as an absolute URL", async () => {
+    vi.unstubAllGlobals()
+    const target = window as unknown as Record<string, unknown>
+    target.__KITION_API_TOKEN__ = 'test-token'
+    target.kitionDesktop = { shell: 'tauri' }
+    const desktop = await loadWorkspaceFilesModule()
+    expect(desktop.resolveKitResourcesURL()).toMatch(/^http:\/\/127\.0\.0\.1:18101\/_signed\/4102444800\.15\.[0-9a-f]{64}\/kit-resources\/$/)
+    delete target.kitionDesktop
+    const web = await loadWorkspaceFilesModule()
+    expect(web.resolveKitResourcesURL()).toBe(`${window.location.origin}/kits/resources/`)
+  })
+})

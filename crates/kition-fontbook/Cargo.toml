@@ -1,0 +1,28 @@
+# Copied from kition-sdk crates/kition-fontbook/Cargo.toml by scripts/sync-kit-host.mjs; change it there, not here.
+[package]
+name = "kition-fontbook"
+description = "The fonts a Kition engine draws with: the ones it ships and the ones a host lends (engine contract E9b), found by any of their names"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[features]
+# Small fonts made in code (`testing`), for the tests of this crate and of the kits: enable it in
+# `[dev-dependencies]` only.
+testing = []
+
+[dependencies]
+# The version every kit already builds (through fontdb and usvg), so a kit gets no second parser.
+ttf-parser = "0.25"
+
+[dev-dependencies]
+kition-fontbook = { path = ".", features = ["testing"] }

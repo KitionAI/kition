@@ -122,6 +122,8 @@ host_services! {
     FontsMatch = "fonts.match" (FontsMatchParams) -> FontsMatchResult;
     /// Optional: a host that lists `fonts` (section 5.1a).
     FontsRead = "fonts.read" (FontsReadParams) -> FontsReadResult;
+    /// Optional: a host that lists `resources` (section 5.1b).
+    ResourcesFetch = "resources.fetch" (ResourcesFetchParams) -> ResourcesFetchResult;
 }
 
 notifications! {

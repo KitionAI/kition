@@ -50,6 +50,8 @@ describe('runtimeAuth', () => {
     expect(auth.signRuntimePath('/kit-files/', { scope: 'folder', now })).toBe(
       '/_signed/4102444800.11.38171d08275ed2553e0d9f40dfd420d46ee6117cb075fb48a5b4e0c8e7e75d3a/kit-files/',
     )
+    // A lasting one does not move with the hour.
+    expect(auth.signRuntimePath('/kit-files/', { scope: 'folder', lasting: true })).toBe(auth.signRuntimePath('/kit-files/', { scope: 'folder', now }))
     const file = auth.signRuntimePath('/workspace-files/art/cover%20one.png?v=2#x', { now })
     expect(file).toMatch(/^\/_signed\/4102444800\.36\.[0-9a-f]{64}\/workspace-files\/art\/cover%20one\.png\?v=2#x$/)
     expect(file).not.toContain('test-token')

@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-const engine = vi.hoisted(() => ({ opened: [] as Array<{ kit: string; name: string }>, executed: [] as Array<{ command: string; params: unknown }>, answer: '' }))
-vi.mock('../engine/kitEngine', () => ({
+const engine = vi.hoisted(() => ({ opened: [] as Array<{ kit: string; name: string }>, shared: [] as string[], executed: [] as Array<{ command: string; params: unknown }>, answer: '' }))
+vi.mock('@kition/sdk/editor/engine', () => ({
+  shareResources: (url: string) => engine.shared.push(url),
   KitEngine: {
     open: async (manifest: { kitId: string }, name: string) => {
       engine.opened.push({ kit: manifest.kitId, name })
@@ -42,6 +43,7 @@ describe('PDFs made by the kits of this build', () => {
     const pdf = await convertToPdf('talks/Deck.pptx', new ArrayBuffer(4), 'kit.pdf')
     expect(new TextDecoder().decode(pdf)).toBe('%PDF-1.7 deck')
     expect(engine.opened).toEqual([{ kit: 'kit.slide', name: 'Deck.pptx' }])
+    expect(engine.shared).toEqual([`${window.location.origin}/kits/resources/`])
     expect(engine.executed).toEqual([{ command: 'file.export', params: { format: 'pdf' } }])
     engine.answer = JSON.stringify({ data: btoa('not a pdf') })
     await expect(convertToPdf('a.docx', new ArrayBuffer(4))).rejects.toThrow(/no PDF/)

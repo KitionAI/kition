@@ -293,6 +293,25 @@
         ]
       }
     },
+    "resources": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The files the kit brings that are not in its engine, such as its fonts, by their groups `<kind>/<group>` (docs/standards/kit-resources.md). `tools/resources.mjs lock` writes the resources.lock.json beside kit.json from them.",
+      "properties": {
+        "kit": {
+          "type": "array",
+          "uniqueItems": true,
+          "description": "Installed with the kit: what common documents look wrong without.",
+          "items": { "$ref": "#/$defs/resourceGroup" }
+        },
+        "use": {
+          "type": "array",
+          "uniqueItems": true,
+          "description": "Installed once a document uses one.",
+          "items": { "$ref": "#/$defs/resourceGroup" }
+        }
+      }
+    },
     "files": {
       "type": "object",
       "additionalProperties": false,
@@ -739,6 +758,10 @@
     }
   },
   "$defs": {
+    "resourceGroup": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*/[a-z0-9][a-z0-9-]*$"
+    },
     "agentClosedByDefault": {
       "oneOf": [{ "type": "string", "minLength": 1 }, { "const": false }],
       "description": "A command or parameter Kition closes to agents in every kit: what an agent uses instead, or `false` to open it for the kit's agents."

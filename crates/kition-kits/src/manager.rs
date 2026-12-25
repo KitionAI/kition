@@ -476,6 +476,8 @@ pub(crate) struct Inner {
     /// The fonts the headless kits are lent (`fonts`, Kit Process Protocol section 5.1a); none
     /// unless the program lends the machine's ([`KitManager::with_fonts`]).
     fonts: Mutex<Option<Arc<dyn kition_kit_host::FontSource>>>,
+    /// Gets the files the kits' locks list ([`KitManager::with_resources`]).
+    resources: Mutex<Option<kition_resources::Fetches>>,
     limits: Mutex<crate::control::Limits>,
     /// The headless kits' draft documents, by workspace path.
     pub(crate) draft_documents: tokio::sync::Mutex<HashMap<String, crate::drafts::HeldDraft>>,
@@ -548,6 +550,7 @@ impl KitManager {
                 opener: std::sync::OnceLock::new(),
                 sandbox: AtomicBool::new(false),
                 fonts: Mutex::new(None),
+                resources: Mutex::new(None),
                 limits: Mutex::new(crate::control::Limits::default()),
                 draft_documents: tokio::sync::Mutex::default(),
                 saves: tokio::sync::broadcast::channel(256).0,
@@ -637,6 +640,20 @@ impl KitManager {
     pub fn with_fonts(self, source: Arc<dyn kition_kit_host::FontSource>) -> Self {
         *self.inner.fonts.lock().unwrap_or_else(PoisonError::into_inner) = Some(source);
         self
+    }
+
+    /// Gets every headless kit it starts from now on the files its `resources.lock.json` lists, with
+    /// `fetches`, which keeps them once for all kits (docs/standards/kit-resources.md).
+    pub fn with_resources(self, fetches: kition_resources::Fetches) -> Self {
+        *self.inner.resources.lock().unwrap_or_else(PoisonError::into_inner) = Some(fetches);
+        self
+    }
+
+    /// What the kit whose executable is `binary` may ask for, if its package has a lock and the host
+    /// gets such files.
+    fn resources_of(&self, binary: &Path) -> Result<Option<kition_kit_host::KitResources>, String> {
+        let Some(fetches) = self.inner.resources.lock().unwrap_or_else(PoisonError::into_inner).clone() else { return Ok(None) };
+        kition_kit_host::KitResources::of(binary, &fetches)
     }
 
     /// The fonts the kits are lent, if any ([`KitManager::with_fonts`]).
@@ -939,6 +956,15 @@ impl KitManager {
         self.definitions().find(|kit| kit.extensions.contains(&extension.as_str()))
     }
 
+    /// The kit whose editor a page edits a workspace path in: an installed one, else one the supply
+    /// offers. An editor is a package of its own, so a page can have it before the kit is installed.
+    pub fn editor_for_path(&self, path: &str) -> Option<&'static KitDefinition> {
+        self.kit_for_path(path).or_else(|| {
+            let extension = path.rsplit_once('.')?.1.to_ascii_lowercase();
+            self.supply()?.available().into_iter().find(|kit| kit.extensions.contains(&extension.as_str()))
+        })
+    }
+
     fn workspace(&self) -> Result<&Path, KitError> {
         self.inner.workspace.as_deref().ok_or(KitError::NoWorkspace)
     }
@@ -1034,11 +1060,16 @@ impl KitManager {
         if let Some(source) = self.fonts() {
             services = Arc::new(kition_kit_host::WithFonts::new(services, source));
         }
+        let resources = self.resources_of(binary).map_err(launch_error)?;
+        if let Some(resources) = &resources {
+            services = Arc::new(kition_kit_host::WithResources::new(Some(services), resources.clone()));
+        }
         let mut options = LaunchOptions::new(binary);
         // Named so the kit's private folder is refused inside it (KHP A58); the kit gets its files
         // as handles from `files`, never this path.
         options.workspace = Some(workspace.to_path_buf());
         options.sandbox = self.sandboxed().then(|| crate::definitions::sandbox_for(binary));
+        options.resources = resources;
         let limits = *self.inner.limits.lock().unwrap_or_else(PoisonError::into_inner);
         options.memory_limit_bytes = limits.memory_limit_bytes;
         options.ready_timeout = options.ready_timeout.min(limits.call_timeout);
@@ -2188,7 +2219,7 @@ impl KitManager {
     /// file and never replaces one (the in-page editors' `host/write` modes, Kit UI protocol). So
     /// one kit's editor never overwrites another file, its own kind or another kit's.
     pub fn write_file(&self, path: &str, bytes: &[u8], write: FileWrite<'_>) -> Result<(), KitError> {
-        let edited = self.kit_for_path(path).is_some();
+        let edited = self.editor_for_path(path).is_some();
         let target = self.resolve(path)?;
         match write {
             FileWrite::Save { document } => {

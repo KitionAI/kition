@@ -351,6 +351,21 @@ fn font_service_shapes_match_the_schema() {
     );
 }
 
+/// Section 5.1b: the files of a kit's lock that a host gets.
+#[test]
+fn resource_service_shapes_match_the_schema() {
+    let path = "fonts/droid-sans-fallback/DroidSansFallbackFull.ttf";
+    round_trip("resourcesFetchParams", &ResourcesFetchParams { paths: vec![path.into()] });
+    let file = |status, detail: Option<&str>| ResourceFile { path: path.into(), status, detail: detail.map(str::to_owned) };
+    let files = vec![
+        file(ResourceStatus::Here, None),
+        file(ResourceStatus::Coming, None),
+        file(ResourceStatus::Unavailable, Some("no registry answered")),
+        file(ResourceStatus::Unlisted, None),
+    ];
+    round_trip("resourcesFetchResult", &ResourcesFetchResult { files });
+}
+
 #[test]
 fn notification_shapes_match_the_schema() {
     round_trip(

@@ -27,14 +27,6 @@ module.exports = {
       },
     },
     {
-      name: 'kit-module-core-is-portable',
-      comment:
-        'src/features/kits/engine is the portable core of the open Kition SDK (docs/kits.md): it may use npm packages and itself, never the rest of Kition.',
-      severity: 'error',
-      from: { path: '^src/features/kits/engine/' },
-      to: { path: '^src/', pathNot: '^src/features/kits/engine/' },
-    },
-    {
       name: 'shared-layers-do-not-import-features',
       severity: 'error',
       comment: 'src/components, src/lib, src/services, src/api, and src/types must stay feature-agnostic.',

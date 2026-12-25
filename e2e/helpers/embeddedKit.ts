@@ -34,9 +34,13 @@ export function requireKitPackage(kit: string, ready: boolean, problem: string) 
 /**
  * Serves the workspace's files as the runtime's file services do (ETag, Last-Modified):
  * `/workspace-files/` for Kition, and `/kit-files/` for kits, which never serves a hidden path
- * (`.kition/`, rule LR2).
+ * (`.kition/`, rule LR2). The files the kits share are those the build ships.
  */
 export async function serveWorkspace(page: Page, root: string) {
+  await page.route(/\/kit-resources\/[^/]+$/, async (route: Route) => {
+    const file = path.join(process.cwd(), 'public', 'kits', 'resources', path.basename(new URL(route.request().url()).pathname))
+    return existsSync(file) ? route.fulfill({ status: 200, contentType: 'application/octet-stream', body: await fs.readFile(file) }) : route.fulfill({ status: 404, body: '' })
+  })
   await page.route(/\/(workspace|kit)-files\//, async (route: Route) => {
     const url = new URL(route.request().url())
     const [, service, relative] = /\/(workspace|kit)-files\/(.*)$/.exec(url.pathname) ?? []

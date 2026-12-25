@@ -1,5 +1,6 @@
 import { kitCatalog, type KitCatalogEntry } from '@/lib/kitCatalog'
-import { KitEngine } from '../engine/kitEngine'
+import { KitEngine, shareResources } from '@kition/sdk/editor/engine'
+import { resolveKitResourcesURL } from '@/services/workspaceFiles'
 import { KITION_KIT_HOST } from './kitionHost'
 
 /**
@@ -46,6 +47,7 @@ export async function convertToPdf(path: string, bytes: ArrayBuffer, except?: st
   const exporting = converter?.kit.exportBytes
   if (!converter || !exporting) throw new Error(`no kit of this Kition makes PDFs of .${extension || '(none)'} files`)
   const name = path.split('/').pop() ?? path
+  shareResources(resolveKitResourcesURL())
   const engine = await KitEngine.open(converter.kit.engine, name, bytes, KITION_KIT_HOST.lend?.(path) ?? null)
   try {
     const answer = JSON.parse(await engine.execute(exporting.command, { ...exporting.params, format: 'pdf' })) as Record<string, unknown>

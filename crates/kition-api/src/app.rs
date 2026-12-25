@@ -190,6 +190,16 @@ pub fn router(deps: &Deps) -> Router {
             )
             .nest_service("/kit-files", file_service(kit_files(dir)));
     }
+    if let Some(home) = crate::kit_resources::default_home() {
+        let kits: Vec<String> = deps
+            .kits
+            .definitions()
+            .map(|kit| kit.short_name().to_owned())
+            .collect();
+        let resources =
+            crate::kit_resources::KitResources::new(&kits, &deps.config.kits_dir, &home);
+        app = app.nest_service("/kit-resources", file_service(resources.router()));
+    }
     let routes = app
         .fallback(kition_http::not_found)
         .layer(axum::middleware::from_fn(

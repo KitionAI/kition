@@ -19,6 +19,7 @@ kition-document-store = { path = "../kition-document-store" }
 # (`kition_kit::schema`), which the kits' own gate shares.
 kition-kit = { path = "../kition-kit" }
 kition-kit-host = { path = "../kition-kit-host" }
+kition-resources = { path = "../kition-resources" }
 # Packages (`kition-package/2`): a new document from a template settled into the workspace (`template_store`).
 kition-package = { path = "../kition-package" }
 kition-kit-process-protocol = { path = "../kition-kit-process-protocol", features = ["tokio", "seconds"] }

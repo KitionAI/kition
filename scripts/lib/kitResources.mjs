@@ -1,0 +1,112 @@
+// The fonts and other files the kits bring (kition-sdk docs/standards/kit-resources.md): in no kit's
+// package, listed by content in its `resources.lock.json`. Kition ships those every document may
+// need (`install: "kit"`) once for all kits, in public/kits/resources/<sha256>.<extension>; the
+// runtime gets the others when a document needs one (crates/kition-api/src/kit_resources.rs).
+import crypto from 'node:crypto'
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { firstRegistry, tarballUrl } from './kitNpm.mjs'
+
+/** A kit's list of its files, in its package. */
+const LOCK = 'resources.lock.json'
+const FOLDER = 'resources'
+const FROM = /^(@[a-z0-9][a-z0-9-]*\/resource-[a-z0-9-]+)@(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/
+
+const nameOf = (file) => `${file.sha256}${path.posix.extname(file.path)}`
+const holds = (bytes, file) => bytes.length === file.size && crypto.createHash('sha256').update(bytes).digest('hex') === file.sha256
+const readIf = (file) => (fs.existsSync(file) ? fs.readFileSync(file) : null)
+
+function readLock(file) {
+  const lock = JSON.parse(fs.readFileSync(file, 'utf8'))
+  if (lock.format !== 1 || !Array.isArray(lock.files)) throw new Error(`${file} is not a list of format 1`)
+  for (const each of lock.files) {
+    const parts = typeof each.path === 'string' ? each.path.split('/') : []
+    const good = parts.length > 1 && parts.every((part) => /^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(part)) && /^[0-9a-f]{64}$/.test(each.sha256) && Number.isSafeInteger(each.size) && FROM.test(each.from)
+    if (!good) throw new Error(`${file}: a file this Kition does not read: ${JSON.stringify(each)}`)
+  }
+  return lock.files
+}
+
+/** The files the packages in `kitsDir` bring with them, by name: `{ file, kits }`. */
+function shippedResources(kitsDir) {
+  const found = new Map()
+  const packages = fs.existsSync(kitsDir) ? fs.readdirSync(kitsDir).filter((name) => name.endsWith('-ui')).sort() : []
+  for (const kit of packages) {
+    const lock = path.join(kitsDir, kit, LOCK)
+    for (const file of fs.existsSync(lock) ? readLock(lock) : []) {
+      if (file.install !== 'kit') continue
+      const known = found.get(nameOf(file)) ?? { file, kits: [] }
+      known.kits.push(kit)
+      found.set(nameOf(file), known)
+    }
+  }
+  return found
+}
+
+/** What is wrong with `kitsDir/resources`: a file of the packages' lists that is missing or not the listed one. */
+export function kitResourceProblems(kitsDir) {
+  const problems = []
+  for (const [name, { file, kits }] of shippedResources(kitsDir)) {
+    const bytes = readIf(path.join(kitsDir, FOLDER, name))
+    if (!bytes || !holds(bytes, file)) problems.push(`${file.path} of ${kits.join(', ')} is ${bytes ? 'not the listed file' : 'missing'} in ${path.join(kitsDir, FOLDER)}`)
+  }
+  return problems
+}
+
+/** The wanted files of one resource package, from the first registry that serves all of them as listed. */
+async function download(list, from, files, fetchImpl) {
+  const [, name, version] = FROM.exec(from)
+  const { value } = await firstRegistry(list, from, async (registry) => {
+    const response = await fetchImpl(tarballUrl(registry, name, version))
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'kition-resource-'))
+    try {
+      fs.writeFileSync(path.join(scratch, 'package.tgz'), Buffer.from(await response.arrayBuffer()))
+      // By its bare name, in its own folder: GNU tar reads a drive letter in a path as a remote host.
+      execFileSync('tar', ['-xzf', 'package.tgz'], { cwd: scratch, stdio: ['ignore', 'ignore', 'inherit'] })
+      return files.map((file) => {
+        const bytes = readIf(path.join(scratch, 'package', ...file.path.split('/')))
+        if (!bytes || !holds(bytes, file)) throw new Error(`it has no ${file.path} as listed`)
+        return bytes
+      })
+    } finally {
+      fs.rmSync(scratch, { recursive: true, force: true })
+    }
+  })
+  return value
+}
+
+/**
+ * Makes `kitsDir/resources` hold exactly the files the packages in `kitsDir` bring with them: from a
+ * local build's own `resources/` when it has one, else from npm. Answers the names it brought and
+ * those it removed.
+ */
+export async function installKitResources(kitsDir, list, fetchImpl = globalThis.fetch) {
+  const folder = path.join(kitsDir, FOLDER)
+  const wanted = shippedResources(kitsDir)
+  const brought = []
+  const packages = new Map()
+  const put = (name, bytes) => {
+    fs.mkdirSync(folder, { recursive: true })
+    fs.writeFileSync(path.join(folder, name), bytes)
+    brought.push(name)
+  }
+  for (const [name, { file, kits }] of wanted) {
+    const there = readIf(path.join(folder, name))
+    if (there && holds(there, file)) continue
+    const local = kits.map((kit) => readIf(path.join(kitsDir, kit, FOLDER, name))).find((bytes) => bytes && holds(bytes, file))
+    if (local) put(name, local)
+    else packages.set(file.from, [...(packages.get(file.from) ?? []), file])
+  }
+  await Promise.all(
+    [...packages].map(async ([from, files]) => {
+      const bytes = await download(list, from, files, fetchImpl)
+      files.forEach((file, at) => put(nameOf(file), bytes[at]))
+    }),
+  )
+  const removed = fs.existsSync(folder) ? fs.readdirSync(folder).filter((name) => !wanted.has(name)) : []
+  for (const name of removed) fs.rmSync(path.join(folder, name), { recursive: true })
+  return { brought: brought.sort(), removed }
+}

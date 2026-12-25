@@ -38,6 +38,7 @@ import { untitledFirstSave } from './untitledFirstSave'
 import { openConfirmedUrl, useOpenUrlConfirmation } from './KitOpenUrlDialog'
 import { openFailureKind, openFailureLimit, saveFailureText } from './kitFailures'
 import { getDesktopBridge } from '@/services/desktopClient/bridge'
+import { resolveKitResourcesURL } from '@/services/workspaceFiles'
 import { inferWorkspaceItemFormat, kitForWorkspaceFormat } from '@/services/workspaceFormats'
 import { kitSaveAs, SAVE_AS_EVENT } from './kitSaveAs'
 import { relayShortcut, useKitAppShortcuts } from './kitAppShortcuts'
@@ -555,6 +556,7 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
           // The language now; a later switch reaches the open kit through `setLocale`, not a new mount.
           locale: getCurrentLocale(),
           shortcuts: HOST_SHORTCUTS,
+          resources: resolveKitResourcesURL(),
           ui: kitionKitUi(openingMode),
           capabilitySets: KITION_CAPABILITY_SETS,
           handlers: {

@@ -21,6 +21,7 @@ kition-agent = { workspace = true }
 kition-ai = { workspace = true }
 kition-kits = { workspace = true }
 kition-kits-http = { workspace = true }
+kition-resources = { workspace = true, features = ["npm"] }
 kition-core = { workspace = true }
 kition-desktop = { workspace = true }
 kition-http = { workspace = true }

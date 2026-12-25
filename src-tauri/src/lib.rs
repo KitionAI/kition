@@ -186,6 +186,22 @@ fn bundled_kit_manifests(
         .collect()
 }
 
+/// Reads a file of the bundled kit packages by its path under `kits/`, for the runtime. Only one that
+/// is there: the resolver answers any other path with the app's page.
+fn kit_packages<R: tauri::Runtime>(assets: tauri::AssetResolver<R>) -> kition_api::KitPackages {
+    let bundled: std::collections::HashMap<String, String> = assets
+        .iter()
+        .filter_map(|(path, _)| {
+            let file = path.trim_start_matches('/').strip_prefix("kits/")?;
+            Some((file.to_owned(), path.to_string()))
+        })
+        .collect();
+    std::sync::Arc::new(move |path| {
+        let asset = assets.get(bundled.get(path)?.clone())?;
+        Some(asset.bytes)
+    })
+}
+
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let handle = app.handle().clone();
     // A browser sign-in brings this window to the front (the runtime serves its callback).
@@ -215,8 +231,12 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     if manifests.is_empty() && cfg!(debug_assertions) {
         let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../public/kits"));
         workspace::formats::install_kits(&workspace::formats::manifests_in(dir));
+        kition_api::register_kit_packages(std::sync::Arc::new(move |path| {
+            std::fs::read(dir.join(path)).ok()
+        }));
     } else {
         workspace::formats::install_kits(&manifests);
+        kition_api::register_kit_packages(kit_packages(app.asset_resolver()));
     }
     desktop.supervisor.set_kit_manifests(manifests);
     desktop.restore_workspace();

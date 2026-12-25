@@ -5,7 +5,8 @@
 //! A [`FontSource`] says which families there are and which faces match a family a document uses;
 //! [`HostFonts`] answers a kit's `fonts.list`, `fonts.match` and `fonts.read`, naming each lent
 //! font file by an id of its own and never by its path, and reading only files it lent on this
-//! connection. [`SystemFonts`] is the source a host on a person's machine uses; a host that lends
+//! connection. Of a collection it lends the faces asked for, each as a font file of its own
+//! ([`Cut`]), when they are smaller than the file. [`SystemFonts`] is the source a host on a person's machine uses; a host that lends
 //! nothing (a server, the conformance checks, CI) does not list `fonts` at all.
 
 use std::path::PathBuf;
@@ -17,6 +18,7 @@ use kition_kit_process_protocol::types::{
 use kition_kit_process_protocol::{ErrorReason, HOST_SERVICE_FONTS, RpcError, base64};
 use serde_json::Value;
 
+use crate::collection::Cut;
 use crate::kit_files::HostService;
 
 /// One face of a font file the host may lend.
@@ -130,10 +132,58 @@ impl FontSource for SystemFonts {
     }
 }
 
+/// A font file lent on a connection: a file of the machine, or one face cut out of a collection.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct LentFile {
+    path: PathBuf,
+    cut: Option<Cut>,
+}
+
+impl LentFile {
+    fn length(&self) -> std::io::Result<u64> {
+        match &self.cut {
+            Some(cut) => Ok(cut.length()),
+            None => std::fs::metadata(&self.path).map(|metadata| metadata.len()),
+        }
+    }
+
+    fn read(&self, offset: u64, length: u64) -> std::io::Result<Vec<u8>> {
+        match &self.cut {
+            Some(cut) => cut.read(&self.path, offset, length),
+            None => read_range(&self.path, offset, length),
+        }
+    }
+}
+
+/// The font files `faces` are lent as, each with its face's index in it: the faces of a
+/// collection cut out of it when all of them together are smaller than the file, which is lent
+/// whole otherwise (its faces share tables, so many of them can be larger apart).
+fn files_of(faces: Vec<FontFace>) -> Vec<(LentFile, FontFace)> {
+    let mut cuts: Vec<Option<Cut>> = faces.iter().map(|face| Cut::of(&face.path, face.index)).collect();
+    for (at, face) in faces.iter().enumerate() {
+        let same = |other: &usize| faces.get(*other).is_some_and(|known| known.path == face.path);
+        let apart: Option<u64> = (0..faces.len()).filter(same).map(|other| cuts.get(other)?.as_ref().map(Cut::length)).sum();
+        let whole = std::fs::metadata(&face.path).map_or(0, |metadata| metadata.len());
+        if apart.is_none_or(|apart| apart >= whole)
+            && let Some(cut) = cuts.get_mut(at)
+        {
+            *cut = None;
+        }
+    }
+    faces
+        .into_iter()
+        .zip(cuts)
+        .map(|(face, cut)| {
+            let index = if cut.is_some() { 0 } else { face.index };
+            (LentFile { path: face.path.clone(), cut }, FontFace { index, ..face })
+        })
+        .collect()
+}
+
 /// One kit connection's `fonts` service: the font files lent on it, by id.
 pub struct HostFonts {
     source: Arc<dyn FontSource>,
-    lent: Mutex<Vec<PathBuf>>,
+    lent: Mutex<Vec<LentFile>>,
 }
 
 impl HostFonts {
@@ -143,16 +193,16 @@ impl HostFonts {
     }
 
     /// The id a lent file has on this connection: the same file always has the same id.
-    fn lend(&self, path: PathBuf) -> String {
+    fn lend(&self, file: LentFile) -> String {
         let mut lent = self.lent.lock().unwrap_or_else(PoisonError::into_inner);
-        let at = lent.iter().position(|known| *known == path).unwrap_or_else(|| {
-            lent.push(path);
+        let at = lent.iter().position(|known| *known == file).unwrap_or_else(|| {
+            lent.push(file);
             lent.len() - 1
         });
         format!("font{}", at + 1)
     }
 
-    fn lent(&self, font: &str) -> Option<PathBuf> {
+    fn lent(&self, font: &str) -> Option<LentFile> {
         let at: usize = font.strip_prefix("font")?.parse().ok()?;
         self.lent.lock().unwrap_or_else(PoisonError::into_inner).get(at.checked_sub(1)?).cloned()
     }
@@ -170,33 +220,34 @@ impl HostFonts {
 
     fn match_fonts(&self, params: Value) -> Result<Value, RpcError> {
         let params: FontsMatchParams = serde_json::from_value(params).map_err(|error| RpcError::invalid_params(error.to_string()))?;
-        let mut faces: Vec<LentFace> = Vec::new();
-        for wanted in &params.font_families {
-            for face in self.source.faces(wanted) {
-                let Ok(metadata) = std::fs::metadata(&face.path) else { continue };
-                let font = self.lend(face.path);
-                if faces.iter().any(|known| known.font == font && known.index == face.index) {
-                    continue;
-                }
-                faces.push(LentFace {
-                    font,
-                    font_family: face.font_family,
-                    weight: face.weight,
-                    italic: face.italic,
-                    index: face.index,
-                    byte_length: metadata.len(),
-                });
+        let mut wanted: Vec<FontFace> = Vec::new();
+        for face in params.font_families.iter().flat_map(|family| self.source.faces(family)) {
+            if !wanted.iter().any(|known| known.path == face.path && known.index == face.index) {
+                wanted.push(face);
             }
+        }
+        let mut faces: Vec<LentFace> = Vec::new();
+        for (file, face) in files_of(wanted) {
+            let Ok(byte_length) = file.length() else { continue };
+            faces.push(LentFace {
+                font: self.lend(file),
+                font_family: face.font_family,
+                weight: face.weight,
+                italic: face.italic,
+                index: face.index,
+                byte_length,
+            });
         }
         to_json(&FontsMatchResult { faces })
     }
 
     fn read(&self, params: Value) -> Result<Value, RpcError> {
         let params: FontsReadParams = serde_json::from_value(params).map_err(|error| RpcError::invalid_params(error.to_string()))?;
-        let path = self
+        let file = self
             .lent(&params.font)
             .ok_or_else(|| RpcError::kit_detail(ErrorReason::FileNotGranted, format!("`{}` is no font lent on this connection", params.font)))?;
-        let bytes = read_range(&path, params.offset, params.length.min(FILE_CHUNK as u64))
+        let bytes = file
+            .read(params.offset, params.length.min(FILE_CHUNK as u64))
             .map_err(|error| RpcError::kit_detail(ErrorReason::IoError, format!("the font file: {}", error.kind())))?;
         Ok(serde_json::json!({ "data": base64::encode(&bytes) }))
     }
@@ -303,5 +354,86 @@ mod tests {
         assert_eq!(read["data"], base64::encode(b"234"));
         assert!(call("fonts.read", serde_json::json!({ "font": "../song.ttf", "offset": 0, "length": 3 })).is_err(), "never a path");
         assert!(fonts.serve("storage.read", Value::Null).is_none());
+    }
+
+    /// The faces of one collection, at the weights 300, 400 and 700.
+    struct Collection(PathBuf);
+
+    impl FontSource for Collection {
+        fn families(&self) -> Vec<FontFamilyEntry> {
+            Vec::new()
+        }
+        fn faces(&self, wanted: &FontUse) -> Vec<FontFace> {
+            let face = |weight: u16, index: u32| FontFace { path: self.0.clone(), font_family: "Song".into(), weight, italic: false, index };
+            nearest(vec![face(300, 0), face(400, 1), face(700, 2)], wanted)
+        }
+    }
+
+    /// Every byte of a lent font, asked for in reads of `chunk`.
+    fn read_whole(fonts: &HostFonts, face: &Value, chunk: u64) -> Vec<u8> {
+        let length = face["byteLength"].as_u64().unwrap_or(0);
+        let mut bytes = Vec::new();
+        while (bytes.len() as u64) < length {
+            let params = serde_json::json!({ "font": face["font"], "offset": bytes.len(), "length": chunk });
+            let read = fonts.serve("fonts.read", params).and_then(Result::ok).unwrap_or_else(|| panic!("a lent font is read"));
+            let part = base64::decode(read["data"].as_str().unwrap_or_default()).unwrap_or_default();
+            assert!(!part.is_empty(), "the read got nothing at {} of {length}", bytes.len());
+            bytes.extend(part);
+        }
+        bytes
+    }
+
+    #[test]
+    fn one_face_of_a_collection_is_lent_as_a_font_of_its_own() {
+        use kition_fontbook::testing::{TestFont, collection};
+        let folder = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let path = folder.path().join("song.ttc");
+        let faces =
+            [TestFont::new("Song").style("Light", 300, false), TestFont::new("Song").chars("中"), TestFont::new("Song").style("Bold", 700, false)];
+        let file = collection(&faces);
+        std::fs::write(&path, &file).unwrap_or_else(|error| panic!("{error}"));
+        let fonts = HostFonts::new(Arc::new(Collection(path)));
+        let ask = |uses: Value| {
+            let answer = fonts.serve("fonts.match", serde_json::json!({ "fontFamilies": uses })).and_then(Result::ok);
+            answer.and_then(|answer| answer["faces"].as_array().cloned()).unwrap_or_else(|| panic!("fonts.match answers"))
+        };
+
+        let regular = ask(serde_json::json!([{ "fontFamily": "Song", "weight": 400 }]));
+        assert_eq!(regular.len(), 1);
+        assert_eq!((&regular[0]["index"], &regular[0]["weight"]), (&serde_json::json!(0), &serde_json::json!(400)));
+        for chunk in [7, 1 << 20] {
+            let cut = read_whole(&fonts, &regular[0], chunk);
+            assert!(cut.len() < file.len() / 2, "{} of {} bytes", cut.len(), file.len());
+            assert_eq!(cut, faces[1].build(), "the face is the font it was put in the collection as");
+            assert!(ttf_parser::Face::parse(&cut, 0).ok().and_then(|face| face.glyph_index('中')).is_some());
+        }
+        assert_eq!(ask(serde_json::json!([{ "fontFamily": "Song", "weight": 400 }]))[0]["font"], regular[0]["font"], "the same face has the same id");
+
+        // Every face: apart they are no smaller than the file, so it is lent whole, once.
+        let all = ask(serde_json::json!([{ "fontFamily": "Song" }]));
+        assert_eq!(all.iter().map(|face| face["index"].as_u64().unwrap_or(9)).collect::<Vec<_>>(), [0, 1, 2]);
+        assert!(all.iter().all(|face| face["font"] == all[0]["font"]) && all[0]["font"] != regular[0]["font"]);
+        assert_eq!(read_whole(&fonts, &all[0], 1 << 20), file);
+    }
+
+    #[test]
+    fn a_damaged_collection_is_lent_as_it_is() {
+        let folder = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        for (name, bytes) in [
+            ("count.ttc", b"ttcf\0\x01\0\0\xff\xff\xff\xff\xff\xff\xff\xff".to_vec()),
+            ("short.ttc", b"ttcf\0\x01\0\0\0\0\0\x03".to_vec()),
+            (
+                "directory.ttc",
+                [b"ttcf\0\x01\0\0\0\0\0\x01\0\0\0\x10".to_vec(), b"\0\x01\0\0\0\x01\0\0\0\0\0\0glyf\0\0\0\0\xff\xff\xff\0\xff\xff\xff\xff".to_vec()]
+                    .concat(),
+            ),
+        ] {
+            let path = folder.path().join(name);
+            std::fs::write(&path, &bytes).unwrap_or_else(|error| panic!("{error}"));
+            assert_eq!(Cut::of(&path, 0), None, "{name}");
+            let fonts = HostFonts::new(Arc::new(OneFile(path)));
+            let answer = fonts.serve("fonts.match", serde_json::json!({ "fontFamilies": [{ "fontFamily": "Test Song" }] })).and_then(Result::ok);
+            assert_eq!(answer.map(|answer| answer["faces"][0]["byteLength"].clone()), Some(serde_json::json!(bytes.len())), "{name}");
+        }
     }
 }

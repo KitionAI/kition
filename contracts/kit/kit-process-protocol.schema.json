@@ -677,6 +677,32 @@
         "data": { "type": "string", "contentEncoding": "base64" }
       }
     },
+    "resourcesFetchParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["paths"],
+      "properties": {
+        "paths": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "resourceFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "status"],
+      "properties": {
+        "path": { "type": "string" },
+        "status": { "enum": ["here", "coming", "unavailable", "unlisted"] },
+        "detail": { "type": "string" }
+      }
+    },
+    "resourcesFetchResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["files"],
+      "properties": {
+        "files": { "type": "array", "items": { "$ref": "#/$defs/resourceFile" } }
+      }
+    },
     "fontFamilyEntry": {
       "type": "object",
       "additionalProperties": false,

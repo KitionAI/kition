@@ -20,7 +20,9 @@ import { execFileSync } from 'node:child_process'
 
 const repo = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: path.dirname(new URL(import.meta.url).pathname) }).toString().trim()
 const checkout = process.env.KITION_SDK || path.join(repo, '..', 'kition-sdk')
-// kition-sdk after the 0.2.12 release (a preview and an export of an open document run though its kit
+// kition-sdk after the 0.2.12 release (the fonts and other files the kits bring are kept once for all
+// of them, by content, and come from the npm registries when a kit asks for one: crates/kition-resources;
+// a host's fonts are lent to the kits' programs; a preview and an export of an open document run though its kit
 // keeps the commands from agents, a host's system run says its steps are in the form the kit's
 // tools list, a host's call does not take the agents' notice, a cut page says no wrong place to read
 // on, canUndo is the caller's, a step is invalid-params only when the kit names the wrong parameter), on what came after 0.2.11 (a write is refused when the guard could not read all that may
@@ -44,7 +46,7 @@ const checkout = process.env.KITION_SDK || path.join(repo, '..', 'kition-sdk')
 // person's own by that name; OwnComments), phases 6 and 7 (links name their target by fileId; one
 // comment permission rule by role) and phases 3 to 5A (KDM state names, the document store, the
 // comments part).
-const revision = '54616e1fa5b48f352e8de40fcd55efb93f49b19e'
+const revision = '26868506b4d262904b4149cc6332e8707fc0e49b'
 // Later kition-sdk commits Kition carries on top of `revision`, until it copies a newer revision.
 // Each patch in scripts/kit-host-backports/ is the kition-sdk commit its name starts with, made on
 // `revision`'s sources; they are applied in this order before anything is copied.
@@ -191,7 +193,7 @@ ${dependencies}`
 // sources, tests, and fixtures, unchanged but for the schemas'
 // place (kition-sdk `schemas/`, here `contracts/kit/`), with manifests written here. Kition serves
 // them over HTTP in crates/kition-kits-http.
-const rustKitCrates = ['crates/kition-kit', 'crates/kition-kit-process-protocol', 'crates/kition-kit-host', 'crates/kition-kit-mock', 'crates/kition-kits', 'crates/kition-document-store', 'crates/kition-office-core', 'crates/kition-package']
+const rustKitCrates = ['crates/kition-kit', 'crates/kition-kit-process-protocol', 'crates/kition-kit-host', 'crates/kition-kit-mock', 'crates/kition-kits', 'crates/kition-document-store', 'crates/kition-office-core', 'crates/kition-package', 'crates/kition-fontbook', 'crates/kition-resources']
 const schemaPlace = (text) =>
   text
     .replaceAll('../../../cases/regressions/issue-live-plan-state/steps.json', 'fixtures/live-plan-state.json')
@@ -243,8 +245,9 @@ const kitionOwned = new Set([
 // examples, like kition-kdm's cross_language.rs, expect serde_json's sorted maps, which this
 // workspace does not have (`preserve_order`), so kition-sdk runs them and the manifest written here
 // runs no test of its library. kition-office-core, which kition-kits needs for its shared value
-// types alone, is carried the same way: kition-sdk runs its tests and examples.
-const sourcesOnly = new Set(['crates/kition-kit', 'crates/kition-office-core'])
+// types alone, and kition-fontbook, whose tests hold CJK text, are carried the same way: kition-sdk
+// runs their tests and examples.
+const sourcesOnly = new Set(['crates/kition-kit', 'crates/kition-office-core', 'crates/kition-fontbook'])
 const rustKitDirs = []
 for (const crate of rustKitCrates) {
   const relatives = walk(path.join(sdk, crate)).filter((relative) => !rustSkipped.has(`${crate}/${relative}`) && (!sourcesOnly.has(crate) || relative === 'Cargo.toml' || relative.startsWith('src/')))

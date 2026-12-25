@@ -9,6 +9,7 @@
 //! (through `kition-kit-server`), re-exported here as [`protocol`].
 
 pub mod client;
+pub mod collection;
 pub mod endpoint;
 pub mod files;
 pub mod fonts;
@@ -17,6 +18,7 @@ pub mod kit_files;
 pub mod kit_home;
 pub mod memory;
 pub mod process;
+pub mod resources;
 pub mod sandbox;
 
 pub use client::{ClientError, KitClient};
@@ -29,6 +31,7 @@ pub use kition_kit_process_protocol as protocol;
 pub use process::{KitProcess, KitStderr, LaunchError, LaunchOptions};
 pub use protocol::PROTOCOL_VERSION;
 pub use protocol::launch::LAUNCH_ARG;
+pub use resources::{KitResources, RESOURCES_VARIABLE, WithResources};
 pub use sandbox::Sandbox;
 
 /// A fresh launch token: 32 random bytes as 64 lowercase hex characters.

@@ -2,7 +2,8 @@
 //! Fonts a host lends (engine contract E9b): the engine never looks for a font itself. It says
 //! which families a document uses ([`crate::KitDocument::font_families`]), is told which families
 //! the host can lend ([`crate::KitDocument::set_font_families`], what a font picker offers), and
-//! takes the font files the host lent ([`crate::KitDocument::add_fonts`]). The page's editor and
+//! takes the font files the host lent ([`crate::KitDocument::add_fonts`]). A command that needs a
+//! font while it runs says so first ([`crate::KitDocument::command_fonts`]). The page's editor and
 //! a headless host ask the host the same way with the same lists, so the page and the headless
 //! kit lay a document out with the same faces (KHP A26).
 
@@ -36,12 +37,55 @@ pub fn split_files(bytes: &[u8], lengths: &[u32], faces: &[i32]) -> Vec<FontFile
     files
 }
 
-/// The families of `uses` not in `known`, each once, in order: what a host still has to be asked
-/// for after a document opened or a command ran.
-#[must_use]
-pub fn not_asked(uses: &[FontUse], known: &std::collections::BTreeSet<FontUse>) -> Vec<FontUse> {
-    let mut seen = std::collections::BTreeSet::new();
-    uses.iter().filter(|font| !known.contains(*font) && seen.insert((*font).clone())).cloned().collect()
+/// What a host was asked to lend, for the life of a process: each use once, and one the host failed
+/// to answer again the next time it is used, [`Asked::TRIES`] times in all. A host that answers that
+/// it has no such family did answer: it is not asked again.
+#[derive(Clone, Debug, Default)]
+pub struct Asked {
+    /// Each use asked for, and how often the host failed it.
+    uses: std::collections::BTreeMap<FontUse, Failures>,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Failures {
+    count: u8,
+    /// The last ask failed: the next one may ask again.
+    open: bool,
+}
+
+impl Asked {
+    /// How often one use is asked for while the host fails.
+    pub const TRIES: u8 = 3;
+
+    /// The uses to ask the host for now, each once, in order: those never asked for, and those it
+    /// failed fewer than [`Asked::TRIES`] times. They count as asked from here on.
+    pub fn take(&mut self, uses: &[FontUse]) -> Vec<FontUse> {
+        let mut wanted = Vec::new();
+        for font in uses {
+            match self.uses.get_mut(font) {
+                None => {
+                    self.uses.insert(font.clone(), Failures::default());
+                    wanted.push(font.clone());
+                }
+                Some(failures) if failures.open => {
+                    failures.open = false;
+                    wanted.push(font.clone());
+                }
+                Some(_) => {}
+            }
+        }
+        wanted
+    }
+
+    /// The host failed to answer for `uses`, or to hand over a file of theirs.
+    pub fn failed(&mut self, uses: &[FontUse]) {
+        for font in uses {
+            if let Some(failures) = self.uses.get_mut(font) {
+                failures.count = failures.count.saturating_add(1);
+                failures.open = failures.count < Self::TRIES;
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -49,15 +93,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn not_asked_skips_known_and_repeated_families() {
-        let known = std::collections::BTreeSet::from([FontUse::family("Inter")]);
+    fn a_family_is_asked_for_once() {
+        let mut asked = Asked::default();
+        assert_eq!(asked.take(&[FontUse::family("Inter")]), vec![FontUse::family("Inter")]);
         let uses = [
             FontUse::family("SimSun"),
             FontUse::family("Inter"),
             FontUse::family("SimSun"),
             FontUse { weight: Some(700), ..FontUse::family("SimSun") },
         ];
-        assert_eq!(not_asked(&uses, &known), vec![FontUse::family("SimSun"), FontUse { weight: Some(700), ..FontUse::family("SimSun") }]);
+        assert_eq!(asked.take(&uses), vec![FontUse::family("SimSun"), FontUse { weight: Some(700), ..FontUse::family("SimSun") }]);
+        assert!(asked.take(&uses).is_empty(), "the host answered: it is not asked again");
+    }
+
+    #[test]
+    fn a_family_the_host_failed_is_asked_for_again_three_times_in_all() {
+        let mut asked = Asked::default();
+        let song = [FontUse::family("SimSun")];
+        for _ in 0..Asked::TRIES {
+            assert_eq!(asked.take(&song), song);
+            assert!(asked.take(&song).is_empty(), "asked, and not failed yet");
+            asked.failed(&song);
+        }
+        assert!(asked.take(&song).is_empty(), "a host that keeps failing is left alone");
+        asked.failed(&[FontUse::family("Never Asked")]);
+        assert_eq!(asked.take(&[FontUse::family("Never Asked")]).len(), 1);
     }
 
     #[test]

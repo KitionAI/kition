@@ -128,14 +128,16 @@ kit repository (for example KitionAI/kition-photo, standalone)
 
 Kition (this repository)
   kits/modules.json               every kit engine: crate, module, class, and its contract-check edit
-  public/kits/<kit>-ui/           the kit package: editor, engine/, fonts/, kit-ui.json,
+  public/kits/<kit>-ui/           the kit package: editor, engine/, kit-ui.json,
                                   model/schema.json (the KDM schema, when kit.json names one),
                                   agent/checks.json and agent/guide.md (KHP K17, when the kit has them)
                                   (not committed; scripts/build-kit-ui.sh <kit>, make kit-uis)
+  public/kits/resources/          the files the kits share, their fonts first: each once, named by
+                                  its content (not committed; scripts/fetch-kits.mjs --resources)
   src/features/kits/kition/       KitFrame (the kit's editor in an iframe), the workspace
                                   host, and the Kit AI bridge
-  src/features/kits/engine/          loads a kit's engine in the page; Kition makes new files
-                                  with it (createKitFile); imports nothing else from Kition
+  src/features/kits/kition/createKitFile.ts  makes a new file with a kit's engine, which
+                                  @kition/sdk/editor/engine loads in the page
   src/lib/kitCatalog.ts              the kits of this build, read from each package's kit.json
                                   before the app renders: package, engine, extensions, creates
   src/services/workspaceFormats.ts   what a file is: Kition's own formats, else the kit that
@@ -214,7 +216,7 @@ fn keeps_the_kit_sdk_contract() {
   `kition_kit::host` (lent files, below).
 
 The JavaScript class the macro generates (`KitModuleDocument` in
-`src/features/kits/engine/kitModule.ts`):
+kition-sdk's `packages/kit-editor/src/engine/kitModule.ts`):
 
 | Member | Meaning |
 | --- | --- |
@@ -265,7 +267,7 @@ and the script handles macOS `rust-lld`'s library path. The output, about
 20 MB for Photo, is not committed.
 
 Lent files: `kition_kit::host::{size, read_range, read}` are synchronous.
-Kition's worker answers them (`src/features/kits/engine/lentFiles.ts`) with
+the engine's worker answers them (kition-sdk's `packages/kit-editor/src/engine/lentFiles.ts`) with
 ranged XMLHttpRequests against the workspace file server, cached in 1 MiB
 chunks (256 MiB budget). Paths resolve against the document's folder, a
 leading `/` means the workspace root, and nothing resolves above the root.
@@ -306,8 +308,9 @@ build menu tabs).
 
 - `scripts/build-kit-ui.sh <kit>` builds the kit's engine and editor into
   `public/kits/<kit>-ui/` with a `kit-ui.json` marker (`make kit-ui-<kit>`;
-  `make kit-uis` for all of `KIT_UIS`). The package keeps its own fonts and
-  assets (UI-K1), so it stays embeddable without Kition, and its licence
+  `make kit-uis` for all of `KIT_UIS`). The package lists the fonts and other
+  files it needs in `resources.lock.json` and holds none of them ("Files the
+  kits share", below); it stays embeddable without Kition. It keeps its licence
   texts: the kit's `LICENSE` and `NOTICE`, and `THIRD_PARTY_NOTICES.txt`
   with the licence and notice files of every npm package the editor's Vite
   build bundled (`scripts/build-kit-editor.mjs` records them, so the kit's
@@ -385,6 +388,26 @@ build menu tabs).
   replaces only that file; any other write makes a new file and never
   replaces one. So one kit's editor cannot overwrite another file, of its own
   kind or of another kit.
+- Files the kits share (kition-sdk `docs/standards/kit-resources.md`): a font two
+  kits use is downloaded once and stored once. `kit.json` names the groups a kit
+  needs (`resources`), and `resources.lock.json` beside it every file: its path, its
+  sha256, its size, and the npm package it is in.
+  - The files a kit cannot do without at first (`install: "kit"`) are in the app:
+    `scripts/fetch-kits.mjs --resources` puts each into
+    `public/kits/resources/<sha256>.<extension>`, one time for all kits, and
+    `--check` finds a missing one before a build.
+  - The page gets a file from `GET /kit-resources/<sha256>.<extension>`
+    (`crates/kition-api/src/kit_resources.rs`): from `~/.kition/resources/`
+    (`KITION_HOME`), which Kition's command line and the kits' programs use too; else
+    from the app itself; else downloaded from npm, checked against the sha256, and kept
+    there. A file no kit lists is `404`; one that cannot be had now is `503` with the
+    reason, and the page asks again.
+  - `KitFrame` gives the kit's editor that folder's address with `mountKit`
+    (`resources`), signed for the folder and valid until the app is closed. In the web
+    build it is the static folder `kits/resources/`.
+  - Without a file a document opens and can be written in; what would store a wrong
+    measure (an import, an agent's command, an export) waits for it, or is refused with
+    the document unchanged. The shared editor tells the person.
 - What a kit reads: `host/read` and `host/stamp` answer its own document
   (through `/workspace-files/`, wherever it is) and any other workspace file
   whose path has no hidden segment, through `/kit-files/`: the files beside
@@ -1056,7 +1079,8 @@ that kition-sdk builds from their metadata:
 
 | Package | Holds |
 | --- | --- |
-| `@kition/<kit>` | the folder `<kit>-ui/`: the kit's package (editor, engine, fonts), which Kition ships in `public/kits/` |
+| `@kition/<kit>` | the folder `<kit>-ui/`: the kit's package (editor, engine, and `resources.lock.json`, the list of the fonts and other files it needs), which Kition ships in `public/kits/` |
+| `@kition/resource-<kind>-<group>` | the files of one group the kits share (`@kition/resource-fonts-inter`), with their licence; its version is its own, and a kit's lock names it |
 | `@kition/<kit>-<platform>` | `kit.json` and the headless executable `kition-<kit>` (`.exe` on Windows) at the package's top, for darwin-arm64, darwin-x64, linux-arm64, linux-x64 and win32-x64 (npm `os`, `cpu`, and `libc` on Linux) |
 
 Each package.json has a `kition` field (`kit`, `id`, `name`, `version`,
@@ -1806,13 +1830,13 @@ budget records it here until it is fixed.
 
 Kits pin it by commit (`kition-sdk = { git = "https://github.com/KitionAI/kition-sdk", rev = … }`)
 with `net.git-fetch-with-cli = true`. Every kit uses it. The host
-side (`src/features/kits/engine/`) stays in Kition and is kept portable by
-`check:deps`.
+side, the part that loads an engine in a page, is `@kition/sdk/editor/engine`; Kition keeps
+no copy of it.
 
 Rules:
 
 - Contract changes happen in kition-sdk, bump `CONTRACT_VERSION` there and
-  `KIT_CONTRACT_VERSION` in `src/features/kits/engine/kitModule.ts` together, and
+  `KIT_CONTRACT_VERSION` in its `packages/kit-editor/src/engine/kitModule.ts` together, and
   update both checkers.
 - Anything a second kit would need goes into kition-sdk, not into one kit.
 - Kit-specific behavior never leaks into the core. Use `invoke` for extras,

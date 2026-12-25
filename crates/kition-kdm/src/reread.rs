@@ -71,6 +71,7 @@ use std::hash::{Hash, Hasher};
 use serde_json::{Map, Value};
 
 use crate::diff::{StateDiff, diff_states};
+use crate::list::longest_increasing;
 use crate::tool_ids::ToolIds;
 use crate::{FieldDef, FieldKind, ObjectId, Schema};
 
@@ -558,33 +559,6 @@ impl Pairer<'_> {
             self.holders(&b, &a);
         }
     }
-}
-
-/// The indices of a longest strictly increasing subsequence of `seq`, in order.
-fn longest_increasing(seq: &[usize]) -> Vec<usize> {
-    let mut tops: Vec<usize> = Vec::new();
-    let mut previous: Vec<Option<usize>> = vec![None; seq.len()];
-    for (at, value) in seq.iter().enumerate() {
-        let pile = tops.partition_point(|&top| seq.get(top).is_some_and(|top| top < value));
-        if pile > 0
-            && let Some(slot) = previous.get_mut(at)
-        {
-            *slot = tops.get(pile - 1).copied();
-        }
-        if pile == tops.len() {
-            tops.push(at);
-        } else if let Some(top) = tops.get_mut(pile) {
-            *top = at;
-        }
-    }
-    let mut kept = Vec::new();
-    let mut at = tops.last().copied();
-    while let Some(index) = at {
-        kept.push(index);
-        at = previous.get(index).copied().flatten();
-    }
-    kept.reverse();
-    kept
 }
 
 /// Pairs the objects of two reads of one document (`{ objects: { <id>: { $type, … } } }`, as a

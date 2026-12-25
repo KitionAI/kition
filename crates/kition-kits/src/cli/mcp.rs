@@ -37,6 +37,8 @@ pub struct Store {
     /// The kits installed in the store, with their executables, and the supply that installs
     /// the others on demand (`None` when automatic installs are off).
     pub kits: Box<dyn FnOnce() -> StoreKits + Send>,
+    /// Gets the files the kits' `resources.lock.json` lists, once for all of them.
+    pub resources: Option<kition_resources::Fetches>,
 }
 
 /// A server ready to serve: its kits on its workspace, and its options.
@@ -314,6 +316,7 @@ pub fn prepare(program: &str, args: impl Iterator<Item = String>, store: Option<
         return Err(ExitCode::FAILURE);
     }
     let has_store = store.is_some();
+    let resources = store.as_ref().and_then(|store| store.resources.clone());
     let (found, supply) = match found_kits(&options, store) {
         Ok(found) => found,
         Err(message) => {
@@ -354,6 +357,10 @@ pub fn prepare(program: &str, args: impl Iterator<Item = String>, store: Option<
         move || {
             let kits = KitManager::new(Some(workspace.clone()), found.clone()).with_headless_drafts().with_limits(limits)?;
             let kits = if sandbox { kits.with_sandbox() } else { kits };
+            let kits = match &resources {
+                Some(fetches) => kits.with_resources(fetches.clone()),
+                None => kits,
+            };
             Ok(match &supply {
                 Some(supply) => kits.with_supply(Arc::clone(supply)),
                 None => kits,

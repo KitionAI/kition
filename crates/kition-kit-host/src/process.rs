@@ -60,6 +60,10 @@ pub struct LaunchOptions {
     /// platform without one refuses the launch ([`LaunchError::Sandbox`]), never runs the kit
     /// unconfined.
     pub sandbox: Option<Sandbox>,
+    /// The files the kit's `resources.lock.json` lists: the process may read the folder they are in
+    /// ([`crate::RESOURCES_VARIABLE`]), and [`crate::HeadlessKit`] gets it those that are not there.
+    /// Another host serves them itself ([`crate::WithResources`]).
+    pub resources: Option<crate::KitResources>,
 }
 
 impl LaunchOptions {
@@ -75,6 +79,7 @@ impl LaunchOptions {
             stderr: KitStderr::Log,
             private_base: None,
             sandbox: None,
+            resources: None,
         }
     }
 }
@@ -136,7 +141,10 @@ impl Drop for MemoryWatch {
 
 impl KitProcess {
     /// Starts the kit and waits for its ready line.
-    pub async fn launch(options: LaunchOptions) -> Result<Self, LaunchError> {
+    pub async fn launch(mut options: LaunchOptions) -> Result<Self, LaunchError> {
+        if let Some(resources) = options.resources.clone() {
+            resources.open_to(&mut options);
+        }
         if let Some(bytes) = options.memory_limit_bytes {
             crate::memory::check(bytes).map_err(LaunchError::MemoryLimit)?;
         }
