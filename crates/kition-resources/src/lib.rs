@@ -16,9 +16,11 @@ mod lock;
 mod npm;
 #[cfg(feature = "npm")]
 pub mod registry;
+mod repository;
 
 pub use fetches::{Brought, Fetches, Source, State};
 pub use folder::{Folder, sha256_of};
 pub use lock::{FILE_NAME, FORMAT, Install, License, Lock, LockedFile};
 #[cfg(feature = "npm")]
 pub use npm::Npm;
+pub use repository::{RepositoryFiles, place_beside_program};

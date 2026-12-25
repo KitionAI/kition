@@ -4,7 +4,7 @@
   "level": "agent-ready",
   "id": "kit.design",
   "name": "Design",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {
@@ -14,6 +14,10 @@
     "contract": 2,
     "crate": "kition-design-kit",
     "editorState": ["/page", "/tree", "/background", "/area", "/initialArea", "/contentArea", "/selection", "/selectionArea", "/tool", "/editing", "/textEdit", "/vectorEdit", "/interaction", "/hover", "/contentRevision"]
+  },
+  "resources": {
+    "kit": ["fonts/inter", "fonts/droid-sans-fallback", "fonts/nanum-gothic"],
+    "use": ["fonts/noto-sans-arabic"]
   },
   "formats": [
     {

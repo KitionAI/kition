@@ -15,7 +15,7 @@
   "level": "agent-ready",
   "id": "kit.motion",
   "name": "Motion",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {
@@ -25,6 +25,10 @@
     "contract": 2,
     "crate": "kition-motion-kit",
     "editorState": ["/time", "/info/transform", "selected"]
+  },
+  "resources": {
+    "kit": ["fonts/inter-static", "fonts/smiley-sans", "fonts/screen-sans-sc", "fonts/droid-sans-fallback", "fonts/nanum-gothic"],
+    "use": ["fonts/jetbrains-mono-static", "fonts/noto-serif"]
   },
   "formats": [
     {
@@ -694,6 +698,7 @@
       "view.describe",
       "file.check",
       "file.identity",
+      "file.takeOutput",
       "template.instantiate",
       "model.open",
       "model.import",

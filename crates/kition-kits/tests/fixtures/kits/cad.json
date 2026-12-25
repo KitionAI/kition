@@ -11,7 +11,7 @@
   ],
   "id": "kit.cad",
   "name": "CAD",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {
@@ -21,6 +21,9 @@
     "contract": 2,
     "crate": "kition-cad-kit",
     "editorState": ["/space", "/viewport", "/view", "/selection", "/selectedObjects", "/viewRequest", "/prompt", "/running", "/drafting", "/units"]
+  },
+  "resources": {
+    "kit": ["fonts/inter", "fonts/droid-sans-fallback", "fonts/nanum-gothic"]
   },
   "formats": [
     {

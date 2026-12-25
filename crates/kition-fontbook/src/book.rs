@@ -1,7 +1,7 @@
 // Copied from kition-sdk crates/kition-fontbook/src/book.rs by scripts/sync-kit-host.mjs; change it there, not here.
 //! The faces of a process and which one a family's text is drawn with.
 
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{PoisonError, RwLock};
 
 use crate::Face;
 use crate::face::Traits;
@@ -33,11 +33,7 @@ pub struct Fontbook {
     faces: RwLock<Vec<&'static Face>>,
     lendable: RwLock<Vec<Family>>,
     package: RwLock<Package>,
-    reader: RwLock<Option<Reader>>,
 }
-
-/// Reads a font file of the kit's package by its name.
-type Reader = Arc<dyn Fn(&str) -> Option<Vec<u8>> + Send + Sync>;
 
 /// A face the kit ships: one it has, or one whose file is still to come.
 #[derive(Clone, Copy)]
@@ -101,7 +97,7 @@ fn indices_of(data: &[u8], wanted: &[u32]) -> Vec<u32> {
 impl Fontbook {
     #[must_use]
     pub const fn new() -> Self {
-        Self { faces: RwLock::new(Vec::new()), lendable: RwLock::new(Vec::new()), package: RwLock::new(Package::new(&[])), reader: RwLock::new(None) }
+        Self { faces: RwLock::new(Vec::new()), lendable: RwLock::new(Vec::new()), package: RwLock::new(Package::new(&[])) }
     }
 
     /// The fonts of the kit's package, which it reads when a text needs them: [`Fontbook::find`]
@@ -109,13 +105,6 @@ impl Fontbook {
     /// [`Fontbook::ship`], and note the files to read ([`Fontbook::wanted`]).
     pub fn package(&self, fonts: &'static [&'static PackagedFont]) {
         *self.package.write().unwrap_or_else(PoisonError::into_inner) = Package::new(fonts);
-    }
-
-    /// How this process reads the files of the package while the engine runs
-    /// (`KitDocument::read_package_resources`): a file is read when a text first needs it, and none is
-    /// ever [`wanted`](Self::wanted).
-    pub fn read_with(&self, read: Reader) {
-        *self.reader.write().unwrap_or_else(PoisonError::into_inner) = Some(read);
     }
 
     /// The files of the kit's package that the texts looked up so far need and the book has not got
@@ -203,16 +192,9 @@ impl Fontbook {
         compiled_in.chain(packaged).collect()
     }
 
-    /// A text needs the font `font` at `at` of the package. Answers whether it was read right away
-    /// (or found unreadable): the lookup is then made again.
-    fn want(&self, at: usize, font: &PackagedFont) -> bool {
-        let read = self.reader.read().unwrap_or_else(PoisonError::into_inner).clone();
-        if let Some(read) = read {
-            self.unpack(font.file, read(font.file).unwrap_or_default());
-            return true;
-        }
+    /// A text needs the font at `at` of the package.
+    fn want(&self, at: usize) {
         self.package.write().unwrap_or_else(PoisonError::into_inner).want(at);
-        false
     }
 
     /// Whether text of `family` has a face of its own: a lent or a shipped one, or one of the
@@ -237,10 +219,8 @@ impl Fontbook {
         let here = || named.iter().copied().filter(|face| matches!(face, Shipped::Face(_))).collect();
         let face = match nearest(named.clone())? {
             Shipped::Face(face) => face,
-            Shipped::ToCome(at, font) => {
-                if self.want(at, font) {
-                    return self.find(family, weight, italic);
-                }
+            Shipped::ToCome(at, _) => {
+                self.want(at);
                 let Some(Shipped::Face(face)) = nearest(here()) else { return None };
                 face
             }
@@ -257,10 +237,8 @@ impl Fontbook {
         let mut covering = self.shipped().into_iter().filter(|face| face.covers(c));
         match covering.next()? {
             Shipped::Face(face) => Some(face),
-            Shipped::ToCome(at, font) => {
-                if self.want(at, font) {
-                    return self.shipped_for(c);
-                }
+            Shipped::ToCome(at, _) => {
+                self.want(at);
                 covering.find_map(|face| if let Shipped::Face(face) = face { Some(face) } else { None })
             }
         }

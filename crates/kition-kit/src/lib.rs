@@ -894,8 +894,7 @@ pub trait KitDocument: Sized {
     /// asks for the file of the one it picked. The page's editor reads them, after it asked the host
     /// for [`KitDocument::font_families`], gives them to [`KitDocument::add_package_resource`], and
     /// waits for them before it shows the document. Empty by default: a kit that brings no such
-    /// files, has them all compiled in, or is given a reader
-    /// ([`KitDocument::read_package_resources`]).
+    /// files, or has them all compiled in.
     fn package_resources(&self) -> Vec<String> {
         Vec::new()
     }
@@ -928,11 +927,6 @@ pub trait KitDocument: Sized {
     /// no step of the undo history, a new `revision()`, and a clean document stays clean. Nothing by
     /// default: a kit that lays its text out from the content each time.
     fn resources_came(&mut self) {}
-    /// How this process reads the files of the kit's own `resources/` folder (engine contract E9c), told
-    /// once, before a document opens, where it can read them while the engine runs (kition-headless):
-    /// the engine reads a file the first time it is needed, and [`KitDocument::package_resources`]
-    /// then never names one. Ignored by default.
-    fn read_package_resources(_read: resources::Reader) {}
     /// A snapshot of the editor state that is not the document (the selection, the current part,
     /// the current time, a mode), opaque to hosts, which hand it back to
     /// [`KitDocument::restore_editor_state`]. A host saves it before an agent's call and restores

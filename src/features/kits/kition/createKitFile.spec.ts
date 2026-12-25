@@ -10,7 +10,7 @@ import { createKitFile } from './createKitFile'
 
 it('makes a new file with the fonts this Kition keeps', async () => {
   const host = { read: vi.fn(), stamp: vi.fn(), write: vi.fn() }
-  const manifest = { kitId: 'kit.memo', dir: 'memo-ui/engine', module: 'memo', documentClass: 'MemoFile', locked: true }
+  const manifest = { kitId: 'kit.memo', dir: 'memo-ui/engine', module: 'memo', documentClass: 'MemoFile' }
   await createKitFile(host, manifest, 'notes/a.memo', { width: 10, height: 20 }, undefined, 'blank')
   expect(engine.asked).toEqual([
     ['share', `${window.location.origin}/kits/resources/`],

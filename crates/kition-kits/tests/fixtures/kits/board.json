@@ -4,7 +4,7 @@
   "level": "agent-ready",
   "id": "kit.board",
   "name": "Board",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {
@@ -14,6 +14,9 @@
     "contract": 2,
     "crate": "kition-board-kit",
     "editorState": ["/page", "/area"]
+  },
+  "resources": {
+    "kit": ["fonts/inter", "fonts/droid-sans-fallback", "fonts/nanum-gothic"]
   },
   "formats": [
     {

@@ -5,7 +5,7 @@
   "common": "1.0",
   "id": "kit.pdf",
   "name": "PDF",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {
@@ -15,6 +15,17 @@
     "contract": 2,
     "crate": "kition-pdf-kit",
     "editorState": []
+  },
+  "resources": {
+    "kit": [
+      "fonts/droid-sans-fallback"
+    ],
+    "use": [
+      "fonts/biz-udpgothic",
+      "fonts/biz-udmincho",
+      "fonts/shippori-mincho",
+      "fonts/noto-sans-arabic"
+    ]
   },
   "formats": [
     {

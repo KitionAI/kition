@@ -5,7 +5,7 @@
   "common": "1.0",
   "id": "kit.slide",
   "name": "Slide",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {
@@ -15,6 +15,16 @@
     "contract": 2,
     "crate": "kition-slide-kit",
     "editorState": ["/slide", "/selection", "/selectedKinds", "/target", "/editingText", "/textSelected", "/selectedSlides", "/contentRevision"]
+  },
+  "resources": {
+    "kit": [
+      "fonts/inter", "fonts/droid-sans-fallback", "fonts/nanum-gothic",
+      "fonts/arimo", "fonts/caladea", "fonts/carlito", "fonts/cousine", "fonts/tinos"
+    ],
+    "use": [
+      "fonts/biz-udmincho", "fonts/biz-udpgothic", "fonts/bricolage-grotesque", "fonts/jetbrains-mono", "fonts/lora",
+      "fonts/ma-shan-zheng", "fonts/noto-sans-arabic", "fonts/screen-sans-sc", "fonts/shippori-mincho", "fonts/smiley-sans"
+    ]
   },
   "formats": [
     {

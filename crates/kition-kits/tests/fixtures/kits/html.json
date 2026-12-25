@@ -3,7 +3,7 @@
   "level": "agent-ready",
   "id": "kit.html",
   "name": "HTML",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "capabilities": [
@@ -20,6 +20,9 @@
     "contract": 2,
     "crate": "kition-html-kit",
     "editorState": ["width", "height"]
+  },
+  "resources": {
+    "kit": ["fonts/inter", "fonts/droid-sans-fallback", "fonts/nanum-gothic"]
   },
   "model": {
     "schema": "crates/kition-html-kit/model/schema.json",

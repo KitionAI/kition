@@ -15,7 +15,7 @@
   ],
   "id": "kit.vector",
   "name": "Vector",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {
@@ -25,6 +25,10 @@
     "contract": 2,
     "crate": "kition-vector-kit",
     "editorState": ["/currentLayer", "/layerRows", "/isolation", "/selection", "/selectionFrame", "/targetObject", "/tool", "/toolKeys", "/paint", "/typing", "/view"]
+  },
+  "resources": {
+    "kit": ["fonts/source-sans-3", "fonts/source-serif-4", "fonts/inter-static", "fonts/jetbrains-mono-static", "fonts/droid-sans-fallback", "fonts/nanum-gothic"],
+    "use": ["fonts/lora", "fonts/bricolage-grotesque", "fonts/tinos", "fonts/cousine", "fonts/arimo", "fonts/ma-shan-zheng", "fonts/biz-udmincho", "fonts/shippori-mincho", "fonts/biz-udpgothic", "fonts/noto-sans-arabic"]
   },
   "formats": [
     {

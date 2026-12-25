@@ -16,7 +16,7 @@
   ],
   "id": "kit.layout",
   "name": "Layout",
-  "version": "0.2.9",
+  "version": "0.2.10",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {
@@ -26,6 +26,10 @@
     "contract": 2,
     "crate": "kition-layout-kit",
     "editorState": ["/selection", "/activeLayer", "/tool"]
+  },
+  "resources": {
+    "kit": ["fonts/source-sans-3", "fonts/source-serif-4", "fonts/inter-static", "fonts/jetbrains-mono-static", "fonts/droid-sans-fallback", "fonts/inter", "fonts/lora", "fonts/nanum-gothic"],
+    "use": ["fonts/jetbrains-mono", "fonts/bricolage-grotesque", "fonts/biz-udmincho", "fonts/shippori-mincho", "fonts/biz-udpgothic"]
   },
   "formats": [
     {
