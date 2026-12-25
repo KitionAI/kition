@@ -354,10 +354,12 @@ export function useWorkspaceTreeNodeActions({
     const parentFolder = getDocumentParentPath(node.filePath || node.path)
     const extension = node.name.match(/\.[^./]+$/)?.[0] || ''
     const stem = extension ? node.name.slice(0, -extension.length) : node.name
-    const existingPaths = new Set(flatTreeNodes.map((item) => item.path))
+    // macOS and Windows take names that differ only in letter case, or in how an accent is encoded, for the same file.
+    const sameName = (path: string) => path.normalize('NFC').toLowerCase()
+    const existingPaths = new Set(flatTreeNodes.map((item) => sameName(item.path)))
     let copyPath = parentFolder ? `${parentFolder}/${stem} copy${extension}` : `${stem} copy${extension}`
     let index = 2
-    while (existingPaths.has(copyPath)) {
+    while (existingPaths.has(sameName(copyPath))) {
       const nextName = `${stem} copy ${index}${extension}`
       copyPath = parentFolder ? `${parentFolder}/${nextName}` : nextName
       index += 1
@@ -369,7 +371,7 @@ export function useWorkspaceTreeNodeActions({
 
     try {
       const source = await readWorkspaceDocument(node.path)
-      const created = await writeWorkspaceDocument(copyPath, source.content)
+      const created = await writeWorkspaceDocument(copyPath, source.content, { expectedMissing: true })
       if (/\.(md|markdown)$/i.test(created.path)) {
         // The copy is a new document: it gets its own identity when first opened.
         await syncDocumentFileDuplicated(rootPath, node.path, created.path)
@@ -377,7 +379,9 @@ export function useWorkspaceTreeNodeActions({
       setFeedback(`Duplicated "${node.title}"`)
       await refreshWorkspaceDocuments(created.path)
     } catch (requestError: any) {
-      setError(requestError?.message || t('errors.duplicatePageFailed'))
+      // A file took the name since the tree was read: nothing was written.
+      const taken = requestError?.message === 'WORKSPACE_SAVE_CONFLICT'
+      setError((!taken && requestError?.message) || t('errors.duplicatePageFailed'))
     } finally {
       setSaving(false)
     }

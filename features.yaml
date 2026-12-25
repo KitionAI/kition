@@ -70,6 +70,7 @@ features:
       - regressions/issue-closed-tab-returns-sidebar
       - regressions/issue-104
       - regressions/issue-tree-keyboard
+      - regressions/issue-duplicate-letter-case
     since: "2026-11-10"
   - id: kition.agent.kit-adaptation
     title: Every installed kit accepts agent edits while preserving saved files, drafts and read-only access

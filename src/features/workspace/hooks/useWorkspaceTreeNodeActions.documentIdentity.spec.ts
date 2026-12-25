@@ -219,9 +219,20 @@ describe('useWorkspaceTreeNodeActions — document identity', () => {
     await desktop.writeDocumentIndex({ ...IDS, 'Notes/Plan copy.md': 'doc-stale' }, (await desktop.readDocumentIndex()).version)
     vi.mocked(desktop.readWorkspaceDocument).mockResolvedValue({ path: 'Notes/Plan.md', name: 'Plan.md', content: '# Plan\n' })
     await run(() => api!.duplicateDocumentNode(node('Notes/Plan.md')))
-    expect(desktop.writeWorkspaceDocument).toHaveBeenCalledWith('Notes/Plan copy.md', '# Plan\n')
+    expect(desktop.writeWorkspaceDocument).toHaveBeenCalledWith('Notes/Plan copy.md', '# Plan\n', { expectedMissing: true })
     expect(await index()).toEqual(IDS)
     expect(errors()).toEqual([])
+  })
+
+  it('never writes a duplicate over a file whose name differs only in letter case', async () => {
+    nodes.push(fileNode('Notes/plan Copy.md'))
+    try {
+      vi.mocked(desktop.readWorkspaceDocument).mockResolvedValue({ path: 'Notes/Plan.md', name: 'Plan.md', content: '# Plan\n' })
+      await run(() => api!.duplicateDocumentNode(node('Notes/Plan.md')))
+      expect(desktop.writeWorkspaceDocument).toHaveBeenCalledWith('Notes/Plan copy 2.md', '# Plan\n', { expectedMissing: true })
+    } finally {
+      nodes.pop()
+    }
   })
 
   it('completes the file operation when the store cannot be updated', async () => {

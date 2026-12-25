@@ -289,15 +289,16 @@ export function subscribeWorkspaceDocumentExternalChanges(
   }) || (() => {})
 }
 
-/** Writes a workspace document. */
-export async function writeWorkspaceDocument(path: string, content: string): Promise<WorkspaceDocument> {
+/** Writes a workspace document; with `expectedMissing`, only as a new file (the write is refused when one is there). */
+export async function writeWorkspaceDocument(path: string, content: string, { expectedMissing = false }: { expectedMissing?: boolean } = {}): Promise<WorkspaceDocument> {
   const normalizedPath = normalizeWorkspaceDocumentPath(path)
   const bridge = getDesktopBridge()
   if (bridge?.WriteWorkspaceDocument) {
-    return bridge.WriteWorkspaceDocument({ path: normalizedPath, content })
+    return bridge.WriteWorkspaceDocument({ path: normalizedPath, content, ...(expectedMissing ? { expected_missing: true } : {}) })
   }
 
   const records = loadBrowserWorkspaceDocuments()
+  if (expectedMissing && records[normalizedPath]) throw new Error('WORKSPACE_SAVE_CONFLICT')
   const updated_at = new Date().toISOString()
   records[normalizedPath] = { content, updated_at }
   saveBrowserWorkspaceDocuments(records)
