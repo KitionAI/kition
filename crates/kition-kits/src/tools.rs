@@ -20,6 +20,7 @@ mod context;
 pub(crate) mod derived;
 mod errors;
 mod export;
+mod files;
 mod given;
 mod guard;
 pub(crate) mod history;
@@ -3271,6 +3272,18 @@ async fn guarded(
         Default::default()
     };
     let valid = refuse_unknown(&acts)?;
+    // The plan reads the files the write will read, named as the write names them.
+    let document = match &reader {
+        guard::Reader::Kit(view) => view.path.as_deref().unwrap_or(path),
+        _ => path,
+    };
+    let (mut input, mut ops) = (input.clone(), ops.to_vec());
+    let mut placed = files::Placed::default();
+    if let Some(steps) = input.get_mut("steps").and_then(Value::as_array_mut) {
+        placed.calls(kits, &acts, document, "command", steps);
+    }
+    placed.calls(kits, &acts, document, "id", &mut ops);
+    let (input, ops) = (&input, ops.as_slice());
     let inspect = tool_name(kit, Action::Inspect);
     if !valid && !matches!(since, journal::Since::Covered(_)) {
         return Ok(None);
@@ -3327,10 +3340,11 @@ async fn guarded(
     } else {
         let basis = input["basis"].as_str().and_then(|basis| kits.inner.derived.history(kits, key, basis, agent));
         if action == Action::Batch {
-            guard::batch_conflicts(kits, reader, (ops, &acts), entries, agent, kits.inner.journals.inputs(key).as_ref(), basis.as_ref()).await?
+            guard::batch_conflicts(kits, reader, (ops, &acts), entries, agent, kits.inner.journals.inputs(key).as_ref(), basis.as_ref()).await
         } else {
-            guard::conflicts(kits, reader, &premises, entries, agent, kits.inner.journals.inputs(key).as_ref(), basis.as_ref()).await?
+            guard::conflicts(kits, reader, &premises, entries, agent, kits.inner.journals.inputs(key).as_ref(), basis.as_ref()).await
         }
+        .map_err(|error| placed.as_given(error))?
     };
     if conflicts.is_empty() || !valid {
         return Ok(None);
@@ -3698,7 +3712,8 @@ async fn run_on_draft(kits: &KitManager, kit: &'static KitDefinition, input: &Va
     };
     let steps = &editor_steps(kits, kit, &document, input, steps, &path).await?;
     refuse_names_in_editor(kit, &document, steps, target.as_ref(), &path)?;
-    let mut answer = run_in_editor(kits, kit, &document, steps, false, true).await?;
+    let (steps, placed) = &files_in_editor(kits, &document, steps).await?;
+    let mut answer = run_in_editor(kits, kit, &document, steps, false, true).await.map_err(|error| placed.as_given(error))?;
     if answer["closed"] == true || answer["completed"].as_array().is_some_and(|done| done.last().is_some_and(|step| step["result"]["closed"] == true))
     {
         return Ok(closed_editor_run(&path, answer));
@@ -3742,8 +3757,10 @@ async fn run_on_headless_draft(
     } else {
         Default::default()
     };
-    let planned = context::plan_for(kit, steps, target, &acts, saved.hooks())?;
+    let mut planned = context::plan_for(kit, steps, target, &acts, saved.hooks())?;
     refuse_files(kits, &acts, &planned)?;
+    let mut placed = files::Placed::default();
+    placed.planned(kits, &acts, view.path.as_deref().unwrap_or(path), &mut planned);
     let receipt = receipts::before(kits, kit.name, receipts::Source::Kit { kit_id: kit.id, document_id: id }, wanted).await;
     let mut done = Vec::new();
     let mut failure = None;
@@ -3788,7 +3805,7 @@ async fn run_on_headless_draft(
                 view = document;
             }
             Err(error) => {
-                failure = Some(step_failed(index, &step.command, step_error(error)));
+                failure = Some(placed.as_given(step_failed(index, &step.command, step_error(error))));
                 break;
             }
         }
@@ -5242,19 +5259,7 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
         // An editor that runs each step in an editor state of the agent's own takes the run's
         // call context, planned as headless (C3b); another refuses it, never ignores it.
         refuse_names_in_editor(kit, &document, steps, target.as_ref(), &path)?;
-        if context::any_path(steps) {
-            let given: Vec<context::Planned> = steps
-                .iter()
-                .map(|step| context::Planned {
-                    command: step["command"].as_str().unwrap_or_default().to_owned(),
-                    params: step["params"].as_object().cloned().unwrap_or_default(),
-                    set: None,
-                    go: None,
-                    name: None,
-                })
-                .collect();
-            refuse_files(kits, &live_acts(kits, &document).await?, &given)?;
-        }
+        let (steps, placed) = &files_in_editor(kits, &document, steps).await?;
         let steps = if document.can("context") {
             &live_steps(kits, kit, &document, steps, target.as_ref()).await?
         } else {
@@ -5266,7 +5271,7 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
         // An editor that keeps a KDM state says what the run changed, as headless (C3b).
         let receipt =
             if document.can("changes") { Some(receipts::before(kits, kit.name, receipts::Source::Editor(&document), wanted).await) } else { None };
-        let mut answer = run_in_editor(kits, kit, &document, steps, save, false).await?;
+        let mut answer = run_in_editor(kits, kit, &document, steps, save, false).await.map_err(|error| placed.as_given(error))?;
         if answer["closed"] == true
             || answer["completed"].as_array().is_some_and(|done| done.last().is_some_and(|step| step["result"]["closed"] == true))
         {
@@ -5334,8 +5339,10 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
     } else {
         Default::default()
     };
-    let planned = context::plan_for(kit, steps, target.as_ref(), &acts, saved.hooks())?;
+    let mut planned = context::plan_for(kit, steps, target.as_ref(), &acts, saved.hooks())?;
     refuse_files(kits, &acts, &planned)?;
+    let mut placed = files::Placed::default();
+    placed.planned(kits, &acts, &path, &mut planned);
     // What the receipt compares against: the version and the diagnostics before the first step.
     let receipt = receipts::before(kits, kit.name, receipts::Source::Kit { kit_id: view.kit_id, document_id: &view.document_id }, wanted).await;
     let mut done = Vec::new();
@@ -5393,7 +5400,7 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
                 if matches!(failure.code, ErrorCode::UnknownCommand) {
                     failure.message.push_str(&nearest_commands(kits, &view, &step.command).await);
                 }
-                let failure = step_failed(index, &step.command, failure);
+                let failure = placed.as_given(step_failed(index, &step.command, failure));
                 return Err(rolled_back(kits, &path, &view, &was, done, &saved, failure).await);
             }
         }
@@ -5495,12 +5502,25 @@ fn refuse_files(
     acts: &std::collections::HashMap<String, context::Acts>,
     planned: &[context::Planned],
 ) -> Result<(), KitToolError> {
+    refuse_files_of(kits, acts, planned, "step")
+}
+
+/// [`refuse_files`] for the calls of a run (`called` is `step`) or of a batch (`op`).
+fn refuse_files_of(
+    kits: &KitManager,
+    acts: &std::collections::HashMap<String, context::Acts>,
+    planned: &[context::Planned],
+    called: &str,
+) -> Result<(), KitToolError> {
     for (index, step) in planned.iter().enumerate() {
         let Some(declared) = acts.get(&step.command) else { continue };
         for (name, path, accept) in declared.files(&step.params) {
             let refused = |why: String| {
-                KitToolError::new(ErrorCode::NotAllowed, format!("step {index} (`{}`): `{name}` is `{path}`: {why}. Nothing was run.", step.command))
-                    .at(Some(index))
+                KitToolError::new(
+                    ErrorCode::NotAllowed,
+                    format!("{called} {index} (`{}`): `{name}` is `{path}`: {why}. Nothing was run.", step.command),
+                )
+                .at(Some(index))
             };
             match kits.resolve(&path) {
                 Ok(_) => {}
@@ -5509,7 +5529,7 @@ fn refuse_files(
                         "{why}; give a path inside the workspace, relative to it, not through `..`, a symbolic link or a hidden folder"
                     )));
                 }
-                Err(error) => return Err(KitToolError::invalid(format!("step {index} (`{}`): `{name}`: {error}", step.command)).at(Some(index))),
+                Err(error) => return Err(KitToolError::invalid(format!("{called} {index} (`{}`): `{name}`: {error}", step.command)).at(Some(index))),
             }
             let extension = path.rsplit('/').next().and_then(|file| file.rsplit_once('.')).map(|(_, extension)| extension.to_ascii_lowercase());
             if !accept.is_empty() && !extension.as_ref().is_some_and(|extension| accept.contains(extension)) {
@@ -5714,6 +5734,19 @@ async fn editor_steps(
         (Err(own), Ok(_)) => Err(own),
         (Ok(()), taken) => taken,
     }
+}
+
+/// The steps of a run on the open `document`, the files they read checked ([`refuse_files`]) and
+/// named as the document names them ([`files`]). The editor's commands are read only for a run that
+/// may name a file.
+async fn files_in_editor(kits: &KitManager, document: &LiveDocument, steps: &[Value]) -> Result<(Vec<Value>, files::Placed), KitToolError> {
+    let (mut steps, mut placed) = (steps.to_vec(), files::Placed::default());
+    if context::any_path(&steps) {
+        let acts = live_acts(kits, document).await?;
+        refuse_files(kits, &acts, &files::named(&steps, "command"))?;
+        placed.calls(kits, &acts, &document.path, "command", &mut steps);
+    }
+    Ok((steps, placed))
 }
 
 async fn live_acts(kits: &KitManager, document: &LiveDocument) -> Result<std::collections::HashMap<String, context::Acts>, KitToolError> {

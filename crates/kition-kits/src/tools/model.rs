@@ -13,8 +13,8 @@ use serde_json::{Map, Value, json};
 use super::errors::{ErrorCode, KitToolError};
 use super::receipts::Source;
 use super::{
-    Action, BASIS, DraftAt, KitToolOutput, KitToolResult, KitToolSpec, basis_property, draft_at, draft_property, kit_path, live, path_property,
-    reads_headless_draft, short, tool_name,
+    Action, BASIS, DraftAt, KitToolOutput, KitToolResult, KitToolSpec, basis_property, context, draft_at, draft_property, files, kit_path, live,
+    live_acts, path_property, reads_headless_draft, refuse_files_of, short, tool_name,
 };
 use crate::bridge::LiveDocument;
 use crate::drafts;
@@ -965,6 +965,20 @@ pub(super) async fn batch(kits: &KitManager, kit: &'static KitDefinition, input:
             Target::Headless(_) | Target::HeadlessDraft(_) => {}
         }
     }
+    // The files a batch's commands read are checked and named as a run's are (KHP A29).
+    let mut ops = ops;
+    let mut placed = files::Placed::default();
+    if commands > 0 && context::any_path(&ops) {
+        let (acts, document) = match &target {
+            Target::Live { document, .. } => (live_acts(kits, document).await?, document.path.as_str()),
+            Target::Headless(view) | Target::HeadlessDraft(view) => (
+                context::acts_by_id(&kits.commands(Caller::Agent, view.kit_id, Some(&view.document_id), None).await?),
+                view.path.as_deref().unwrap_or(&path),
+            ),
+        };
+        refuse_files_of(kits, &acts, &files::named(&ops, "id"), "op")?;
+        placed.calls(kits, &acts, document, "id", &mut ops);
+    }
     let save = !draft && input.get("save").and_then(Value::as_bool) != Some(false);
     // An integer tool id may be given as the number the answers show: the object
     // model takes ids as strings.
@@ -988,7 +1002,7 @@ pub(super) async fn batch(kits: &KitManager, kit: &'static KitDefinition, input:
             _ => None,
         })
         .collect();
-    let (mut ops, mut loads) = (ops, loads);
+    let mut loads = loads;
     ops.iter_mut().for_each(|op| as_text(op, &["target", "item", "node", "parent"]));
     // A `set` of an agent name (`frame`, KitObjectModel OM10) writes the stored members it stands for.
     let (ops, spans) = super::names::AgentNames::of(kits.described(kit.id).as_ref()).ops_in(&ops).map_err(KitToolError::invalid)?;
@@ -1022,7 +1036,7 @@ pub(super) async fn batch(kits: &KitManager, kit: &'static KitDefinition, input:
     let answer = target.batch(kits, request).await.map_err(|error| read_only_hint(kit, unsupported(kit, error))).map_err(|error| match error.index {
         Some(index) => {
             let index = original(index);
-            numbered_target_hint(kit, numbered.get(index).cloned().flatten(), error).context(&format!("op {index}: "))
+            placed.as_given(numbered_target_hint(kit, numbered.get(index).cloned().flatten(), error)).context(&format!("op {index}: "))
         }
         None => error,
     });

@@ -234,7 +234,7 @@ jobs:
     timeout-minutes: 90
     steps:
       # The layout scripts/package-kit.sh expects: the kit (the run's commit), Kition, kition-sdk,
-      # kition-tessera and kition-fonts side by side.
+      # kition-tessera and kition-resources side by side.
       - name: Check out the kit
         uses: actions/checkout@v7
         with:
@@ -263,12 +263,12 @@ jobs:
           ref: main
           path: kition-tessera
 
-      - name: Check out kition-fonts
+      - name: Check out kition-resources
         uses: actions/checkout@v7
         with:
-          repository: KitionAI/kition-fonts
+          repository: KitionAI/kition-resources
           ref: main
-          path: kition-fonts
+          path: kition-resources
 
       - name: Setup pnpm
         if: needs.plan.outputs.prebuilt_run == ''
@@ -409,13 +409,13 @@ jobs:
           path: kition-sdk
 
       # Beside the kit: the fonts a kit's build embeds when it has no tools/scripts/fetch-fonts.sh
-      # (its build reads ../kition-fonts, as in the package job).
-      - name: Check out kition-fonts
+      # (its build reads ../kition-resources, as in the package job).
+      - name: Check out kition-resources
         uses: actions/checkout@v7
         with:
-          repository: KitionAI/kition-fonts
+          repository: KitionAI/kition-resources
           ref: main
-          path: kition-fonts
+          path: kition-resources
 
       - if: needs.plan.outputs.prebuilt_run == ''
         uses: dtolnay/rust-toolchain@stable
@@ -460,7 +460,7 @@ jobs:
           [ "$declared" = "$VERSION" ] || { echo "kition-$KIT kit.json is $declared at $KIT_COMMIT; the run publishes $VERSION" >&2; exit 1; }
 
       # A kit that embeds fonts has tools/scripts/fetch-fonts.sh; one without it embeds the fonts of
-      # kition-fonts, or none. The script keeps a file already in the folder whose SHA-256 matches,
+      # kition-resources, or none. The script keeps a file already in the folder whose SHA-256 matches,
       # so the folder comes from the cache, keyed by the script (its list of files and hashes): a
       # run downloads only what changed. An older entry of the kit is restored for a changed list.
       - name: Restore the kit's fonts
@@ -497,7 +497,7 @@ jobs:
           if [ -d "fonts-$KIT" ]; then
             # The fonts folder as the compiler reads paths (D:/a/... on Windows).
             if [ "$RUNNER_OS" = Windows ]; then fonts=$(cd "fonts-$KIT" && pwd -W); else fonts=$(cd "fonts-$KIT" && pwd); fi
-            export KITION_FONTS_DIR="$fonts" KITION_FONTS_REQUIRED=1
+            export KITION_RESOURCES_DIR="$fonts" KITION_RESOURCES_REQUIRED=1
           fi
           cd "kition-$KIT" && cargo "$CARGO_BUILD" --locked --release -p "kition-$KIT" --target "$BUILD_TARGET"
 

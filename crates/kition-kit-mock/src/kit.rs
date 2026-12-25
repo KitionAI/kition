@@ -1911,6 +1911,22 @@ impl Kit {
                 keywords: Vec::new(),
             });
         }
+        if std::env::var_os("KITION_KIT_MOCK_TEXT_FILE").is_some() {
+            commands.push(CommandInfo {
+                id: "text.appendFile".into(),
+                title: "Append a file's text".into(),
+                description: None,
+                group: "edit".into(),
+                params: json!({"type":"object","additionalProperties":false,"required":["path"],
+                    "properties":{"path":{"type":"string","x-khp-file":{"access":"read","accept":["txt"]}}}}),
+                output: None,
+                mutates: true,
+                enabled: !read_only,
+                menu: Vec::new(),
+                shortcut: None,
+                keywords: Vec::new(),
+            });
+        }
         if outputs::timed() {
             commands.push(CommandInfo {
                 id: "file.export".into(),
@@ -2015,6 +2031,7 @@ impl Kit {
         let allowed: &[&str] = match params.command.as_str() {
             "text.append" => &["text"],
             "text.insert" if std::env::var_os("KITION_KIT_MOCK_TEXT_INSERT").is_some() => &["at", "text"],
+            "text.appendFile" if std::env::var_os("KITION_KIT_MOCK_TEXT_FILE").is_some() => &["path"],
             "text.clear" => &[],
             "edit.undo" => &["scope"],
             _ => return Err(RpcError::kit(ErrorReason::CommandNotFound)),
@@ -2037,6 +2054,18 @@ impl Kit {
                     ]));
                 }
             },
+            // The file the document names by `path`, as its host lends it.
+            "text.appendFile" => {
+                let link = params.params.get("path").and_then(Value::as_str).unwrap_or_default().to_owned();
+                let lent = FilesResolveParams { document_id: Some(params.document_id.clone()), file: None, link: link.clone() };
+                let file = self.ask::<methods::FilesResolve>(&lent).map_err(|error| {
+                    RpcError::invalid_params(format!(
+                        "{link}: {}",
+                        error.data.as_ref().and_then(|data| data["detail"].as_str()).unwrap_or(&error.message)
+                    ))
+                })?;
+                Some(self.read_file(&file.handle)?.0)
+            }
             _ => None,
         };
         // A host's change (origin system) is no undo step; this kit keeps whole texts as its undo
@@ -2067,7 +2096,7 @@ impl Kit {
                     document.history.push(document.text.clone());
                     document.text.insert_str(byte, appended.as_deref().unwrap_or_default());
                 }
-                "text.append" => {
+                "text.append" | "text.appendFile" => {
                     document.history.push(document.text.clone());
                     document.text.push_str(appended.as_deref().unwrap_or_default());
                     if DESCRIBE_FAILS.as_str() == "after-append" {

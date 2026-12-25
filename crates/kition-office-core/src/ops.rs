@@ -278,8 +278,19 @@ impl DrawingOp {
                     o.placement = placement.clone();
                 }
                 if let Some(description) = &format.description {
-                    let picture =
-                        o.picture.as_mut().ok_or_else(|| DrawingError::unsupported("picture", format!("object {} is not a picture", o.id)))?;
+                    let Some(picture) = o.picture.as_mut() else {
+                        // Every kit has its own command for the alternative text of the objects
+                        // it holds, under its own id, so the refusal says how to find it.
+                        let kind = serde_json::to_value(o.kind).unwrap_or_default();
+                        return Err(DrawingError::unsupported(
+                            "picture",
+                            format!(
+                                "object {} is no picture (its kind is `{}`): `picture.description` is a picture's alternative text only. To set another object's, search the commands for `alternative text`",
+                                o.id,
+                                kind.as_str().unwrap_or_default()
+                            ),
+                        ));
+                    };
                     picture.description.clone_from(description);
                 }
                 if format.shadow.is_some() || format.glow.is_some() || format.soft_edge.is_some() || format.reflection.is_some() {
@@ -1244,6 +1255,10 @@ mod tests {
         let mut shape = DrawingObject { id: "s".into(), ..Default::default() };
         let op = DrawingOp::parse("drawing.format", &json!({ "ids": ["s"], "picture": { "description": "x" } })).unwrap();
         assert_eq!(op.apply(&mut shape).unwrap_err().code, "unsupported");
+        // The refusal says what the object is and how the kit's own command for it is found.
+        let mut chart = DrawingObject { id: "c".into(), kind: ObjectKind::Chart, ..Default::default() };
+        let refused = op.apply(&mut chart).unwrap_err().message;
+        assert!(refused.contains("`chart`") && refused.contains("search the commands for `alternative text`"), "{refused}");
     }
 
     /// A paragraph is written in full through `drawing.text`, in the stored words: indents,

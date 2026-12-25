@@ -33,7 +33,7 @@ const PENDING_STALE: std::time::Duration = std::time::Duration::from_secs(60);
 /// Variables a kit gets from the host's environment, when set. Everything else is left out.
 pub const PASSED: &[&str] = &[
     // A folder of fonts the operator ships for kits.
-    "KITION_FONTS_DIR",
+    "KITION_RESOURCES_DIR",
     // A fixed time for outputs that carry one (reproducible files, KHP A26). It never changes ids.
     "SOURCE_DATE_EPOCH",
     // Diagnostics on standard error.
@@ -392,7 +392,7 @@ mod tests {
 
     #[test]
     fn only_listed_variables_pass() {
-        for name in ["KITION_FONTS_DIR", "KITION_KIT_TOKEN", "KITION_KIT_MOCK_AS", "RUST_LOG", "SOURCE_DATE_EPOCH"] {
+        for name in ["KITION_RESOURCES_DIR", "KITION_KIT_TOKEN", "KITION_KIT_MOCK_AS", "RUST_LOG", "SOURCE_DATE_EPOCH"] {
             assert!(passes(name), "{name}");
         }
         // KITION_REPRODUCIBLE_IDS counts a kit's ids (tests and sample builds only): no host passes it.
@@ -434,7 +434,7 @@ mod tests {
             ("HOME", "/host/home"),
             ("PATH", "/usr/bin:/bin"),
             ("LANG", "de_DE.UTF-8"),
-            ("KITION_FONTS_DIR", "/fonts"),
+            ("KITION_RESOURCES_DIR", "/fonts"),
             ("KITION_KIT_MOCK_AS", "kit.mock"),
         ]
         .iter()
@@ -447,7 +447,7 @@ mod tests {
         assert_eq!(value_of(&environment, "HOME"), home.home());
         assert_eq!(value_of(&environment, "XDG_CONFIG_HOME"), home.home().join(".config"));
         assert_eq!(value_of(&environment, "LANG"), PathBuf::from("C.UTF-8"), "the host's locale does not pass");
-        assert_eq!(value_of(&environment, "KITION_FONTS_DIR"), PathBuf::from("/fonts"));
+        assert_eq!(value_of(&environment, "KITION_RESOURCES_DIR"), PathBuf::from("/fonts"));
         assert_eq!(value_of(&environment, "KITION_KIT_MOCK_AS"), PathBuf::from("kit.mock"));
         assert!(!environment.iter().any(|(name, _)| name == "PATH"), "{environment:?}");
         for (name, value) in &environment {

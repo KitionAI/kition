@@ -43,7 +43,7 @@ pub const SHELL_TARGETS: &[&str] = &["/bin/bash", "/bin/dash", "/bin/zsh"];
 
 /// The variable naming the fonts folder the host passes its kits ([`crate::kit_home::PASSED`]),
 /// which a sandboxed kit reads.
-const FONTS: &str = "KITION_FONTS_DIR";
+const FONTS: &str = "KITION_RESOURCES_DIR";
 
 /// [`crate::LaunchOptions::sandbox`]: what a sandboxed kit reaches besides its executable's folder
 /// and its private folder.

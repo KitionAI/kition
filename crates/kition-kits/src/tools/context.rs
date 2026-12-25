@@ -222,6 +222,14 @@ fn list_branch(property: &Value) -> Option<&Value> {
     property.get("oneOf")?.as_array()?.iter().find(|branch| branch.get("type").and_then(Value::as_str) == Some("array"))
 }
 
+/// What the value schema `node` declares of the file it names (`x-khp-file`, KHP A29), on it, its
+/// items or a `oneOf` branch.
+fn file_of(node: &Value) -> Option<&Value> {
+    node.get("x-khp-file")
+        .or_else(|| node.get("items").and_then(file_of))
+        .or_else(|| node.get("oneOf").and_then(Value::as_array).and_then(|branches| branches.iter().find_map(file_of)))
+}
+
 impl Acts {
     pub(crate) fn of(params: &Value) -> Self {
         let properties = params.get("properties").and_then(Value::as_object);
@@ -318,11 +326,6 @@ impl Acts {
     /// (`x-khp-file`, KHP A29, on the parameter, its items or a `oneOf` branch): each parameter's
     /// name, the path, and the extensions the parameter accepts (empty: any).
     pub(crate) fn files(&self, params: &Map<String, Value>) -> Vec<(String, String, Vec<String>)> {
-        fn file_of(node: &Value) -> Option<&Value> {
-            node.get("x-khp-file")
-                .or_else(|| node.get("items").and_then(file_of))
-                .or_else(|| node.get("oneOf").and_then(Value::as_array).and_then(|branches| branches.iter().find_map(file_of)))
-        }
         let mut found = Vec::new();
         // A file member of an object parameter (`picture.path`), one level down.
         for (name, schema) in &self.properties {
@@ -345,6 +348,35 @@ impl Acts {
             found.extend(paths.into_iter().map(|path| (name.clone(), path.to_owned(), accept.clone())));
         }
         found
+    }
+
+    /// Writes each path [`Acts::files`] finds in `params` for a file the command reads
+    /// (`access: "read"`) as `place` answers it; `None` leaves it as given.
+    pub(crate) fn place_files(&self, params: &mut Map<String, Value>, place: &mut dyn FnMut(&str) -> Option<String>) {
+        for (name, schema) in &self.properties {
+            let Some(given) = params.get_mut(name) else { continue };
+            let read = file_of(schema).is_some_and(|file| file["access"] == "read");
+            match given {
+                Value::Object(members) => {
+                    if let Some(declared) = schema.get("properties").and_then(Value::as_object) {
+                        Acts { properties: declared.clone(), ..Acts::default() }.place_files(members, place);
+                    }
+                }
+                Value::Array(items) if read => {
+                    for item in items {
+                        if let Some(placed) = item.as_str().and_then(&mut *place) {
+                            *item = Value::String(placed);
+                        }
+                    }
+                }
+                Value::String(path) if read => {
+                    if let Some(placed) = place(path) {
+                        *path = placed;
+                    }
+                }
+                _ => {}
+            }
+        }
     }
 
     pub(crate) fn named_values(&self, params: &Value) -> Vec<(String, String, Option<Vec<String>>)> {

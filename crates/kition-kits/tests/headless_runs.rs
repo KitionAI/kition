@@ -17,6 +17,8 @@
 //! - `<prefix>_create` makes the missing folders of its path inside the workspace, and takes away
 //!   the ones it made when the create fails; a folder that is a file, a hidden folder or a link out
 //!   of the workspace is still refused.
+//! - A file parameter is a path in the workspace (A29), whatever folder the document is in; the
+//!   kit is given it as the document names files (`regressions/issue-files-by-workspace-path`).
 //!
 //! Cases: `sdk.agent.headless-runs/atomic-run`, `sdk.agent.headless-runs/run-target`,
 //! `sdk.agent.headless-runs/changed-outside`, `sdk.agent.headless-runs/guard-off-outside`,
@@ -818,5 +820,39 @@ async fn system_a_hosts_write_neither_undoes_nor_batches() {
         other => panic!("a system batch is refused: {other:?}"),
     }
     assert_eq!(f.read(path), "hello", "nothing ran");
+    f.shutdown().await;
+}
+
+/// A command that reads a file takes its workspace path in a document of any folder. A path from
+/// the document's folder names nothing, one through `..` is refused, in a batch too, and an error
+/// names the file as the agent did.
+#[tokio::test]
+async fn files_are_named_by_their_workspace_path_whatever_the_documents_folder() {
+    let Some(f) = Fixture::new("lentfile", "KITION_KIT_MOCK_TEXT_FILE=1", &[]) else { return };
+    for (file, text) in
+        [("a.lentfile", ""), ("docs/b.lentfile", ""), ("docs/2026/c.lentfile", ""), ("parts/one.txt", " one"), ("docs/two.txt", " two")]
+    {
+        std::fs::create_dir_all(f.file(file).parent().unwrap_or(f.workspace.path())).unwrap_or_else(|err| panic!("{err}"));
+        std::fs::write(f.file(file), text).unwrap_or_else(|err| panic!("{err}"));
+    }
+    let from = |file: &str| json!({ "command": "text.appendFile", "params": { "path": file } });
+    for path in ["a.lentfile", "docs/b.lentfile", "docs/2026/c.lentfile"] {
+        let ran = f.ok("lentfile_run", json!({ "path": path, "steps": [from("parts/one.txt"), from("docs/two.txt")] })).await;
+        assert_eq!(f.read(path), " one two", "{ran}");
+        let again = json!({ "path": path, "basis": ran["revision"], "steps": [append("!"), from("parts/one.txt")] });
+        f.ok("lentfile_run", again).await;
+        assert_eq!(f.read(path), " one two! one", "a run with a basis");
+
+        let missing = f.refused("lentfile_run", json!({ "path": path, "steps": [from("parts/none.txt")] })).await;
+        let said = missing["error"]["message"].as_str().unwrap_or_default();
+        assert!(said.contains("parts/none.txt") && !said.contains("../"), "{said}");
+        f.refused("lentfile_run", json!({ "path": path, "steps": [from("two.txt")] })).await;
+        let refused = f.refused("lentfile_run", json!({ "path": path, "steps": [from("../parts/one.txt")] })).await;
+        assert_eq!(refused["error"]["code"], "not-allowed", "{refused}");
+        let op = json!({ "op": "command", "id": "text.appendFile", "params": { "path": "../parts/one.txt" } });
+        let refused = f.refused("lentfile_batch", json!({ "path": path, "ops": [op] })).await;
+        assert_eq!(refused["error"]["code"], "not-allowed", "{refused}");
+        assert_eq!(f.read(path), " one two! one", "nothing of a refused call stays");
+    }
     f.shutdown().await;
 }

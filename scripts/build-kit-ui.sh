@@ -47,11 +47,11 @@ else
   pnpm --dir "$web" run engine
 fi
 # The fonts and other files the kit's resources.lock.json lists, when the kit has a `fonts` script: it
-# copies them from the kition-fonts checkout beside the kit repository (KITION_FONTS_DIR to use
+# copies them from the kition-resources checkout beside the kit repository (KITION_RESOURCES_DIR to use
 # another path) into web/public/resources/, by their kind and content, and checked. The published
 # package leaves them out: they are packages of their own.
 if [[ -n "$(node -p "require('$web/package.json').scripts?.fonts ?? ''")" ]]; then
-  KITION_FONTS_DIR="${KITION_FONTS_DIR:-$kit_repo/../kition-fonts}" pnpm --dir "$web" run fonts
+  KITION_RESOURCES_DIR="${KITION_RESOURCES_DIR:-$kit_repo/../kition-resources}" pnpm --dir "$web" run fonts
 fi
 # The editor: web/package.json's `build` (`tsc --noEmit && vite build`), with Vite run through
 # scripts/build-kit-editor.mjs so the build records the npm packages its bundles contain.

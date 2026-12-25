@@ -48,7 +48,7 @@ name: Kit CI
 # the kit's commit. Without those inputs (every kit's own ci.yml) this workflow tests the calling
 # repository's commit, as before. A pool run is always a full run: scripts/kit-ci.sh decides
 # text-only on the developer's machine and keeps such a change at home. Everything a pool run reads
-# is public (the kit, kition-sdk, kition-tessera, kition-fonts, this workflow and the kit-checkout
+# is public (the kit, kition-sdk, kition-tessera, kition-resources, this workflow and the kit-checkout
 # action at main), so the pool repository's own GITHUB_TOKEN is enough: no step needs a secret or a
 # KitionAI permission. Every run names what it tested: the line `kit-ci-tested <repository>@<sha>`
 # in the plan job's log, the summary's first heading, and the artifact `tested` (tested.json:
@@ -351,7 +351,7 @@ jobs:
           sum="$({
             git -C "kition-$KIT" ls-files -s -- . ':!web' ':!cases' ':!docs' ':!*.md'
             git -C "kition-$KIT" ls-files -s -- web/package.json web/pnpm-lock.yaml web/scripts web/build-engine.sh 2>/dev/null || true
-            git -C kition-fonts rev-parse HEAD 2>/dev/null || true
+            git -C kition-resources rev-parse HEAD 2>/dev/null || true
             echo "$WASM_PACK_VERSION"
           } | sha256sum | cut -c1-40)"
           echo "key=engine-v1-$KIT-$sum" >> "$GITHUB_OUTPUT"
@@ -668,12 +668,12 @@ jobs:
           ref: ${{ inputs.ref }}
           path: kition-${{ inputs.kit }}
 
-      - name: Check out kition-fonts
+      - name: Check out kition-resources
         uses: actions/checkout@v7
         with:
-          repository: KitionAI/kition-fonts
+          repository: KitionAI/kition-resources
           ref: main
-          path: kition-fonts
+          path: kition-resources
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v6

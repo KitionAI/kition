@@ -10,7 +10,7 @@
 // `latest`), which the kit repository's Package workflow published, and of its headless package for
 // every platform npm has at that version, downloads each tarball once to check it has npm's
 // integrity and to record its size, and writes the kit's npm pin: the scope, version, the kit,
-// kition-sdk, kition-tessera and kition-fonts commits from the editor's `kition.build`, and the
+// kition-sdk, kition-tessera and kition-resources commits from the editor's `kition.build`, and the
 // integrity and size of the editor package and of each platform's package. A platform npm lacks is
 // named and left out. KITION_NPM_SCOPE names the npm scope (default @kition; the
 // packages are <scope>/<kit> and <scope>/<kit>-<platform>, scripts/lib/kitNpm.mjs). The registries are read in order

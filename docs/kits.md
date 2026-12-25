@@ -641,7 +641,7 @@ build menu tabs).
   skip themselves when the package is not built.
 - Web engines embed no Chinese face; kits that draw text export `addFont`
   (standard E9), and their editors ship Droid Sans Fallback from the
-  `kition-fonts` checkout next to the kit (`web/scripts/build-engine.sh`).
+  `kition-resources` checkout next to the kit (`web/scripts/build-engine.sh`).
   Never Noto CJK or Source Han: the kits' asset rules forbid them.
 
 ### Open With in Finder and Explorer
@@ -1093,7 +1093,7 @@ that kition-sdk builds from their metadata:
 
 Each package.json has a `kition` field (`kit`, `id`, `name`, `version`,
 `role` `ui` or `headless`, `platform`, `protocol`, `extensions`, `views`, and
-`build`: the kit, kition-sdk, kition-tessera and kition-fonts commits it was
+`build`: the kit, kition-sdk, kition-tessera and kition-resources commits it was
 built from). A version is published once and never replaced; its integrity
 is npm's `dist.integrity` (SHA-512 of the tarball).
 
@@ -1114,7 +1114,7 @@ is npm's `dist.integrity` (SHA-512 of the tarball).
   the run that published them, or bump the version).
 - **The package**, when npm lacks `@kition/<kit>`: the `package` job
   checks out the run's commit beside Kition, kition-sdk, kition-tessera and
-  kition-fonts (main), and runs `scripts/package-kit.sh <kit> <out-dir>`: it
+  kition-resources (main), and runs `scripts/package-kit.sh <kit> <out-dir>`: it
   builds the package with `scripts/build-kit-ui.sh` (machine paths in the
   engine remapped), refuses a `level` its agent files do not back, and writes
   and packs the npm package with kition-sdk's `tools/kit-npm-package.mjs ui`
@@ -1127,8 +1127,8 @@ is npm's `dist.integrity` (SHA-512 of the tarball).
   `.github/workflows/release.yml`, job `executables`): the same runners and
   targets, Linux linked against the glibc 2.17 floor with cargo-zigbuild and
   checked with kition-sdk's `tools/glibc-floor.mjs`, the fonts of the kit's
-  `tools/scripts/fetch-fonts.sh` when it has one (`KITION_FONTS_DIR`,
-  `KITION_FONTS_REQUIRED=1`), else kition-fonts beside the kit. On its own
+  `tools/scripts/fetch-fonts.sh` when it has one (`KITION_RESOURCES_DIR`,
+  `KITION_RESOURCES_REQUIRED=1`), else kition-resources beside the kit. On its own
   platform the executable must answer `kit.initialize` (kition-sdk's
   `tools/kit-handshake.mjs --record`) with its kit.json's id, version and
   protocol (`node scripts/kit-package-build.mjs check`) before kition-sdk's
@@ -1295,7 +1295,7 @@ developer's machine only compiles (fmt, `cargo check -p` on the touched crates, 
   vocabulary workflow; the job also runs kition-sdk's `tools/check-kit-deps.mjs`, which fails when
   a manifest or lock of the kit names a crate or package of another kit), `khp` (below), and the
   test jobs. The
-  checkout (`.github/actions/kit-checkout`) puts kition-sdk, kition-tessera and kition-fonts
+  checkout (`.github/actions/kit-checkout`) puts kition-sdk, kition-tessera and kition-resources
   next to the kit, as the kits' scripts expect (Cargo reads kition-sdk through git; the editor's
   `@kition/*` packages come from npm through the kit's lockfile). The test jobs set
   `PLAYWRIGHT_NO_UA_PLATFORM=1`: otherwise Playwright's WebKit reports a Mac `navigator.platform`
@@ -1710,10 +1710,10 @@ Slide and page kits (Slide):
   views (exact reductions of 1:1) do not render every slide again.
 - An engine that types into the one selected shape reports
   `wantsText` while one shape is selected; otherwise the host keeps the keys.
-- Engines built with kition-fonts need the checkout next to the kit
-  repository (`../kition-fonts`), or web builds have no fonts and text is
+- Engines built with kition-resources need the checkout next to the kit
+  repository (`../kition-resources`), or web builds have no fonts and text is
   invisible. The faces an editor hands to `addFont` come from
-  `../kition-fonts` (`KITION_FONTS_DIR`), Kition's own font repository.
+  `../kition-resources` (`KITION_RESOURCES_DIR`), Kition's own font repository.
 - Kit editors install the published `@kition/sdk` and `@kition/tessera`
   packages from npm, pinned by the kit's
   `web/pnpm-lock.yaml`; `pnpm install --frozen-lockfile` works whether or not

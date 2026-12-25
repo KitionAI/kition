@@ -2,7 +2,7 @@ name: Kit checkout
 description: >-
   Checks out a kit (the calling repository's commit, or `repository` at `ref` for a runner-pool
   run) as kition-<kit>, with kition-sdk,
-  kition-tessera and kition-fonts side by side as the kit's scripts and tests expect
+  kition-tessera and kition-resources side by side as the kit's scripts and tests expect
   (../kition-*), and sets up pnpm and Node.js. Used by .github/workflows/kit-ci.yml.
 
 inputs:
@@ -53,12 +53,12 @@ runs:
         ref: main
         path: kition-tessera
 
-    - name: Check out kition-fonts
+    - name: Check out kition-resources
       uses: actions/checkout@v7
       with:
-        repository: KitionAI/kition-fonts
+        repository: KitionAI/kition-resources
         ref: main
-        path: kition-fonts
+        path: kition-resources
 
     - name: Setup pnpm
       uses: pnpm/action-setup@v6

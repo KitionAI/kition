@@ -4,7 +4,7 @@
 //! if it had them all, and asks for the file of the one it picked ([`crate::Fontbook::wanted`]).
 //!
 //! `cargo run -p kition-fontbook --example catalogue` writes these descriptions
-//! ([`describe`]); [`crate::kition_fonts`] holds those of kition-fonts.
+//! ([`describe`]); [`crate::kition_fonts`] holds those of kition-resources.
 
 use std::collections::BTreeSet;
 

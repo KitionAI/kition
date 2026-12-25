@@ -43,6 +43,10 @@
 //! - Content: `<prefix>_inspect` answers the rows or paragraphs its target names from the document
 //!   in the editor, unsaved edits included, as headless (`regressions/issue-live-inspect-content`).
 //!
+//! - Files: a step's file parameter is a workspace path (KHP A29) here too, checked before anything
+//!   reaches the editor, which gets it as its document names files
+//!   (`regressions/issue-files-by-workspace-path`).
+//!
 //! The editor window here is scripted: it answers the bridge's requests as `@kition/kit-editor`
 //! answers them, from the shared fixtures.
 //!
@@ -69,7 +73,7 @@ fn kit(name: &str) -> &'static KitDefinition {
     if name.starts_with("lvrenderkeep") {
         agent["export"] = json!({ "command": "file.export", "data": "data" });
     }
-    if matches!(name, "lvterminal" | "lvdoc") {
+    if matches!(name, "lvterminal" | "lvdoc" | "lvfiles") {
         agent["drafts"] = json!(true);
     }
     if name == "lvsheet" {
@@ -163,10 +167,15 @@ struct Editor {
 
 impl Editor {
     fn open(name: &str, capabilities: &[&str], answer: Answer) -> Self {
+        Self::open_at(&format!("a.{name}"), name, capabilities, answer)
+    }
+
+    /// [`Editor::open`] for the document at the workspace path `path`.
+    fn open_at(path: &str, name: &str, capabilities: &[&str], answer: Answer) -> Self {
         let capabilities = json!(capabilities);
         let kit = kit(name);
         let kits = KitManager::new(Some(std::env::temp_dir()), vec![(kit, None)]);
-        let path = format!("a.{name}");
+        let path = path.to_owned();
         let calls: Arc<Mutex<Vec<(String, Value)>>> = Arc::default();
         let bridge = kits.bridge().clone();
         let (session, mut rx) = bridge.connect();
@@ -1313,5 +1322,52 @@ async fn a_hosts_system_run_reaches_the_editor_as_the_app_it_names() {
     let sent = editor.got("run");
     assert!(sent[1].get("origin").is_none(), "{sent:?}");
     assert!(sent[1].get("form").is_none(), "an agent's steps are always in it: {sent:?}");
+    editor.close().await;
+}
+
+/// A file parameter's workspace path reaches the editor as its document names the file, in a run on
+/// the document, one on the agent's draft of it, and a batch. One outside the workspace reaches
+/// nothing, and the editor's error names the file as the agent did.
+#[tokio::test]
+async fn files_reach_the_editor_as_its_document_names_them() {
+    let commands = json!([{ "id": "media.add", "title": "Add media", "enabled": true, "mutates": true,
+        "schema": { "type": "object", "properties": { "path": { "type": "string", "x-khp-file": { "access": "read" } } } } }]);
+    let editor = Editor::open_at(
+        "docs/a.lvfiles",
+        "lvfiles",
+        &["model"],
+        Box::new(move |tool, arguments| match tool {
+            "commands" => json!({ "result": { "commands": commands, "total": 1 } }),
+            "run" => match arguments["steps"][0]["params"]["path"].as_str() {
+                Some(path) if path.contains("none") => {
+                    json!({ "error": { "code": -32000, "message": format!("{path}: no such file"), "data": { "step": 0, "completed": [], "rolledBack": [] } } })
+                }
+                _ => {
+                    json!({ "result": { "completed": [{ "command": "media.add", "changed": true }], "saved": true, "document": { "summary": "a" } } })
+                }
+            },
+            "batch" => json!({ "result": { "refs": {}, "results": [null] } }),
+            _ => json!({ "result": {} }),
+        }),
+    );
+    let run = |path: &str, draft: bool| json!({ "draft": draft, "steps": [{ "command": "media.add", "params": { "path": path } }] });
+    for draft in [false, true] {
+        for (given, sent) in [("assets/a.mp4", "../assets/a.mp4"), ("docs/a.mp4", "a.mp4")] {
+            editor.call("run", run(given, draft)).await.unwrap_or_else(|error| panic!("{error}"));
+            assert_eq!(editor.got("run").last().map(|call| call["steps"][0]["params"]["path"].clone()), Some(json!(sent)), "draft: {draft}");
+        }
+        let missing = editor.refused("run", run("assets/none.mp4", draft)).await;
+        let said = missing["error"]["message"].as_str().unwrap_or_default();
+        assert!(said.contains(" assets/none.mp4: no such file"), "{said}");
+        let ran = editor.got("run").len();
+        let refused = editor.refused("run", run("../a.mp4", draft)).await;
+        assert_eq!((&refused["error"]["code"], editor.got("run").len()), (&json!("not-allowed"), ran), "{refused}");
+    }
+    let batch = |path: &str| json!({ "save": false, "ops": [{ "op": "command", "id": "media.add", "params": { "path": path } }] });
+    editor.call("batch", batch("assets/a.mp4")).await.unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(editor.got("batch").last().map(|call| call["ops"][0]["params"]["path"].clone()), Some(json!("../assets/a.mp4")));
+    let refused = editor.refused("batch", batch("../a.mp4")).await;
+    assert_eq!(refused["error"]["code"], "not-allowed", "{refused}");
+    assert_eq!(editor.got("batch").len(), 1, "a refused batch reaches nothing");
     editor.close().await;
 }

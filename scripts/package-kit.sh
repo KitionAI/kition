@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds a kit's package (its own editor and its engine, public/kits/<kit>-ui) and packs it as the
 # npm package <scope>/<kit> (KITION_NPM_SCOPE, default @kition: the folder <kit>-ui/ and a package.json whose `kition.build`
-# names the kit, kition-sdk, kition-tessera and kition-fonts commits it was built from), with
+# names the kit, kition-sdk, kition-tessera and kition-resources commits it was built from), with
 # kition-sdk's tools/kit-npm-package.mjs. See docs/kits.md, section 4b.
 #
 #   scripts/package-kit.sh photo <out-dir>
@@ -10,7 +10,7 @@
 # publishes: the workflow's publish job does, when the registry has no such version. It runs only in
 # .github/workflows/kit-package.yml, the reusable workflow each kit repository's Package workflow
 # calls; packages are never built on a developer machine. The workflow checks out the kit (the
-# run's commit) and kition-sdk, kition-tessera and kition-fonts (main) beside this repository. A
+# run's commit) and kition-sdk, kition-tessera and kition-resources (main) beside this repository. A
 # version is published once: bump `version` in the kit's kit.json to publish a change.
 set -euo pipefail
 kit="${1:?usage: scripts/package-kit.sh <kit> <out-dir>}"
@@ -28,14 +28,14 @@ repository="$(node -e "const kit = require('$repo_root/kits/modules.json')['$kit
 # repository there, not the pool's), else the run's repository.
 building_repository="${KIT_REPOSITORY:-${GITHUB_REPOSITORY:-}}"
 [[ "$building_repository" == "$repository" ]] || { echo "kit $kit is published from $repository, not ${building_repository:-an unknown repository}" >&2; exit 2; }
-for checkout in "$kit_dir" "$workspace/kition-sdk" "$workspace/kition-tessera" "$workspace/kition-fonts"; do
+for checkout in "$kit_dir" "$workspace/kition-sdk" "$workspace/kition-tessera" "$workspace/kition-resources"; do
   [[ -d "$checkout/.git" ]] || { echo "no checkout at $checkout" >&2; exit 1; }
 done
 commit_of() { git -C "$1" rev-parse --verify HEAD; }
 kit_commit="$(commit_of "$kit_dir")"
 sdk_commit="$(commit_of "$workspace/kition-sdk")"
 tessera_commit="$(commit_of "$workspace/kition-tessera")"
-fonts_commit="$(commit_of "$workspace/kition-fonts")"
+fonts_commit="$(commit_of "$workspace/kition-resources")"
 
 pnpm --dir "$workspace/kition-tessera" install --frozen-lockfile
 pnpm --dir "$workspace/kition-sdk" install --frozen-lockfile

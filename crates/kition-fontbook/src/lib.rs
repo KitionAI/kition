@@ -47,7 +47,7 @@ pub mod packaged;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 
-/// The fonts of kition-fonts (<https://github.com/KitionAI/kition-fonts>), one description each: a kit
+/// The fonts of kition-resources (<https://github.com/KitionAI/kition-resources>), one description each: a kit
 /// lists the ones its package has ([`Fontbook::package`]), and only those are compiled into it.
 pub mod kition_fonts {
     use crate::PackagedFont;

@@ -2458,7 +2458,9 @@ impl KitManager {
             let existing = absolute.ancestors().find(|ancestor| ancestor.exists()).ok_or_else(outside)?;
             let real = std::fs::canonicalize(existing).map_err(|_| outside())?;
             let rest = absolute.strip_prefix(existing).map_err(|_| outside())?;
-            let inside = real.strip_prefix(workspace).map_err(|_| outside())?.join(rest);
+            let inside = real.strip_prefix(workspace).map_err(|_| outside())?;
+            // Joining nothing to the path of a file that exists would end it with a separator.
+            let inside = if rest.as_os_str().is_empty() { inside.to_path_buf() } else { inside.join(rest) };
             inside.to_str().ok_or_else(outside)?.replace(std::path::MAIN_SEPARATOR, "/")
         } else {
             given.to_owned()
@@ -2494,6 +2496,17 @@ impl KitManager {
             Ok(real) if real.starts_with(workspace) => Err(KitError::NotAllowed(format!("`{path}` leads to a hidden file or folder"))),
             _ => Err(outside()),
         }
+    }
+
+    /// The workspace path of the file `given` names: as given when it is relative, and an absolute
+    /// path inside the workspace made relative to it. `None` for a path [`KitManager::resolve`]
+    /// refuses and for a host's file handle.
+    pub(crate) fn workspace_path(&self, given: &str) -> Option<String> {
+        if kition_kit::host::is_handle(given) {
+            return None;
+        }
+        let file = self.resolve(given).ok()?;
+        if Path::new(given.trim()).is_absolute() { self.relative(&file) } else { Some(given.trim().to_owned()) }
     }
 
     /// An absolute path inside the workspace as a workspace path, `/`-separated.
