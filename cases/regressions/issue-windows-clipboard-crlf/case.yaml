@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-windows-clipboard-crlf
+feature: kition.agent.message-actions
+intent: >-
+  A reply's Copy puts the reply's Markdown on the clipboard, and the test that says so passes on
+  Windows too, whose clipboard gives text back with CRLF line ends. It failed there on the line ends
+  alone.
+layer: gate
+dimension: ai
+source:
+  kind: probe
+  from: e2e/agent-message-actions.spec.ts
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, playwright, test, --config, tooling/playwright.config.ts, e2e/agent-message-actions.spec.ts, --workers=1, --output=target/gate/agent-message-actions]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [browser, platform-windows]
+requires: [chromium]
+timeout_s: 60
+since: "2026-12-24"
