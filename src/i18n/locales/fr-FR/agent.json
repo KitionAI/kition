@@ -682,6 +682,11 @@
   },
   "credits": {
     "usedUp": "Les crédits Kition sont épuisés",
+    "wayOn": {
+      "rent": "Louez du calcul au mois, ou achetez un pack de crédits.",
+      "renews": "Votre location ajoute de nouveaux crédits le {{date}}. Pour continuer avant cette date, ajoutez du calcul dans votre compte Kition.",
+      "pack": "Achetez un pack de crédits pour continuer."
+    },
     "topUp": "Recharger",
     "ownKey": "Utiliser votre propre clé API",
     "low": "Il reste peu de crédits Kition : {{balance}}.",
@@ -800,7 +805,7 @@
       "waiting": "Terminez la connexion dans votre navigateur.",
       "action": "Se connecter",
       "cancel": "Annuler la connexion",
-      "creditsEmpty": "Vos crédits Kition sont épuisés. Rechargez-les dans votre compte Kition, ou choisissez une autre option.",
+      "creditsEmpty": "Vos crédits Kition sont épuisés. Louez du calcul ou rechargez-les dans votre compte Kition, ou choisissez une autre option.",
       "unavailable": "Votre compte Kition est injoignable pour le moment. Réessayez, ou choisissez une autre option."
     },
     "apiKey": {

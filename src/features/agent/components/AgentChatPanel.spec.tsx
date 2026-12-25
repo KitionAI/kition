@@ -881,6 +881,20 @@ describe('AgentChatPanel Kition Account readiness', () => {
     expect(container.querySelector('[data-testid="agent-composer-kition-account"]')).toBeNull()
   })
 
+  it('offers a monthly rental in the used-up banner, and tells an account that has one when its credits come', async () => {
+    const wayOn = async (hostedCredits: { balance: number; total: number; rental?: { nextCreditsAt: number | null } }) => {
+      await mount(createElement(AgentChatPanel, makeMinimalProps({ hostedAccountStatus: 'credits_empty', hostedCredits })))
+      return container.querySelector('[data-testid="agent-credits-banner"]')!.textContent
+    }
+    expect(await wayOn({ balance: 0, total: 100 })).toContain('Rent compute by the month, or buy a credit pack.')
+    const inTenDays = Date.now() + 10 * 24 * 60 * 60 * 1000
+    const date = new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric' }).format(inTenDays)
+    const renting = await wayOn({ balance: 0, total: 600, rental: { nextCreditsAt: inTenDays } })
+    expect(renting).toContain(`Your rental adds new credits on ${date}.`)
+    expect(renting).not.toContain('Rent compute')
+    expect(await wayOn({ balance: 0, total: 600, rental: { nextCreditsAt: null } })).toContain('Buy a credit pack to go on.')
+  })
+
   it('shows one quiet hint below a tenth of a known allowance, and none without an allowance', async () => {
     await mount(createElement(AgentChatPanel, makeMinimalProps({
       hostedAccountStatus: 'credits_low',

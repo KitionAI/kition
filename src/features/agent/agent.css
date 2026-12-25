@@ -616,9 +616,10 @@
   font-size: 12px;
 }
 
-/* Above the composer: the credits banner (Tessera Alert) and the one quiet low-balance hint. */
+/* Above the composer: the credits banner (Tessera Alert), its buttons under its text because the panel is narrow,
+   and the one quiet low-balance hint. */
 .agent-credits-banner-actions {
-  @apply flex flex-wrap items-center gap-1;
+  @apply mt-2 flex flex-wrap items-center gap-1;
 }
 
 .agent-credits-hint {

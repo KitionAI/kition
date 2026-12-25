@@ -656,6 +656,11 @@
   },
   "credits": {
     "usedUp": "Kition 额度已用完",
+    "wayOn": {
+      "rent": "可以按月租用算力，或买一个积分包。",
+      "renews": "你租用的算力会在{{date}}发放新的额度。想在这之前继续用，请到 Kition 账号中补充。",
+      "pack": "买一个积分包即可继续使用。"
+    },
     "topUp": "充值",
     "ownKey": "使用自己的 API 密钥",
     "low": "Kition 额度即将用完：剩余 {{balance}}。",
@@ -772,7 +777,7 @@
       "waiting": "请在浏览器中完成登录。",
       "action": "登录",
       "cancel": "取消登录",
-      "creditsEmpty": "你的 Kition 额度已用完。请在 Kition 账号中充值，或选择其他方式。",
+      "creditsEmpty": "你的 Kition 额度已用完。请在 Kition 账号中租用算力或充值，或选择其他方式。",
       "unavailable": "暂时无法连接你的 Kition 账号。请重试，或选择其他方式。"
     },
     "apiKey": {
