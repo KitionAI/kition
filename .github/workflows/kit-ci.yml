@@ -365,6 +365,7 @@ jobs:
             kition-${{ inputs.kit }}/web/public/engine/
             kition-${{ inputs.kit }}/web/public/fonts/
             kition-${{ inputs.kit }}/web/public/resources/
+            kition-${{ inputs.kit }}/web/public/resources.lock.json
             kition-${{ inputs.kit }}/engine/
 
       - name: Setup Rust
@@ -418,6 +419,7 @@ jobs:
             kition-${{ inputs.kit }}/web/public/engine/
             kition-${{ inputs.kit }}/web/public/fonts/
             kition-${{ inputs.kit }}/web/public/resources/
+            kition-${{ inputs.kit }}/web/public/resources.lock.json
             kition-${{ inputs.kit }}/engine/
 
       - name: Build the editor
@@ -433,6 +435,7 @@ jobs:
           path: |
             kition-${{ inputs.kit }}/web/public/engine/
             kition-${{ inputs.kit }}/web/public/resources/
+            kition-${{ inputs.kit }}/web/public/resources.lock.json
           retention-days: 1
           if-no-files-found: ignore
 
@@ -444,6 +447,7 @@ jobs:
             kition-${{ inputs.kit }}/web/public/engine/
             kition-${{ inputs.kit }}/web/public/fonts/
             kition-${{ inputs.kit }}/web/public/resources/
+            kition-${{ inputs.kit }}/web/public/resources.lock.json
             kition-${{ inputs.kit }}/web/dist/
             kition-${{ inputs.kit }}/engine/
           retention-days: 3
