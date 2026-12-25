@@ -18,6 +18,7 @@ test('Open With selects the requested tab at launch, opens an outside file where
         expect(args).toEqual({ token: 'pitch-token' })
         return { rawResponseBase64: (await fs.readFile(pitch)).toString('base64') }
       },
+      stamp_external_file: () => '1-1',
       forget_external_file: () => null,
     },
   })

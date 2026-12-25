@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-outside-file-overwritten
+feature: kition.platform.open-with
+intent: >-
+  A file opened from outside the workspace had no version, so a save, autosave included, replaced what
+  another app had written to it since. The editor now knows its version on disk, and a save over
+  another version is refused.
+layer: gate
+source:
+  kind: synthetic
+  from: src-tauri/src/open_files.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-app, filter: a_save_never_replaces_an_outside_file_changed_since_it_was_read }
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/KitFrame.spec.tsx, src/features/kits/kition/untitledDocuments.spec.ts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-25"

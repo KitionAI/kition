@@ -21,6 +21,7 @@ features:
       - src/features/workspace/components/WorkspaceScreen.tsx
     cases:
       - regressions/issue-desktop-open-with
+      - regressions/issue-outside-file-overwritten
     since: "2026-12-13"
   - id: kition.kits.doc-scroll
     title: Word documents scroll within their page bounds without moving onto empty canvas

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { forgetUntitledDocument, openExternalDocument, openUntitledDocument, registerUntitledSave, saveExternalDocument, saveUntitledDocument, untitledDocument, untitledDocumentSaved, untitledHasEdits, UNTITLED_OPEN_EVENT, UNTITLED_SAVED_EVENT } from './untitledDocuments'
+import { forgetUntitledDocument, openExternalDocument, openUntitledDocument, readExternalDocument, registerUntitledSave, saveExternalDocument, saveUntitledDocument, untitledDocument, untitledDocumentSaved, untitledHasEdits, UNTITLED_OPEN_EVENT, UNTITLED_SAVED_EVENT } from './untitledDocuments'
 import { openKitDocument } from './kitionFiles'
 
 const encode = (text: string) => new TextEncoder().encode(text)
@@ -81,7 +81,7 @@ describe('a file Open With opened from outside the workspace', () => {
     const written: Array<[string, string]> = []
     const forgotten: string[] = []
     window.kitionDesktop = {
-      WriteExternalFile: async (token, bytes) => (written.push([token, new TextDecoder().decode(bytes)]), true),
+      WriteExternalFile: async (token, bytes) => (written.push([token, new TextDecoder().decode(bytes)]), 'v2'),
       ForgetExternalFile: async (token) => void forgotten.push(token),
     }
     openExternalDocument({ token: 't1', name: 'Room.kscene', bytes: encode('scene').buffer as ArrayBuffer })
@@ -105,6 +105,28 @@ describe('a file Open With opened from outside the workspace', () => {
     forgetUntitledDocument(first!.id)
     expect(forgotten).toEqual(['t1'])
     expect(untitledDocument(first!.id)).toBeNull()
+  })
+
+  it('reads the file as it is now with its version, and saves over the version its editor names', async () => {
+    const calls: string[] = []
+    window.kitionDesktop = {
+      StampExternalFile: async (token) => (calls.push(`stamp ${token}`), 'v1'),
+      ReadExternalFile: async (token) => (calls.push(`read ${token}`), encode('newer').buffer as ArrayBuffer),
+      WriteExternalFile: async (token, _bytes, expected) => {
+        calls.push(`write ${token} over ${expected}`)
+        if (expected !== 'v1') throw new Error('WORKSPACE_SAVE_CONFLICT')
+        return 'v2'
+      },
+    }
+    const { id } = openExternalDocument({ token: 't2', name: 'Room.kscene', bytes: encode('as opened').buffer as ArrayBuffer })
+    const document = untitledDocument(id)!
+    const read = await readExternalDocument(document)
+    expect([new TextDecoder().decode(read.bytes), read.stamp]).toEqual(['newer', 'v1'])
+    expect(await saveExternalDocument(document, encode('mine'), 'v1')).toBe('v2')
+    await expect(saveExternalDocument(document, encode('mine'), 'v0')).rejects.toThrow('WORKSPACE_SAVE_CONFLICT')
+    // The version before the bytes, so a change between the two is seen at the next check.
+    expect(calls).toEqual(['stamp t2', 'read t2', 'write t2 over v1', 'write t2 over v0'])
+    forgetUntitledDocument(id)
   })
 
   it('a document a kit made always has something to lose', () => {

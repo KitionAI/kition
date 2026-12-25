@@ -32,7 +32,7 @@ import { registerKitTestFrame } from './kitTestBridge'
 import { kitionTheme, watchKitionTheme } from './kitionTheme'
 import { openingView, useKitReveal } from './kitViews'
 import { chosenPlaceToken, pickWorkspaceFile, writeChosenPlace } from './pickWorkspaceFile'
-import { registerUntitledSave, saveExternalDocument, untitledDocument, type UntitledKitDocument } from './untitledDocuments'
+import { readExternalDocument, registerUntitledSave, saveExternalDocument, stampExternalDocument, untitledDocument, type UntitledKitDocument } from './untitledDocuments'
 import { holdReplacedData } from './replacedDocumentData'
 import { untitledFirstSave } from './untitledFirstSave'
 import { openConfirmedUrl, useOpenUrlConfirmation } from './KitOpenUrlDialog'
@@ -271,9 +271,9 @@ function KitOpening({ label }: { label: string }) {
  * read-only documents (OP5).
  */
 /** `host/stamp`: the version of the document's own file (none for a document not saved yet) or of a file beside it the kit may read. */
-async function stampForKit(document: string, { path: wanted }: { path: string }, untitled: boolean) {
+async function stampForKit(document: string, { path: wanted }: { path: string }, made: UntitledKitDocument | null) {
   const file = readableFile(wanted, document)
-  if (file.own && untitled) return { version: null }
+  if (file.own && made) return { version: await stampExternalDocument(made) }
   return { version: file.own ? await KITION_KIT_HOST.stamp(file.path) : await stampKitFile(file.path) }
 }
 
@@ -282,15 +282,16 @@ async function stampForKit(document: string, { path: wanted }: { path: string },
  * stamp as `host/stamp` gives it, and which kit of this build opens it, so the kit can show a file
  * its document links as a card without reading it (capability `describe-file`).
  */
-async function describeForKit(document: string, { path: wanted }: { path: string }, untitled: boolean) {
+async function describeForKit(document: string, { path: wanted }: { path: string }, made: UntitledKitDocument | null) {
   const file = readableFile(wanted, document)
-  const { version } = await stampForKit(document, { path: file.path }, untitled)
+  const { version } = await stampForKit(document, { path: file.path }, made)
   const entry = kitForWorkspaceFormat(inferWorkspaceItemFormat(file.path))
   return { exists: version != null, ...(entry ? { kit: { name: entry.name, title: entry.title } } : {}) }
 }
 
-/** How the frame reads its own document: the file, or the bytes of a document a kit made. */
+/** How the frame reads its own document: the file, in the workspace or outside it, or the bytes of a document a kit made. */
 function ownReader(made: UntitledKitDocument | null): (path: string) => Promise<{ bytes: ArrayBuffer; stamp: string | null }> {
+  if (made?.external) return () => readExternalDocument(made)
   return made ? async () => ({ bytes: made.bytes.slice(0), stamp: null }) : KITION_KIT_HOST.read
 }
 
@@ -320,13 +321,14 @@ function checkpointedSaves(write: NonNullable<KitHostHandlers['kdmStateWrite']>,
 
 /**
  * `host/read`, `host/stamp`, `host/describe`, and `host/write` for the frame of `path`: a document a kit made
- * (`made`) reads from memory, has no stamp, and asks where at its first save.
+ * (`made`) reads from memory, has no stamp, and asks where at its first save; a file from outside
+ * the workspace reads, stamps and saves where it is.
  */
 function fileHandlers({ path, kitId, made, readOnly, exports, saveAs, firstSave, pick, notSaved, saving, saved }: { firstSave: ReturnType<typeof untitledFirstSave>; saveAs: ReturnType<typeof kitSaveAs>; exports: Pick<KitExports, 'add'>; path: string; kitId: string; made: UntitledKitDocument | null; readOnly: boolean; pick: (request: WorkspacePickRequest) => Promise<string[]>; notSaved: () => string; saving: () => Parameters<typeof checklistItemOfSave>[0]; saved: (path: string) => void }): Pick<KitHostHandlers, 'read' | 'stamp' | 'write' | 'describe'> {
   return {
     read: (params) => readForKit(path, params, ownReader(made)),
-    stamp: (params) => stampForKit(path, params, Boolean(made)),
-    describe: (params) => describeForKit(path, params, Boolean(made)),
+    stamp: (params) => stampForKit(path, params, made),
+    describe: (params) => describeForKit(path, params, made),
     write: async (params) => {
       const before = params.mode === 'save' ? saving() : null
       const written = await writeFile(params)
@@ -347,11 +349,14 @@ function fileHandlers({ path, kitId, made, readOnly, exports, saveAs, firstSave,
       await destination.write(params.bytes)
       return { path: destination.path, version: (await KITION_KIT_HOST.stamp(destination.path)) ?? '' }
     }
-    // A file opened from outside the workspace saves in its place.
+    // A file opened from outside the workspace saves in its place, over the version its editor knows only.
     if (made?.external && params.mode === 'save' && !readOnly) {
       documentPath(params.path, path)
-      await saveExternalDocument(made, new Uint8Array(params.bytes))
-      return { path, version: '' }
+      try {
+        return { path, version: await saveExternalDocument(made, new Uint8Array(params.bytes), params.expected) }
+      } catch (error) {
+        throw new Error(saveFailureText(error))
+      }
     }
     if (!made || params.mode !== 'save') {
       const written = await writeForKit(path, readOnly, params)
