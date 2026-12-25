@@ -14,6 +14,10 @@ export type KitsKitStatus = {
   name: string
   extensions: string[]
   /**
+   * Extensions the kit opens read-only.
+   */
+  views: string[]
+  /**
    * Extensions the kit can create new documents in.
    */
   creates: string[]
@@ -310,10 +314,21 @@ export type KitsGrantSessionEnd = {
 export type KitsDraftMode = "kdmState" | "file"
 
 /**
+ * The versions a person reviewed a draft against, which a merge with overwrite names: the file's SHA-256 (null: it does not read) and the document data's version (none: nothing stored; null: it does not read).
+ */
+export type KitsDraftVersions = {
+  file: string | null
+  data: string | null
+}
+
+/**
  * A draft an agent keeps beside a workspace file over kition-kits-mcp --drafts (KHP A27), as GET /v1/kits/drafts lists it. Only the person merges or discards it (A14).
  */
 export type KitsHeadlessDraft = {
-  version: 1
+  /**
+   * The version of the draft's content, as the agent's tools answer it; null when it does not read.
+   */
+  version: string | null
   path: KitsWorkspacePath
   kit: KitsKitId
   mode: KitsDraftMode
@@ -334,9 +349,14 @@ export type KitsHeadlessDraft = {
    */
   updated: number
   /**
-   * The file changed since the draft forked: merging would drop those edits.
+   * The file or its document data changed since the draft forked: merging would drop those edits.
    */
   stale: boolean
+  /**
+   * What changed since the draft forked: the file, its document data (comments), or both.
+   */
+  changed: Array<"file" | "data">
+  versions: KitsDraftVersions
 }
 
 /**
@@ -393,7 +413,16 @@ export type KitsDraftComparison = {
   kit: KitsKitId
   mode: KitsDraftMode
   state: "open" | "ready"
+  /**
+   * The version of the draft's content, as the agent's tools answer it; null when it does not read.
+   */
+  version: string | null
   stale: boolean
+  /**
+   * What changed since the draft forked: the file, its document data (comments), or both.
+   */
+  changed: Array<"file" | "data">
+  versions: KitsDraftVersions
   diff: KitsDraftDiff | null
   /**
    * Why there is no object-level diff.
@@ -407,7 +436,7 @@ export type KitsDraftComparison = {
 }
 
 /**
- * POST /v1/kits/drafts/merge: writes the draft as the file. 409 reason stale when the file changed since the draft forked, unless overwrite; 404 reason not-found when there is no draft.
+ * POST /v1/kits/drafts/merge: writes the draft as the file. 409 reason stale when the file or its document data changed since the draft forked, unless overwrite; changed data is replaced only by an overwrite that names versions, and an overwrite is refused as stale again when either moved since those. 404 reason not-found when there is no draft.
  */
 export type KitsDraftMergeRequest = {
   path: KitsWorkspacePath
@@ -415,12 +444,19 @@ export type KitsDraftMergeRequest = {
    * Replace the file anyway, dropping its newer edits.
    */
   overwrite?: boolean
+  versions?: KitsDraftVersions
 }
 
 export type KitsDraftMergeResult = {
   path: KitsWorkspacePath
   merged: true
   sha256: string
+  versions: KitsDraftVersions
+  warnings?: string[]
+  /**
+   * The draft was not removed; warnings say why.
+   */
+  draftKept?: true
 }
 
 /**

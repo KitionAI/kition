@@ -4,7 +4,7 @@
 //! --drafts` makes a `file` draft: a copy of the file and the edited copy beside it.
 //!
 //! The mock kit executable is built with the workspace (`cargo test --workspace`); when it is
-//! missing the tests say so and pass.
+//! missing the tests say so and pass, except on CI, where they fail.
 
 use std::path::{Path, PathBuf};
 
@@ -19,6 +19,12 @@ use kition_store::Db;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tower::ServiceExt;
+
+#[rustfmt::skip] // synced from kition-sdk, in its format
+#[path = "../../kition-kits/tests/support/binary.rs"]
+mod binary;
+
+use binary::mock_binary;
 
 static MOCK: KitDefinition = KitDefinition {
     id: "kit.mock",
@@ -58,13 +64,6 @@ static MOCK: KitDefinition = KitDefinition {
 };
 
 const FILE: &str = "art/note.mocktext";
-
-fn mock_binary() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let dir = exe.parent()?.parent()?;
-    let path = dir.join(format!("kition-kit-mock{}", std::env::consts::EXE_SUFFIX));
-    path.is_file().then_some(path)
-}
 
 fn sha256(bytes: &[u8]) -> String {
     Sha256::digest(bytes)

@@ -103,6 +103,7 @@ features:
       - regressions/issue-inspect-editor-state
       - regressions/issue-editor-only-kit-tools
       - regressions/issue-agent-editor-steps
+      - regressions/issue-headless-draft-overwrite-versions
     since: "2026-10-31"
   - id: kition.kits.html-preview
     title: HTML previews run canvas interactions after the edited source is ready

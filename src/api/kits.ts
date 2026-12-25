@@ -24,13 +24,14 @@ import type {
   KitsDraftDiscardResult,
   KitsDraftList,
   KitsDraftMergeResult,
+  KitsDraftVersions,
   KitsHeadlessDraft,
   KitsOutline,
   KitsOutlineItem,
 } from './generated/kits'
 import { runtimeFetch, signRuntimeURL } from '@/services/runtimeAuth'
 
-export type { KitsDraftComparison, KitsFileStat, KitsGrantSessionView, KitsHeadlessDraft }
+export type { KitsDraftComparison, KitsDraftVersions, KitsFileStat, KitsGrantSessionView, KitsHeadlessDraft }
 export type { KitsBridgeChanged, KitsBridgeCommand, KitsBridgeDocument, KitsBridgeDraftInfo, KitsBridgeLiveDocument, KitsBridgeRunStep }
 
 /**
@@ -170,11 +171,13 @@ export function compareKitDraft(path: string, previews = true) {
 }
 
 /**
- * Writes the draft of `path` as the file. Refused with reason `stale` (409) when the file changed
- * since the draft forked, unless `overwrite`, which drops those edits.
+ * Writes the draft of `path` as the file. Refused with reason `stale` (409) when the file or its
+ * comments changed since the draft forked, unless `overwrite`, which drops those edits. `versions`
+ * are the ones of the comparison the person reviewed: changed comments are replaced only by an
+ * overwrite that names them, and one is refused as `stale` again when either changed since.
  */
-export function mergeKitDraft(path: string, overwrite = false) {
-  return request.post<KitsDraftMergeResult>('/v1/kits/drafts/merge', { path, overwrite }, { timeout: 120_000, suppressErrorMessage: true })
+export function mergeKitDraft(path: string, overwrite = false, versions?: KitsDraftVersions) {
+  return request.post<KitsDraftMergeResult>('/v1/kits/drafts/merge', { path, overwrite, versions }, { timeout: 120_000, suppressErrorMessage: true })
 }
 
 /** Drops the draft of `path`; the file stays as it is. */
