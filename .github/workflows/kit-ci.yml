@@ -753,7 +753,6 @@ jobs:
           path: kition-kits-mcp
 
       - name: Check out the kition-sdk the kit pins
-        if: steps.server.outputs.cache-hit != 'true'
         uses: actions/checkout@v7
         with:
           repository: KitionAI/kition-sdk
@@ -781,6 +780,14 @@ jobs:
           cargo build --locked -p "kition-$KIT"
           df -h / | tail -n 1
 
+      # The files the kit's lock lists (its fonts), in resources/ beside the executable, where a kit's
+      # package has them.
+      - name: The files the kit brings, beside its executable
+        if: hashFiles(format('kition-{0}/resources.lock.json', inputs.kit)) != ''
+        env:
+          KITION_RESOURCES_DIR: ${{ github.workspace }}/kition-resources
+        run: node kition-sdk-pinned/tools/resources.mjs folder --kit "kition-$KIT" --out "kition-$KIT/target/debug"
+
       - name: khp check
         run: |
           set -euo pipefail
@@ -789,8 +796,16 @@ jobs:
           executable="$(node -p "require('./kition-$KIT/kit.json').headless.executable")"
           mkdir -p "$RUNNER_TEMP/khp"
           status=0
+          # The previews are compared with committed ones: no font of the runner's own takes part.
+          server="$GITHUB_WORKSPACE/kition-kits-mcp/kition-kits-mcp"
+          own_fonts=""
+          help="$("$server" --help 2>&1 || true)"
+          case "$help" in
+            *--no-system-fonts*) own_fonts=" --no-system-fonts" ;;
+            *) if [ -f "kition-$KIT/resources.lock.json" ]; then echo "::error::the kits server of the pinned kition-sdk lends the runner's fonts"; exit 1; fi ;;
+          esac
           node "$checker/src/cli.ts" check \
-            --kit "$GITHUB_WORKSPACE/kition-kits-mcp/kition-kits-mcp --workspace {workspace} --kit $GITHUB_WORKSPACE/kition-$KIT/target/debug/$executable" \
+            --kit "$server$own_fonts --workspace {workspace} --kit $GITHUB_WORKSPACE/kition-$KIT/target/debug/$executable" \
             --package "$GITHUB_WORKSPACE/kition-$KIT" --level "$KHP_LEVEL" \
             --report "$RUNNER_TEMP/khp/report.json" 2>&1 | tee "$RUNNER_TEMP/khp/report.txt" || status=$?
           {
