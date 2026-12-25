@@ -226,20 +226,28 @@ mod tests {
     async fn ask(router: &Router, name: &str) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
         let request = Request::get(format!("/{name}"))
             .body(axum::body::Body::empty())
-            .unwrap();
-        let answer = router.clone().oneshot(request).await.unwrap();
+            .unwrap_or_else(|error| panic!("{error}"));
+        let answer = router
+            .clone()
+            .oneshot(request)
+            .await
+            .unwrap_or_else(|error| panic!("{error}"));
         let (parts, body) = answer.into_parts();
         (
             parts.status,
             parts.headers,
-            body.collect().await.unwrap().to_bytes().to_vec(),
+            body.collect()
+                .await
+                .unwrap_or_else(|error| panic!("{error}"))
+                .to_bytes()
+                .to_vec(),
         )
     }
 
     #[tokio::test]
     async fn a_page_gets_what_its_kits_list_from_the_installation_or_the_registry_and_nothing_else()
     {
-        let home = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
         let shipped: HashMap<String, Vec<u8>> = [
             (
                 "note-ui/resources.lock.json".to_owned(),
@@ -276,7 +284,7 @@ mod tests {
             .files
             .iter()
             .find(|file| file.path == "fonts/face/a.ttf")
-            .unwrap();
+            .unwrap_or_else(|| panic!("the lock has no fonts/face/a.ttf"));
         assert_eq!(shared.install, Install::Kit);
         let router = resources.router();
 
@@ -286,7 +294,7 @@ mod tests {
         assert!(
             headers[header::CACHE_CONTROL]
                 .to_str()
-                .unwrap()
+                .unwrap_or_else(|error| panic!("{error}"))
                 .contains("immutable")
         );
         assert_eq!(

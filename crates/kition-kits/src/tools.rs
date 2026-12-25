@@ -1968,7 +1968,8 @@ async fn call_routed(kits: &KitManager, name: &str, input: &Value, options: Call
     if name == media::TOOL {
         return Some(media::workspace(kits, input).await);
     }
-    kits.in_document(kits.document_key(input), call_timed(kits, name, input, options, agent, environment)).await
+    // On the heap: inline, a call takes hundreds of KiB of its caller's stack in a debug build.
+    kits.in_document(kits.document_key(input), Box::pin(call_timed(kits, name, input, options, agent, environment))).await
 }
 
 /// What the kit answered to a read a call needs before it runs, `None` when the kit refused it (the call
@@ -2489,7 +2490,10 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
     if writes && let (Some(key), Some(path)) = (&key, &path) {
         let grant = kits.inner.history.grant(kit.id, key, basis.as_deref().unwrap_or_default());
         let refusal = match history::TOKEN
-            .scope(grant.token.clone(), guarded(kits, kit, action, input, path, key, draft, followed, since.as_ref(), &others, options.guard, agent))
+            .scope(
+                grant.token.clone(),
+                Box::pin(guarded(kits, kit, action, input, path, key, draft, followed, since.as_ref(), &others, options.guard, agent)),
+            )
             .await
         {
             Ok(None) if action == Action::Run && options.system.is_none() => undo_refusal(kits, key, input, agent),
@@ -2534,11 +2538,11 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
             match action {
                 Action::Inspect => inspect(kits, kit, input, draft).await,
                 Action::Commands => commands(kits, kit, input).await,
-                Action::Run if draft => run_on_draft(kits, kit, input).await,
-                Action::Run => run_steps(kits, kit, input).await,
+                Action::Run if draft => Box::pin(run_on_draft(kits, kit, input)).await,
+                Action::Run => Box::pin(run_steps(kits, kit, input)).await,
                 Action::DraftReady | Action::DraftReopen => draft_state(kits, kit, input, action).await,
-                Action::Query => model::query(kits, kit, input, draft).await,
-                Action::Batch => model::batch(kits, kit, input, draft).await,
+                Action::Query => Box::pin(model::query(kits, kit, input, draft)).await,
+                Action::Batch => Box::pin(model::batch(kits, kit, input, draft)).await,
                 Action::Check => check(kits, kit, input, draft).await,
                 Action::Export => export::export(kits, kit, input, draft).await,
                 Action::Create => create(kits, kit, input).await,
