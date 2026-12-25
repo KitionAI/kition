@@ -7,6 +7,7 @@
  * (`src-tauri/src/workspace/package.rs`); Kition names no kit here.
  */
 import { notifyKitFileChanged } from '@/api/kits'
+import { fileManagerContext } from '@/lib/fileManager'
 import { notify } from '@/lib/notify'
 import { getDesktopBridge } from '@/services/desktopClient/bridge'
 import { sendWorkspaceCopy, servesWorkspaceCopies, unpackWorkspacePackage } from '@/services/desktopClient/assetStore'
@@ -38,7 +39,7 @@ export function kitSendCopy({ path, kitId, t, beforePacking, links }: { path: st
       const token = sent.reveal
       const reveal = getDesktopBridge()?.RevealChosenFile
       // With the button the notice stays longer, so there is time to press it.
-      const options = token && reveal ? [{ duration: 8000, action: { label: translate('kitEditor.sendCopy.reveal'), onClick: () => void reveal(token).catch(() => undefined) } }] : []
+      const options = token && reveal ? [{ duration: 8000, action: { label: translate('kitEditor.sendCopy.reveal', fileManagerContext()), onClick: () => void reveal(token).catch(() => undefined) } }] : []
       const missing = sent.missing.length + (sent.unlinked?.length ?? 0)
       if (missing > 0) notify.warning(translate('kitEditor.sendCopy.missing', { name: sent.name, count: missing }), ...options)
       else notify.success(translate('kitEditor.sendCopy.saved', { name: sent.name }), ...options)

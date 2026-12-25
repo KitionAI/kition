@@ -87,6 +87,8 @@
     "duplicate": "Dupliquer",
     "moveTo": "Déplacer vers…",
     "showInFinder": "Afficher dans le Finder",
+    "showInFinder_win32": "Afficher dans l’Explorateur de fichiers",
+    "showInFinder_linux": "Afficher dans le gestionnaire de fichiers",
     "delete": "Supprimer",
     "moveToTitle": "Déplacer vers",
     "moveToRoot": "Racine",
@@ -158,6 +160,8 @@
     "imageCopyFailed": "Impossible de copier l’image",
     "openInSystem": "Ouvrir dans le système",
     "showInFinder": "Afficher dans le Finder",
+    "showInFinder_win32": "Afficher dans l’Explorateur de fichiers",
+    "showInFinder_linux": "Afficher dans le gestionnaire de fichiers",
     "previewUnsupported": "{{label}} · L'aperçu dans l'application n'est pas encore pris en charge",
     "previewTip": "Vous pouvez toujours mentionner ce fichier avec @ pour que l'IA l'analyse directement, ou cliquer sur « Ouvrir dans le système » pour le consulter avec une application native.",
     "readOnly": "Lecture seule",
@@ -357,6 +361,8 @@
     "sendCopy": {
       "title": "Envoyer une copie",
       "reveal": "Afficher dans le Finder",
+      "reveal_win32": "Afficher dans l’Explorateur de fichiers",
+      "reveal_linux": "Afficher dans le gestionnaire de fichiers",
       "saved": "{{name}} enregistré.",
       "missing": "{{name}} enregistré, mais {{count}} pièces jointes auxquelles il renvoie manquent dans cet espace de travail et ne sont pas dans la copie.",
       "failed": "La copie n'a pas pu être créée : {{reason}}"

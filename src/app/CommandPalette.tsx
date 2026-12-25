@@ -176,7 +176,7 @@ export function CommandPalette({ onClose, onOpenSettings, onHelpAction = runHelp
           <span className="inline-flex items-center gap-1.5 rounded-md bg-accent px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-accent-foreground">
             <Command className="size-3" /> {t('commandPalette.badge')}
           </span>
-          <span className="text-[11px] text-muted-foreground" title={t('commandPalette.shortcuts')}>
+          <span className="text-[11px] text-muted-foreground" title={t('commandPalette.shortcuts', { palette: shortcutLabel(shortcuts.commandPalette), editor: shortcutLabel(fixedAppShortcuts.editorCommandPalette) })}>
             {shortcutLabel(shortcuts.commandPalette)} · {shortcutLabel(fixedAppShortcuts.editorCommandPalette)} · {t('commandPalette.hint')}
           </span>
         </header>

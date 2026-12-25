@@ -3,6 +3,7 @@ import { CopyIcon as Copy, ExternalLinkIcon as ExternalLink, FileTextIcon as Fil
 import { useTranslation } from 'react-i18next'
 import { ContextMenu, MenuItem } from '@kition/tessera/ui'
 import { cn } from '@/lib/cn'
+import { fileManagerContext } from '@/lib/fileManager'
 import { copyImageToClipboard, openWorkspaceFile, revealWorkspaceFolder } from '@/services/desktop'
 import { resolveWorkspaceFileURL } from '@/services/workspaceFiles'
 import type { WorkspaceDocumentFormat } from '@/services/desktop'
@@ -179,7 +180,7 @@ function WorkspaceFileActions({ path, opening, onOpen }: { path: string; opening
       </button>
       <button type="button" className="workspace-file-viewer__action" onClick={() => void reveal()} disabled={revealing}>
         <FolderOpen className="size-3.5" aria-hidden="true" />
-        <span>{t('fileViewer.showInFinder')}</span>
+        <span>{t('fileViewer.showInFinder', fileManagerContext())}</span>
       </button>
     </>
   )

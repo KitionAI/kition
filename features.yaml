@@ -399,6 +399,7 @@ features:
     cases:
       - kition.shell.localization/no-hardcoded-text
       - kition.shell.localization/native-menu
+      - regressions/issue-platform-wording
     since: "2026-12-20"
   - id: kition.shell.viewer
     title: A file no kit edits opens read only in the Viewer, centred, with one toolbar for every kind
