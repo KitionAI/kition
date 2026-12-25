@@ -1333,6 +1333,7 @@ features:
     cases:
       - kition.agent.chat-history/search-rename-delete
       - kition.agent.chat-history/new-messages
+      - regressions/issue-chat-folders-kept
     since: "2026-12-20"
   - id: kition.onboarding.checklist
     title: The Getting Started checklist checks off six milestones when the person does each one, shows on the workspace home (hideable), in Settings › Help & feedback and in the Help menu, and each item takes the person where it is done

@@ -151,6 +151,12 @@ fn import_event(
     Ok(())
 }
 
+/// Whether two sessions of the same id are one chat. Ids count up in each database, so a chat of
+/// another computer may have the same one; the time it was made tells them apart.
+fn same_chat(a: &AgentSession, b: &AgentSession) -> bool {
+    a.id == b.id && a.created_at == b.created_at
+}
+
 /// Restores one exported session and its log, all or nothing.
 fn import_session(conn: &mut Connection, dir: &Path, workspace_root: &str) -> AppResult<()> {
     let Some(snapshot) = read_json::<SessionSnapshot>(&dir.join("session.json"))? else {
@@ -161,11 +167,11 @@ fn import_session(conn: &mut Connection, dir: &Path, workspace_root: &str) -> Ap
     }
     let events = read_json_lines::<Map<String, Value>>(&dir.join("session-events.jsonl"))?;
     let tx = conn.transaction()?;
-    let existing: Option<String> = tx
+    let existing: Option<(String, i64)> = tx
         .query_row(
-            "SELECT COALESCE(workspace_root, '') FROM agent_sessions WHERE id = ?1",
+            "SELECT COALESCE(workspace_root, ''), created_at FROM agent_sessions WHERE id = ?1",
             [snapshot.session.id],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .ok();
     match existing {
@@ -174,7 +180,12 @@ fn import_session(conn: &mut Connection, dir: &Path, workspace_root: &str) -> Ap
             session.workspace_root = workspace_root.to_owned();
             rows::insert(&tx, &session)?;
         }
-        Some(root) if root.trim() != workspace_root => return Ok(()),
+        // Another chat has this id here: each database counts its own (`same_chat`).
+        Some((root, created_at))
+            if root.trim() != workspace_root || created_at != snapshot.session.created_at =>
+        {
+            return Ok(());
+        }
         Some(_) => {}
     }
     for event in events {
@@ -266,11 +277,8 @@ impl StateMirror {
             &[SqlValue::Text(self.root_text())],
             "id ASC",
         )?;
-        let mut active = std::collections::HashSet::new();
         for session in sessions {
-            let name = session.id.to_string();
-            active.insert(name.clone());
-            let dir = root.join(&name);
+            let dir = root.join(session.id.to_string());
             let mut portable = session.clone();
             portable.workspace_root = ".".into();
             let snapshot = SessionSnapshot {
@@ -281,6 +289,16 @@ impl StateMirror {
             let session_path = dir.join("session.json");
             let previous = std::fs::read(&session_path).unwrap_or_default();
             let exported = serde_json::from_slice::<SessionSnapshot>(&previous).ok();
+            // The folder holds another chat, or one this version cannot read: it is left as it is,
+            // and this chat stays in the database only.
+            if !previous.is_empty()
+                && !exported
+                    .as_ref()
+                    .is_some_and(|kept| same_chat(&kept.session, &session))
+            {
+                tracing::debug!(path = %dir.display(), "another chat's folder has this chat's id");
+                continue;
+            }
             let events_path = dir.join("session-events.jsonl");
             if exported.as_ref().map(|old| old.events_count) != Some(snapshot.events_count)
                 || !events_path.exists()
@@ -293,10 +311,22 @@ impl StateMirror {
                 write_atomic(&session_path, &written)?;
             }
         }
-        for entry in std::fs::read_dir(&root)?.filter_map(Result::ok) {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if entry.path().is_dir() && !active.contains(&name) {
-                std::fs::remove_dir_all(entry.path())?;
+        // Only the folder of a chat deleted here goes. Any other folder this database does not know
+        // (from another computer, from before the workspace moved, of another version, or damaged)
+        // may be the only copy of its chat.
+        let deleted: Vec<AgentSession> = rows::select(
+            &conn,
+            "workspace_root = ?1 AND deleted_at IS NOT NULL",
+            &[SqlValue::Text(self.root_text())],
+            "id ASC",
+        )?;
+        for session in deleted {
+            let dir = root.join(session.id.to_string());
+            let kept = read_json::<SessionSnapshot>(&dir.join("session.json"))
+                .ok()
+                .flatten();
+            if kept.is_some_and(|kept| same_chat(&kept.session, &session)) {
+                std::fs::remove_dir_all(&dir)?;
             }
         }
         Ok(())

@@ -328,3 +328,111 @@ fn a_damaged_session_is_skipped_and_the_rest_imported() {
     assert_eq!(logged(&conn, "agent:4").len(), 1);
     assert!(logged(&conn, "agent:1").is_empty() && logged(&conn, "agent:2").is_empty());
 }
+
+fn write_session(workspace: &std::path::Path, folder: &str, snapshot: &str) {
+    let dir = workspace.join(".kition/agents").join(folder);
+    std::fs::create_dir_all(&dir).unwrap_or_else(|err| panic!("{err}"));
+    std::fs::write(dir.join("session.json"), snapshot).unwrap_or_else(|err| panic!("{err}"));
+}
+
+fn snapshot(version: u32, id: i64, created_at: i64) -> String {
+    json!({ "schema_version": version, "events_count": 0, "session": { "id": id, "user_id": 1, "title": "Kept",
+        "workspace_root": ".", "created_at": created_at, "updated_at": created_at } })
+    .to_string()
+}
+
+#[test]
+fn an_export_keeps_the_chats_it_could_not_import() {
+    let workspace = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+    let db = Db::open_in_memory().unwrap_or_else(|err| panic!("{err}"));
+    {
+        // Chat 1 of this database belongs to another workspace, or to this one before it moved.
+        let conn = db.conn().unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!(session_in(&conn, "/elsewhere"), 1);
+    }
+    write_session(workspace.path(), "1", &snapshot(3, 1, 7));
+    write_session(workspace.path(), "5", &snapshot(2, 5, 7));
+    write_session(workspace.path(), "6", "{");
+    let mirror = mirror(workspace.path(), db);
+    mirror
+        .import_agent_state()
+        .unwrap_or_else(|err| panic!("{err}"));
+    // A chat folder that a sync client brings while Kition runs.
+    write_session(workspace.path(), "9", &snapshot(3, 9, 7));
+    mirror.export().unwrap_or_else(|err| panic!("{err}"));
+    for id in ["1", "5", "6", "9"] {
+        let kept = workspace
+            .path()
+            .join(".kition/agents")
+            .join(id)
+            .join("session.json");
+        assert!(kept.exists(), "chat {id} is gone");
+    }
+}
+
+#[test]
+fn an_export_removes_only_the_folder_of_a_deleted_chat() {
+    let workspace = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+    let root = workspace.path().to_string_lossy().into_owned();
+    let db = Db::open_in_memory().unwrap_or_else(|err| panic!("{err}"));
+    let (deleted, reused) = {
+        let conn = db.conn().unwrap_or_else(|err| panic!("{err}"));
+        (session_in(&conn, &root), session_in(&conn, &root))
+    };
+    let mirror = mirror(workspace.path(), db.clone());
+    mirror.export().unwrap_or_else(|err| panic!("{err}"));
+    let folder = |id: i64| workspace.path().join(".kition/agents").join(id.to_string());
+    assert!(folder(deleted).exists() && folder(reused).exists());
+    // Another computer's chat with the same id came in place of the second one.
+    write_session(
+        workspace.path(),
+        &reused.to_string(),
+        &snapshot(3, reused, 4242),
+    );
+    db.conn()
+        .unwrap_or_else(|err| panic!("{err}"))
+        .execute("UPDATE agent_sessions SET deleted_at = 9", [])
+        .unwrap_or_else(|err| panic!("{err}"));
+    mirror.export().unwrap_or_else(|err| panic!("{err}"));
+    assert!(!folder(deleted).exists());
+    assert!(folder(reused).join("session.json").exists());
+}
+
+#[test]
+fn a_chat_never_replaces_or_joins_another_chat_of_the_same_id() {
+    let workspace = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+    let root = workspace.path().to_string_lossy().into_owned();
+    // Folder 1 holds a chat of another computer; folder 2 one this version cannot read.
+    let theirs = snapshot(3, 1, 4242);
+    write_session(workspace.path(), "1", &theirs);
+    write_session(workspace.path(), "2", "{");
+    let agents = workspace.path().join(".kition/agents");
+    let line = json!({ "seq": 0, "at": 1, "type": "turn/start", "turn": 1 }).to_string();
+    std::fs::write(agents.join("1/session-events.jsonl"), &line)
+        .unwrap_or_else(|err| panic!("{err}"));
+    let db = Db::open_in_memory().unwrap_or_else(|err| panic!("{err}"));
+    {
+        let conn = db.conn().unwrap_or_else(|err| panic!("{err}"));
+        for id in 1..=3 {
+            assert_eq!(session_in(&conn, &root), id);
+        }
+    }
+    let mirror = mirror(workspace.path(), db.clone());
+    mirror
+        .import_agent_state()
+        .unwrap_or_else(|err| panic!("{err}"));
+    mirror.export().unwrap_or_else(|err| panic!("{err}"));
+    let text = |file: &str| std::fs::read_to_string(agents.join(file)).unwrap_or_default();
+    assert_eq!(text("1/session.json"), theirs);
+    assert_eq!(text("1/session-events.jsonl"), line);
+    assert_eq!(text("2/session.json"), "{");
+    assert!(
+        agents.join("3/session.json").exists(),
+        "the others are mirrored"
+    );
+    let conn = db.conn().unwrap_or_else(|err| panic!("{err}"));
+    assert!(
+        logged(&conn, "agent:1").is_empty(),
+        "their log is not added to this chat"
+    );
+}
