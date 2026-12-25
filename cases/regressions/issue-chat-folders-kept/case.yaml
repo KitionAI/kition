@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-chat-folders-kept
+feature: kition.agent.chat-history
+intent: >-
+  Starting Kition, or any change to a chat, removed every folder of `.kition/agents` its database did
+  not list under this exact workspace path: chats brought from another computer, chats of a workspace
+  that was moved or renamed, and damaged ones. Only the folder of a chat deleted here goes, and a chat never
+  writes over, or reads into itself, another chat's folder of the same id.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/kition-workspacestorage/tests/mirror.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-workspacestorage, test: mirror, filter: an_export_ }
+  - cargo-test: { package: kition-workspacestorage, test: mirror, filter: a_chat_never_replaces_or_joins_another_chat_of_the_same_id }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+since: "2026-12-25"
