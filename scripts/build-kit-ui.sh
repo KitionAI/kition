@@ -48,7 +48,7 @@ else
 fi
 # The faces a kit's editor and engine draw with go into the package (UI-K1: self-contained), when
 # the kit has a `fonts` script: it copies them from the kition-fonts checkout beside the kit
-# repository (KITION_FONTS_DIR to use another path) into web/public/fonts/, checked by hash.
+# repository (KITION_FONTS_DIR to use another path) into web/public/resources/fonts/, checked by hash.
 if [[ -n "$(node -p "require('$web/package.json').scripts?.fonts ?? ''")" ]]; then
   KITION_FONTS_DIR="${KITION_FONTS_DIR:-$kit_repo/../kition-fonts}" pnpm --dir "$web" run fonts
 fi
