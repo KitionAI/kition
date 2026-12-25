@@ -1264,6 +1264,7 @@ features:
     gap: "No agent runtime copies or shortens a session, so Branch starts a new chat that sends the conversation up to the branch point to the agent as context, and Edit or Regenerate sends a new turn while the replaced turns stay in the session's log; Kition tells the agent to disregard them."
     cases:
       - kition.agent.message-actions/actions-and-code
+      - regressions/issue-windows-clipboard-crlf
     since: "2026-12-18"
   - id: kition.agent.empty-state
     title: AI Chat before the first message names the document and the agent and offers three starters for the open kit (or the workspace), each saying what it will change; a starter fills the composer
