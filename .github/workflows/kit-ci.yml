@@ -675,6 +675,15 @@ jobs:
           ref: main
           path: kition-resources
 
+      # Until every kit reads kition-resources: the same repository at its last commit with the old
+      # lists, for the kits whose main still reads ../kition-fonts (kit-resources-1224).
+      - name: Check out kition-fonts, as it was
+        uses: actions/checkout@v7
+        with:
+          repository: KitionAI/kition-resources
+          ref: e134229b231747a5814de1e705c5f533d34500f1
+          path: kition-fonts
+
       - name: Setup pnpm
         uses: pnpm/action-setup@v6
         with:
