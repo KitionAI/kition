@@ -64,18 +64,49 @@ pub async fn check_public_url(url: &Url) -> Result<(), String> {
         return Err(LOCAL_ADDRESSES.into());
     }
     let port = url.port_or_known_default().unwrap_or(80);
-    let addresses: Vec<IpAddr> = match host.parse::<IpAddr>() {
-        Ok(ip) => vec![ip],
-        Err(_) => tokio::net::lookup_host((host, port))
-            .await
-            .map_err(|_| format!("could not resolve {host}"))?
-            .map(|addr| addr.ip())
-            .collect(),
+    let public = match host.parse::<IpAddr>() {
+        Ok(ip) => is_public(ip),
+        Err(_) => {
+            let addresses: Vec<IpAddr> = tokio::net::lookup_host((host, port))
+                .await
+                .map_err(|_| format!("could not resolve {host}"))?
+                .map(|addr| addr.ip())
+                .collect();
+            resolves_public(host, &addresses)
+        }
     };
-    if addresses.is_empty() || addresses.iter().any(|ip| !is_public(*ip)) {
+    if !public {
         return Err(LOCAL_ADDRESSES.into());
     }
     Ok(())
+}
+
+/// Whether the name `host`, looked up as `addresses`, is a public site.
+fn resolves_public(host: &str, addresses: &[IpAddr]) -> bool {
+    !addresses.is_empty()
+        && addresses
+            .iter()
+            .all(|ip| is_public(*ip) || (is_stand_in(*ip) && !is_local_name(host)))
+}
+
+/// Whether `ip` is of 198.18.0.0/15, no network's own addresses: a proxy on this computer answers
+/// every name with one of them and looks up the real address itself.
+fn is_stand_in(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => matches!(v4.octets(), [198, 18 | 19, ..]),
+        IpAddr::V6(v6) => v6
+            .to_ipv4_mapped()
+            .is_some_and(|v4| is_stand_in(IpAddr::V4(v4))),
+    }
+}
+
+/// Whether only the local network knows the name `host`.
+fn is_local_name(host: &str) -> bool {
+    let host = host.trim_end_matches('.').to_lowercase();
+    !host.contains('.')
+        || [".local", ".localdomain", ".lan", ".internal", ".home.arpa"]
+            .iter()
+            .any(|suffix| host.ends_with(suffix))
 }
 
 pub struct Fetched {
@@ -779,6 +810,39 @@ mod tests {
         }
         let public = Url::parse("https://93.184.216.34/").unwrap_or_else(|err| panic!("{err}"));
         assert!(check_public_url(&public).await.is_ok());
+    }
+
+    #[test]
+    fn a_name_answered_by_a_local_proxy_is_a_public_site() {
+        let ips = |list: &[&str]| -> Vec<IpAddr> {
+            list.iter().filter_map(|ip| ip.parse().ok()).collect()
+        };
+        assert!(resolves_public("example.com", &ips(&["93.184.216.34"])));
+        for answer in ["198.18.0.7", "198.19.255.1", "::ffff:198.18.0.7"] {
+            assert!(resolves_public("example.com", &ips(&[answer])), "{answer}");
+        }
+        // The proxy answers so for every name, also one that only the local network knows.
+        for host in [
+            "router",
+            "nas.local",
+            "Printer.lan",
+            "db.internal",
+            "x.home.arpa.",
+        ] {
+            assert!(!resolves_public(host, &ips(&["198.18.0.7"])), "{host}");
+        }
+        for answer in [
+            &["127.0.0.1"][..],
+            &["198.18.0.7", "10.0.0.1"],
+            &["192.168.1.10"],
+            &["198.17.0.1", "100.64.0.1"],
+            &["fd00::1"],
+            &[],
+        ] {
+            assert!(!resolves_public("example.com", &ips(answer)), "{answer:?}");
+        }
+        // An address in the URL is no answer of a proxy.
+        assert!(!is_public(IpAddr::from([198, 18, 0, 1])));
     }
 
     #[tokio::test]

@@ -1,0 +1,21 @@
+format: 1
+id: kition.agent.web-reach/local-proxy
+feature: kition.agent.web-reach
+intent: >-
+  A proxy on the computer that answers every name with an address of 198.18.0.0/15 does not make public
+  sites look local, so pages and pictures are fetched through it; a name only the local network knows, a
+  private address among the answers and any local address written in a URL stay refused.
+layer: gate
+dimension: security
+source:
+  kind: synthetic
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-agent, filter: a_name_answered_by_a_local_proxy }
+  - cargo-test: { package: kition-agent, filter: refuses_local_addresses }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-25"
