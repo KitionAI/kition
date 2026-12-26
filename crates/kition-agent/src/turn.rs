@@ -366,6 +366,8 @@ pub async fn drive(
 mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
 
+    use tokio::sync::Notify;
+
     use super::*;
 
     /// The specs as tools on `body`, as `factory` builds them.
@@ -512,16 +514,20 @@ mod tests {
     async fn a_cancelled_wait_returns_early_and_the_work_finishes_anyway() {
         let cancel = Cancel::default();
         let finished = Arc::new(AtomicBool::new(false));
-        let done = finished.clone();
+        let (go_on, ended) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+        let (done, told, end) = (finished.clone(), go_on.clone(), ended.clone());
         let work = async move {
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            told.notified().await;
             done.store(true, Ordering::SeqCst);
+            end.notify_one();
             7
         };
         let stopper = cancel.clone();
         tokio::spawn(async move { stopper.cancel() });
         assert_eq!(unless_cancelled(work, &cancel).await, None);
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        go_on.notify_one();
+        let limit = std::time::Duration::from_secs(10);
+        let _ = tokio::time::timeout(limit, ended.notified()).await;
         assert!(finished.load(Ordering::SeqCst));
         assert_eq!(
             unless_cancelled(async { 8 }, &Cancel::default()).await,
