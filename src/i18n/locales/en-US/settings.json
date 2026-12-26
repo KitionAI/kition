@@ -666,6 +666,7 @@
     "placing": "Putting the kition command in place…",
     "copyPath": "Copy the path of the kition command",
     "failed": "The kition command could not be put in place",
+    "left": "The kition command is turned off, but Kition could not remove it",
     "works": "Kition itself works as usual.",
     "problem": {
       "write": "This computer did not let Kition write {{path}}: {{why}}",

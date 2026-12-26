@@ -32,7 +32,7 @@
       "required": ["state", "path", "version", "offBy", "problem", "other"],
       "properties": {
         "state": {
-          "description": "placing: being put in place now. absent: this build brings no command.",
+          "description": "placing: being put in place now. failed: it could not be put in place or, when offBy names somebody, could not be taken away, and is still there. absent: this build brings no command.",
           "enum": ["placed", "placing", "failed", "off", "absent"]
         },
         "path": {
@@ -48,7 +48,7 @@
           "enum": ["person", "environment", null]
         },
         "problem": {
-          "description": "Why the command is not in place, when it failed.",
+          "description": "Why it failed: why the command is not in place, or, when it is turned off, why it is still there.",
           "anyOf": [{ "$ref": "#/$defs/problem" }, { "type": "null" }]
         },
         "other": {

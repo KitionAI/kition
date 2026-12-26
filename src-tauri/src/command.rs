@@ -89,6 +89,9 @@ pub fn place(context: &tauri::Context<tauri::Wry>, args: &[String]) {
             println!("the kition command is not in place: {error}");
         }
         Some(CommandState::Off(_)) => println!("the kition command is turned off"),
+        Some(CommandState::Left(_, error)) => {
+            println!("the kition command is turned off and is still there: {error}");
+        }
         Some(CommandState::Placing) | None => println!("the kition command is not in place"),
     }
 }

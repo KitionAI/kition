@@ -76,17 +76,26 @@ impl KitionCommand {
             None => self.there.place_within(patience, &self.brought).into(),
             // The command there is an installed Kition's.
             Some(Off::Build) => CommandState::Off(Off::Build),
-            Some(off) => {
-                if let Err(error) = self.there.remove() {
-                    tracing::warn!(%error, "the kition command is turned off and could not be taken away");
-                }
-                CommandState::Off(off)
-            }
+            Some(off) => self.without(off, &self.there.remove()),
         };
         if let CommandState::Refused(error) = &state {
             tracing::warn!(%error, "the kition command could not be put in place");
         }
         self.now(state)
+    }
+
+    /// The state of a Kition that is to have no command, after it was `taken` away or was not. Files
+    /// that start nothing and tell nothing are no command: they go the next time.
+    fn without(&self, off: Off, taken: &Result<(), PlaceError>) -> CommandState {
+        let Err(error) = taken else {
+            return CommandState::Off(off);
+        };
+        tracing::warn!(%error, "the kition command is turned off and could not be taken away");
+        if self.there.is_left() {
+            CommandState::Left(off, error.clone())
+        } else {
+            CommandState::Off(off)
+        }
     }
 
     fn off(&self) -> Option<Off> {
@@ -107,8 +116,9 @@ impl BroughtCommand for KitionCommand {
     /// How the last attempt went, unless another window turned the command off or on since.
     fn state(&self) -> CommandState {
         match (self.off(), held(&self.state).clone()) {
+            (Some(_), state @ CommandState::Left(..)) if self.there.is_left() => state,
             (Some(off), _) => CommandState::Off(off),
-            (None, CommandState::Off(_)) => CommandState::Placed,
+            (None, CommandState::Off(_) | CommandState::Left(..)) => CommandState::Placed,
             (None, state) => state,
         }
     }
@@ -123,14 +133,14 @@ impl BroughtCommand for KitionCommand {
             return Ok(self.settle(PATIENCE));
         }
         let _turn = held(&self.turn);
-        if let Err(error) = self.there.turn_off() {
-            tracing::warn!(%error, "the kition command could not be taken away");
-            // What is left when it is off no longer starts, and goes the next time.
-            if self.off().is_none() {
-                return Err(error);
-            }
+        let taken = self.there.turn_off();
+        // Not all of it may have gone, and the command be off all the same. When it is not off, it is as
+        // it was.
+        let off = self.off();
+        if let Some(off) = off {
+            self.now(self.without(off, &taken));
         }
-        Ok(self.now(CommandState::Off(self.off().unwrap_or(Off::Person))))
+        taken.map(|()| CommandState::Off(off.unwrap_or(Off::Person)))
     }
 }
 
@@ -159,7 +169,7 @@ fn told(manifests: &[String], version: &str, app: &Path) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::fs;
 
@@ -170,10 +180,20 @@ mod tests {
     /// A command of an installed Kition whose program is a script that states the pinned version, in
     /// a home of its own. (The program itself: `crates/kition-command/tests`.)
     fn installed(folder: &Path, env: fn(&str) -> Option<String>) -> KitionCommand {
+        installed_for(&folder.join("home"), folder, true, env)
+    }
+
+    /// [`installed`] in `folder`, for the Kition home `home`; `places` as in [`KitionCommand::new`].
+    pub(crate) fn installed_for(
+        home: &Path,
+        folder: &Path,
+        places: bool,
+        env: fn(&str) -> Option<String>,
+    ) -> KitionCommand {
         let shipped = folder.join("shipped");
         good(fs::create_dir_all(&shipped));
         let program = shipped.join("kition-cli");
-        let made = KitionCommand::in_home(&folder.join("home"), program, "the kits".into(), true);
+        let made = KitionCommand::in_home(home, program, "the kits".into(), places);
         let mut command = made.unwrap_or_else(|| panic!("no command"));
         command.development = false;
         command.env = env;
@@ -251,6 +271,76 @@ mod tests {
         );
         assert_eq!(command.there.in_place(), None);
         assert_eq!(told_in(folder.path()), None);
+    }
+
+    /// What the system does not let go is an error and not "off", whatever part of the command it is:
+    /// asked for in the window, and when Kition starts. (A folder with something in it is no file to
+    /// delete.)
+    #[cfg(unix)]
+    #[test]
+    fn a_command_that_cannot_be_taken_away_is_not_off() {
+        let folder = good(tempfile::tempdir());
+        let mut command = installed(folder.path(), |_| None);
+        assert_eq!(command.settle(PATIENCE), CommandState::Placed);
+        let version = command.there.in_place();
+        let told = folder.path().join("home").join("kits").join("host.json");
+        good(fs::remove_file(&told));
+        good(fs::create_dir_all(told.join("a folder")));
+        let refused = command.set_enabled(false);
+        assert!(
+            matches!(&refused, Err(PlaceError::NotWritten { path, .. }) if *path == told),
+            "{refused:?}"
+        );
+        assert_eq!(command.state(), CommandState::Placed);
+        assert_eq!(command.there.in_place(), version);
+
+        // A Kition that starts to have no command, and finds the same.
+        command.env = |name| (name == kition_command::NO_COMMAND).then(|| "1".into());
+        for state in [command.settle(PATIENCE), command.state(), command.place()] {
+            assert!(
+                matches!(&state, CommandState::Left(Off::Environment, PlaceError::NotWritten { path, .. })
+                    if *path == told),
+                "{state:?}"
+            );
+        }
+        assert_eq!(command.there.in_place(), version);
+
+        // Somebody deleted it since, and another window took the command away.
+        good(fs::remove_dir_all(&told));
+        good(command.there.remove());
+        let off = CommandState::Off(Off::Environment);
+        assert_eq!(command.state(), off);
+        assert_eq!(command.place(), off);
+    }
+
+    /// The command is off, and a file of it stays: the person hears of it once, and the next start
+    /// deletes it.
+    #[cfg(unix)]
+    #[test]
+    fn what_stays_of_a_command_that_is_off_is_said() {
+        let folder = good(tempfile::tempdir());
+        let command = installed(folder.path(), |_| None);
+        assert_eq!(command.settle(PATIENCE), CommandState::Placed);
+        let stuck = command.there.program("0.0.9");
+        good(fs::create_dir_all(stuck.join("a folder")));
+        let refused = command.set_enabled(false);
+        assert!(
+            matches!(&refused, Err(PlaceError::NotWritten { path, .. }) if *path == stuck),
+            "{refused:?}"
+        );
+        let off = CommandState::Off(Off::Person);
+        assert_eq!(command.state(), off);
+        assert_eq!(told_in(folder.path()), None);
+        good(fs::remove_dir_all(&stuck));
+        assert_eq!(installed(folder.path(), |_| None).settle(PATIENCE), off);
+        assert!(
+            !folder
+                .path()
+                .join("home")
+                .join("desktop")
+                .join("bin")
+                .exists()
+        );
     }
 
     /// An installation without the program, on every system: the reason is the state.

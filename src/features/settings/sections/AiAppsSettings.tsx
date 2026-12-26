@@ -69,7 +69,7 @@ export function AiAppsSettings() {
   )
 }
 
-/** The computer refused the command: the system's reason, what to do, and Try again. */
+/** The computer refused the command, or did not let it go: the system's reason, what to do, and Try again. */
 function CommandProblem({ command, store }: { command: AppsCommand; store: AiAppsStore }) {
   const { t } = useTranslation('settings')
   const { problem } = command
@@ -77,7 +77,7 @@ function CommandProblem({ command, store }: { command: AppsCommand; store: AiApp
   return (
     <div className="settings-page-note is-error flex items-center justify-between gap-3" role="alert" data-testid="ai-apps-problem">
       <div className="min-w-0 space-y-0.5 break-words">
-        <strong className="font-medium">{t('apps.failed')}</strong>
+        <strong className="font-medium">{t(command.offBy ? 'apps.left' : 'apps.failed')}</strong>
         <p>{t(`apps.problem.${problem.kind}`, { path: problem.path ?? '', why: problem.why ?? '' })}</p>
         <p>{t('apps.works')}</p>
       </div>
@@ -123,7 +123,7 @@ function CommandSwitch({ command, store }: { command: AppsCommand; store: AiApps
     <SwitchRow
       title={t('apps.keep')}
       description={t('apps.keepDescription')}
-      checked={store.wanted ?? command.state !== 'off'}
+      checked={store.wanted ?? !command.offBy}
       onCheckedChange={(enabled) => void store.setEnabled(enabled)}
       disabledReason={command.offBy === 'environment' ? t('apps.environment') : undefined}
       error={store.refused ?? undefined}

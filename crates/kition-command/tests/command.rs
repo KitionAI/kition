@@ -668,6 +668,55 @@ fn a_command_that_cannot_be_taken_away_stays() {
     assert_eq!(computer.told().as_deref(), Some("the kits of 1.0.0"));
 }
 
+/// The command and what any `kition` is told of the kits go together or stay together, and what stays
+/// is an error.
+#[test]
+fn a_command_whose_kits_cannot_be_taken_away_stays() {
+    let computer = Computer::new();
+    let brought = computer.brought("1.0.0");
+    let entry = ok(computer.command.place(&brought)).entry;
+    // A folder with something in it is no file to delete.
+    let told = computer.home().join("kits").join("host.json");
+    ok(fs::remove_file(&told));
+    ok(fs::create_dir_all(told.join("a folder")));
+    for refused in [computer.command.turn_off(), computer.command.remove()] {
+        assert!(
+            matches!(&refused, Err(PlaceError::NotWritten { path, .. }) if *path == told),
+            "{refused:?}"
+        );
+        assert!(computer.command.is_left());
+        assert_eq!(computer.command.in_place().as_deref(), Some("1.0.0"));
+        assert_eq!(version_of(&entry), "1.0.0");
+        assert!(!computer.home().join("desktop").join("off").exists());
+    }
+    ok(fs::remove_dir_all(&told));
+    ok(computer.command.turn_off());
+    assert!(!computer.command.is_left());
+    assert!(!computer.bin().exists());
+}
+
+/// The rest of a command that is off: it is said, and goes when it can.
+#[test]
+fn what_cannot_be_deleted_of_a_command_that_is_off_is_said() {
+    let computer = Computer::new();
+    ok(computer.command.place(&computer.brought("1.0.0")));
+    let stuck = computer.command.program("0.9.0");
+    ok(fs::create_dir_all(stuck.join("a folder")));
+    for refused in [computer.command.turn_off(), computer.command.remove()] {
+        assert!(
+            matches!(&refused, Err(PlaceError::NotWritten { path, .. }) if *path == stuck),
+            "{refused:?}"
+        );
+        assert!(!computer.command.is_left());
+        assert_eq!(computer.told(), None);
+        assert!(computer.home().join("desktop").join("off").exists());
+        assert_eq!(computer.names(), ["0.9.0", "0.9.0.use"].map(String::from));
+    }
+    ok(fs::remove_dir_all(&stuck));
+    ok(computer.command.remove());
+    assert!(!computer.bin().exists());
+}
+
 /// Only the program Kition put there goes with a version, and what a stopped Kition left.
 #[test]
 fn a_file_of_the_person_in_an_old_version_stays() {

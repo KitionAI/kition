@@ -23,7 +23,7 @@ export type AppsState = {
 
 export type AppsCommand = {
   /**
-   * placing: being put in place now. absent: this build brings no command.
+   * placing: being put in place now. failed: it could not be put in place or, when offBy names somebody, could not be taken away, and is still there. absent: this build brings no command.
    */
   state: "placed" | "placing" | "failed" | "off" | "absent"
   /**
@@ -39,7 +39,7 @@ export type AppsCommand = {
    */
   offBy: "person" | "environment" | null
   /**
-   * Why the command is not in place, when it failed.
+   * Why it failed: why the command is not in place, or, when it is turned off, why it is still there.
    */
   problem: AppsProblem | null
   /**

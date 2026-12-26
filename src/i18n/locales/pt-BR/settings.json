@@ -666,6 +666,7 @@
     "placing": "Instalando o comando kition…",
     "copyPath": "Copiar o caminho do comando kition",
     "failed": "Não foi possível instalar o comando kition",
+    "left": "O comando kition está desligado, mas o Kition não conseguiu removê-lo",
     "works": "O Kition funciona normalmente.",
     "problem": {
       "write": "Este computador não deixou o Kition gravar {{path}}: {{why}}",

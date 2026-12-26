@@ -4,7 +4,7 @@ feature: kition.settings.apps
 intent: >-
   Settings, AI apps shows where the kition command line Kition brings is, to copy; the system's reason
   and Try again when it could not be put there, with an earlier one that still works kept in view;
-  and a switch that takes the command away and puts it back. Each AI app on the computer has the line
+  and a switch that takes the command away and puts it back, or says that it could not. Each AI app on the computer has the line
   that connects it, to copy, and says when it used the command only once it did; a copy the system
   refused is said. The page names another Kition that provides the command and tells the kition a
   terminal finds from Kition's own, and says what to do when there is neither an app nor a kition in

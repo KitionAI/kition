@@ -55,6 +55,8 @@ pub enum CommandState {
     Refused(PlaceError),
     /// This Kition puts no command there.
     Off(Off),
+    /// The same, and the command an earlier start put there could not be taken away: it still works.
+    Left(Off, PlaceError),
 }
 
 static COMMAND: OnceLock<Arc<dyn BroughtCommand>> = OnceLock::new();
@@ -109,13 +111,16 @@ impl AppsState {
         let command = self.command.as_ref().map(|command| command.state());
         // What is left on the disk by a command that is turned off, or by an installed Kition while
         // this one is a build for development, is nothing this Kition offers.
-        let brings = !matches!(command, None | Some(CommandState::Off(_)));
+        let brings = !matches!(
+            command,
+            None | Some(CommandState::Off(_) | CommandState::Left(..))
+        );
         let version = there.in_place().filter(|_| brings);
         let entry = version.as_ref().map(|_| there.entry());
         let (state, off_by, problem) = match command {
             None | Some(CommandState::Off(Off::Build)) => ("absent", None, None),
-            Some(CommandState::Off(Off::Person)) => ("off", Some("person"), None),
-            Some(CommandState::Off(Off::Environment)) => ("off", Some("environment"), None),
+            Some(CommandState::Off(off)) => ("off", by(off), None),
+            Some(CommandState::Left(off, error)) => ("failed", by(off), Some(problem(&error))),
             Some(CommandState::Placing) => ("placing", None, None),
             Some(CommandState::Placed) if version.is_some() => ("placed", None, None),
             Some(CommandState::Placed) => {
@@ -253,6 +258,15 @@ async fn set_command(
         .await
 }
 
+/// Who turned the command off.
+fn by(off: Off) -> Option<&'static str> {
+    match off {
+        Off::Person => Some("person"),
+        Off::Environment => Some("environment"),
+        Off::Build => None,
+    }
+}
+
 fn text(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }
@@ -315,6 +329,7 @@ fn npm_version(program: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::command::tests::installed_for;
     use crate::kit_programs::host_pins;
     use axum::body::Body;
     use axum::http::{Method, Request, StatusCode};
@@ -702,29 +717,65 @@ mod tests {
         }
     }
 
-    /// Turning the command off that the system does not let go is an error, and the state stays.
+    /// The command as Kition itself puts it there and takes it away (`command.rs`): what the system
+    /// does not let go is an error, and nothing of the command went.
     #[tokio::test]
     async fn a_command_that_cannot_be_taken_away_says_why() {
-        let desk = Desk::new(CommandState::Placed, &[]);
-        put(&desk.stand.command, "1.2.0");
-        // What makes it start is a folder with something in it, which is no file to delete.
+        let mut desk = Desk::new(CommandState::Off(Off::Build), &[]);
+        let there = desk.stand.command.clone();
+        let real = installed_for(&desk.state.home, desk.folder.path(), false, |_| None);
+        desk.state.command = Some(Arc::new(real));
         let starts = if cfg!(windows) {
-            desk.stand.command.entry().with_file_name("current")
+            there.entry().with_file_name("current")
         } else {
-            desk.stand.command.entry()
+            there.entry()
         };
-        good(fs::remove_file(&starts));
-        good(fs::create_dir_all(starts.join("a folder")));
-        let (status, _) = desk
-            .ask(
-                Some(Access::Token),
-                Method::PUT,
-                "/apps/command",
-                &json!({ "enabled": false }),
-            )
-            .await;
-        assert_eq!(status, StatusCode::CONFLICT);
-        assert_eq!(desk.stand.state(), CommandState::Placed);
+        let told = desk.stand.told.clone();
+        let off = json!({ "enabled": false });
+        for stuck in [&starts, &told] {
+            put(&there, "1.2.0");
+            tell(&told, &desk.stand.own);
+            assert_eq!(desk.look().await["command"]["state"], "placed");
+            // A folder with something in it is no file to delete.
+            good(fs::remove_file(stuck));
+            good(fs::create_dir_all(stuck.join("a folder")));
+            let before = desk.look().await;
+            let token = Some(Access::Token);
+            let (status, _) = desk.ask(token, Method::PUT, "/apps/command", &off).await;
+            assert_eq!(status, StatusCode::CONFLICT, "{stuck:?}");
+            assert_eq!(desk.look().await, before, "{stuck:?}");
+            assert!(starts.exists() && told.exists(), "{stuck:?}");
+            assert!(there.program("1.2.0").is_file(), "{stuck:?}");
+
+            good(fs::remove_dir_all(stuck));
+            let state = desk.window(Method::PUT, "/apps/command", off.clone());
+            assert_eq!(state.await["command"]["state"], "off", "{stuck:?}");
+            assert!(!there.is_left(), "{stuck:?}");
+            good(there.turn_on());
+        }
+    }
+
+    /// A Kition that starts to have no command, and could not take an earlier start's away.
+    #[tokio::test]
+    async fn a_command_that_stays_although_it_is_off_is_a_failure() {
+        for (off, by) in [(Off::Person, "person"), (Off::Environment, "environment")] {
+            let desk = Desk::new(CommandState::Placed, &[("codex", "/opt/codex".into())]);
+            desk.stand.place();
+            let error = PlaceError::NotWritten {
+                path: desk.stand.told.clone(),
+                why: "access is denied".into(),
+            };
+            desk.stand.set(CommandState::Left(off, error));
+            let state = desk.look().await;
+            assert_eq!(state["command"]["state"], "failed");
+            assert_eq!(state["command"]["offBy"], by);
+            assert_eq!(
+                state["command"]["problem"],
+                json!({ "kind": "write", "path": text(&desk.stand.told), "why": "access is denied" })
+            );
+            assert_eq!(state["command"]["path"], Value::Null);
+            assert_eq!(state["apps"][0]["line"], Value::Null);
+        }
     }
 
     /// npm's `kition` as npm installs it, at `version`: what a terminal finds.

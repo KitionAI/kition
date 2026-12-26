@@ -224,18 +224,28 @@ impl DesktopCommand {
         })
     }
 
-    /// Takes away what [`place`](Self::place) put there. A version in use stays until the next time,
-    /// and on Windows the path that stays with it, which then starts nothing.
+    /// Whether something [`place`](Self::place) put there still works for the person: what makes the
+    /// path that stays start a program, or what any `kition` is told of the kits.
+    pub fn is_left(&self) -> bool {
+        [self.starter(), self.told()]
+            .iter()
+            .any(|path| fs::symlink_metadata(path).is_ok())
+    }
+
+    /// Takes away what [`place`](Self::place) put there, or says why it did not. A version in use stays
+    /// until the next time, and on Windows the path that stays with it, which then starts nothing.
     pub fn remove(&self) -> Result<(), PlaceError> {
         // Whoever puts something there has made the lock first.
         if !self.lock().exists() && !self.folder().exists() && !self.told().exists() {
             return Ok(());
         }
-        self.with_lock(PATIENCE, || self.take_away())
+        self.with_lock(PATIENCE, || self.put_off().and_then(|()| self.sweep()))
     }
 
     /// The person wants no command: it is taken away, and stays away until
-    /// [`turn_on`](Self::turn_on). One that cannot be taken away stays turned on.
+    /// [`turn_on`](Self::turn_on). One that cannot be taken away stays turned on, as it was. After any
+    /// other error it is off, and what the error names is still on the disk ([`remove`](Self::remove)
+    /// tries again).
     pub fn turn_off(&self) -> Result<(), PlaceError> {
         let mark = self.turned_off();
         self.with_lock(PATIENCE, || {
@@ -243,11 +253,10 @@ impl DesktopCommand {
                 &mark,
                 b"The kition command was turned off in Kition's settings.\n",
             )?;
-            let done = self.take_away();
-            if done.is_err() && self.in_place().is_some() {
+            self.put_off().inspect_err(|_| {
                 let _ = fs::remove_file(&mark);
-            }
-            done
+            })?;
+            self.sweep()
         })
     }
 
@@ -416,24 +425,40 @@ impl DesktopCommand {
         started.inspect_err(|_| self.put_back(&marker, before.as_deref()))
     }
 
-    /// Takes the command away. First what makes the path that stays start a program: when that cannot
-    /// go, everything stays as it was.
-    fn take_away(&self) -> Result<(), PlaceError> {
-        let (starts, other) = if cfg!(windows) {
-            (self.folder().join(CURRENT), self.entry())
+    /// What makes the path that stays start a program.
+    fn starter(&self) -> PathBuf {
+        if cfg!(windows) {
+            self.folder().join(CURRENT)
         } else {
-            (self.entry(), self.folder().join(CURRENT))
-        };
-        gone(&starts)?;
-        let told = gone(&self.told());
+            self.entry()
+        }
+    }
+
+    /// Takes away what the command is told and what makes the path that stays start it: both, or
+    /// neither.
+    fn put_off(&self) -> Result<(), PlaceError> {
+        let told = self.told();
+        let before = fs::read(&told).ok();
+        gone(&told)?;
+        gone(&self.starter()).inspect_err(|_| self.put_back(&told, before.as_deref()))
+    }
+
+    /// Deletes the rest of a command that is off, but for what is in use.
+    fn sweep(&self) -> Result<(), PlaceError> {
         let versions = self.clean(None);
+        // On macOS and Linux the link went before; on Windows `current` did.
+        let other = if cfg!(windows) {
+            self.entry()
+        } else {
+            self.folder().join(CURRENT)
+        };
         // Windows keeps the file of a program that runs, as apps keep the path that stays.
         let other = gone(&other).or_else(|error| match versions {
             Ok(Left::InUse) if cfg!(windows) => Ok(()),
             _ => Err(error),
         });
         let _ = fs::remove_dir(self.folder());
-        told.and(versions.map(|_| ())).and(other)
+        versions.and(other)
     }
 
     /// Whether a running command holds `version`.

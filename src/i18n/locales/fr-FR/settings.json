@@ -666,6 +666,7 @@
     "placing": "Installation de la commande kition…",
     "copyPath": "Copier le chemin de la commande kition",
     "failed": "La commande kition n’a pas pu être installée",
+    "left": "La commande kition est désactivée, mais Kition n’a pas pu la supprimer",
     "works": "Kition fonctionne comme d’habitude.",
     "problem": {
       "write": "Cet ordinateur n’a pas laissé Kition écrire {{path}} : {{why}}",

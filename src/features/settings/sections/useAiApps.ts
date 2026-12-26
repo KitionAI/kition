@@ -56,17 +56,23 @@ export function useAiApps(): AiAppsStore {
     changing.current = true
     setRefused(null)
     setWanted(enabled)
+    let done = false
     try {
       await take(ask)
+      done = true
     } catch (error) {
       if (mounted.current) setRefused(error instanceof Error ? error.message : String(error))
     } finally {
       changing.current = false
       if (mounted.current) setWanted(null)
     }
-  }, [take])
+    // The command may be off although not all of it could be deleted.
+    if (!done && !enabled && mounted.current) refresh()
+  }, [take, refresh])
 
-  const retry = useCallback(() => change(true, retryAppsCommand), [change])
+  // Of a command that is turned off it is taking it away that is tried again.
+  const off = Boolean(state?.command.offBy)
+  const retry = useCallback(() => change(!off, retryAppsCommand), [change, off])
   const setEnabled = useCallback((enabled: boolean) => change(enabled, () => setAppsCommand(enabled)), [change])
 
   useEffect(() => {

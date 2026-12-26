@@ -4,10 +4,12 @@ feature: kition.command.one-install
 intent: >-
   The kition command line and what it is told of the kits (kits/host.json) come and go together:
   Kition puts both in the Kition home once it has started, and takes both away when the person turns
-  the command off, after which the next start, Try again and another window leave it off. A Kition
-  started to have no command takes away what an earlier start put there; one for development leaves
-  what an installed Kition put there, and the runtime tells nothing by itself. A program that is
-  missing from the installation, or a home that cannot be written, is a reason to show and keeps
+  the command off, after which the next start, Try again and another window leave it off. When the
+  system does not let go of both, both stay, and that is a failure with its reason and not "off"; what
+  else stays on the disk is said, and goes at the next start. A Kition started to have no
+  command takes away what an earlier start put there; one for development leaves what an installed
+  Kition put there, and the runtime tells nothing by itself. A program that is missing from
+  the installation, or a home that cannot be written, is a reason to show and keeps
   nothing from starting. The runtime answers for the AI apps only while Kition brings the command.
 layer: gate
 source:

@@ -166,6 +166,36 @@ describe('Settings, AI apps', () => {
     expect(text()).toContain('the disk is full')
   })
 
+  it('says that the command could not be taken away, and whether it is off all the same', async () => {
+    await mount(answer())
+    const toggle = () => find('ai-apps-switch')!
+    // It is as it was.
+    api.setAppsCommand.mockRejectedValue(new Error('host.json: access is denied'))
+    await settle(() => toggle().click())
+    expect(toggle().getAttribute('aria-checked')).toBe('true')
+    expect(text()).toContain('host.json: access is denied')
+    expect(find('ai-apps-path')).not.toBeNull()
+    // It is off, and an old version stays.
+    api.aiApps.mockResolvedValue(answer({ state: 'off', path: null, version: null, offBy: 'person' }))
+    await settle(() => toggle().click())
+    expect(toggle().getAttribute('aria-checked')).toBe('false')
+    expect(text()).toContain('host.json: access is denied')
+
+    // Kition started with the command turned off and found the same.
+    const left = answer({
+      state: 'failed', path: null, version: null, offBy: 'person',
+      problem: { kind: 'write', path: '/Users/ana/.kition/kits/host.json', why: 'access is denied' },
+    })
+    api.aiApps.mockResolvedValue(left)
+    await settle(() => { window.dispatchEvent(new Event('focus')) })
+    expect(toggle().getAttribute('aria-checked')).toBe('false')
+    expect(find('ai-apps-problem')!.textContent).toContain('turned off, but Kition could not remove it')
+    expect(find('ai-apps-problem')!.textContent).toContain('host.json: access is denied')
+    api.retryAppsCommand.mockReturnValue(new Promise(() => {}))
+    await settle(() => find('ai-apps-retry')!.click())
+    expect(text()).not.toContain('Putting the kition command in place')
+  })
+
   it('keeps the answer of a change over what was read before it or meanwhile', async () => {
     await mount(answer())
     const toggle = () => find('ai-apps-switch')!

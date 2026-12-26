@@ -666,6 +666,7 @@
     "placing": "正在放 kition 命令…",
     "copyPath": "复制 kition 命令的路径",
     "failed": "没能放好 kition 命令",
+    "left": "kition 命令已关掉，但 Kition 没能把它删掉",
     "works": "Kition 照常可用。",
     "problem": {
       "write": "这台电脑不让 Kition 写入 {{path}}：{{why}}",
