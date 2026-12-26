@@ -56,7 +56,7 @@ export type AgentSessionsUpdate = {
   own_title?: string
   pinned?: boolean
   /**
-   * `own_title` and `pinned` are what an earlier version kept outside the runtime: each is taken only when the person gave the session none since, on any computer, and a title only when the session is not called so anyway.
+   * `own_title` and `pinned` are what an earlier version kept outside the runtime: each is taken only when the person gave the session none since, on any computer, and a title only when the session is not called so anyway. A session whose `chat_id` does not end in its number is not one that version knew, and takes neither.
    */
   earlier?: boolean
 }

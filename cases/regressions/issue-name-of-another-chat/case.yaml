@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-name-of-another-chat
+feature: kition.agent.chat-history
+intent: >-
+  The page of an earlier version kept the names and pins of the chats by their number and gives
+  them to the runtime once. After the database was made anew from the workspace folder the number
+  is another chat's: that one keeps the name it has.
+layer: gate
+dimension: data-safety
+source:
+  kind: probe
+  from: review of the chats kept in a workspace 2026-12-26
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-store, filter: an_earlier_versions_title_and_pin_are_never_given_to_another_chat }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+since: "2026-12-26"

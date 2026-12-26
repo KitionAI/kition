@@ -1613,6 +1613,7 @@ features:
       - regressions/issue-chats-of-a-moved-workspace
       - regressions/issue-chat-folder-of-a-newer-version
       - regressions/issue-draft-of-another-chat
+      - regressions/issue-name-of-another-chat
     since: "2026-12-20"
   - id: kition.onboarding.checklist
     title: The Getting Started checklist checks off six milestones when the person does each one, shows on the workspace home (hideable), in Settings › Help & feedback and in the Help menu, and each item takes the person where it is done
