@@ -311,10 +311,7 @@ impl Policy {
                 .collect(),
         };
         let text = toml::to_string(&file).map_err(|error| error.to_string())?;
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-        }
-        std::fs::write(path, text).map_err(|error| error.to_string())
+        crate::workspace::write_atomically(path, text.as_bytes()).map_err(|error| error.to_string())
     }
 
     fn evaluate_tokens(&self, tokens: &[String]) -> Evaluation {

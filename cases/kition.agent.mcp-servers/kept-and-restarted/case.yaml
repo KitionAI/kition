@@ -1,0 +1,23 @@
+format: 1
+id: kition.agent.mcp-servers/kept-and-restarted
+feature: kition.agent.mcp-servers
+intent: >-
+  The file of the MCP servers is replaced whole and changes made together are all kept; a server runs with
+  the PATH of the login shell, so that npx and uvx are found in an app opened from the Dock; and a server
+  whose process ended is shown as ended and is started again for the next turn.
+layer: gate
+dimension: robustness
+source:
+  kind: synthetic
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-agent, filter: a_save_replaces_the_config_whole }
+  - cargo-test: { package: kition-agent, filter: changes_made_together_are_all_kept }
+  - cargo-test: { package: kition-agent, filter: a_server_runs_with_the_path_of_the_login_shell }
+  - cargo-test: { package: kition-agent, filter: a_server_that_ended_is_noticed }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-25"

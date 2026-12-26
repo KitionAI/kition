@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -14,7 +14,9 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{Mutex, RwLock, oneshot};
 
+use crate::external::locate;
 use crate::run::{Run, ToolError, ToolOutput, ToolResult, truncate_chars};
+use crate::workspace::write_atomically;
 
 pub const SEPARATOR: &str = "__";
 const CONFIG_FILE: &str = "mcp.toml";
@@ -148,6 +150,8 @@ enum Transport {
 struct Client {
     transport: Transport,
     next_id: AtomicI64,
+    /// Set when the server's process has ended, or it knows the session no more.
+    ended: Arc<AtomicBool>,
 }
 
 fn rpc_result(message: Value) -> Result<Value, String> {
@@ -163,10 +167,22 @@ fn rpc_result(message: Value) -> Result<Value, String> {
 
 impl Client {
     async fn spawn(config: &ServerConfig) -> Result<Self, String> {
+        let ended = Arc::new(AtomicBool::new(false));
         let transport = match config.transport.as_str() {
             "stdio" => {
-                let mut child = tokio::process::Command::new(&config.command)
+                // An app opened from the Dock has not the PATH that `npx` and `uvx` are on.
+                let own_path = config
+                    .env
+                    .keys()
+                    .any(|key| key.eq_ignore_ascii_case("PATH"));
+                let named = !own_path && !config.command.contains(['/', '\\']);
+                let program = named
+                    .then(|| locate::find(&config.command))
+                    .flatten()
+                    .unwrap_or_else(|| PathBuf::from(&config.command));
+                let mut child = tokio::process::Command::new(program)
                     .args(&config.args)
+                    .envs(locate::agent_env())
                     .envs(&config.env)
                     .stdin(Stdio::piped())
                     .stdout(Stdio::piped())
@@ -178,9 +194,11 @@ impl Client {
                 let stdout = child.stdout.take().ok_or("start transport: no stdout")?;
                 let pending: Pending = Arc::default();
                 let readers = pending.clone();
+                let closed = ended.clone();
                 tokio::spawn(async move {
-                    let mut lines = BufReader::new(stdout).lines();
-                    while let Ok(Some(line)) = lines.next_line().await {
+                    let mut lines = BufReader::new(stdout).split(b'\n');
+                    while let Ok(Some(line)) = lines.next_segment().await {
+                        let line = String::from_utf8_lossy(&line);
                         let Ok(message) = serde_json::from_str::<Value>(&line) else {
                             continue;
                         };
@@ -198,6 +216,12 @@ impl Client {
                             let _ = waiter.send(message);
                         }
                     }
+                    // The process is gone. Under the lock, so no call starts to wait after this.
+                    let mut waiting = readers
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    closed.store(true, Ordering::SeqCst);
+                    waiting.clear();
                 });
                 Transport::Stdio(Box::new(StdioClient {
                     stdin: Mutex::new(stdin),
@@ -215,6 +239,7 @@ impl Client {
         Ok(Self {
             transport,
             next_id: AtomicI64::new(1),
+            ended,
         })
     }
 
@@ -223,11 +248,14 @@ impl Client {
             Transport::Stdio(client) => {
                 let receiver = id.map(|id| {
                     let (sender, receiver) = oneshot::channel();
-                    client
+                    let mut waiting = client
                         .pending
                         .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .insert(id, sender);
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    // Without its sender the receiver answers at once.
+                    if !self.has_ended() {
+                        waiting.insert(id, sender);
+                    }
                     receiver
                 });
                 let mut line = serde_json::to_vec(&message).map_err(|e| e.to_string())?;
@@ -270,6 +298,12 @@ impl Client {
                 {
                     *client.session.lock().await = Some(session.to_owned());
                 }
+                if response.status() == http::StatusCode::NOT_FOUND
+                    && client.session.lock().await.is_some()
+                {
+                    self.ended.store(true, Ordering::SeqCst);
+                    return Err("the server ended the session".into());
+                }
                 if !response.status().is_success() {
                     return Err(format!("HTTP {}", response.status().as_u16()));
                 }
@@ -291,6 +325,10 @@ impl Client {
                     .ok_or_else(|| "no response in event stream".to_owned())
             }
         }
+    }
+
+    fn has_ended(&self) -> bool {
+        self.ended.load(Ordering::SeqCst)
     }
 
     async fn request(&self, method: &str, params: Value) -> Result<Value, String> {
@@ -362,9 +400,20 @@ struct Server {
     status: ServerStatus,
 }
 
+impl Server {
+    /// Whether it was connected and is no more.
+    fn has_ended(&self) -> bool {
+        self.client
+            .as_ref()
+            .is_some_and(|client| client.has_ended())
+    }
+}
+
 /// The configured servers and their live connections.
 pub struct Manager {
     path: Option<PathBuf>,
+    /// Held while the config file is read, changed and written, and its servers follow it.
+    changes: Mutex<()>,
     servers: RwLock<BTreeMap<String, Server>>,
 }
 
@@ -377,6 +426,7 @@ impl Manager {
     pub fn new(path: Option<PathBuf>) -> Self {
         Self {
             path,
+            changes: Mutex::new(()),
             servers: RwLock::new(BTreeMap::new()),
         }
     }
@@ -409,23 +459,22 @@ impl Manager {
             server: servers.to_vec(),
         })
         .map_err(|e| e.to_string())?;
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-        }
-        std::fs::write(path, text).map_err(|e| e.to_string())
+        write_atomically(path, text.as_bytes()).map_err(|e| e.to_string())
     }
 
     pub async fn upsert(&self, config: ServerConfig) -> Result<(), String> {
         config.validate()?;
+        let _changing = self.changes.lock().await;
         let mut configs = self.configs()?;
         configs.retain(|existing| existing.name != config.name);
         configs.push(config);
         configs.sort_by(|a, b| a.name.cmp(&b.name));
         self.save(&configs)?;
-        self.reload().await
+        self.follow_config().await
     }
 
     pub async fn delete(&self, name: &str) -> Result<bool, String> {
+        let _changing = self.changes.lock().await;
         let mut configs = self.configs()?;
         let before = configs.len();
         configs.retain(|existing| existing.name != name);
@@ -433,18 +482,29 @@ impl Manager {
             return Ok(false);
         }
         self.save(&configs)?;
-        self.reload().await?;
+        self.follow_config().await?;
         Ok(true)
     }
 
-    /// Reconnects servers whose configuration changed and drops removed
-    /// ones.
+    /// Reconnects servers whose configuration changed or that ended, and
+    /// drops removed ones.
     pub async fn reload(&self) -> Result<(), String> {
+        let _changing = self.changes.lock().await;
+        self.follow_config().await
+    }
+
+    /// `reload`, for a caller that holds `changes`.
+    async fn follow_config(&self) -> Result<(), String> {
         let configs = self.configs()?;
         let mut servers = self.servers.write().await;
         servers.retain(|name, server| {
             configs.iter().any(|config| {
-                &config.name == name && *config == server.config && server.client.is_some()
+                &config.name == name
+                    && *config == server.config
+                    && server
+                        .client
+                        .as_ref()
+                        .is_some_and(|client| !client.has_ended())
             })
         });
         for config in configs {
@@ -487,7 +547,13 @@ impl Manager {
         Ok(())
     }
 
+    /// The tools of the connected servers; one that ended since is started
+    /// again first.
     pub async fn tools(&self) -> Vec<ToolInfo> {
+        let ended = self.servers.read().await.values().any(Server::has_ended);
+        if ended && let Err(error) = self.reload().await {
+            tracing::warn!(%error, "could not start an MCP server again");
+        }
         self.servers
             .read()
             .await
@@ -501,7 +567,14 @@ impl Manager {
             .read()
             .await
             .iter()
-            .map(|(name, server)| (name.clone(), server.status.clone()))
+            .map(|(name, server)| {
+                let mut status = server.status.clone();
+                if server.has_ended() {
+                    status.connected = false;
+                    status.error = "the server ended".into();
+                }
+                (name.clone(), status)
+            })
             .collect()
     }
 
@@ -640,5 +713,123 @@ mod tests {
         assert_eq!(manager.statuses().await.len(), 1);
         assert_eq!(manager.delete("remote").await, Ok(true));
         assert!(manager.configs().unwrap_or_default().is_empty());
+    }
+
+    fn disabled(name: &str) -> ServerConfig {
+        ServerConfig {
+            name: name.into(),
+            transport: "streamable_http".into(),
+            url: "https://example.com/mcp".into(),
+            enabled: false,
+            ..ServerConfig::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn a_save_replaces_the_config_whole() {
+        use std::io::Read;
+        let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+        let path = dir.path().join(CONFIG_FILE);
+        let manager = Manager::new(Some(path.clone()));
+        let saved = manager.upsert(disabled("first")).await;
+        assert_eq!(saved, Ok(()));
+        let before = std::fs::read_to_string(&path).unwrap_or_default();
+        // A reader that opened the file before a save goes on reading the old one.
+        let mut open = std::fs::File::open(&path).unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!(manager.upsert(disabled("second")).await, Ok(()));
+        let mut text = String::new();
+        let read = open.read_to_string(&mut text);
+        assert!(read.is_ok());
+        assert_eq!(text, before);
+        let left = std::fs::read_dir(dir.path()).map_or(0, Iterator::count);
+        assert_eq!(left, 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+    async fn changes_made_together_are_all_kept() {
+        let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+        let manager = Arc::new(Manager::new(Some(dir.path().join(CONFIG_FILE))));
+        let start = Arc::new(tokio::sync::Barrier::new(24));
+        let changes: Vec<_> = (0..24)
+            .map(|index| {
+                let (manager, start) = (manager.clone(), start.clone());
+                tokio::spawn(async move {
+                    start.wait().await;
+                    manager.upsert(disabled(&format!("s{index}"))).await
+                })
+            })
+            .collect();
+        for change in changes {
+            assert_eq!(change.await.unwrap_or_else(|err| panic!("{err}")), Ok(()));
+        }
+        assert_eq!(manager.configs().map(|configs| configs.len()), Ok(24));
+    }
+
+    /// A server that a shell script plays, with one tool. Its PATH is in `path`, every start of
+    /// it is a line in `starts`, and a call ends the process.
+    #[cfg(unix)]
+    fn script(dir: &std::path::Path) -> ServerConfig {
+        let script = r#"
+echo started >> "$0/starts"
+printf '%s' "$PATH" > "$0/path"
+while read -r line; do
+    id=$(echo "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+    say() { echo "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":$1}"; }
+    case "$line" in
+    *'"initialize"'*) printf '\377 starting\n'; say '{}' ;;
+    *'"tools/list"'*) say '{"tools":[{"name":"look"}]}' ;;
+    *'"tools/call"'*) exit 0 ;;
+    esac
+done
+"#;
+        ServerConfig {
+            name: "played".into(),
+            transport: "stdio".into(),
+            command: "sh".into(),
+            args: vec![
+                "-c".into(),
+                script.into(),
+                dir.to_string_lossy().into_owned(),
+            ],
+            enabled: true,
+            ..ServerConfig::default()
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_server_runs_with_the_path_of_the_login_shell() {
+        let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+        let manager = Manager::new(Some(dir.path().join(CONFIG_FILE)));
+        assert_eq!(manager.upsert(script(dir.path())).await, Ok(()));
+        assert_eq!(manager.tools().await.len(), 1);
+        let path = std::fs::read_to_string(dir.path().join("path")).unwrap_or_default();
+        assert_eq!(path, crate::external::locate::agent_env()[0].1);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_server_that_ended_is_noticed_and_started_again() {
+        let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+        let manager = Manager::new(Some(dir.path().join(CONFIG_FILE)));
+        assert_eq!(manager.upsert(script(dir.path())).await, Ok(()));
+        let status = async || {
+            let statuses = manager.statuses().await;
+            let status = statuses.get("played").cloned().unwrap_or_default();
+            (status.connected, status.error)
+        };
+        assert_eq!(status().await, (true, String::new()));
+        let call = manager.call_tool("played__look", json!({}));
+        let answer = tokio::time::timeout(Duration::from_secs(10), call).await;
+        let error = answer.unwrap_or_else(|_| panic!("the call still waits"));
+        let error = error.err().unwrap_or_default();
+        assert!(error.contains("closed the connection"), "{error}");
+        let (connected, error) = status().await;
+        assert!(!connected && !error.is_empty());
+        // The next turn lists the tools, on a new process.
+        assert_eq!(manager.tools().await.len(), 1);
+        assert_eq!(status().await, (true, String::new()));
+        let starts = std::fs::read_to_string(dir.path().join("starts")).unwrap_or_default();
+        assert_eq!(starts.lines().count(), 2);
     }
 }

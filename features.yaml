@@ -605,6 +605,17 @@ features:
       - kition.agent.file-writes/patch
       - kition.agent.file-writes/text-encodings
     since: "2026-12-25"
+  - id: kition.agent.mcp-servers
+    title: The agent's MCP servers are found and started as in a terminal, are started again when they end, and their settings are never lost
+    dimension: [ai, robustness, data-safety]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-agent/src/mcp.rs
+      - crates/kition-agent/src/providers/mcp.rs
+    cases:
+      - kition.agent.mcp-servers/kept-and-restarted
+    since: "2026-12-25"
   - id: kition.agent.model-replies
     title: A model's reply that stops in the middle is never taken for a finished one, on every provider wire
     dimension: [ai, data-safety, robustness]
