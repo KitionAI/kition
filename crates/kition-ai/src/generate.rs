@@ -2,9 +2,9 @@
 //! `host/generate`), run with the person's model settings.
 //!
 //! The runtime serves the protocol's defined purposes: `ai-field` (an AI field's cell) and
-//! `rewrite` (text the person selected, rewritten as they asked). A kit's own purposes
-//! (`<kit>.<name>`) are refused before they get here, because Kition has no generic handling
-//! for them.
+//! `rewrite` (text the person selected, rewritten as they asked). It also serves a kit's own
+//! purposes (`<kit>.<name>`), as the kit's messages say; one that names another kit than the one
+//! asking is refused before it gets here.
 //!
 //! The kit stays offline: it builds the prompt from what its document holds and the renderer
 //! forwards it here with the runtime model the person's settings choose. The answer is text, or

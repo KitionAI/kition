@@ -45,6 +45,8 @@ impl std::fmt::Display for RpcError {
 /// The JSON-RPC code ACP uses when the agent needs the user to sign in.
 pub const AUTH_REQUIRED: i64 = -32000;
 const CLOSED: i64 = -32099;
+/// How large an agent's log may be when the agent starts.
+const MAX_LOG_BYTES: u64 = 4 << 20;
 /// The JSON-RPC code of a request nobody waits for any more.
 const REQUEST_CANCELLED: i64 = -32800;
 
@@ -63,7 +65,8 @@ pub struct Connection {
 
 impl Connection {
     /// Starts `program` in `cwd` and returns the connection and the stream
-    /// of its incoming messages. stderr is appended to `log`, if given.
+    /// of its incoming messages. stderr is appended to `log`, if given; a
+    /// log of more than `MAX_LOG_BYTES` is started anew, the last one kept.
     pub fn spawn(
         program: &Path,
         args: &[String],
@@ -72,6 +75,9 @@ impl Connection {
         log: Option<&Path>,
     ) -> Result<(Arc<Self>, mpsc::UnboundedReceiver<Incoming>), String> {
         let stderr = match log.and_then(|path| {
+            if std::fs::metadata(path).is_ok_and(|meta| meta.len() > MAX_LOG_BYTES) {
+                let _ = std::fs::rename(path, path.with_extension("old.log"));
+            }
             std::fs::OpenOptions::new()
                 .create(true)
                 .append(true)
@@ -106,8 +112,9 @@ impl Connection {
         let (tx, rx) = mpsc::unbounded_channel();
         let readers = pending.clone();
         tokio::spawn(async move {
-            let mut lines = BufReader::new(stdout).lines();
-            while let Ok(Some(line)) = lines.next_line().await {
+            let mut lines = BufReader::new(stdout).split(b'\n');
+            while let Ok(Some(line)) = lines.next_segment().await {
+                let line = String::from_utf8_lossy(&line);
                 let Ok(message) = serde_json::from_str::<Value>(&line) else {
                     continue;
                 };
@@ -353,5 +360,45 @@ mod tests {
                 message: "Authentication required".into(),
             }))
         );
+    }
+
+    #[tokio::test]
+    async fn a_line_that_is_no_text_does_not_end_the_connection() {
+        let (stdin, mut sent) = tokio::io::duplex(1024);
+        let (mut stdout, received) = tokio::io::duplex(1024);
+        let (conn, _incoming) = Connection::over(Box::new(stdin), received, None);
+        tokio::spawn(async move {
+            let _ = BufReader::new(&mut sent).lines().next_line().await;
+            let answer = b"\xff\xfe starting\n{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}\n";
+            let _ = stdout.write_all(answer).await;
+            std::future::pending::<()>().await;
+        });
+        assert_eq!(conn.request("initialize", json!({})).await, Ok(json!({})));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_large_log_is_started_anew() {
+        let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let log = dir.path().join("grok.log");
+        std::fs::write(&log, vec![b'x'; 5 << 20]).unwrap_or_else(|error| panic!("{error}"));
+        let program = Path::new("/bin/sh");
+        let args = ["-c".to_owned(), "echo ready >&2; cat".to_owned()];
+        for _ in 0..2 {
+            let started = Connection::spawn(program, &args, dir.path(), &[], Some(&log));
+            assert!(started.is_ok());
+            let mut text = String::new();
+            for _ in 0..100 {
+                text = std::fs::read_to_string(&log).unwrap_or_default();
+                if text.len() < 100 && text.ends_with("ready\n") {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+            assert!(text.len() < 100, "{} bytes", text.len());
+            assert!(text.starts_with("ready"));
+        }
+        let earlier = std::fs::metadata(dir.path().join("grok.old.log"));
+        assert_eq!(earlier.map(|meta| meta.len()).unwrap_or_default(), 5 << 20);
     }
 }

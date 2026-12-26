@@ -16,10 +16,13 @@ use super::transport::{
     read_limited, sniff_mime, validate_endpoint,
 };
 use super::types::{GeneratedImage, RuntimeModel};
+use crate::public_web::{self, get_public};
 
 /// The hosted image model, used regardless of the conversation model.
 pub const IMAGE_MODEL: &str = "gpt-image-2";
 pub(crate) const MAX_CONCURRENT_IMAGE_REQUESTS: usize = 5;
+/// The largest reference picture that is downloaded.
+const MAX_REFERENCE_BYTES: usize = 20 * MIB;
 
 pub(crate) fn normalize_count(count: i64) -> usize {
     if count <= 0 {
@@ -532,49 +535,30 @@ impl Images {
             })?;
             (image.data, image.mime_type)
         } else {
-            let parsed = url::Url::parse(raw)
-                .ok()
-                .filter(|url| matches!(url.scheme(), "http" | "https"))
-                .ok_or_else(|| {
-                    AiError::msg(format!("reference image {number} has an unsupported URL"))
-                })?;
-            let response = self
-                .http
-                .get(parsed.as_str())
-                .header(
-                    "Accept",
-                    "image/png,image/jpeg,image/webp,image/gif,image/avif,*/*;q=0.5",
-                )
-                .timeout(Duration::from_secs(30))
-                .send()
-                .await
-                .map_err(|_| {
-                    AiError::msg(format!("failed to download reference image {number}"))
-                })?;
-            let status = response.status().as_u16();
-            if status >= 400 {
+            // A kit names it, and a kit reaches nothing but the public web through Kition.
+            let picture = get_public(
+                &public_web::CLIENT,
+                raw,
+                "image/png,image/jpeg,image/webp,image/gif,image/avif,*/*;q=0.5",
+                "Kition/1.0",
+                Duration::from_secs(30),
+                MAX_REFERENCE_BYTES + 1,
+            )
+            .await
+            .map_err(|error| {
+                AiError::msg(format!(
+                    "failed to download reference image {number}: {error}"
+                ))
+            })?;
+            if picture.body.len() > MAX_REFERENCE_BYTES {
                 return Err(AiError::msg(format!(
-                    "reference image {number} returned HTTP {status}"
+                    "reference image {number} is larger than {} MB",
+                    MAX_REFERENCE_BYTES / MIB
                 )));
             }
-            let content_type = response
-                .headers()
-                .get("Content-Type")
-                .and_then(|value| value.to_str().ok())
-                .unwrap_or_default()
-                .to_owned();
-            let data = read_limited(response, 20 * MIB).await.map_err(|error| {
-                AiError::msg(format!("failed to read reference image {number}: {error}"))
-            })?;
-            (
-                data,
-                content_type
-                    .split(';')
-                    .next()
-                    .unwrap_or_default()
-                    .trim()
-                    .to_owned(),
-            )
+            let mime = picture.content_type.split(';').next();
+            let mime = mime.unwrap_or_default().trim().to_owned();
+            (picture.body, mime)
         };
         if data.is_empty() {
             return Err(AiError::msg(format!("reference image {number} is empty")));
@@ -814,6 +798,34 @@ mod tests {
         assert_eq!(image.mime_type, "image/png");
         assert!(image.url.starts_with("/uploads/generated/images/img_0_"));
         assert!(images(dir.path()).decode_base64("x", "%%%").is_err());
+    }
+
+    #[tokio::test]
+    async fn a_reference_picture_on_the_local_network_is_not_fetched() {
+        let listener =
+            std::net::TcpListener::bind("127.0.0.1:0").unwrap_or_else(|error| panic!("{error}"));
+        let address = listener
+            .local_addr()
+            .unwrap_or_else(|error| panic!("{error}"));
+        listener
+            .set_nonblocking(true)
+            .unwrap_or_else(|error| panic!("{error}"));
+        let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let images = images(dir.path());
+        let url = format!("http://{address}/a.png");
+        let load = images.load_reference(&url, 0);
+        let answer = tokio::time::timeout(Duration::from_secs(5), load).await;
+        assert!(listener.accept().is_err(), "the address was asked");
+        let error = answer
+            .ok()
+            .and_then(Result::err)
+            .map(|error| error.to_string());
+        assert!(
+            error
+                .as_ref()
+                .is_some_and(|error| error.contains("local network")),
+            "{error:?}"
+        );
     }
 
     #[tokio::test]

@@ -566,10 +566,12 @@ features:
     priority: P0
     status: has
     paths:
+      - crates/kition-ai/src/public_web.rs
       - crates/kition-agent/src/tools/web.rs
       - crates/kition-api/src/kit_images.rs
     cases:
       - kition.agent.web-reach/local-proxy
+      - kition.agent.web-reach/reference-pictures
     since: "2026-12-25"
   - id: kition.agent.git-reads
     title: The agent looks at a Git folder without starting a program the folder names, and never writes into its .git folder

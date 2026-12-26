@@ -124,6 +124,30 @@ pub fn extension(path: &str) -> Option<String> {
         .map(|ext| ext.to_string_lossy().to_lowercase())
 }
 
+/// The most characters of a file name.
+const MAX_NAME_CHARS: usize = 80;
+
+/// `name` cut to [`MAX_NAME_CHARS`]. Its extension stays: it says what the file is.
+fn cut_name(name: &str) -> String {
+    if name.chars().count() <= MAX_NAME_CHARS {
+        return name.to_owned();
+    }
+    let extension = name
+        .rfind('.')
+        .map(|dot| &name[dot..])
+        .filter(|ext| ext.len() <= 12 && ext[1..].bytes().all(|b| b.is_ascii_alphanumeric()))
+        .unwrap_or_default();
+    let stem: String = name
+        .chars()
+        .take(MAX_NAME_CHARS - extension.len())
+        .collect();
+    if extension.is_empty() {
+        stem
+    } else {
+        format!("{}{extension}", stem.trim_end())
+    }
+}
+
 /// Replaces characters that are unsafe in filenames and caps the length.
 pub fn sanitize_filename(title: &str, fallback: &str) -> String {
     let clean = |value: &str| {
@@ -140,11 +164,7 @@ pub fn sanitize_filename(title: &str, fallback: &str) -> String {
                 last_dash = false;
             }
         }
-        out.trim()
-            .trim_matches(['.', ' '])
-            .chars()
-            .take(80)
-            .collect::<String>()
+        cut_name(out.trim().trim_matches(['.', ' ']))
     };
     let value = clean(title);
     if value.is_empty() {
@@ -677,6 +697,15 @@ mod tests {
     fn sanitizes_names_and_snippets() {
         assert_eq!(sanitize_filename(" a/b:c ", "x"), "a-b-c");
         assert_eq!(sanitize_filename("..", "fallback"), "fallback");
+    }
+
+    #[test]
+    fn a_long_name_keeps_its_extension() {
+        let name = sanitize_filename(&format!("{}.pptx", "word ".repeat(30)), "x");
+        assert!(name.ends_with("word.pptx"), "{name}");
+        assert!(name.chars().count() <= 80, "{name}");
+        let title = sanitize_filename(&"word. ".repeat(30), "x");
+        assert_eq!(title.chars().count(), 80, "{title}");
         assert_eq!(parent_folder("a/b/c.md"), "a/b");
         assert_eq!(parent_folder("c.md"), "");
         assert_eq!(snippet("short", None), "short");

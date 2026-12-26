@@ -1,12 +1,12 @@
 //! Reading the public web: `web_fetch`, `web_article_save`, and image
 //! downloads. Requests never reach loopback, private, or link-local
-//! addresses, so page content cannot steer the agent into the local API or
-//! the user's network; redirects are followed by hand to check every hop.
+//! addresses (`kition_ai::public_web`), so page content cannot steer the
+//! agent into the local API or the user's network.
 
 use std::cell::RefCell;
-use std::net::IpAddr;
 use std::time::Duration;
 
+use kition_ai::public_web::{INVALID_URL, LOCAL_ADDRESSES, NOT_HTTP, get_public};
 use serde_json::{Value, json};
 use url::Url;
 
@@ -15,167 +15,21 @@ use crate::run::{
 };
 use crate::workspace::{parent_folder, sanitize_filename};
 
-const MAX_REDIRECTS: usize = 5;
 /// The largest picture `fetch_image` downloads.
 pub const MAX_IMAGE_BYTES: usize = 12 << 20;
-const LOCAL_ADDRESSES: &str = "local network addresses are not allowed";
-const NOT_HTTP: &str = "only http/https URLs are supported";
-const INVALID_URL: &str = "invalid URL";
 const BROWSER_USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15";
 
-fn is_public(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => {
-            let [a, b, ..] = v4.octets();
-            !(v4.is_loopback()
-                || v4.is_private()
-                || v4.is_link_local()
-                || v4.is_unspecified()
-                || v4.is_broadcast()
-                || v4.is_documentation()
-                || a == 0
-                || (a == 100 && (64..128).contains(&b))
-                || (a == 198 && (b == 18 || b == 19))
-                || a >= 224)
-        }
-        IpAddr::V6(v6) => {
-            if let Some(v4) = v6.to_ipv4_mapped() {
-                return is_public(IpAddr::V4(v4));
-            }
-            let first = v6.segments()[0];
-            !(v6.is_loopback()
-                || v6.is_unspecified()
-                || v6.is_multicast()
-                || (first & 0xfe00) == 0xfc00
-                || (first & 0xffc0) == 0xfe80)
-        }
-    }
-}
-
-/// Rejects URLs that are not http(s) or that resolve to a non-public
-/// address.
-pub async fn check_public_url(url: &Url) -> Result<(), String> {
-    if !matches!(url.scheme(), "http" | "https") {
-        return Err(NOT_HTTP.into());
-    }
-    let host = url.host_str().ok_or(INVALID_URL)?;
-    let host = host.trim_start_matches('[').trim_end_matches(']');
-    if host.eq_ignore_ascii_case("localhost") || host.to_lowercase().ends_with(".localhost") {
-        return Err(LOCAL_ADDRESSES.into());
-    }
-    let port = url.port_or_known_default().unwrap_or(80);
-    let public = match host.parse::<IpAddr>() {
-        Ok(ip) => is_public(ip),
-        Err(_) => {
-            let addresses: Vec<IpAddr> = tokio::net::lookup_host((host, port))
-                .await
-                .map_err(|_| format!("could not resolve {host}"))?
-                .map(|addr| addr.ip())
-                .collect();
-            resolves_public(host, &addresses)
-        }
+/// The page as text, in the encoding that its header or its own `<meta>` names; UTF-8 without one.
+fn decode_page(body: &[u8], content_type: &str) -> String {
+    let named = |pattern: &str, text: &str| {
+        let name = regex::Regex::new(pattern).ok()?.captures(text)?;
+        encoding_rs::Encoding::for_label(name[1].as_bytes())
     };
-    if !public {
-        return Err(LOCAL_ADDRESSES.into());
-    }
-    Ok(())
-}
-
-/// Whether the name `host`, looked up as `addresses`, is a public site.
-fn resolves_public(host: &str, addresses: &[IpAddr]) -> bool {
-    !addresses.is_empty()
-        && addresses
-            .iter()
-            .all(|ip| is_public(*ip) || (is_stand_in(*ip) && !is_local_name(host)))
-}
-
-/// Whether `ip` is of 198.18.0.0/15, no network's own addresses: a proxy on this computer answers
-/// every name with one of them and looks up the real address itself.
-fn is_stand_in(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => matches!(v4.octets(), [198, 18 | 19, ..]),
-        IpAddr::V6(v6) => v6
-            .to_ipv4_mapped()
-            .is_some_and(|v4| is_stand_in(IpAddr::V4(v4))),
-    }
-}
-
-/// Whether only the local network knows the name `host`.
-fn is_local_name(host: &str) -> bool {
-    let host = host.trim_end_matches('.').to_lowercase();
-    !host.contains('.')
-        || [".local", ".localdomain", ".lan", ".internal", ".home.arpa"]
-            .iter()
-            .any(|suffix| host.ends_with(suffix))
-}
-
-pub struct Fetched {
-    pub url: Url,
-    pub content_type: String,
-    pub body: Vec<u8>,
-}
-
-/// GETs a public URL, following up to five checked redirects.
-pub async fn get_public(
-    http: &reqwest::Client,
-    raw: &str,
-    accept: &str,
-    user_agent: &str,
-    timeout: Duration,
-    max_bytes: usize,
-) -> Result<Fetched, String> {
-    let mut url = Url::parse(raw.trim()).map_err(|_| INVALID_URL.to_owned())?;
-    for _ in 0..=MAX_REDIRECTS {
-        check_public_url(&url).await?;
-        let response = http
-            .get(url.clone())
-            .header(http::header::ACCEPT, accept)
-            .header(http::header::USER_AGENT, user_agent)
-            .timeout(timeout)
-            .send()
-            .await
-            .map_err(|error| format!("request failed: {}", error.without_url()))?;
-        let status = response.status();
-        if status.is_redirection() {
-            let location = response
-                .headers()
-                .get(http::header::LOCATION)
-                .and_then(|value| value.to_str().ok())
-                .ok_or("redirect without a location")?;
-            url = url
-                .join(location)
-                .map_err(|_| "invalid redirect".to_owned())?;
-            continue;
-        }
-        if status.as_u16() >= 400 {
-            return Err(format!("HTTP {}", status.as_u16()));
-        }
-        let content_type = response
-            .headers()
-            .get(http::header::CONTENT_TYPE)
-            .and_then(|value| value.to_str().ok())
-            .unwrap_or_default()
-            .to_owned();
-        let mut body = Vec::new();
-        let mut response = response;
-        while let Some(chunk) = response
-            .chunk()
-            .await
-            .map_err(|_| "failed to read response".to_owned())?
-        {
-            let room = max_bytes.saturating_sub(body.len());
-            body.extend_from_slice(&chunk[..chunk.len().min(room)]);
-            if room <= chunk.len() {
-                break;
-            }
-        }
-        return Ok(Fetched {
-            url,
-            content_type,
-            body,
-        });
-    }
-    Err("too many redirects".into())
+    let start = String::from_utf8_lossy(&body[..body.len().min(1024)]);
+    let encoding = named(r#"(?i)charset\s*=\s*["']?([\w:.-]+)"#, content_type)
+        .or_else(|| named(r#"(?i)<meta[^>]*charset\s*=\s*["']?\s*([\w:.-]+)"#, &start))
+        .unwrap_or(encoding_rs::UTF_8);
+    encoding.decode(body).0.into_owned()
 }
 
 /// The readable text of an HTML or plain-text page.
@@ -289,7 +143,7 @@ async fn fetch_page(run: &Run, raw: &str) -> Value {
     match result {
         Err(error) => json!({ "url": raw, "error": format!("failed to fetch web page: {error}") }),
         Ok(page) => {
-            let body = String::from_utf8_lossy(&page.body);
+            let body = decode_page(&page.body, &page.content_type);
             let (title, text) = page_text(&body, &page.content_type);
             let links = if page.content_type.contains("html") || body.contains("<html") {
                 page_links(&body, &page.url, 80)
@@ -654,7 +508,7 @@ pub async fn web_article_save(run: &Run, input: &Value) -> ToolResult {
     )
     .await
     .map_err(|error| format!("failed to fetch article page: {error}"))?;
-    let html = String::from_utf8_lossy(&page.body).into_owned();
+    let html = decode_page(&page.body, &page.content_type);
     let head: String = html.chars().take(4096).collect::<String>().to_lowercase();
     if ANTI_BOT_MARKERS.iter().any(|marker| head.contains(marker)) {
         return Err("the page is showing an anti-bot verification screen, so it cannot be archived automatically".into());
@@ -792,6 +646,10 @@ pub async fn web_article_save(run: &Run, input: &Value) -> ToolResult {
 
 #[cfg(test)]
 mod tests {
+    use std::net::IpAddr;
+
+    use kition_ai::public_web::{check_public_url, is_public, resolves_public};
+
     use super::*;
 
     #[tokio::test]
@@ -843,6 +701,30 @@ mod tests {
         }
         // An address in the URL is no answer of a proxy.
         assert!(!is_public(IpAddr::from([198, 18, 0, 1])));
+    }
+
+    #[test]
+    fn a_page_is_read_in_the_encoding_it_names() {
+        let word = "\u{4e2d}\u{6587}";
+        let page = |meta: &str| format!("<html><head>{meta}</head><body>{word}</body></html>");
+        let named = [
+            ("text/html; charset=GBK", ""),
+            ("text/html", "<meta charset=\"gbk\">"),
+            (
+                "",
+                "<META http-equiv=Content-Type content='text/html; charset=gb2312'>",
+            ),
+        ];
+        for (content_type, meta) in named {
+            let text = page(meta);
+            let (body, _, _) = encoding_rs::GBK.encode(&text);
+            assert!(decode_page(&body, content_type).contains(word), "{meta}");
+        }
+        let plain = decode_page(page("").as_bytes(), "text/html");
+        assert!(plain.contains(word));
+        // A name nobody knows is no reason to give the page up.
+        let odd = decode_page(page("").as_bytes(), "text/html; charset=x-none");
+        assert!(odd.contains(word));
     }
 
     #[tokio::test]

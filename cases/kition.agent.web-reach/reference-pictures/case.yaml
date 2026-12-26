@@ -1,0 +1,19 @@
+format: 1
+id: kition.agent.web-reach/reference-pictures
+feature: kition.agent.web-reach
+intent: >-
+  A reference picture that a kit names by its address is fetched from the public web only: an address of
+  this computer or of the local network is refused and not asked.
+layer: gate
+dimension: security
+source:
+  kind: synthetic
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-ai, filter: a_reference_picture_on_the_local_network_is_not_fetched }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-25"
