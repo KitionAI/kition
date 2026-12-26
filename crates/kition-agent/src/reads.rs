@@ -109,22 +109,21 @@ mod tests {
         let file = dir.path().join("a.txt");
         std::fs::write(&file, "one").unwrap_or_else(|error| panic!("{error}"));
         let reads = Reads::default();
-        let check = |session: i64, text: &str, earlier: bool| {
+        let check = |session: i64, text: &str| {
             reads
                 .of(session)
-                .check("a.txt", &file, version(text.as_bytes()), earlier)
+                .check("a.txt", &file, version(text.as_bytes()))
         };
-        assert!(check(1, "one", false).is_ok(), "not read, first turn");
-        assert!(check(1, "one", true).is_err(), "not read, later turn");
+        assert!(check(1, "one").is_err(), "not read");
         reads.of(1).start(&file);
-        assert!(check(1, "one", false).is_err(), "read in part");
+        assert!(check(1, "one").is_err(), "read in part");
         reads.of(1).whole(&file, version(b"one"));
-        assert!(check(1, "one", true).is_ok());
-        assert!(check(1, "two", true).is_err(), "changed since");
+        assert!(check(1, "one").is_ok());
+        assert!(check(1, "two").is_err(), "changed since");
         reads.of(1).start(&file);
-        assert!(check(1, "one", true).is_ok(), "the whole read still counts");
-        assert!(check(2, "one", true).is_err(), "another session's read");
+        assert!(check(1, "one").is_ok(), "the whole read still counts");
+        assert!(check(2, "one").is_err(), "another session's read");
         reads.forget(1);
-        assert!(check(1, "one", true).is_err());
+        assert!(check(1, "one").is_err());
     }
 }

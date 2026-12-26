@@ -363,6 +363,9 @@ mod tests {
             "old"
         );
 
+        read(&fixture.run, &json!({ "path": "plan.txt" }))
+            .await
+            .unwrap_or_else(|err| panic!("{}", err.message));
         let written = write(
             &fixture.run,
             &json!({ "path": "plan.txt", "content": "new" }),
@@ -421,6 +424,9 @@ mod tests {
             assert!(message.contains("missing document"), "{input}: {message}");
         }
         assert_eq!(bytes(&fixture.run, "plan.txt"), b"old");
+        read(&fixture.run, &json!({ "path": "plan.txt" }))
+            .await
+            .unwrap_or_else(|error| panic!("{}", error.message));
         let emptied = json!({ "path": "plan.txt", "content": "" });
         assert_eq!(refusal(&fixture.run, emptied).await, "");
         assert_eq!(bytes(&fixture.run, "plan.txt"), b"");
@@ -490,9 +496,8 @@ mod tests {
         assert_eq!(refusal(&fixture.run, revised.clone()).await, "");
         assert_eq!(refusal(&fixture.run, revised.clone()).await, "");
 
-        // A later turn that has not read the file in this process reads it first.
+        // A chat that has not read the file in this process reads it first.
         fixture.run.session_id += 1;
-        fixture.run.earlier_turns = true;
         let message = refusal(&fixture.run, revised).await;
         assert!(message.contains("document_read before"), "{message}");
     }

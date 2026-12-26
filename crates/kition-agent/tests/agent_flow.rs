@@ -806,7 +806,9 @@ async fn a_document_write_presents_the_document_after_its_result() {
     std::fs::write(workspace.path().join("Notes/plan.txt"), "old")
         .unwrap_or_else(|err| panic!("{err}"));
     let session_id = new_session(&app).await;
+    let read = tool_call("document_read", json!({ "path": "Notes/plan.txt" }));
     let base_url = fake_provider(vec![
+        read.replace("_1", "_0"),
         tool_call(
             "document_write",
             json!({ "path": "Notes/plan.txt", "content": "# Plan" }),
