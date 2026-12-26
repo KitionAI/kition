@@ -1,5 +1,5 @@
-//! The community build's bootstrap status. Official builds replace this at
-//! packaging time; community builds never auto-configure an AI provider.
+//! The bootstrap status: Kition sets up no AI provider by itself, in every build. It also keeps
+//! this installation's id, a random one that names nobody.
 
 use std::fs;
 use std::io;
@@ -24,9 +24,9 @@ fn status(installation_id: &str) -> Value {
         "installation_id": installation_id,
         "diagnostics": {
             "code": "BOOTSTRAP_COMMUNITY_BUILD",
-            "title": "This build does not include the official bootstrap check",
-            "message": "Community builds do not auto-initialize a default AI provider. Open Settings to configure a provider manually.",
-            "detail": "Official builds embed the proprietary bootstrap module at packaging time; this repository uses the public community placeholder by default.",
+            "title": "No AI provider is set up automatically",
+            "message": "Open Settings to sign in or to add a provider of your own.",
+            "detail": "",
             "support_id": "",
             "retryable": false,
             "next_action": "manual_provider_setup",
