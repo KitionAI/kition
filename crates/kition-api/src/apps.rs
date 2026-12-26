@@ -1,6 +1,6 @@
 //! The AI apps on this computer and the `kition` command line Kition brings for them (Settings, AI
 //! apps). The page shows where the command is, which apps are here, and the line that connects each;
-//! the person runs that line. Nothing here changes another app.
+//! the person runs that line. Nothing here changes another app, and reading starts no program.
 //!
 //! - `GET /apps`: the command and how putting it in place went, the `kition` a terminal finds, and
 //!   the apps.
@@ -13,6 +13,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::Router;
 use axum::extract::{FromRef, State};
@@ -78,6 +79,8 @@ pub(crate) struct AppsState {
     /// `None` in a build that brings no command.
     command: Option<Arc<dyn BroughtCommand>>,
     find: Find,
+    /// Finds what typing a name in a terminal starts, as far as that can be told from here.
+    typed: Find,
     /// The file this Kition is started from.
     own: Option<PathBuf>,
 }
@@ -96,15 +99,20 @@ impl AppsState {
             person: std::env::home_dir(),
             command: COMMAND.get().cloned(),
             find: Arc::new(kition_agent::external::locate::find),
+            typed: Arc::new(kition_agent::external::locate::find_typed),
             own: this_app(),
         }
     }
 
     fn state(&self) -> Value {
         let there = DesktopCommand::in_home(&self.home);
-        let version = there.in_place();
+        let command = self.command.as_ref().map(|command| command.state());
+        // What is left on the disk by a command that is turned off, or by an installed Kition while
+        // this one is a build for development, is nothing this Kition offers.
+        let brings = !matches!(command, None | Some(CommandState::Off(_)));
+        let version = there.in_place().filter(|_| brings);
         let entry = version.as_ref().map(|_| there.entry());
-        let (state, off_by, problem) = match self.command.as_ref().map(|command| command.state()) {
+        let (state, off_by, problem) = match command {
             None | Some(CommandState::Off(Off::Build)) => ("absent", None, None),
             Some(CommandState::Off(Off::Person)) => ("off", Some("person"), None),
             Some(CommandState::Off(Off::Environment)) => ("off", Some("environment"), None),
@@ -124,6 +132,7 @@ impl AppsState {
                 json!({ "id": id, "name": name, "line": line, "used": self.used(id) })
             })
             .collect();
+        let (typed, terminal) = self.terminal(version.as_deref());
         json!({
             "command": {
                 "state": state,
@@ -131,9 +140,10 @@ impl AppsState {
                 "version": version,
                 "offBy": off_by,
                 "problem": problem,
-                "other": self.other().as_deref().map(text),
+                "other": self.other().filter(|_| brings).as_deref().map(text),
             },
-            "terminal": self.terminal(version.as_deref()),
+            "typed": typed,
+            "terminal": terminal,
             "apps": apps,
         })
     }
@@ -152,38 +162,47 @@ impl AppsState {
     fn used(&self, id: &str) -> Option<i64> {
         let note = self.home.join("apps").join(format!("{id}.seen"));
         let note: Value = serde_json::from_slice(&std::fs::read(note).ok()?).ok()?;
+        // One of another app, or of a clock that was wrong, says nothing.
         note["seen"]
             .as_i64()
-            .filter(|seen| note["format"] == 1 && *seen >= 0)
+            .filter(|seen| note["format"] == 1 && note["app"] == id && (0..=now()).contains(seen))
     }
 
     /// Another installed Kition that provides the command now: the one started last does.
     fn other(&self) -> Option<PathBuf> {
         let told: Value =
             serde_json::from_slice(&std::fs::read(host_pins_file(&self.home)).ok()?).ok()?;
-        let provider = PathBuf::from(told["executable"].as_str()?);
+        let provider = PathBuf::from(
+            told["executable"]
+                .as_str()
+                .filter(|_| told["format"] == 1)?,
+        );
         let own = self.own.as_ref()?;
-        (provider.exists() && real(&provider) != real(own)).then_some(provider)
+        (provider.is_file() && real(&provider) != real(own)).then_some(provider)
     }
 
-    /// The `kition` a terminal finds, when it is not the one Kition put in place.
-    fn terminal(&self, placed: Option<&str>) -> Option<Value> {
-        let path = (self.find)("kition")?;
+    /// What typing `kition` in a terminal starts, and which it is unless it is the one Kition put in
+    /// place: `none`, `own`, `other`, or `maybe` for one that is where a terminal may look, which
+    /// depends on the terminal's settings.
+    fn terminal(&self, placed: Option<&str>) -> (&'static str, Option<Value>) {
         let own = self.home.join("desktop").join("bin");
-        if path.starts_with(&own) || real(&path).starts_with(real(&own)) {
-            return None;
-        }
-        let npm = npm_version(&path);
+        let is_own = |path: &Path| path.starts_with(&own) || real(path).starts_with(real(&own));
+        let (typed, path) = match ((self.typed)("kition"), (self.find)("kition")) {
+            (Some(path), _) if is_own(&path) => return ("own", None),
+            (Some(path), _) => ("other", path),
+            (None, Some(path)) if !is_own(&path) => ("maybe", path),
+            _ => return ("none", None),
+        };
         // It is another's program, and is not started to say its version.
-        let version = npm.clone();
+        let npm = npm_version(&path);
+        let version = npm.clone().or_else(|| kition_version(&path));
         let parsed = |version: Option<&str>| version.and_then(|text| Version::parse(text).ok());
         let older = matches!(
             (parsed(version.as_deref()), parsed(placed)),
             (Some(theirs), Some(ours)) if theirs < ours
         );
-        Some(
-            json!({ "path": text(&path), "version": version, "npm": npm.is_some(), "older": older }),
-        )
+        let found = json!({ "path": text(&path), "version": version, "npm": npm.is_some(), "older": older });
+        (typed, Some(found))
     }
 
     /// The state after `change`, off the runtime's threads.
@@ -243,21 +262,32 @@ fn real(path: &Path) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
+fn now() -> i64 {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    i64::try_from(now.as_millis()).unwrap_or(i64::MAX)
+}
+
 fn problem(error: &PlaceError) -> Value {
+    let told = |kind: &str, path: Option<&Path>, why: Option<&str>| json!({ "kind": kind, "path": path.map(text), "why": why });
     match error {
-        PlaceError::NotWritten { path, why } => {
-            json!({ "kind": "write", "path": text(path), "why": why })
-        }
-        PlaceError::NotRun { program, why } | PlaceError::Wrong { program, why } => {
-            json!({ "kind": "run", "path": text(program), "why": why })
-        }
-        PlaceError::Silent { program } => {
-            json!({ "kind": "run", "path": text(program), "why": error.to_string() })
-        }
-        PlaceError::Busy | PlaceError::TurnedOff => {
-            json!({ "kind": "busy", "path": null, "why": null })
-        }
+        PlaceError::NotWritten { path, why } => told("write", Some(path), Some(why)),
+        PlaceError::NotRun { program, why } => told("run", Some(program), Some(why)),
+        PlaceError::Silent { program } => told("silent", Some(program), None),
+        PlaceError::Wrong { program, why } => told("wrong", Some(program), Some(why)),
+        // A command that was turned off meanwhile is there again at the next try.
+        PlaceError::Busy | PlaceError::TurnedOff => told("busy", None, None),
     }
+}
+
+/// The version of a `kition` a Kition put in a home: the name of the folder the program is in.
+fn kition_version(program: &Path) -> Option<String> {
+    let real = real(program);
+    let version = real.parent()?;
+    let name = version.file_name()?.to_str()?;
+    (version.parent()?.ends_with("desktop/bin") && Version::parse(name).is_ok())
+        .then(|| name.to_owned())
 }
 
 /// The version of npm's `@kition/cli` when `program` is its `kition`: a link into the package, or on
@@ -406,6 +436,7 @@ mod tests {
                 .iter()
                 .map(|(name, path)| ((*name).to_owned(), path.clone()))
                 .collect();
+            let find: Find = Arc::new(move |name| programs.get(name).cloned());
             let state = AppsState {
                 auth: AuthConfig {
                     db: good(kition_store::Db::open_in_memory()),
@@ -413,7 +444,8 @@ mod tests {
                 home,
                 person: Some(person),
                 command: Some(stand.clone()),
-                find: Arc::new(move |name| programs.get(name).cloned()),
+                typed: find.clone(),
+                find,
                 own: Some(own),
             };
             Self {
@@ -506,6 +538,15 @@ mod tests {
         let state = desk.look().await;
         assert_eq!(state["apps"][0]["used"], Value::Null);
         assert_eq!(state["apps"][1]["used"], 1_766_700_000_000_i64);
+
+        // A note of another app, and one of a time that has not come.
+        good(fs::write(notes.join("claude.seen"), note.to_string()));
+        let later =
+            json!({ "format": 1, "app": "cursor", "seen": now() + 3_600_000, "version": "1.2.0" });
+        good(fs::write(notes.join("cursor.seen"), later.to_string()));
+        let state = desk.look().await;
+        assert_eq!(state["apps"][0]["used"], Value::Null);
+        assert_eq!(state["apps"][1]["used"], Value::Null);
     }
 
     #[tokio::test]
@@ -636,6 +677,29 @@ mod tests {
         assert_eq!(desk.look().await["command"]["other"], Value::Null);
         good(fs::write(&other, "Kition"));
         assert_eq!(desk.look().await["command"]["other"], text(&other));
+        // A file of another form names nobody.
+        let told = json!({ "format": 2, "executable": text(&other), "kits": {} });
+        good(fs::write(&desk.stand.told, told.to_string()));
+        assert_eq!(desk.look().await["command"]["other"], Value::Null);
+    }
+
+    /// Files a command that is turned off left behind, or an installed Kition put there while this is
+    /// a build for development, are not offered.
+    #[tokio::test]
+    async fn a_command_that_is_not_this_kitions_to_give_has_no_path_and_no_line() {
+        let programs = [("codex", PathBuf::from("/opt/codex"))];
+        for off in [Off::Person, Off::Environment, Off::Build] {
+            let desk = Desk::new(CommandState::Off(off), &programs);
+            put(&desk.stand.command, "1.2.0");
+            let other = desk.folder.path().join("Kition Beta");
+            good(fs::write(&other, "Kition"));
+            tell(&desk.stand.told, &other);
+            let state = desk.look().await;
+            for absent in ["path", "version", "other"] {
+                assert_eq!(state["command"][absent], Value::Null, "{off:?} {absent}");
+            }
+            assert_eq!(state["apps"][0]["line"], Value::Null, "{off:?}");
+        }
     }
 
     /// Turning the command off that the system does not let go is an error, and the state stays.
@@ -718,7 +782,90 @@ mod tests {
         let own = DesktopCommand::in_home(folder.path().join("Ana Li").join(".kition"));
         let desk = Desk::at(folder, CommandState::Placed, &[("kition", own.entry())]);
         put(&own, "1.2.0");
-        assert_eq!(desk.look().await["terminal"], Value::Null);
+        let state = desk.look().await;
+        assert_eq!(state["terminal"], Value::Null);
+        assert_eq!(state["typed"], "own");
+    }
+
+    /// What typing `kition` starts, told apart: nothing, another one, or one that only some terminals
+    /// find. Another's program is not started to say its version.
+    #[tokio::test]
+    async fn what_a_terminal_finds_is_told_apart() {
+        let desk = Desk::new(CommandState::Placed, &[]);
+        assert_eq!(desk.look().await["typed"], "none");
+
+        let folder = good(tempfile::tempdir());
+        // Another home's command.
+        let other = DesktopCommand::in_home(folder.path().join("other"));
+        put(&other, "1.1.0");
+        let mut desk = Desk::at(folder, CommandState::Placed, &[("kition", other.entry())]);
+        put(&desk.stand.command, "1.2.0");
+        let found = json!({ "path": text(&other.entry()), "npm": false });
+        let state = desk.look().await;
+        assert_eq!(state["typed"], "other");
+        assert_eq!(state["terminal"]["path"], found["path"]);
+        assert_eq!(state["terminal"]["npm"], found["npm"]);
+        if cfg!(unix) {
+            assert_eq!(state["terminal"]["version"], "1.1.0");
+            assert_eq!(state["terminal"]["older"], true);
+        }
+        desk.state.typed = Arc::new(|_: &str| None);
+        let state = desk.look().await;
+        assert_eq!(state["typed"], "maybe");
+        assert_eq!(state["terminal"]["path"], found["path"]);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn reading_the_page_starts_no_program() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = good(tempfile::tempdir());
+        let (found, ran) = (folder.path().join("kition"), folder.path().join("ran"));
+        good(fs::write(
+            &found,
+            format!("#!/bin/sh\ntouch '{}'\necho kition 1.0.0\n", ran.display()),
+        ));
+        good(fs::set_permissions(
+            &found,
+            fs::Permissions::from_mode(0o755),
+        ));
+        let desk = Desk::at(folder, CommandState::Placed, &[("kition", found)]);
+        assert_eq!(desk.look().await["terminal"]["version"], Value::Null);
+        assert!(!ran.exists());
+    }
+
+    /// The computer's reason for a refusal is told by its kind.
+    #[tokio::test]
+    async fn a_refusal_is_told_by_its_kind() {
+        let desk = Desk::new(CommandState::Placing, &[]);
+        let program = desk.stand.command.program("1.2.0");
+        let why = || "why".to_owned();
+        for (error, kind) in [
+            (
+                PlaceError::NotWritten {
+                    path: program.clone(),
+                    why: why(),
+                },
+                "write",
+            ),
+            (
+                PlaceError::Silent {
+                    program: program.clone(),
+                },
+                "silent",
+            ),
+            (
+                PlaceError::Wrong {
+                    program: program.clone(),
+                    why: why(),
+                },
+                "wrong",
+            ),
+            (PlaceError::Busy, "busy"),
+        ] {
+            desk.stand.set(CommandState::Refused(error));
+            assert_eq!(desk.look().await["command"]["problem"]["kind"], kind);
+        }
     }
 
     #[tokio::test]

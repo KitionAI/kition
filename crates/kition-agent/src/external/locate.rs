@@ -85,9 +85,23 @@ pub fn find(program: &str) -> Option<PathBuf> {
         .or_else(|| std::env::var_os("USERPROFILE"))
         .map(PathBuf::from);
     let path = std::env::var("PATH").unwrap_or_default();
+    find_in(search_dirs(home.as_deref(), &path, login_path()), program)
+}
+
+/// The absolute path of what typing `program` in a terminal starts: only the folders of the PATH
+/// count. A terminal's own settings may add others.
+pub fn find_typed(program: &str) -> Option<PathBuf> {
+    let path = std::env::var("PATH").unwrap_or_default();
+    let dirs = std::env::split_paths(login_path())
+        .chain(std::env::split_paths(&path))
+        .filter(|dir| dir.is_absolute())
+        .collect();
+    find_in(dirs, program)
+}
+
+fn find_in(dirs: Vec<PathBuf>, program: &str) -> Option<PathBuf> {
     let names = names(program);
-    search_dirs(home.as_deref(), &path, login_path())
-        .into_iter()
+    dirs.into_iter()
         .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
         .find(|candidate| is_executable(candidate))
 }

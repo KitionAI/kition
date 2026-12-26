@@ -10,6 +10,7 @@ it('asks for the AI apps and changes the command, quietly', async () => {
   const quiet = { suppressErrorMessage: true }
   const state = {
     command: { state: 'off', path: null, version: null, offBy: 'person', problem: null, other: null },
+    typed: 'none',
     terminal: null,
     apps: [],
   }

@@ -118,11 +118,12 @@ impl KitResources {
     }
 }
 
-/// `~/.kition`, or the folder `KITION_HOME` names, as the `kition` command line finds it.
+/// `~/.kition`, or the folder `KITION_HOME` names, as the `kition` command line finds it; the full
+/// path, for other programs are given paths in it.
 pub fn default_home() -> Option<PathBuf> {
     std::env::var_os("KITION_HOME")
         .filter(|home| !home.is_empty())
-        .map(PathBuf::from)
+        .map(|home| std::path::absolute(&home).unwrap_or_else(|_| PathBuf::from(home)))
         .or_else(|| Some(std::env::home_dir()?.join(".kition")))
 }
 

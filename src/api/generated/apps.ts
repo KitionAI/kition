@@ -8,6 +8,10 @@
 export type AppsState = {
   command: AppsCommand
   /**
+   * What typing kition in a terminal starts. own: the command Kition put in place. other: the one in `terminal`. maybe: the one in `terminal`, when the terminal's own settings name its folder. none: nothing.
+   */
+  typed: "none" | "own" | "other" | "maybe"
+  /**
    * The kition a terminal finds, when it is another one than Kition's; null when there is none.
    */
   terminal: AppsTerminal | null
@@ -23,7 +27,7 @@ export type AppsCommand = {
    */
   state: "placed" | "placing" | "failed" | "off" | "absent"
   /**
-   * The command's path, which stays the same over updates; null while no command is there. A failed update leaves the older one.
+   * The command's path, which stays the same over updates; null while no command is there, or it is off or absent. A failed update leaves the older one.
    */
   path: string | null
   /**
@@ -46,9 +50,9 @@ export type AppsCommand = {
 
 export type AppsProblem = {
   /**
-   * write: the system did not let Kition write the path. run: the program at the path does not run. gone: it was in place and something deleted it. busy: another Kition is putting its own in place.
+   * write: the system did not let Kition write the path. run: the program at the path does not run. silent: it did not answer in time. wrong: it runs and is not the command this Kition brings. gone: it was in place and something deleted it. busy: another Kition is putting its own in place.
    */
-  kind: "write" | "run" | "gone" | "busy"
+  kind: "write" | "run" | "silent" | "wrong" | "gone" | "busy"
   path: string | null
   /**
    * The system's reason, in its words.
@@ -58,6 +62,9 @@ export type AppsProblem = {
 
 export type AppsTerminal = {
   path: string
+  /**
+   * The version its installation names; null when there is none to read. The program is not started.
+   */
   version: string | null
   /**
    * Whether npm installed it.

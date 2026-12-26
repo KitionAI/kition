@@ -7,7 +7,7 @@ const POLL_MS = 1000
 export type AiAppsStore = {
   /** `null` until it was read. */
   state: AppsState | null
-  /** It could not be read. */
+  /** It could not be read the last time: `state` is what was read before, if anything was. */
   failed: boolean
   /** What the person asked for and is not answered yet: the command on, or off. */
   wanted: boolean | null
@@ -30,6 +30,7 @@ export function useAiApps(): AiAppsStore {
   // Answers may come in another order than they were asked for: an older one never replaces a newer.
   const asked = useRef(0)
   const shown = useRef(0)
+  const changing = useRef(false)
   const mounted = useRef(true)
 
   const take = useCallback(async (ask: () => Promise<AppsState>) => {
@@ -42,12 +43,17 @@ export function useAiApps(): AiAppsStore {
   }, [])
 
   const refresh = useCallback(() => {
+    // A change answers with the state after it. What is read while it is made may be from before.
+    if (changing.current) return
+    const turn = asked.current + 1
     void take(aiApps).catch(() => {
-      if (mounted.current) setFailed(true)
+      if (mounted.current && turn > shown.current) setFailed(true)
     })
   }, [take])
 
   const change = useCallback(async (enabled: boolean, ask: () => Promise<AppsState>) => {
+    if (changing.current) return
+    changing.current = true
     setRefused(null)
     setWanted(enabled)
     try {
@@ -55,6 +61,7 @@ export function useAiApps(): AiAppsStore {
     } catch (error) {
       if (mounted.current) setRefused(error instanceof Error ? error.message : String(error))
     } finally {
+      changing.current = false
       if (mounted.current) setWanted(null)
     }
   }, [take])

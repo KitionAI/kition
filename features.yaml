@@ -376,6 +376,7 @@ features:
     gap: Not shown until the installers carry the command; KITION_ONE_INSTALL=1 turns on what is there
     paths:
       - crates/kition-api/src/apps.rs
+      - crates/kition-agent/src/external/locate.rs
       - contracts/runtime/apps.schema.json
       - src/api/apps.ts
       - src/features/settings/sections/AiAppsSettings.tsx

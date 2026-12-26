@@ -2774,7 +2774,11 @@
   }
 
   .settings-copy-text {
-    @apply flex w-full min-w-0 items-center gap-2;
+    @apply flex w-full min-w-0 flex-wrap items-center gap-2;
+  }
+
+  .settings-copy-failed {
+    @apply w-full text-xs text-destructive;
   }
 
   .settings-copy-text > code {

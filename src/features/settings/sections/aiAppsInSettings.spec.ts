@@ -20,7 +20,20 @@ async function settingsWith(oneInstall: boolean | undefined) {
 
 afterEach(() => { delete window.__KITION_DESKTOP__ })
 
+/** Every text of the page by its key, with the names of what it fills in. */
+function texts(value: unknown, key = ''): Record<string, string[]> {
+  if (typeof value === 'string') return { [key]: [...value.matchAll(/\{\{(\w+)\}\}/g)].map((match) => match[1]).sort() }
+  return Object.assign({}, ...Object.entries(value as object).map(([name, inner]) => texts(inner, `${key}.${name}`)))
+}
+
 describe('AI apps in Settings', () => {
+  it('has the same texts in every language, each filled in with the same', () => {
+    const of = (locale: string) => texts(bundles[`../../../i18n/locales/${locale}/settings.json`].apps)
+    const english = of('en-US')
+    expect(Object.keys(english).length).toBeGreaterThan(40)
+    for (const locale of SUPPORTED_LOCALES) expect(of(locale), locale).toEqual(english)
+  })
+
   it.each([undefined, false])('is not there while Kition brings no command (%s)', async (oneInstall) => {
     const settings = await settingsWith(oneInstall)
     expect(settings.primarySettingsSections.map((section) => section.key)).not.toContain('apps')

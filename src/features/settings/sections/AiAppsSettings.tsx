@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react'
 import { CheckIcon as Check, CopyIcon as Copy, LoaderCircleIcon as LoaderCircle } from '@kition/tessera/icons/react'
 import { Button } from '@kition/tessera/ui'
-import type { AppsApp, AppsCommand, AppsTerminal } from '@/api/apps'
+import type { AppsApp, AppsCommand, AppsState } from '@/api/apps'
 import { AgentLogo } from '@/features/agent/public'
 import { SwitchRow } from '@/features/settings/ui/rows'
 import { SettingsGroup, SettingsPage } from '@/features/settings/ui/SettingsPage'
 import { SettingsRow } from '@/features/settings/ui/SettingsRow'
+import { copyTextToClipboard } from '@/features/support/public'
 import { getCurrentLocale, useTranslation } from '@/i18n'
+import { fileManagerContext } from '@/lib/fileManager'
 import { useDelayedFlag } from '@/lib/useDelayedFlag'
 import { useAiApps, type AiAppsStore } from './useAiApps'
 
@@ -14,7 +16,8 @@ import { useAiApps, type AiAppsStore } from './useAiApps'
 const NPM_COMMAND = 'npm install -g @kition/cli'
 /** How long "Copied" stays after a copy (ms). */
 const COPIED_MS = 2000
-const HOUR_MS = 60 * 60 * 1000
+const MINUTE_MS = 60 * 1000
+const HOUR_MS = 60 * MINUTE_MS
 
 /**
  * Settings > AI apps: where the `kition` command Kition brings is, or why the computer refused it, and
@@ -38,18 +41,27 @@ export function AiAppsSettings() {
       {loading ? <p className="settings-pane-loading" role="status">{t('apps.loading')}</p> : null}
       {state ? (
         <>
+          {store.failed ? (
+            <div className="settings-page-note flex items-center justify-between gap-3" role="status" data-testid="ai-apps-stale">
+              {t('apps.stale')}
+              <Button size="sm" variant="secondary" className="shrink-0" onClick={store.refresh}>{t('apps.retry')}</Button>
+            </div>
+          ) : null}
           <CommandProblem command={state.command} store={store} />
           <SettingsGroup>
             <CommandRow command={state.command} store={store} />
             <CommandSwitch command={state.command} store={store} />
           </SettingsGroup>
-          <SettingsGroup title={t('apps.section')} description={state.apps.length ? t('apps.sectionDescription') : undefined}>
+          <SettingsGroup
+            title={t('apps.section')}
+            description={state.apps.length ? `${t('apps.sectionDescription')} ${t('apps.openTerminal', fileManagerContext())}` : undefined}
+          >
             {state.apps.length
               ? state.apps.map((app) => <AppRow key={app.id} app={app} />)
               : <p className="settings-pane-empty" data-testid="ai-apps-none">{t('apps.none')}</p>}
           </SettingsGroup>
           <SettingsGroup title={t('apps.terminal')}>
-            <TerminalRow terminal={state.terminal} version={state.command.version} />
+            <TerminalRow state={state} />
           </SettingsGroup>
         </>
       ) : null}
@@ -123,7 +135,7 @@ function CommandSwitch({ command, store }: { command: AppsCommand; store: AiApps
 /** An app, when it last used the command, and the line that connects it. */
 function AppRow({ app }: { app: AppsApp }) {
   const { t } = useTranslation('settings')
-  const when = app.used === null ? null : usedWhen(app.used, getCurrentLocale(), t('apps.justNow'))
+  const when = app.used === null ? null : usedWhen(app.used, getCurrentLocale(), { justNow: t('apps.justNow'), lastHour: t('apps.lastHour') })
   return (
     <div data-testid="ai-app" data-app={app.id}>
       <SettingsRow
@@ -138,9 +150,17 @@ function AppRow({ app }: { app: AppsApp }) {
   )
 }
 
-/** What typing `kition` in a terminal starts. */
-function TerminalRow({ terminal, version }: { terminal: AppsTerminal | null; version: string | null }) {
+/** What typing `kition` in a terminal starts, as far as Kition can tell without starting it. */
+function TerminalRow({ state }: { state: AppsState }) {
   const { t } = useTranslation('settings')
+  const { typed, terminal, command: { version } } = state
+  if (typed === 'own') {
+    return (
+      <div data-testid="ai-apps-terminal">
+        <SettingsRow title={t('apps.typing')} description={t('apps.terminalOwn')} />
+      </div>
+    )
+  }
   if (!terminal) {
     return (
       <SettingsRow title={t('apps.typing')} description={t('apps.terminalNone')}>
@@ -148,10 +168,11 @@ function TerminalRow({ terminal, version }: { terminal: AppsTerminal | null; ver
       </SettingsRow>
     )
   }
-  const which = !terminal.version ? 'terminalUnknown' : terminal.npm ? 'terminalNpm' : 'terminalOther'
+  const maybe = typed === 'maybe'
+  const which = maybe ? 'terminalMaybe' : !terminal.version ? 'terminalUnknown' : terminal.npm ? 'terminalNpm' : 'terminalOther'
   const sentences = [
     t(`apps.${which}`, { version: terminal.version ?? '', path: terminal.path }),
-    terminal.version && version ? t('apps.both', { version }) : '',
+    !maybe && terminal.version && version ? t('apps.both', { version }) : '',
     terminal.older ? t('apps.terminalOlder') : '',
   ]
   return (
@@ -161,21 +182,19 @@ function TerminalRow({ terminal, version }: { terminal: AppsTerminal | null; ver
   )
 }
 
-/** A line to paste elsewhere, whole and to select, with Copy; under the row's own text. */
+/** A line to paste elsewhere, whole and to select, with Copy, which says when it could not; under the row's own text. */
 function CopyText({ text, label, testId }: { text: string; label: string; testId: string }) {
   const { t } = useTranslation('settings')
-  const [copied, setCopied] = useState(false)
+  const [done, setDone] = useState<'copied' | 'failed' | null>(null)
+  const copied = done === 'copied'
 
   useEffect(() => {
     if (!copied) return
-    const timer = window.setTimeout(() => setCopied(false), COPIED_MS)
+    const timer = window.setTimeout(() => setDone(null), COPIED_MS)
     return () => window.clearTimeout(timer)
   }, [copied])
 
-  const copy = async () => {
-    await navigator.clipboard?.writeText(text)
-    setCopied(true)
-  }
+  const copy = () => copyTextToClipboard(text).then(() => setDone('copied'), () => setDone('failed'))
 
   return (
     <div className="settings-copy-text">
@@ -184,14 +203,17 @@ function CopyText({ text, label, testId }: { text: string; label: string; testId
         {copied ? <Check className="size-4" aria-hidden="true" /> : <Copy className="size-4" aria-hidden="true" />}
         {t(copied ? 'apps.copied' : 'apps.copy')}
       </Button>
+      {done === 'failed' ? <p className="settings-copy-failed" role="alert">{t('apps.copyFailed')}</p> : null}
     </div>
   )
 }
 
-/** When an app last used the command, in `locale`'s words. The command notes it once an hour at most. */
-function usedWhen(used: number, locale: string, justNow: string): string {
-  const hours = Math.floor((Date.now() - used) / HOUR_MS)
-  if (hours < 1) return justNow
+/** When an app last used the command, in `locale`'s words. The command notes it once an hour at most: a
+ * note of this hour says no more than that. */
+function usedWhen(used: number, locale: string, words: { justNow: string; lastHour: string }): string {
+  const passed = Date.now() - used
+  const hours = Math.floor(passed / HOUR_MS)
+  if (hours < 1) return passed < 5 * MINUTE_MS ? words.justNow : words.lastHour
   const relative = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' })
   if (hours < 24) return relative.format(-hours, 'hour')
   const days = Math.floor(hours / 24)

@@ -16,8 +16,13 @@ const PATH = '/Users/ana/.kition/desktop/bin/kition'
 const placed: AppsCommand = { state: 'placed', path: PATH, version: '1.2.0', offBy: null, problem: null, other: null }
 const cursor: AppsApp = { id: 'cursor', name: 'Cursor', line: `${PATH} agent add cursor --scope user --app cursor`, used: null }
 
-function answer(command: Partial<AppsCommand> = {}, apps: AppsApp[] = [cursor], terminal: AppsTerminal | null = null): AppsState {
-  const state = { command: { ...placed, ...command }, terminal, apps }
+function answer(
+  command: Partial<AppsCommand> = {},
+  apps: AppsApp[] = [cursor],
+  terminal: AppsTerminal | null = null,
+  typed: AppsState['typed'] = terminal ? 'other' : 'none',
+): AppsState {
+  const state = { command: { ...placed, ...command }, typed, terminal, apps }
   expectMatchesContract(state, 'apps')
   return state
 }
@@ -80,6 +85,28 @@ describe('Settings, AI apps', () => {
     expect(find('ai-apps-problem')).toBeNull()
   })
 
+  it('says that it copied only when it did', async () => {
+    await mount(answer())
+    writeText.mockRejectedValueOnce(new Error('not allowed'))
+    await settle(() => find('ai-app-line-copy')!.click())
+    expect(find('ai-app-line-copy')!.textContent).toBe('Copy')
+    expect(container.querySelector('.settings-copy-failed')!.textContent).toContain('copy it yourself')
+    await settle(() => find('ai-app-line-copy')!.click())
+    expect(find('ai-app-line-copy')!.textContent).toBe('Copied')
+    expect(container.querySelector('.settings-copy-failed')).toBeNull()
+
+    // A web view without the clipboard, whose older way copies nothing either.
+    vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { clipboard: undefined }))
+    await settle(() => find('ai-apps-path-copy')!.click())
+    expect(find('ai-apps-path-copy')!.textContent).toBe('Copy')
+    expect(container.querySelector('.settings-copy-failed')).not.toBeNull()
+  })
+
+  it('says no more of a call than the note of this hour does', async () => {
+    await mount(answer({}, [{ ...cursor, used: Date.now() - 40 * 60_000 }]))
+    expect(find('ai-app-used')!.textContent).toBe('Used · in the last hour')
+  })
+
   it('says that an app used the command only once it did, when the person comes back', async () => {
     await mount(answer())
     expect(find('ai-app-used')).toBeNull()
@@ -139,6 +166,51 @@ describe('Settings, AI apps', () => {
     expect(text()).toContain('the disk is full')
   })
 
+  it('keeps the answer of a change over what was read before it or meanwhile', async () => {
+    await mount(answer())
+    const toggle = () => find('ai-apps-switch')!
+    let read: (state: AppsState) => void = () => {}
+    api.aiApps.mockReturnValue(new Promise((resolve) => { read = resolve }))
+    await settle(() => { window.dispatchEvent(new Event('focus')) })
+    const reads = api.aiApps.mock.calls.length
+
+    let changed: (state: AppsState) => void = () => {}
+    api.setAppsCommand.mockReturnValue(new Promise((resolve) => { changed = resolve }))
+    await settle(() => toggle().click())
+    // The person clicks again, comes back to the window, and the earlier reading is answered last.
+    await settle(() => {
+      toggle().click()
+      window.dispatchEvent(new Event('focus'))
+    })
+    expect(api.setAppsCommand).toHaveBeenCalledTimes(1)
+    expect(api.aiApps.mock.calls.length).toBe(reads)
+    await settle(() => changed(answer({ state: 'off', path: null, version: null, offBy: 'person' }, [{ ...cursor, line: null }])))
+    await settle(() => read(answer()))
+    expect(toggle().getAttribute('aria-checked')).toBe('false')
+    expect(text()).toContain('The kition command is turned off')
+  })
+
+  it('says when what it shows could not be read again', async () => {
+    await mount(answer())
+    expect(find('ai-apps-stale')).toBeNull()
+    api.aiApps.mockRejectedValue(new Error('no runtime'))
+    await settle(() => { window.dispatchEvent(new Event('focus')) })
+    expect(find('ai-apps-path')).not.toBeNull()
+    api.aiApps.mockResolvedValue(answer({}, []))
+    await settle(() => find('ai-apps-stale')!.querySelector('button')!.click())
+    expect(find('ai-apps-stale')).toBeNull()
+    expect(find('ai-apps-none')).not.toBeNull()
+  })
+
+  it.each([['silent', 'did not answer in time'], ['wrong', 'it is version 1.1.0'], ['busy', 'Another Kition']] as const)(
+    'does not ask to allow a command that was not refused (%s)',
+    async (kind, said) => {
+      await mount(answer({ state: 'failed', path: null, version: null, problem: { kind, path: kind === 'busy' ? null : PATH, why: 'it is version 1.1.0' } }))
+      expect(find('ai-apps-problem')!.textContent).toContain(said)
+      expect(find('ai-apps-problem')!.textContent).not.toContain('Allow')
+    },
+  )
+
   it('leaves the switch to the environment that turned the command off', async () => {
     await mount(answer({ state: 'off', path: null, version: null, offBy: 'environment' }, []))
     expect(find('ai-apps-switch')!.hasAttribute('disabled')).toBe(true)
@@ -174,6 +246,18 @@ describe('Settings, AI apps', () => {
     await settle(() => { window.dispatchEvent(new Event('focus')) })
     expect(find('ai-apps-terminal')!.textContent).toContain('version 1.3.0: /opt/kition')
     expect(find('ai-apps-terminal')!.textContent).not.toContain('kition kit upgrade')
+
+    // Kition's own is on the PATH: there is nothing to install.
+    api.aiApps.mockResolvedValue(answer({}, [cursor], null, 'own'))
+    await settle(() => { window.dispatchEvent(new Event('focus')) })
+    expect(find('ai-apps-terminal')!.textContent).toContain('starts this command')
+    expect(find('ai-apps-npm')).toBeNull()
+
+    // One where only some terminals look: nothing is said to work.
+    api.aiApps.mockResolvedValue(answer({}, [cursor], { path: '/opt/kition', version: '1.3.0', npm: false, older: false }, 'maybe'))
+    await settle(() => { window.dispatchEvent(new Event('focus')) })
+    expect(find('ai-apps-terminal')!.textContent).toContain('Some terminals')
+    expect(find('ai-apps-terminal')!.textContent).not.toContain('Both work')
   })
 
   it('reads again while the command is being put in place, and stops when it is', async () => {
