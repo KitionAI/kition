@@ -1,7 +1,7 @@
 //! The agent harness: an append-only session log, a turn and step driver that
-//! derives every model request from that log, tools in the DeepSeek Harness
-//! `defineTool` shape with a policy pipeline, and the provider seam through
-//! which panes and kits contribute to a turn.
+//! derives every model request from that log, tools with a policy pipeline
+//! around them, and the provider seam through which panes and kits contribute
+//! to a turn.
 
 pub mod cancel;
 pub mod derive;

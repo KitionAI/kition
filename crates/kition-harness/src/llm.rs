@@ -125,8 +125,8 @@ impl LlmReply {
     }
 }
 
-/// A piece of a streaming model reply (dsh `StreamChunk`, the kinds Kition
-/// streams). Text uses block index 0, tool call `i` uses `1 + i`.
+/// A piece of a streaming model reply. Text uses block index 0, tool call `i`
+/// uses `1 + i`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(
     tag = "type",

@@ -1,6 +1,5 @@
-//! Durable session events, named after DeepSeek Harness's (`turn/start`,
-//! `tool/call`, ...). Model-visible means logged: every model request is
-//! derived from these events.
+//! Durable session events (`turn/start`, `tool/call`, ...). Model-visible
+//! means logged: every model request is derived from these events.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -44,13 +43,13 @@ pub struct LoggedCall {
     pub arguments: Value,
 }
 
-/// Who produced a `user/message` (dsh `MessageSource`): `user` is the
-/// person; `approval` resumes a turn after an approval decision;
-/// `context-action` is a hidden follow-up the client sent; `recovery` is
-/// context the driver adds after tool failures; `tool-follow-up` is content
-/// a model reply hands to the next step (such as hosted images);
-/// `step-limit` tells the model a turn has used its steps, before the
-/// wrap-up call that answers the person. Open, as in dsh.
+/// Who produced a `user/message`: `user` is the person; `approval` resumes
+/// a turn after an approval decision; `context-action` is a hidden
+/// follow-up the client sent; `recovery` is context the driver adds after
+/// tool failures; `tool-follow-up` is content a model reply hands to the
+/// next step (such as hosted images); `step-limit` tells the model a turn
+/// has used its steps, before the wrap-up call that answers the person.
+/// Open: a reader keeps a kind it does not know.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MessageSource {
     pub kind: String,
@@ -73,8 +72,7 @@ impl MessageSource {
     }
 }
 
-/// A message waiting in the session inbox (dsh `UserMessage` in
-/// `agent/inbox/spliced`).
+/// A message waiting in the session inbox (`agent/inbox/spliced`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct QueuedMessage {
     pub id: String,
@@ -82,7 +80,7 @@ pub struct QueuedMessage {
     pub source: MessageSource,
 }
 
-/// Where an inbox splice lands (dsh `InboxTarget`).
+/// Where an inbox splice lands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum InboxTarget {
@@ -109,8 +107,7 @@ pub enum ApprovalOutcome {
     Unavailable,
 }
 
-/// A file a turn hands to the user (dsh `PresentedFile`); `path` is
-/// workspace-relative.
+/// A file a turn hands to the user; `path` is workspace-relative.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PresentedFile {
     pub path: String,
@@ -126,7 +123,7 @@ pub enum TodoStatus {
     Completed,
 }
 
-/// One entry of the agent's todo list (dsh `TodoItem`).
+/// One entry of the agent's todo list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TodoItem {
     pub content: String,
@@ -140,14 +137,14 @@ pub enum RetryMode {
     Normal,
 }
 
-/// Why a model request failed (dsh `LlmFailure`, the fields Kition knows).
+/// Why a model request failed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LlmFailure {
     pub message: String,
     pub code: String,
 }
 
-/// The payload of one durable event; `type` carries the DeepSeek Harness name.
+/// The payload of one durable event; `type` carries its name.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all_fields = "camelCase")]
 pub enum EventBody {
@@ -196,7 +193,7 @@ pub enum EventBody {
         tool_calls: Vec<LoggedCall>,
         #[serde(default)]
         stop_reason: String,
-        /// The provider route that answered (dsh `message.source.provider`).
+        /// The provider route that answered.
         provider: String,
         #[serde(default)]
         model: String,

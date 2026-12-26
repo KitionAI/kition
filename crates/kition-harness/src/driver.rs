@@ -1,9 +1,8 @@
-//! The turn and step driver (DeepSeek Harness `agent-loop`). A turn is steps
-//! until the model answers without tools; a step is one model call plus the
-//! tools it asked for. Every model-visible input is logged first and the
-//! request is derived from the log, which is read once at the start of the
-//! turn; every event the turn itself appends also lands in that local copy,
-//! so no step re-reads the log store.
+//! The turn and step driver. A turn is steps until the model answers without
+//! tools; a step is one model call plus the tools it asked for. Every
+//! model-visible input is logged first and the request is derived from the log,
+//! which is read once at the start of the turn; every event the turn itself
+//! appends also lands in that local copy, so no step re-reads the log store.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -40,19 +39,19 @@ fn step_limit_note(steps: u32) -> String {
 const NOT_RUN_AT_STEP_LIMIT: &str =
     "not run: the turn had used all its steps; nothing was changed by this call";
 
-/// Live updates for the panel: never needed for replay (DeepSeek Harness
-/// `agent/*`). Every durable event is also sent live as `Event`.
+/// Live updates for the panel, never needed for replay. Every durable event
+/// is also sent live as `Event`.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Live {
     Status {
         running: bool,
     },
-    /// dsh `agent/assistant-stream`.
+    /// `agent/assistant-stream` on the wire.
     AssistantStream(AssistantStreamFrame),
     Event(Box<SessionEvent>),
 }
 
-/// One live publication of a model attempt (dsh `AssistantStreamFrame`).
+/// One live publication of a model attempt.
 /// `revision` counts the frames of one session from 1 (see
 /// `TurnInput::stream_revision`); `index` counts the chunks of one attempt
 /// from 0, and `end` carries their number.
@@ -191,8 +190,8 @@ pub struct TurnInput {
     /// step 1 when it differs from the newest logged one.
     pub preset: Option<String>,
     /// The last `revision` sent on this session's assistant stream. Owned
-    /// by the session, not the turn: dsh clients require each frame to be
-    /// the previous revision plus one for as long as they stay attached.
+    /// by the session, not the turn: a client requires each frame to be the
+    /// previous revision plus one for as long as it stays attached.
     pub stream_revision: Arc<AtomicU64>,
     pub cancel: Cancel,
     pub live: LiveSink,
@@ -243,10 +242,10 @@ pub fn append_live(
     Ok(event)
 }
 
-/// Opens turn `turn`. With a prompt, as DeepSeek Harness does: the prompt
-/// enters the inbox (`agent/inbox/spliced` with it inserted), `turn/start`,
-/// and the turn claims it (`agent/inbox/spliced` removing one entry); its
-/// `user/message` follows at step 1. Returns the appended events.
+/// Opens turn `turn`. A prompt enters the inbox (`agent/inbox/spliced` with it
+/// inserted), `turn/start`, and the turn claims it (`agent/inbox/spliced`
+/// removing one entry); its `user/message` follows at step 1. Returns the
+/// appended events.
 pub fn open_turn(
     log: &dyn SessionLog,
     session: &str,
@@ -317,11 +316,10 @@ fn deliverables(turn: u32, call_id: &str, files: Vec<PresentedFile>) -> Option<E
 
 /// The `approval/asked` for a call that waits for the person.
 ///
-/// Deviation from dsh, whose approval service issues a fresh id per
-/// request: the id is `approval:<callId>`, because a call is asked at most
-/// once. Also unlike dsh, the matching `approval/decided` is not appended
-/// inside this turn: the turn ends `awaiting-approval`, and the decision
-/// lands at the start of the next drive, before the turn that resumes it.
+/// The id is `approval:<callId>`, because a call is asked at most once. The
+/// matching `approval/decided` is not appended inside this turn: the turn
+/// ends `awaiting-approval`, and the decision lands at the start of the next
+/// drive, before the turn that resumes it.
 fn approval_asked(call: &LoggedCall, reason: String) -> EventBody {
     EventBody::ApprovalAsked {
         id: format!("approval:{}", call.call_id),
@@ -392,7 +390,7 @@ impl Driver {
             message.as_ref(),
         );
         let outcome = match opened.map(|opened| events.extend(opened)) {
-            // dsh closes a turn with no new input without a step or a model call.
+            // A turn with no new input closes without a step or a model call.
             Ok(_) if input.user.is_empty() => Ok(TurnEndReason::Completed),
             Ok(_) => self.steps(&input, &mut events, turn).await,
             Err(error) => Err(error),
@@ -779,11 +777,10 @@ impl Driver {
     /// `llm/retry-started` after it), all of one step under `attempt_id`
     /// as their retry chain id, and collected in `retries`.
     ///
-    /// Deliberate deviation from dsh, which logs retries between settled
-    /// attempts: the engine retries inside one model call, so these events
-    /// land inside the open attempt, after its `start` frame and before
-    /// its first chunk. That is safe because `with_retry` never retries
-    /// once output has streamed.
+    /// The engine retries inside one model call, so these events land inside
+    /// the open attempt, after its `start` frame and before its first chunk.
+    /// That is safe because `with_retry` never retries once output has
+    /// streamed.
     fn sink(
         &self,
         input: &TurnInput,

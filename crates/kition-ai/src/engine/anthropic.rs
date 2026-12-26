@@ -233,10 +233,10 @@ pub(crate) fn thinking_budget(effort: &str) -> i64 {
 /// Reasoning request fields. DeepSeek's Messages API takes both
 /// `thinking.type = enabled` and `output_config.effort` (`low`, `high`,
 /// `max`) together for any non-off effort, and `thinking.type = disabled`
-/// alone for off, as DeepSeek Harness's adapter sends them. Adaptive Claude
-/// models take `thinking: {type: "adaptive"}` with `output_config.effort`
-/// (`display: "summarized"`, so the reasoning reads as a summary); earlier
-/// Claude models and other Messages endpoints take a thinking token budget.
+/// alone for off. Adaptive Claude models take `thinking: {type:
+/// "adaptive"}` with `output_config.effort` (`display: "summarized"`, so
+/// the reasoning reads as a summary); earlier Claude models and other
+/// Messages endpoints take a thinking token budget.
 pub(crate) fn reasoning_fields(model: &RuntimeModel) -> Vec<(&'static str, Value)> {
     let effort = model.reasoning_effort.trim().to_lowercase();
     if model.provider_type.trim() == "deepseek" {

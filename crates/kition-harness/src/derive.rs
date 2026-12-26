@@ -1,6 +1,5 @@
-//! Model history derived from the session log (DeepSeek Harness
-//! `deriveMessages`). Lifecycle events and failed attempts are not model
-//! history; the newest system message leads.
+//! Model history derived from the session log. Lifecycle events and failed
+//! attempts are not model history; the newest system message leads.
 //!
 //! Every provider wire (OpenAI chat, Responses, Anthropic Messages) rejects a
 //! request where an assistant tool call has no matching tool result, so a
@@ -191,10 +190,9 @@ fn derive(events: &[SessionEvent], model: Option<&str>, append_only: bool) -> Ve
 
 /// Closes every still-open call with a synthetic `tool` message, in the
 /// order the calls were made, then clears them. A call awaiting approval
-/// keeps the approval-pending message; otherwise dsh tells the model whether
+/// keeps the approval-pending message; otherwise the model is told whether
 /// the call was durably recorded as started (`tool/call`), since that
-/// changes whether retrying is safe (dsh marks `isError` for these
-/// separately, so the text itself carries no "Error: " prefix).
+/// changes whether retrying is safe. The text carries no "Error: " prefix.
 fn repair_dangling_calls(
     open_calls: &mut Vec<(String, String)>,
     awaiting_approval: &mut HashSet<String>,

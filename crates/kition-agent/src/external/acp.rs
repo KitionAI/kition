@@ -56,7 +56,7 @@ pub struct OpenOptions<'a> {
 }
 
 /// Where an agent takes Kition's instructions with its session, as its
-/// `initialize` answer says (the same routes Orca uses).
+/// `initialize` answer says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum InstructionsRoute {
     /// Grok: `_meta.rules` on `session/new`; Grok keeps them with the

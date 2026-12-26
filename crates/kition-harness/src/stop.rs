@@ -1,6 +1,5 @@
-//! Turn-ending rules and recovery prompts built on tool metadata, in the
-//! shape of DeepSeek Harness `agent/turn-stopping` and post-execute
-//! `additionalContexts`.
+//! Turn-ending rules and recovery prompts built on tool metadata: a check may
+//! keep a turn from ending, and a policy may add context after a tool result.
 
 use crate::events::{ContentBlock, EventBody, SessionEvent};
 use crate::policy::{CallInfo, Policy};

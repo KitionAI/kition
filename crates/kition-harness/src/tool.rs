@@ -1,6 +1,6 @@
-//! Tools in the DeepSeek Harness `defineTool` shape (KHP A1): a name,
-//! a description, a parameter schema, a canonical output schema with a pure
-//! render, an optional pure presentation projection, and the body.
+//! Tools (KHP A1): a name, a description, a parameter schema, a canonical
+//! output schema with a pure render, an optional pure presentation projection,
+//! and the body.
 
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -24,8 +24,7 @@ pub struct ToolContext {
     pub turn: u32,
     pub cancel: Cancel,
     pub pause: Pause,
-    /// Events the body adds to the log (dsh tools append through
-    /// `exec.agent.session.append`).
+    /// Events the body adds to the log.
     pub emit: Emits,
 }
 
@@ -142,13 +141,13 @@ pub struct Settled {
     pub is_error: bool,
     pub meta: Option<Value>,
     /// Extra model input from policies, logged as one `user/message` after
-    /// all results of the step (DeepSeek Harness `additionalContexts`).
+    /// all results of the step.
     pub context: Vec<ContentBlock>,
 }
 
 impl Settled {
-    /// An error outcome. `value` is always `Value::Null` (dsh logs `null` as
-    /// the `tool/result` value on failure) and `meta` is always `None`.
+    /// An error outcome. `value` is always `Value::Null`, which a failed
+    /// `tool/result` logs, and `meta` is always `None`.
     /// `content` carries the message, plus a second text block with
     /// `detail` serialized as compact JSON when it is given, so the model
     /// still sees partial progress such as completed steps.

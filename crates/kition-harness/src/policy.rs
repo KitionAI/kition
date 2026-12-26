@@ -1,6 +1,5 @@
-//! The pipeline around a tool body (DeepSeek Harness `tools/pre-execute` and
-//! `tools/post-execute`): policies allow, deny, or ask before a call, and may
-//! adjust a settled result after it.
+//! The pipeline around a tool body: policies allow, deny, or ask before a
+//! call, and may adjust a settled result after it.
 
 use std::sync::Arc;
 

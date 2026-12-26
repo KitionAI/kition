@@ -1,6 +1,6 @@
-//! The NDJSON stream of a turn: one JSON-RPC 2.0 notification per line, in
-//! the DeepSeek Harness SDK shapes (`contracts/runtime/agent-stream.schema.json`):
-//! `session.status`, `session.event`, and `agent/assistant-stream`.
+//! The NDJSON stream of a turn: one JSON-RPC 2.0 notification per line
+//! (`contracts/runtime/agent-stream.schema.json`): `session.status`,
+//! `session.event`, and `agent/assistant-stream`.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};

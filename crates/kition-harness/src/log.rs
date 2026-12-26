@@ -11,7 +11,7 @@ use rusqlite::params;
 use crate::events::{EventBody, SessionEvent};
 
 /// Where session events live. Appends are ordered per session and numbered
-/// from 0, contiguous, as DeepSeek Harness numbers them.
+/// from 0 without gaps.
 pub trait SessionLog: Send + Sync {
     /// Appends one event and returns it with its sequence number and time.
     fn append(&self, session: &str, body: EventBody) -> Result<SessionEvent, String>;

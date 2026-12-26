@@ -1,5 +1,6 @@
-//! DeepSeek Harness `ParameterSchemaSpec` and `ValueSchemaSpec` compiled to
-//! JSON Schema, and argument validation (KHP A5).
+//! The short form of a tool's parameters and values (`ParameterSchemaSpec`,
+//! `ValueSchemaSpec`) compiled to JSON Schema, and argument validation
+//! (KHP A5).
 
 use serde_json::{Map, Value, json};
 
