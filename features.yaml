@@ -663,6 +663,7 @@ features:
       - kition.agent.file-writes/patch
       - kition.agent.file-writes/patch-taken-back
       - kition.agent.file-writes/text-encodings
+      - regressions/issue-agent-unread-overwrite
     since: "2026-12-25"
   - id: kition.agent.mcp-servers
     title: The agent's MCP servers are found and started as in a terminal, are started again when they end, and their settings are never lost

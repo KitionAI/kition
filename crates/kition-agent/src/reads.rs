@@ -82,15 +82,8 @@ impl SessionReads<'_> {
     }
 
     /// Refuses to replace `path`, whose content is `current`, by text the session did not make
-    /// from it. A file never read is refused in a session with earlier turns: its text may come
-    /// from a read this process does not know, before Kition was restarted.
-    pub fn check(
-        &self,
-        relative: &str,
-        path: &Path,
-        current: Version,
-        earlier_turns: bool,
-    ) -> Result<(), String> {
+    /// from it.
+    pub fn check(&self, relative: &str, path: &Path, current: Version) -> Result<(), String> {
         match self.last(path) {
             Some(Read::Whole(version)) if version == current => Ok(()),
             Some(Read::Whole(_)) => Err(format!(
@@ -99,10 +92,9 @@ impl SessionReads<'_> {
             Some(Read::Start) => Err(format!(
                 "you have read only the first part of `{relative}`, so writing it would drop the rest. Nothing was written. Change it with apply_patch, or read it whole with fs_read (`max_bytes` up to 1048576) first."
             )),
-            None if earlier_turns => Err(format!(
-                "read `{relative}` with document_read before you write over it: it may have changed since an earlier turn. Nothing was written."
+            None => Err(format!(
+                "read `{relative}` with document_read before you write over it: what it holds now would be lost. Nothing was written."
             )),
-            None => Ok(()),
         }
     }
 }
