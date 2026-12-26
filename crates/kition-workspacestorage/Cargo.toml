@@ -12,12 +12,16 @@ workspace = true
 
 [dependencies]
 kition-core = { workspace = true }
+kition-harness = { workspace = true }
 kition-store = { workspace = true }
 kition-workspace = { workspace = true }
 
+hex = { workspace = true }
 rusqlite = { workspace = true }
 serde = { workspace = true }
-serde_json = { workspace = true }
+# A chat's id is made of what its events say: a number must read back as it was written.
+serde_json = { workspace = true, features = ["float_roundtrip"] }
+sha2 = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 

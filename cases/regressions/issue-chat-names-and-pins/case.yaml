@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-chat-names-and-pins
+feature: kition.agent.chat-history
+intent: >-
+  The title a person gave a chat and its pin were kept by the page of one computer, so the workspace on another
+  one showed neither. They belong to the chat: the page reads and writes them through its session, they are in the
+  database and in the workspace, and of two changes the later one counts.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/kition-workspacestorage/tests/computers.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-workspacestorage, test: computers, filter: the_title_and_the_pin_given_last_are_everybodys }
+  - cargo-test: { package: kition-agent, test: agent_flow, filter: a_chat_is_named_and_pinned_through_its_session }
+  - cargo-test: { package: kition-agent, filter: "store::tests::a_turn_that_ends_keeps_the_name_given_meanwhile" }
+  - cargo-test: { package: kition-store, filter: "chats::tests::a_new_title_or_pin_is_later_than_the_one_before_it" }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+since: "2026-12-26"

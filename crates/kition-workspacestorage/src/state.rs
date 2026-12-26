@@ -1,112 +1,934 @@
-//! Mirroring agent sessions into workspace files, and
-//! importing them on startup, so a workspace folder carries its history.
+//! The chats of a workspace, kept in its folder, so that the folder brings them along: to another
+//! computer through a sync client, to another place, or back after the database was lost.
 //!
-//! Layout:
-//! * `.kition/agents/<session id>/session.json` (the session row and the
-//!   number of exported log events) and `session-events.jsonl` (the session event log,
-//!   one event per line as `GET /agent/sessions/{id}/session-events` serves
-//!   it, without `system/message` events and with inline images omitted).
+//! ```text
+//! .kition/agents/<chat id>/<computer>.jsonl     the chat as this computer has it
+//! .kition/agents/<chat id>/<computer>.deleted   the chat was deleted; no title, no text
+//! ```
+//!
+//! # Several computers
+//!
+//! A computer writes, replaces and removes only the files that carry its name. So whatever a sync
+//! client brings, in whatever order, half or not at all, no file loses what somebody wrote. What
+//! a chat holds is worked out from all its logs and this computer's rows ([`crate::history`]):
+//! events are the same when they say the same; a history that goes on from another is the same
+//! chat; two that part are two chats, and every computer gives the second one the same id. The
+//! person's own title and the pin have a time each, and the later one counts.
+//!
+//! A computer writes its log only when no other whole log in the folder says the same, so one that
+//! only read a chat leaves no copy behind. A log or a mark is written whole beside itself and then
+//! renamed. A file that cannot be read whole counts as far as it can be read.
+//!
+//! # Deleting
+//!
+//! A mark covers every history that goes through its chat, unless it goes on into a chat the
+//! person kept (`kept`). A computer that finds its chat covered empties the row, writes a mark of
+//! its own and removes its log. What another computer had added meanwhile goes too: the person
+//! deleted the chat.
+//!
+//! # A look
+//!
+//! [`StateMirror::look`] does all of it: the database first, in one transaction for each chat,
+//! then the logs, then the marks, then what is to go. Every step is worked out again from what is
+//! there, so a crash between two of them leaves nothing that the next look does not finish. A look
+//! runs at start, after a change, and every minute; folders and rows that did not change since the
+//! last one are not read again.
+//!
+//! # The workspace, a move and a copy
+//!
+//! A row belongs to the workspace whose id the manifest (`.kition/workspace.json`) has, not to a
+//! path. A copy of the folder carries the original's id, so the id alone cannot tell a copy from a
+//! move. What tells them apart is the path the chats were last opened at:
+//!
+//! * A folder with the same id is still there: this one is a copy. It gets an id of its own, and
+//!   its chats come from its own files, as on another computer.
+//! * It is not: the workspace was moved, or its folder or one above it was renamed. Its rows
+//!   follow it.
+//!
+//! A copy that is opened while the original's drive is away looks like a move and takes the rows.
+//! The original, opened again, is then the copy, and reads its chats from its own files. That is
+//! the harmless way round: taking a move for a copy would leave the chats that are in no file, and
+//! would do so to everybody who renames a folder.
 
-use std::path::Path;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 
-use kition_core::{AppError, AppResult};
-use kition_store::Db;
+use kition_core::{AppResult, now_millis};
 use kition_store::rows::{self, AgentSession};
-use kition_workspace::AssetStore;
-use kition_workspace::fsutil::write_atomic;
-use rusqlite::Connection;
+use kition_store::{Db, chats as store, users};
+use kition_workspace::{AssetStore, workspace_id_in};
 use rusqlite::types::Value as SqlValue;
-use serde::{Deserialize, Serialize};
+use rusqlite::{Connection, TransactionBehavior, params};
 use serde_json::{Map, Value};
 
-/// Version 3 files carry the agent session event log; older files are not
-/// imported.
-pub const STATE_SCHEMA_VERSION: i64 = 3;
+use crate::files::{self, About, Event, Folder, Held, Log, OwnTitle, Pinned, Session};
+use crate::history::{self, ChatId, History, Mark};
 
 /// Tables whose changes are mirrored into workspace files.
 pub const MIRRORED_TABLES: [&str; 2] = ["agent_sessions", "agent_session_events"];
 
-fn importable(version: i64) -> bool {
-    version == STATE_SCHEMA_VERSION
+/// Where the chats are, relative to the workspace.
+const AGENTS: &str = ".kition/agents";
+
+/// Gives the rows at a path that have no workspace yet the one that is there.
+const NAME_ROWS: &str = "UPDATE agent_sessions SET workspace_id = ?1 \
+    WHERE workspace_root = ?2 AND COALESCE(workspace_id, '') = ''";
+
+/// Keeps the chats of one workspace in its folder and in the database.
+#[derive(Clone)]
+pub struct StateMirror {
+    pub(crate) db: Db,
+    folder: PathBuf,
+    workspace_id: String,
+    /// The name this computer's files carry.
+    computer: String,
+    seen: Arc<Mutex<Seen>>,
 }
 
-#[derive(Debug, Default, Serialize, Deserialize)]
-struct SessionSnapshot {
-    #[serde(default)]
-    schema_version: i64,
-    #[serde(default)]
-    session: AgentSession,
-    /// How many logged events `session-events.jsonl` was written from; an
-    /// export rewrites the log only when the database holds more.
-    #[serde(default)]
-    events_count: i64,
+/// What the last look read, so that the next one reads only what changed.
+#[derive(Default)]
+struct Seen {
+    folders: HashMap<ChatId, (Folder, ChatId)>,
+    families: HashMap<ChatId, Family>,
+    /// Of the earlier layout.
+    numbered: HashMap<PathBuf, Row>,
+    /// Those a look failed on, to say it once.
+    failed: HashSet<ChatId>,
 }
 
-/// The log key of an agent session (`kition-agent`'s `log_key`).
-fn log_key(session_id: i64) -> String {
-    format!("agent:{session_id}")
+/// The chats of one origin: the one it began as and those that parted from it.
+#[derive(Default, Clone, PartialEq)]
+struct Family {
+    folders: Vec<Folder>,
+    rows: Vec<Row>,
 }
 
-/// What an exported image block becomes: inline image data would bloat the
-/// workspace file.
-const OMITTED_IMAGE: &str = "[image omitted]";
-
-/// Replaces inline (`data:`) image blocks in `content` with a text block.
-fn omit_inline_images(content: &mut Value) {
-    let Some(blocks) = content.as_array_mut() else {
-        return;
-    };
-    for block in blocks {
-        let inline = block.get("type").and_then(Value::as_str) == Some("image")
-            && block
-                .get("url")
-                .and_then(Value::as_str)
-                .is_some_and(|url| url.starts_with("data:"));
-        if inline {
-            *block = serde_json::json!({ "type": "text", "text": OMITTED_IMAGE });
-        }
+impl Family {
+    /// Whether the folders have a chat that has no row yet, or a deletion.
+    fn brings_news(&self) -> bool {
+        self.folders.iter().any(|folder| {
+            let chat = folder.chat.to_string();
+            let known = |row: &Row| row.session.chat_id == chat && row.session.deleted_at.is_none();
+            folder.has_mark() || !self.rows.iter().any(known)
+        })
     }
 }
 
-/// A logged event as the workspace file keeps it: `{seq, at, type, ...}`
-/// without the provider-native `rawItems` of `assistant/message` and with
-/// inline images omitted. `None` for `system/message`, which every turn
-/// rebuilds.
-fn portable_event(seq: i64, at: i64, body: &str) -> AppResult<Option<Value>> {
-    let mut event: Map<String, Value> = serde_json::from_str(body)?;
-    match event.get("type").and_then(Value::as_str) {
-        Some("system/message") => return Ok(None),
-        Some("assistant/message") => {
-            event.remove("rawItems");
+/// A chat's row, and how far its log goes.
+#[derive(Clone, PartialEq)]
+struct Row {
+    session: AgentSession,
+    last_event: Option<i64>,
+}
+
+/// The folders of one origin as a look read them.
+struct Files {
+    origin: ChatId,
+    held: Vec<Held>,
+    /// The deletions the folders and this computer's rows tell of.
+    marks: BTreeSet<Mark>,
+    /// Folders with a mark that has not come whole: their logs are left until it has.
+    unsure: BTreeSet<ChatId>,
+}
+
+impl Files {
+    fn folder(&self, chat: ChatId) -> Option<&Held> {
+        self.held.iter().find(|folder| folder.chat == chat)
+    }
+
+    /// Whether a log may be written for the chat.
+    fn open(&self, chat: ChatId) -> bool {
+        !self.unsure.contains(&chat) && self.folder(chat).is_none_or(|folder| !folder.closed)
+    }
+}
+
+/// One history a look works with: a row's, or a log's.
+struct Known {
+    history: History,
+    events: Vec<Event>,
+    about: About,
+    /// Whether the history is all there was: a cut log may go on into another chat than it seems.
+    whole: bool,
+}
+
+/// One chat, as the look leaves it in its row.
+struct Settled {
+    chat: ChatId,
+    history: History,
+    events: Vec<Event>,
+    about: About,
+}
+
+impl StateMirror {
+    /// The chats of the workspace in `assets`' folder. `computer` is the name of this computer's
+    /// files (16 hex digits, `kition_desktop::instance::computer_name`).
+    ///
+    /// Decides which rows of the database are this workspace's (the module's comment says how).
+    pub fn open(db: Db, assets: &AssetStore, computer: &str) -> AppResult<Self> {
+        let folder = assets.workspace_dir().to_path_buf();
+        let path = path_text(&folder);
+        let mut workspace_id = assets.ensure_manifest()?.workspace_id;
+        {
+            let conn = db.conn()?;
+            let elsewhere = text_rows(
+                &conn,
+                "SELECT DISTINCT workspace_root FROM agent_sessions \
+                 WHERE workspace_id = ?1 AND COALESCE(workspace_root, '') NOT IN ('', ?2)",
+                [&workspace_id, &path],
+            )?;
+            let original = elsewhere.iter().map(Path::new).find(|other| {
+                workspace_id_in(other).as_ref() == Some(&workspace_id)
+                    && !same_folder(other, &folder)
+            });
+            if let Some(original) = original {
+                tracing::info!(original = %original.display(), "a copy of a workspace gets its own id");
+                workspace_id = assets.renew_manifest()?.workspace_id;
+            } else {
+                // Chats made just before it was moved have no workspace yet, only its path.
+                for before in &elsewhere {
+                    conn.execute(NAME_ROWS, [&workspace_id, before])?;
+                }
+            }
+            conn.execute(
+                "UPDATE agent_sessions SET workspace_root = ?2 \
+                 WHERE workspace_id = ?1 AND workspace_root <> ?2",
+                [&workspace_id, &path],
+            )?;
+            part_from_others(&conn, &folder, &path, &workspace_id)?;
         }
-        Some("user/message" | "tool/result") => {
-            if let Some(content) = event.get_mut("content") {
-                omit_inline_images(content);
+        Ok(Self {
+            db,
+            folder,
+            workspace_id,
+            computer: computer.to_owned(),
+            seen: Arc::default(),
+        })
+    }
+
+    /// The id of the workspace, after a copy got its own.
+    pub fn workspace_id(&self) -> &str {
+        &self.workspace_id
+    }
+
+    /// Brings the database and the folder up to date with each other, for every chat whose files
+    /// or rows changed since the last look. A chat that fails is logged and tried again at the
+    /// next look; the others go on.
+    pub fn look(&self) -> AppResult<()> {
+        self.look_at(false)
+    }
+
+    /// The part of a look that the first list of chats needs: those that have no row yet, and
+    /// those that were deleted. It does not read the chats that are known.
+    pub fn look_for_news(&self) -> AppResult<()> {
+        self.look_at(true)
+    }
+
+    fn look_at(&self, only_news: bool) -> AppResult<()> {
+        let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut conn = self.db.conn()?;
+        self.name_rows(&conn)?;
+        let (folders, numbered) = files::folders(&self.folder.join(AGENTS))?;
+        let mut families: BTreeMap<ChatId, Family> = BTreeMap::new();
+        let mut origins: HashMap<ChatId, ChatId> = HashMap::new();
+        for row in self.rows(&conn)? {
+            let Some(chat) = ChatId::parse(&row.session.chat_id) else {
+                continue;
+            };
+            let origin = origin_of(&row.session, chat);
+            origins.insert(chat, origin);
+            families.entry(origin).or_default().rows.push(row);
+        }
+        for folder in folders {
+            let known = seen.folders.remove(&folder.chat);
+            let read = match known {
+                Some((before, origin)) if before == folder => Some(origin),
+                _ => folder.origin(),
+            };
+            if let Some(origin) = read {
+                seen.folders.insert(folder.chat, (folder.clone(), origin));
+            }
+            let origin = read
+                .or_else(|| origins.get(&folder.chat).copied())
+                .unwrap_or(folder.chat);
+            families.entry(origin).or_default().folders.push(folder);
+        }
+        for (origin, family) in families {
+            if seen.families.get(&origin) == Some(&family) || (only_news && !family.brings_news()) {
+                continue;
+            }
+            seen.families.remove(&origin);
+            match self.settle(&mut conn, origin, &family.folders) {
+                Ok(at_rest) => {
+                    seen.failed.remove(&origin);
+                    if at_rest {
+                        seen.families.insert(origin, family);
+                    }
+                }
+                Err(error) if seen.failed.insert(origin) => {
+                    tracing::warn!(chat = %origin, %error, "a chat was not kept in the workspace");
+                }
+                Err(error) => {
+                    tracing::debug!(chat = %origin, %error, "a chat was not kept in the workspace");
+                }
             }
         }
-        _ => {}
+        for path in numbered.into_iter().filter(|_| !only_news) {
+            if let Err(error) = self.remove_numbered(&conn, &path, &mut seen.numbered) {
+                tracing::debug!(path = %path.display(), %error, "an earlier version's chat stays");
+            }
+        }
+        Ok(())
     }
-    event.insert("seq".into(), seq.into());
-    event.insert("at".into(), at.into());
-    Ok(Some(Value::Object(event)))
+
+    /// Gives the rows made at this path since the last look their workspace, and the rows of an
+    /// earlier version a chat id. That one comes from the row's number and time of creation, so
+    /// that two computers that have the same old chat agree.
+    fn name_rows(&self, conn: &Connection) -> AppResult<()> {
+        conn.execute(NAME_ROWS, [&self.workspace_id, &path_text(&self.folder)])?;
+        conn.execute(
+            "UPDATE agent_sessions SET chat_id = printf('%016x%016x', COALESCE(created_at, 0), id) \
+             WHERE workspace_id = ?1 AND COALESCE(chat_id, '') = ''",
+            [&self.workspace_id],
+        )?;
+        Ok(())
+    }
+
+    fn sessions(&self, conn: &Connection) -> AppResult<Vec<AgentSession>> {
+        Ok(rows::select(
+            conn,
+            "workspace_id = ?1",
+            &[SqlValue::Text(self.workspace_id.clone())],
+            "id ASC",
+        )?)
+    }
+
+    fn rows(&self, conn: &Connection) -> AppResult<Vec<Row>> {
+        self.sessions(conn)?
+            .into_iter()
+            .map(|session| {
+                Ok(Row {
+                    last_event: last_event(conn, session.id)?,
+                    session,
+                })
+            })
+            .collect()
+    }
+
+    /// One look at the chats of `origin`. Whether all their files could be read and are as they
+    /// were: then the next look need not read them again.
+    fn settle(&self, conn: &mut Connection, origin: ChatId, folders: &[Folder]) -> AppResult<bool> {
+        let held: Vec<Held> = folders
+            .iter()
+            .map(|folder| folder.read(origin, &self.computer))
+            .collect();
+        // Nobody else may add an event between the reading of a row's log and what is added to it.
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut marks: BTreeSet<Mark> = held
+            .iter()
+            .filter(|folder| !folder.closed)
+            .flat_map(|folder| folder.marks.iter().cloned())
+            .collect();
+        let mut mine: BTreeMap<ChatId, Mark> = BTreeMap::new();
+        let mut live = Vec::new();
+        let sessions = rows::select::<AgentSession>(
+            &tx,
+            "workspace_id = ?1 AND (origin_id = ?2 OR (chat_id = ?2 AND COALESCE(origin_id, '') = ''))",
+            &[
+                SqlValue::Text(self.workspace_id.clone()),
+                SqlValue::Text(origin.to_string()),
+            ],
+            "id ASC",
+        )?;
+        for session in sessions {
+            let Some(chat) = ChatId::parse(&session.chat_id) else {
+                continue;
+            };
+            if session.deleted_at.is_none() {
+                live.push((chat, session));
+                continue;
+            }
+            // An earlier version kept nothing about a deletion, and nobody else is told of it: they
+            // may have gone on with the chat. `null` is a chat this computer had nothing of.
+            let kept: Option<Option<Vec<String>>> = serde_json::from_str(&session.kept_chats).ok();
+            let told = match &kept {
+                Some(Some(_)) => true,
+                Some(None) => held.iter().any(|folder| folder.chat == chat),
+                None => false,
+            };
+            let mark = Mark {
+                chat,
+                kept: ids(kept.iter().flatten().flatten()),
+            };
+            marks.insert(mark.clone());
+            if told {
+                mine.entry(chat).or_insert(mark);
+            }
+        }
+
+        // This computer's own mark is written again from its row, when it has one.
+        let own_mark = files::own_mark(&self.computer);
+        let unsure: BTreeSet<ChatId> = held
+            .iter()
+            .filter(|folder| {
+                let mut cut = folder.cut_marks.iter();
+                cut.any(|name| *name != own_mark || !mine.contains_key(&folder.chat))
+            })
+            .map(|folder| folder.chat)
+            .collect();
+        let mut given: BTreeSet<ChatId> = held.iter().map(|folder| folder.chat).collect();
+        given.extend(marks.iter().flat_map(|mark| mark.kept.iter()));
+        given.extend(marks.iter().map(|mark| mark.chat));
+        let mut known: Vec<Known> = Vec::new();
+        let mut open: Vec<(usize, ChatId, AgentSession)> = Vec::new();
+        for (chat, session) in live {
+            let events = logged(&tx, session.id)?;
+            let history = History::new(origin, events.iter().map(|event| &event.said));
+            if let Some(mark) = covering(&marks, &history) {
+                tx.execute(
+                    "UPDATE agent_sessions SET chat_id = ?2, origin_id = ?3 WHERE id = ?1",
+                    params![
+                        session.id,
+                        mark.chat.to_string(),
+                        second_of(mark.chat, origin)
+                    ],
+                )?;
+                let kept: Vec<String> = mark.kept.iter().map(ChatId::to_string).collect();
+                store::empty(
+                    &tx,
+                    session.id,
+                    &Value::from(kept).to_string(),
+                    now_millis(),
+                )?;
+                mine.entry(mark.chat).or_insert_with(|| mark.clone());
+                continue;
+            }
+            given.insert(chat);
+            open.push((known.len(), chat, session.clone()));
+            known.push(Known {
+                history,
+                events,
+                about: about(&session),
+                whole: true,
+            });
+        }
+        for folder in held
+            .iter()
+            .filter(|folder| !folder.closed && !unsure.contains(&folder.chat))
+        {
+            for log in &folder.logs {
+                let Some(about) = &log.about else { continue };
+                let deleted = [&log.history, &log.history.through(folder.chat)]
+                    .into_iter()
+                    .any(|history| covering(&marks, history).is_some());
+                if !deleted {
+                    known.push(Known {
+                        history: log.history.clone(),
+                        events: log.events.clone(),
+                        about: about.clone(),
+                        whole: log.whole,
+                    });
+                }
+            }
+        }
+        let settled = self.settle_rows(&tx, origin, &known, open, &given)?;
+        tx.commit()?;
+        let files = Files {
+            origin,
+            held,
+            marks,
+            unsure,
+        };
+        let changed = self.settle_files(&files, &mine, &settled)?;
+        let all_read = files.unsure.is_empty() && files.held.iter().all(|folder| !folder.unread);
+        Ok(all_read && !changed)
+    }
+
+    /// Brings the rows up to what is known of the chats, and makes those that are missing.
+    fn settle_rows(
+        &self,
+        conn: &Connection,
+        origin: ChatId,
+        known: &[Known],
+        mut open: Vec<(usize, ChatId, AgentSession)>,
+        given: &BTreeSet<ChatId>,
+    ) -> AppResult<Vec<Settled>> {
+        let histories: Vec<History> = known.iter().map(|known| known.history.clone()).collect();
+        let chats = history::chats(&histories, given);
+        // A row goes with the chat it begins, the one it is named by before another; the row with
+        // the longest log chooses first.
+        open.sort_by_key(|(place, _, session)| {
+            let events = known.get(*place).map(|known| known.history.events());
+            (std::cmp::Reverse(events), session.id)
+        });
+        let mut row_of: BTreeMap<ChatId, (usize, AgentSession)> = BTreeMap::new();
+        for (place, chat, session) in open {
+            let free = |candidate: &&history::Chat| {
+                candidate.parts.contains(&place) && !row_of.contains_key(&candidate.id)
+            };
+            let chosen = chats
+                .iter()
+                .filter(free)
+                .min_by_key(|candidate| (candidate.id != chat, candidate.id));
+            match chosen.map(|chosen| chosen.id) {
+                Some(id) => {
+                    row_of.insert(id, (place, session));
+                }
+                None => tracing::debug!(chat = %chat, "two rows of one chat"),
+            }
+        }
+        let user_id = users::find_local_user(conn)?.map_or(1, |user| user.id);
+        let mut settled = Vec::new();
+        let mut made = Vec::new();
+        for chat in &chats {
+            let Some(whole) = known.get(chat.whole) else {
+                continue;
+            };
+            let about = said_of(known, chat);
+            let Some((place, session)) = row_of.remove(&chat.id) else {
+                made.push((about, chat, whole));
+                continue;
+            };
+            let mut events = known
+                .get(place)
+                .map(|row| row.events.clone())
+                .unwrap_or_default();
+            let missing = whole.events.get(events.len()..).unwrap_or_default();
+            events.extend(append(conn, session.id, missing)?);
+            let mut row = with_about(&session, &about);
+            row.chat_id = chat.id.to_string();
+            row.origin_id = second_of(chat.id, origin);
+            if row != session {
+                update(conn, &row)?;
+            }
+            settled.push(Settled {
+                chat: chat.id,
+                history: whole.history.clone(),
+                events,
+                about,
+            });
+        }
+        // New rows count up as the chats were made.
+        made.sort_by_key(|(about, chat, _)| (about.session.created_at, chat.id));
+        for (about, chat, whole) in made {
+            let row = AgentSession {
+                user_id,
+                workspace_root: path_text(&self.folder),
+                workspace_id: self.workspace_id.clone(),
+                chat_id: chat.id.to_string(),
+                origin_id: second_of(chat.id, origin),
+                ..with_about(&AgentSession::default(), &about)
+            };
+            let id = rows::insert(conn, &row)?;
+            settled.push(Settled {
+                chat: chat.id,
+                history: whole.history.clone(),
+                events: append(conn, id, &whole.events)?,
+                about,
+            });
+        }
+        // A chat that parted is written before the log it was in is written over.
+        settled.sort_by_key(|settled| {
+            let depth = settled.history.depth(settled.chat);
+            (std::cmp::Reverse(depth), settled.chat)
+        });
+        Ok(settled)
+    }
+
+    /// Writes this computer's logs, then its marks, then removes what is to go. Whether anything
+    /// changed.
+    fn settle_files(
+        &self,
+        files: &Files,
+        mine: &BTreeMap<ChatId, Mark>,
+        settled: &[Settled],
+    ) -> AppResult<bool> {
+        let own_log = files::own_log(&self.computer);
+        let mut changed = false;
+        let mut current = BTreeSet::new();
+        for chat in settled {
+            if let Some(written) = self.write_log(files, chat)? {
+                changed |= written;
+                current.insert(chat.chat);
+            }
+        }
+        for (chat, mark) in mine {
+            if files.folder(*chat).is_some_and(|folder| folder.closed) {
+                continue;
+            }
+            let text = files::mark_text(files.origin, mark);
+            changed |= self.write(*chat, &files::own_mark(&self.computer), &text)?;
+        }
+        for folder in files.held.iter().filter(|folder| !folder.closed) {
+            let mut going: Vec<&str> = folder.unfinished.as_deref().into_iter().collect();
+            let new = current.contains(&folder.chat).then_some(&own_log);
+            let old = |log: &&Log| log.own && Some(&log.name) != new;
+            for log in folder.logs.iter().filter(old) {
+                let deleted = covering(&files.marks, &log.history.through(folder.chat));
+                if deleted.is_some() || has_moved(files, folder, log, settled) {
+                    going.push(&log.name);
+                }
+            }
+            for name in &going {
+                files::remove(&folder.path, name)?;
+            }
+            if !going.is_empty() {
+                changed = true;
+                // Only an empty one goes; the others' files stay in theirs.
+                let _ = std::fs::remove_dir(&folder.path);
+            }
+        }
+        Ok(changed)
+    }
+
+    fn path_of(&self, chat: ChatId) -> PathBuf {
+        self.folder.join(AGENTS).join(chat.to_string())
+    }
+
+    /// Writes one of this computer's files, unless it says so already. Whether it did.
+    fn write(&self, chat: ChatId, name: &str, text: &str) -> AppResult<bool> {
+        let folder = self.path_of(chat);
+        if std::fs::read(folder.join(name)).ok().as_deref() == Some(text.as_bytes()) {
+            return Ok(false);
+        }
+        files::write(&folder, &self.computer, name, text)?;
+        Ok(true)
+    }
+
+    /// Writes this computer's log of a chat, unless another computer's says all of it. `None`
+    /// when it is not there as the chat is now; else whether it had to be written.
+    fn write_log(&self, files: &Files, chat: &Settled) -> AppResult<Option<bool>> {
+        if !writes(chat) || !files.open(chat.chat) {
+            return Ok(None);
+        }
+        let name = files::own_log(&self.computer);
+        if let Some(folder) = files.folder(chat.chat) {
+            let about = chat.about.text();
+            let said_by_another = folder.logs.iter().any(|log| {
+                !log.own
+                    && log.whole
+                    && log.about.as_ref().is_some_and(|log| log.text() == about)
+                    && log.history == chat.history
+            });
+            let own = folder.logs.iter().find(|log| log.name == name);
+            let another_chats =
+                own.is_some_and(|log| log.whole && !log.history.begins(&chat.history));
+            // One that cannot be opened now is looked at again before it is written over.
+            if (said_by_another && !another_chats) || own.is_some_and(|log| !log.read) {
+                return Ok(None);
+            }
+            if own.is_some_and(|log| !log.whole && log.lines > chat.events.len()) {
+                files::put_aside(&folder.path, &self.computer)?;
+            }
+        }
+        let text = files::log_text(chat.chat, files.origin, &chat.about, &chat.events);
+        self.write(chat.chat, &name, &text).map(Some)
+    }
+
+    /// Removes the folder an earlier version kept a chat in (`<number>/`, one log for every
+    /// computer), once the database holds all of it and the chat's own folder says it, or when the
+    /// chat was deleted. Any other one stays: it may be the only copy of its chat.
+    fn remove_numbered(
+        &self,
+        conn: &Connection,
+        folder: &Path,
+        seen: &mut HashMap<PathBuf, Row>,
+    ) -> AppResult<()> {
+        let number = folder
+            .file_name()
+            .and_then(|name| name.to_str()?.parse().ok());
+        let Some(session) = number
+            .map(|number: i64| rows::find::<AgentSession>(conn, number))
+            .transpose()?
+            .flatten()
+            .filter(|session| session.workspace_id == self.workspace_id)
+        else {
+            return Ok(());
+        };
+        let row = Row {
+            last_event: last_event(conn, session.id)?,
+            session,
+        };
+        if seen.get(folder) == Some(&row) {
+            return Ok(());
+        }
+        if self.holds_numbered(conn, folder, &row.session)? {
+            std::fs::remove_dir_all(folder)?;
+        }
+        seen.insert(folder.to_path_buf(), row);
+        Ok(())
+    }
+
+    fn holds_numbered(
+        &self,
+        conn: &Connection,
+        folder: &Path,
+        session: &AgentSession,
+    ) -> AppResult<bool> {
+        let (about, log) = (
+            folder.join("session.json"),
+            folder.join("session-events.jsonl"),
+        );
+        for entry in std::fs::read_dir(folder)? {
+            let path = entry?.path();
+            if path != about && path != log && !path.ends_with(".DS_Store") {
+                return Ok(false);
+            }
+        }
+        let about: Value = serde_json::from_slice(&std::fs::read(about)?)?;
+        let kept = |name: &str| about.pointer(name).and_then(Value::as_i64);
+        if kept("/schema_version") != Some(3)
+            || kept("/session/id") != Some(session.id)
+            || kept("/session/created_at") != Some(session.created_at)
+        {
+            return Ok(false);
+        }
+        let Some(chat) = ChatId::parse(&session.chat_id) else {
+            return Ok(false);
+        };
+        if session.deleted_at.is_some() {
+            return Ok(true);
+        }
+        let mut events = Vec::new();
+        if log.exists() {
+            for line in std::fs::read_to_string(log)?.lines() {
+                let mut event: Map<String, Value> = serde_json::from_str(line)?;
+                event.remove("seq");
+                event.remove("at");
+                events.push(event);
+            }
+        }
+        let origin = origin_of(session, chat);
+        let old = History::new(origin, &events);
+        let rows = logged(conn, session.id)?;
+        let here = History::new(origin, rows.iter().map(|event| &event.said));
+        let new = Folder::at(self.path_of(chat), chat).read(origin, &self.computer);
+        Ok(old.begins(&here)
+            && (events.is_empty()
+                || new
+                    .logs
+                    .iter()
+                    .any(|log| log.whole && old.begins(&log.history))))
+    }
 }
 
-/// How many events the session has logged.
-fn events_count(conn: &Connection, session_id: i64) -> AppResult<i64> {
+/// Parts the rows of another workspace that were opened at this path before from this one's.
+///
+/// The manifest may have got another id in place, though: a damaged one is made anew, and one
+/// that another folder of this computer syncs with is a copy's there. Then the folder still holds
+/// the chats, and none has the new id yet.
+fn part_from_others(
+    conn: &Connection,
+    folder: &Path,
+    path: &str,
+    workspace_id: &str,
+) -> AppResult<()> {
+    let mut others: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let here: Vec<AgentSession> = rows::select(
+        conn,
+        "workspace_root = ?1 AND COALESCE(workspace_id, '') <> ''",
+        &[SqlValue::Text(path.to_owned())],
+        "id ASC",
+    )?;
+    let mut has_rows = false;
+    for session in here {
+        if session.workspace_id == workspace_id {
+            has_rows = true;
+        } else {
+            others
+                .entry(session.workspace_id)
+                .or_default()
+                .push(session.chat_id);
+        }
+    }
+    for (other, chats) in others {
+        let the_same = !has_rows
+            && chats.iter().any(|chat| {
+                ChatId::parse(chat).is_some() && folder.join(AGENTS).join(chat).is_dir()
+            });
+        if the_same {
+            has_rows = true;
+            conn.execute(
+                "UPDATE agent_sessions SET workspace_id = ?2 WHERE workspace_id = ?1",
+                params![other, workspace_id],
+            )?;
+        } else {
+            // No folder is called this: the rows wait until their workspace is opened again.
+            conn.execute(
+                "UPDATE agent_sessions SET workspace_root = 'workspace:' || workspace_id \
+                 WHERE workspace_id = ?1",
+                [other],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+fn path_text(path: &Path) -> String {
+    path.to_string_lossy().into_owned()
+}
+
+/// Whether two paths lead to one folder: a link, or another spelling.
+fn same_folder(one: &Path, other: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if let (Ok(one), Ok(other)) = (one.metadata(), other.metadata()) {
+            return (one.dev(), one.ino()) == (other.dev(), other.ino());
+        }
+    }
+    matches!((one.canonicalize(), other.canonicalize()), (Ok(one), Ok(other)) if one == other)
+}
+
+fn text_rows<const N: usize>(
+    conn: &Connection,
+    sql: &str,
+    params: [&String; N],
+) -> AppResult<Vec<String>> {
+    let mut statement = conn.prepare(sql)?;
+    let rows = statement
+        .query_map(rusqlite::params_from_iter(params), |row| row.get(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(rows)
+}
+
+fn ids<'a>(texts: impl Iterator<Item = &'a String>) -> BTreeSet<ChatId> {
+    texts.filter_map(|text| ChatId::parse(text)).collect()
+}
+
+/// The chat a row's chat began as.
+fn origin_of(session: &AgentSession, chat: ChatId) -> ChatId {
+    ChatId::parse(&session.origin_id).unwrap_or(chat)
+}
+
+/// `origin` as a row keeps it: nothing for a chat that did not part from another.
+fn second_of(chat: ChatId, origin: ChatId) -> String {
+    if chat == origin {
+        String::new()
+    } else {
+        origin.to_string()
+    }
+}
+
+/// The mark that says the chat of this history was deleted; of several the one that covers most.
+fn covering<'a>(marks: &'a BTreeSet<Mark>, history: &History) -> Option<&'a Mark> {
+    marks
+        .iter()
+        .filter(|mark| mark.covers(history))
+        .min_by_key(|mark| history.depth(mark.chat))
+}
+
+/// Whether a log of this computer is of a chat that has another folder now, and is in it.
+fn has_moved(files: &Files, folder: &Held, log: &Log, settled: &[Settled]) -> bool {
+    let mut chats = settled
+        .iter()
+        .filter(|chat| log.history.begins(&chat.history))
+        .peekable();
+    log.whole
+        && chats.peek().is_some()
+        && chats.all(|chat| {
+            let there = files.folder(chat.chat);
+            chat.chat != folder.chat
+                && files.open(chat.chat)
+                && there.is_none_or(|there| !there.unread)
+        })
+}
+
+/// Whether there is anything to keep of a chat in the folder yet.
+fn writes(chat: &Settled) -> bool {
+    !chat.events.is_empty()
+        || chat.about.own_title.at > 0
+        || chat.about.pinned.at > 0
+        || !chat.about.session.agent_session_id.is_empty()
+}
+
+fn about(session: &AgentSession) -> About {
+    About {
+        session: Session {
+            title: session.title.clone(),
+            agent: session.agent.clone(),
+            agent_session_id: session.agent_session_id.clone(),
+            model_id: session.model_id.clone(),
+            active_document_path: session.active_document_path.clone(),
+            extra_data: session.extra_data.clone(),
+            created_at: session.created_at,
+            updated_at: session.updated_at,
+        },
+        own_title: OwnTitle {
+            at: session.own_title_at,
+            text: session.own_title.clone(),
+        },
+        pinned: Pinned {
+            at: session.pinned_at,
+            on: session.pinned,
+        },
+    }
+}
+
+fn with_about(row: &AgentSession, about: &About) -> AgentSession {
+    let (session, own_title, pinned) = (&about.session, &about.own_title, &about.pinned);
+    AgentSession {
+        title: session.title.clone(),
+        agent: session.agent.clone(),
+        agent_session_id: session.agent_session_id.clone(),
+        model_id: session.model_id.clone(),
+        active_document_path: session.active_document_path.clone(),
+        extra_data: session.extra_data.clone(),
+        created_at: session.created_at,
+        updated_at: session.updated_at,
+        own_title: own_title.text.clone(),
+        own_title_at: own_title.at,
+        pinned: pinned.on,
+        pinned_at: pinned.at,
+        ..row.clone()
+    }
+}
+
+/// What is known of a chat besides its events: the title and the pin given last, by anybody who
+/// had the chat or its beginning, and the rest from the one who has most of it, or changed it last.
+/// The beginning of a cut log is not enough to give its names to a chat that goes on from there.
+fn said_of(known: &[Known], chat: &history::Chat) -> About {
+    let parts = || {
+        chat.parts
+            .iter()
+            .filter_map(|place| known.get(*place).map(|part| (*place, part)))
+            .filter(|(place, part)| part.whole || *place == chat.whole)
+            .map(|(_, part)| part)
+    };
+    About {
+        session: parts()
+            .max_by_key(|part| {
+                let session = &part.about.session;
+                (part.history.events(), session.updated_at, part.about.text())
+            })
+            .map(|part| part.about.session.clone())
+            .unwrap_or_default(),
+        own_title: parts()
+            .map(|part| part.about.own_title.clone())
+            .max()
+            .unwrap_or_default(),
+        pinned: parts()
+            .map(|part| part.about.pinned.clone())
+            .max()
+            .unwrap_or_default(),
+    }
+}
+
+fn last_event(conn: &Connection, session_id: i64) -> AppResult<Option<i64>> {
     Ok(conn.query_row(
-        "SELECT COUNT(*) FROM agent_session_events WHERE session_key = ?1",
-        [log_key(session_id)],
+        "SELECT MAX(seq) FROM agent_session_events WHERE session_key = ?1",
+        [store::log_key(session_id)],
         |row| row.get(0),
     )?)
 }
 
-/// The session's logged events as `portable_event` writes them, in order.
-fn session_events(conn: &Connection, session_id: i64) -> AppResult<Vec<Value>> {
+/// A row's events as the workspace keeps them, in order.
+fn logged(conn: &Connection, session_id: i64) -> AppResult<Vec<Event>> {
     let mut statement = conn.prepare(
         "SELECT seq, created_at, body FROM agent_session_events WHERE session_key = ?1 ORDER BY seq",
     )?;
     let rows = statement
-        .query_map([log_key(session_id)], |row| {
+        .query_map([store::log_key(session_id)], |row| {
             Ok((
                 row.get::<_, i64>(0)?,
                 row.get::<_, i64>(1)?,
@@ -115,243 +937,61 @@ fn session_events(conn: &Connection, session_id: i64) -> AppResult<Vec<Value>> {
         })?
         .collect::<Result<Vec<_>, _>>()?;
     let mut events = Vec::with_capacity(rows.len());
-    for (seq, at, body) in &rows {
-        if let Some(event) = portable_event(*seq, *at, body)? {
-            events.push(event);
-        }
+    for (seq, at, body) in rows {
+        events.extend(Event::exported(seq, at, &body)?);
     }
     Ok(events)
 }
 
-/// Adds one exported event to the session's log unless its `seq` is there.
-fn import_event(
-    conn: &Connection,
-    session_id: i64,
-    mut event: Map<String, Value>,
-) -> AppResult<()> {
-    let (Some(seq), Some(at)) = (
-        event.remove("seq").and_then(|seq| seq.as_i64()),
-        event.remove("at").and_then(|at| at.as_i64()),
-    ) else {
-        return Err(AppError::bad_request("session event without seq or at"));
-    };
-    let kind = event
-        .get("type")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_owned();
-    if seq < 0 || kind.is_empty() {
-        return Err(AppError::bad_request("session event without seq or type"));
+/// Adds events to a row's log, numbered on from its last one, and returns them so.
+fn append(conn: &Connection, session_id: i64, events: &[Event]) -> AppResult<Vec<Event>> {
+    let mut next = last_event(conn, session_id)?.map_or(0, |last| last + 1);
+    let mut added = Vec::with_capacity(events.len());
+    for event in events {
+        let event = Event {
+            seq: event.seq.max(next),
+            ..event.clone()
+        };
+        conn.execute(
+            "INSERT INTO agent_session_events (session_key, seq, event_type, body, created_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                store::log_key(session_id),
+                event.seq,
+                event.kind(),
+                Value::Object(event.said.clone()).to_string(),
+                event.at
+            ],
+        )?;
+        next = event.seq + 1;
+        added.push(event);
     }
+    Ok(added)
+}
+
+fn update(conn: &Connection, row: &AgentSession) -> AppResult<()> {
+    let extra_data = Some(&row.extra_data).filter(|data| !data.is_null());
     conn.execute(
-        "INSERT OR IGNORE INTO agent_session_events (session_key, seq, event_type, body, created_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5)",
-        rusqlite::params![log_key(session_id), seq, kind, Value::Object(event).to_string(), at],
+        "UPDATE agent_sessions SET title = ?2, agent = ?3, agent_session_id = ?4, model_id = ?5, \
+         active_document_path = ?6, extra_data = ?7, created_at = ?8, updated_at = ?9, own_title = ?10, \
+         own_title_at = ?11, pinned = ?12, pinned_at = ?13, chat_id = ?14, origin_id = ?15 WHERE id = ?1",
+        params![
+            row.id,
+            row.title,
+            row.agent,
+            row.agent_session_id,
+            row.model_id,
+            row.active_document_path,
+            extra_data.map(Value::to_string),
+            row.created_at,
+            row.updated_at,
+            row.own_title,
+            row.own_title_at,
+            row.pinned,
+            row.pinned_at,
+            row.chat_id,
+            row.origin_id,
+        ],
     )?;
     Ok(())
-}
-
-/// Whether two sessions of the same id are one chat. Ids count up in each database, so a chat of
-/// another computer may have the same one; the time it was made tells them apart.
-fn same_chat(a: &AgentSession, b: &AgentSession) -> bool {
-    a.id == b.id && a.created_at == b.created_at
-}
-
-/// Restores one exported session and its log, all or nothing.
-fn import_session(conn: &mut Connection, dir: &Path, workspace_root: &str) -> AppResult<()> {
-    let Some(snapshot) = read_json::<SessionSnapshot>(&dir.join("session.json"))? else {
-        return Ok(());
-    };
-    if !importable(snapshot.schema_version) || snapshot.session.id == 0 {
-        return Ok(());
-    }
-    let events = read_json_lines::<Map<String, Value>>(&dir.join("session-events.jsonl"))?;
-    let tx = conn.transaction()?;
-    let existing: Option<(String, i64)> = tx
-        .query_row(
-            "SELECT COALESCE(workspace_root, ''), created_at FROM agent_sessions WHERE id = ?1",
-            [snapshot.session.id],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
-        .ok();
-    match existing {
-        None => {
-            let mut session = snapshot.session.clone();
-            session.workspace_root = workspace_root.to_owned();
-            rows::insert(&tx, &session)?;
-        }
-        // Another chat has this id here: each database counts its own (`same_chat`).
-        Some((root, created_at))
-            if root.trim() != workspace_root || created_at != snapshot.session.created_at =>
-        {
-            return Ok(());
-        }
-        Some(_) => {}
-    }
-    for event in events {
-        import_event(&tx, snapshot.session.id, event)?;
-    }
-    tx.commit()?;
-    Ok(())
-}
-
-/// Mirrors and restores workspace state.
-#[derive(Clone)]
-pub struct StateMirror {
-    pub db: Db,
-    pub assets: AssetStore,
-}
-
-fn read_json<T: for<'de> Deserialize<'de>>(path: &Path) -> AppResult<Option<T>> {
-    match std::fs::read(path) {
-        Ok(data) => serde_json::from_slice(&data)
-            .map(Some)
-            .map_err(AppError::from),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(err) => Err(err.into()),
-    }
-}
-
-fn read_json_lines<T: for<'de> Deserialize<'de>>(path: &Path) -> AppResult<Vec<T>> {
-    match std::fs::read_to_string(path) {
-        Ok(text) => text
-            .lines()
-            .filter(|line| !line.trim().is_empty())
-            .map(|line| serde_json::from_str(line).map_err(AppError::from))
-            .collect(),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
-        Err(err) => Err(err.into()),
-    }
-}
-
-fn json_lines<T: Serialize>(rows: &[T]) -> AppResult<String> {
-    let mut out = String::new();
-    for row in rows {
-        out.push_str(&serde_json::to_string(row)?);
-        out.push('\n');
-    }
-    Ok(out)
-}
-
-/// The bytes at `path`, none when there is no file.
-fn read_or_none(path: &Path) -> std::io::Result<Vec<u8>> {
-    match std::fs::read(path) {
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
-        read => read,
-    }
-}
-
-impl StateMirror {
-    fn workspace(&self) -> &Path {
-        self.assets.workspace_dir()
-    }
-
-    fn root_text(&self) -> String {
-        self.workspace().to_string_lossy().into_owned()
-    }
-
-    /// Restores agent sessions found under `.kition/agents` that are not in
-    /// the database yet.
-    pub fn import_agent_state(&self) -> AppResult<()> {
-        let root = self.workspace().join(".kition/agents");
-        let entries = match std::fs::read_dir(&root) {
-            Ok(entries) => entries,
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-            Err(err) => return Err(err.into()),
-        };
-        let mut conn = self.db.conn()?;
-        let workspace_root = self.root_text();
-        for entry in entries.filter_map(Result::ok).filter(|e| e.path().is_dir()) {
-            let dir = entry.path();
-            if let Err(err) = import_session(&mut conn, &dir, &workspace_root) {
-                tracing::warn!(path = %dir.display(), error = %err, "skipping unreadable agent session state");
-            }
-        }
-        Ok(())
-    }
-
-    /// Writes all mirrored state to the workspace.
-    pub fn export(&self) -> AppResult<()> {
-        self.export_agent_state()
-    }
-
-    fn export_agent_state(&self) -> AppResult<()> {
-        let root = self.workspace().join(".kition/agents");
-        std::fs::create_dir_all(&root)?;
-        let conn = self.db.conn()?;
-        let sessions: Vec<AgentSession> = rows::select(
-            &conn,
-            "workspace_root = ?1 AND deleted_at IS NULL",
-            &[SqlValue::Text(self.root_text())],
-            "id ASC",
-        )?;
-        for session in sessions {
-            let dir = root.join(session.id.to_string());
-            let mut portable = session.clone();
-            portable.workspace_root = ".".into();
-            let snapshot = SessionSnapshot {
-                schema_version: STATE_SCHEMA_VERSION,
-                session: portable,
-                events_count: events_count(&conn, session.id)?,
-            };
-            let session_path = dir.join("session.json");
-            let events_path = dir.join("session-events.jsonl");
-            // What cannot be read now (a file still on its way from another computer) may be another
-            // chat's: it is left as it is until it can be.
-            let Ok(previous) = read_or_none(&session_path) else {
-                tracing::debug!(path = %dir.display(), "a chat's folder that cannot be read now");
-                continue;
-            };
-            let exported = serde_json::from_slice::<SessionSnapshot>(&previous).ok();
-            // The folder holds another chat, or one this version cannot read: it is left as it is,
-            // and this chat stays in the database only.
-            if !previous.is_empty()
-                && !exported
-                    .as_ref()
-                    .is_some_and(|kept| same_chat(&kept.session, &session))
-            {
-                tracing::debug!(path = %dir.display(), "another chat's folder has this chat's id");
-                continue;
-            }
-            if exported.as_ref().map(|old| old.events_count) != Some(snapshot.events_count)
-                || !events_path.exists()
-            {
-                let events = json_lines(&session_events(&conn, session.id)?)?;
-                // A log whose `session.json` has not come is this chat's only when it begins as this
-                // chat's does (an export that was cut short).
-                if previous.is_empty()
-                    && !read_or_none(&events_path)
-                        .is_ok_and(|held| events.as_bytes().starts_with(&held))
-                {
-                    tracing::debug!(path = %dir.display(), "a log that is not this chat's");
-                    continue;
-                }
-                write_atomic(&events_path, events.as_bytes())?;
-            }
-            let mut written = serde_json::to_vec_pretty(&snapshot)?;
-            written.push(b'\n');
-            if written != previous {
-                write_atomic(&session_path, &written)?;
-            }
-        }
-        // Only the folder of a chat deleted here goes. Any other folder this database does not know
-        // (from another computer, from before the workspace moved, of another version, or damaged)
-        // may be the only copy of its chat.
-        let deleted: Vec<AgentSession> = rows::select(
-            &conn,
-            "workspace_root = ?1 AND deleted_at IS NOT NULL",
-            &[SqlValue::Text(self.root_text())],
-            "id ASC",
-        )?;
-        for session in deleted {
-            let dir = root.join(session.id.to_string());
-            let kept = read_json::<SessionSnapshot>(&dir.join("session.json"))
-                .ok()
-                .flatten();
-            if kept.is_some_and(|kept| same_chat(&kept.session, &session)) {
-                std::fs::remove_dir_all(&dir)?;
-            }
-        }
-        Ok(())
-    }
 }

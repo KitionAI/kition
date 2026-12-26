@@ -20,6 +20,8 @@ use sha2::{Digest, Sha256};
 
 use crate::fsutil::{resolve_within, write_atomic, write_json_atomic};
 
+/// The workspace manifest, relative to the workspace.
+pub const MANIFEST: &str = ".kition/workspace.json";
 /// The object store, relative to the workspace.
 pub const OBJECTS_DIR: &str = ".kition/objects/sha256";
 /// Where an older runtime kept attachments.
@@ -292,33 +294,46 @@ impl AssetStore {
     /// at all) is put aside first, so that the workspace still opens; one of
     /// another form than this version's is refused and left as it is.
     pub fn ensure_manifest(&self) -> AppResult<Manifest> {
-        let path = self.workspace_dir.join(".kition/workspace.json");
+        let path = self.workspace_dir.join(MANIFEST);
         match std::fs::read(&path) {
-            Ok(data) => {
-                let manifest: Option<Manifest> = serde_json::from_slice(&data).ok();
-                match manifest {
-                    Some(m)
-                        if valid_workspace_id(&m.workspace_id)
-                            && m.schema_version == 1
-                            && m.storage_version >= 1 =>
-                    {
-                        Ok(m)
-                    }
-                    _ if serde_json::from_slice::<serde_json::Value>(&data)
-                        .is_ok_and(|value| value.is_object()) =>
-                    {
-                        Err(AppError::internal("workspace manifest is invalid"))
-                    }
-                    _ => {
-                        std::fs::rename(&path, path.with_file_name("workspace.damaged.json"))?;
-                        new_manifest(&path)
-                    }
+            Ok(data) => match usable_manifest(&data) {
+                Some(manifest) => Ok(manifest),
+                _ if serde_json::from_slice::<serde_json::Value>(&data)
+                    .is_ok_and(|value| value.is_object()) =>
+                {
+                    Err(AppError::internal("workspace manifest is invalid"))
                 }
-            }
+                _ => {
+                    std::fs::rename(&path, path.with_file_name("workspace.damaged.json"))?;
+                    new_manifest(&path)
+                }
+            },
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => new_manifest(&path),
             Err(err) => Err(err.into()),
         }
     }
+
+    /// Gives the workspace an identity of its own: a copy of a workspace's folder carries the
+    /// original's.
+    pub fn renew_manifest(&self) -> AppResult<Manifest> {
+        new_manifest(&self.workspace_dir.join(MANIFEST))
+    }
+}
+
+/// The identity of the workspace in `dir`, when there is one with a manifest this version reads.
+pub fn workspace_id_in(dir: &Path) -> Option<String> {
+    let data = std::fs::read(dir.join(MANIFEST)).ok()?;
+    usable_manifest(&data).map(|manifest| manifest.workspace_id)
+}
+
+fn usable_manifest(data: &[u8]) -> Option<Manifest> {
+    serde_json::from_slice(data)
+        .ok()
+        .filter(|manifest: &Manifest| {
+            valid_workspace_id(&manifest.workspace_id)
+                && manifest.schema_version == 1
+                && manifest.storage_version >= 1
+        })
 }
 
 /// Writes a manifest with a workspace ID of its own.
@@ -554,7 +569,7 @@ mod tests {
 
     #[test]
     fn manifest_is_created_then_reused() {
-        let (_dir, store) = store();
+        let (dir, store) = store();
         let first = store
             .ensure_manifest()
             .unwrap_or_else(|err| panic!("{err}"));
@@ -563,6 +578,14 @@ mod tests {
             .ensure_manifest()
             .unwrap_or_else(|err| panic!("{err}"));
         assert_eq!(first, second);
+        // A copy of the folder, made another workspace.
+        assert_eq!(
+            workspace_id_in(dir.path()),
+            Some(first.workspace_id.clone())
+        );
+        let renewed = ok(store.renew_manifest());
+        assert_ne!(renewed.workspace_id, first.workspace_id);
+        assert_eq!(ok(store.ensure_manifest()), renewed);
     }
 
     #[test]

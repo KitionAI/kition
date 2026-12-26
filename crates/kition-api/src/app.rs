@@ -11,6 +11,7 @@ use kition_core::{AppError, AppResult};
 use kition_http::AuthConfig;
 use kition_store::Db;
 use kition_workspace::AssetStore;
+use kition_workspacestorage::StateMirror;
 use sha2::{Digest, Sha256};
 use tower_http::services::ServeDir;
 
@@ -26,6 +27,8 @@ pub struct Deps {
     pub portal: kition_desktop::PortalAuth,
     /// Model provider calls, shared by every AI feature.
     pub ai: kition_ai::engine::Engine,
+    /// The workspace's chats, kept in its folder.
+    pub chats: Option<StateMirror>,
     /// Kits for this workspace; they stop when the runtime restarts.
     pub kits: kition_kits::KitManager,
     /// Tokens that open one route each, for agents the person started
@@ -71,14 +74,19 @@ pub fn build_deps(mut config: AppConfig) -> AppResult<Deps> {
         Some(dir)
     };
 
-    let workspace_id = match &workspace_dir {
+    let chats = match &workspace_dir {
         Some(dir) => {
             let assets = AssetStore::new(dir, Some(&upload_dir))?;
             merge_old_assets(&assets);
-            assets.ensure_manifest()?.workspace_id
+            let database = absolute(&config.sqlite_path)?;
+            let computer = kition_desktop::instance::computer_name(&database);
+            Some(StateMirror::open(db.clone(), &assets, &computer)?)
         }
-        None => short_hash(""),
+        None => None,
     };
+    let workspace_id = chats
+        .as_ref()
+        .map_or_else(|| short_hash(""), |chats| chats.workspace_id().to_owned());
     let portal = kition_desktop::PortalAuth::new(&config.portal_base_url);
     let ai = kition_ai::engine::Engine::new(
         upload_dir.clone(),
@@ -109,6 +117,7 @@ pub fn build_deps(mut config: AppConfig) -> AppResult<Deps> {
     .with_opener(kition_agent::OPEN_DOCUMENT_TOOL);
     write_token_file(&config, &upload_dir, workspace_dir.as_deref())?;
     Ok(Deps {
+        chats,
         kits,
         portal,
         ai,
@@ -169,19 +178,9 @@ fn router_in(deps: &Deps, home: Option<PathBuf>) -> Router {
         agent,
         ai_gate: deps.ai_gate(),
     }));
-    // Agent state is mirrored into the workspace directory, when there is one.
-    if let Some(assets) = deps
-        .workspace_dir
-        .as_ref()
-        .and_then(|dir| AssetStore::new(dir, Some(&deps.upload_dir)).ok())
-    {
-        let mirror = kition_workspacestorage::StateMirror {
-            db: deps.db.clone(),
-            assets,
-        };
-        if let Err(err) = kition_workspacestorage::start_mirroring(mirror) {
-            tracing::warn!(error = %err, "workspace state mirroring is unavailable");
-        }
+    // Chats are kept in the workspace directory, when there is one.
+    if let Some(chats) = &deps.chats {
+        kition_workspacestorage::start_mirroring(chats.clone());
     }
 
     let kits: Vec<_> = deps.kits.definitions().collect();

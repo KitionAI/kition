@@ -28,8 +28,10 @@ runtime crates.
 | `kition-store` | The SQLite database, schema, and migrations. |
 | `kition-ai` | Model providers (OpenAI Responses, OpenAI Chat Completions and Anthropic Messages), streaming, retries, and image generation. |
 | `kition-agent` | Agent sessions, the streamed agent turn, its tools, the execution policy, MCP servers, and agents installed on the user's computer (`src/external/`). |
+| `kition-workspace` | The workspace's manifest and object store. |
+| `kition-workspacestorage` | The workspace's AI chats, kept in its folder (see below). |
 | `kition-time` | Millisecond timestamps, without runtime dependencies (re-exported by `kition-core`). |
-| Other crates | Desktop features and workspace storage. |
+| Other crates | Desktop features. |
 
 ## Agents on the user's computer
 
@@ -88,6 +90,28 @@ bridge do so in their tab (`useRuntimeOpenRequests`, while the workspace has a c
 agent), and both answer once the kit editor has the file. Kition Agent has `show_document` among its kit tools
 too, and a kit tool's refusal of a file no editor has open names it (`KitManager::with_opener`).
 Codex's own document plugins are switched off in its Kition thread.
+
+## Chats in the workspace folder
+
+The database holds the chats of every workspace; the folder of a workspace holds its own, so that it
+brings them along when it is synced, moved, or opened after the database was lost. A chat has a
+random id (`agent_sessions.chat_id`; the row's number is this computer's only) and a folder of that
+name, `.kition/agents/<chat id>/`. In it each computer writes `<computer>.jsonl`, the chat as it has
+it, and `<computer>.deleted`, the mark of a deletion, and never touches a file with another name.
+`crates/kition-workspacestorage` reads them all and works out the chats: `src/history.rs` (when two
+histories are one chat, and which ids they get), `src/files.rs` (the format), `src/state.rs` (one
+look: the database, then the logs, the marks, and what is to go; and which rows are this workspace's).
+The rules to keep when you change it:
+
+- What cannot be read is no reason to write. A file of a newer format closes the chat's folder.
+- Raise `FORMAT` when an older version would misread the files.
+- A deletion empties the row and its log at once (`kition_store::chats`); triggers refuse what a
+  running turn still writes.
+- The title a person gives and the pin have a time each; `PATCH /agent/sessions/{id}` sets them
+  (`contracts/runtime/agent-sessions.schema.json`).
+
+`tests/computers.rs` runs two and three computers with a sync client that brings files late and in
+part; its random runs have fixed seeds, and a failure names the seed.
 
 ## Checks
 

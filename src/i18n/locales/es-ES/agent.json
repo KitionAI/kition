@@ -698,6 +698,7 @@
     "loadMessages": "No se pudo cargar este chat.",
     "createSession": "No se pudo iniciar un chat nuevo.",
     "deleteSession": "No se pudo eliminar el chat.",
+    "updateSession": "No se pudo guardar el cambio del chat.",
     "permissionGone": "El agente ya no espera esta respuesta.",
     "documentNotSaved": "No se pudo guardar el documento actual. La solicitud no se envió al agente.",
     "documentNotPrepared": "No se pudo preparar el documento actual para el agente."

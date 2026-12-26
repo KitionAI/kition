@@ -223,6 +223,7 @@ export function WorkspaceScreen({
     views: agentSessionViews,
     histories: workspaceAgent.agentChatHistories,
     pendingUserText: workspaceAgent.agentPendingUserText,
+    updateChat: workspaceAgent.updateAgentChat,
     deleteChat: workspaceAgent.deleteAgentChat,
     suspendChat: workspaceAgent.suspendAgentChat,
   })

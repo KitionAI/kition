@@ -1,0 +1,189 @@
+//! The chats belong to the workspace, not to the path its folder has: a folder that was moved
+//! brings them, and a copy has its own.
+
+mod support;
+
+use std::path::Path;
+use std::time::Duration;
+
+use kition_store::Db;
+use kition_workspacestorage::start_mirroring;
+use support::{ANN, BEN, Computer, EMPTY, copy, files, id, ok, put, shown};
+
+fn move_to(from: &Path, to: &Path) {
+    ok(std::fs::create_dir_all(to.parent().unwrap_or(to)));
+    ok(std::fs::rename(from, to));
+}
+
+fn delete_all(computer: &Computer) {
+    for row in computer.rows() {
+        computer.delete(row.id);
+    }
+    computer.look();
+}
+
+#[test]
+fn a_workspace_that_was_moved_or_renamed_brings_its_chats() {
+    let disk = ok(tempfile::tempdir());
+    let first = disk.path().join("Old/Notes");
+    ok(std::fs::create_dir_all(&first));
+    let mut ann = Computer::start(ANN, &first);
+    let plan = ann.chat_with(1, "Plan", &["one"]);
+    // This one is only in the database yet, and that one is deleted.
+    let gone = ann.chat_with(2, "Gone", &["gone"]);
+    ann.delete(gone);
+    let unwritten = ann.chat(3, "Unwritten");
+    ann.say(unwritten, &["late"]);
+    let mut at = first;
+    let workspace_id = ann.mirror.workspace_id().to_owned();
+    // The folder is renamed, moved, and then the folder above it is renamed.
+    for (from, to) in [
+        ("Old/Notes", "Old/Diary"),
+        ("Old/Diary", "New/Deep/Diary"),
+        ("New/Deep", "New/Flat"),
+    ] {
+        move_to(&disk.path().join(from), &disk.path().join(to));
+        at = match at.strip_prefix(disk.path().join(from)) {
+            Ok(rest) if rest.as_os_str().is_empty() => disk.path().join(to),
+            Ok(rest) => disk.path().join(to).join(rest),
+            Err(_) => panic!("{} is not in {from}", at.display()),
+        };
+        ann = ann.restart_on(&at);
+        ann.look();
+        assert_eq!(ann.mirror.workspace_id(), workspace_id);
+        assert_eq!(
+            ann.history(),
+            [shown("Plan", &["one"]), shown("Unwritten", &["late"])],
+            "{to}"
+        );
+    }
+    ann.say(plan, &["two"]);
+    ann.look();
+    assert_eq!(ann.said(plan), ["one", "two"], "in the same row");
+    assert_eq!(files(&at).len(), 3, "two logs and a mark");
+}
+
+#[test]
+fn a_copy_is_another_workspace() {
+    let disk = ok(tempfile::tempdir());
+    let (original, other) = (disk.path().join("Notes"), disk.path().join("Notes copy"));
+    ok(std::fs::create_dir(&original));
+    let ann = Computer::start(ANN, &original);
+    ann.chat_with(1, "Plan", &["one"]);
+    copy(&original, &other);
+    let copied = ann.restart_on(&other);
+    assert_ne!(copied.mirror.workspace_id(), ann.mirror.workspace_id());
+    copied.look();
+    let plan = [shown("Plan", &["one"])];
+    assert_eq!(copied.history(), plan, "from its own files");
+    // From here on each goes its own way.
+    copied.say(copied.number(&id(1)), &["in the copy"]);
+    copied.look();
+    let ann = ann.restart_on(&original);
+    ann.look();
+    assert_eq!(ann.history(), plan);
+    delete_all(&ann);
+    let copied = copied.restart_on(&other);
+    copied.look();
+    assert_eq!(copied.history(), [shown("Plan", &["one", "in the copy"])]);
+    assert_eq!(ann.restart_on(&original).history(), EMPTY);
+}
+
+/// The one case that cannot be told apart: the copy is opened while the original is not there.
+/// It takes the rows; the original reads its chats from its files when it is back.
+#[test]
+fn a_copy_opened_while_the_original_is_away_leaves_it_whole() {
+    let disk = ok(tempfile::tempdir());
+    let (original, other) = (disk.path().join("Drive/Notes"), disk.path().join("Notes"));
+    ok(std::fs::create_dir_all(&original));
+    let ann = Computer::start(ANN, &original);
+    ann.chat_with(1, "Plan", &["one"]);
+    copy(&original, &other);
+    let away = disk.path().join("away");
+    ok(std::fs::rename(disk.path().join("Drive"), &away));
+    let copied = ann.restart_on(&other);
+    copied.look();
+    let plan = [shown("Plan", &["one"])];
+    assert_eq!(copied.history(), plan);
+    ok(std::fs::rename(&away, disk.path().join("Drive")));
+    let back = ann.restart_on(&original);
+    back.look();
+    assert_eq!(back.history(), plan);
+    assert_ne!(back.mirror.workspace_id(), copied.mirror.workspace_id());
+    let copied = copied.restart_on(&other);
+    copied.look();
+    assert_eq!(copied.history(), plan);
+}
+
+#[test]
+fn another_workspace_at_the_same_path_has_its_own_chats() {
+    let disk = ok(tempfile::tempdir());
+    let (path, aside) = (disk.path().join("Notes"), disk.path().join("aside"));
+    ok(std::fs::create_dir(&path));
+    let ann = Computer::start(ANN, &path);
+    ann.chat_with(1, "First's", &["one"]);
+    ok(std::fs::rename(&path, &aside));
+    ok(std::fs::create_dir(&path));
+    let second = ann.restart_on(&path);
+    second.look();
+    assert_eq!(second.history(), EMPTY);
+    second.chat_with(2, "Second's", &["two"]);
+    assert_eq!(second.history(), [shown("Second's", &["two"])]);
+    // The first one's chats wait for it, wherever it is opened again.
+    let first = second.restart_on(&aside);
+    first.look();
+    assert_eq!(first.history(), [shown("First's", &["one"])]);
+    assert_eq!(files(&aside).len(), 1);
+}
+
+/// A manifest that was damaged is made anew, and a sync client may bring another one: the folder
+/// is the same, and so are its chats.
+#[test]
+fn a_new_manifest_in_the_same_folder_keeps_the_chats() {
+    let workspace = ok(tempfile::tempdir());
+    let ann = Computer::start(ANN, workspace.path());
+    let chat = ann.chat_with(1, "Plan", &["one"]);
+    ann.say(chat, &["two"]);
+    ok(std::fs::write(
+        workspace.path().join(".kition/workspace.json"),
+        "{",
+    ));
+    let again = ann.restart_on(workspace.path());
+    again.look();
+    assert_ne!(again.mirror.workspace_id(), ann.mirror.workspace_id());
+    assert_eq!(again.history(), [shown("Plan", &["one", "two"])]);
+    assert_eq!(again.said(chat), ["one", "two"], "in the same row");
+}
+
+/// The first list of chats must have what other computers did; the rest follows by itself, and a
+/// chat that cannot be kept stops neither the others nor the mirroring.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_mirroring_goes_on_when_a_chat_cannot_be_kept() {
+    let workspace = ok(tempfile::tempdir());
+    let ben = Computer::start(BEN, workspace.path());
+    ben.chat_with(1, "Ben's", &["one"]);
+    let ann = Computer::start_with(ANN, workspace.path(), ok(Db::open_in_memory()));
+    // A file stands where the folder of the chat 2 should be.
+    let broken = ann.chat(2, "Broken");
+    ann.say(broken, &["two"]);
+    ok(std::fs::write(
+        support::agents(workspace.path()).join(id(2)),
+        "in the way",
+    ));
+    put(workspace.path(), &format!("{}/{BEN}.jsonl", id(9)), "{");
+    start_mirroring(ann.mirror.clone());
+    assert!(ann.history().contains(&shown("Ben's", &["one"])), "at once");
+    for number in 3..6 {
+        let chat = ann.chat(number, "Fine");
+        ann.say(chat, &["three"]);
+        let log = ann.path(&format!("{}/{ANN}.jsonl", id(number)));
+        for _ in 0..500 {
+            if log.exists() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(log.exists(), "the chat {number} was not written");
+    }
+    assert_eq!(ann.said(broken), ["two"]);
+}

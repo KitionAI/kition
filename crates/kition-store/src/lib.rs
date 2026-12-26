@@ -1,5 +1,6 @@
 //! The main SQLite database.
 
+pub mod chats;
 mod migrate;
 pub mod rows;
 mod schema;
@@ -40,6 +41,8 @@ impl ChangeListeners {
         let listeners = self.clone();
         move |conn: &mut Connection| {
             conn.busy_timeout(BUSY_TIMEOUT)?;
+            // What a person deletes is written over in the file, not only marked as free.
+            conn.pragma_update(None, "secure_delete", true)?;
             let listeners = listeners.clone();
             conn.update_hook(Some(
                 move |_: rusqlite::hooks::Action, _: &str, table: &str, _: i64| {

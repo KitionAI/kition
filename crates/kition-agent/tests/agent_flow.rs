@@ -330,7 +330,7 @@ fn notifications(bytes: &[u8]) -> Vec<Value> {
         .collect()
 }
 
-/// Resolves the sibling session events contract the stream contract refers to.
+/// Resolves the sibling contracts that the stream's and the sessions' refer to.
 struct Contracts;
 
 impl jsonschema::Retrieve for Contracts {
@@ -341,6 +341,11 @@ impl jsonschema::Retrieve for Contracts {
         if uri.as_str().ends_with("/agent-session-events.schema.json") {
             return Ok(serde_json::from_str(include_str!(
                 "../../../contracts/runtime/agent-session-events.schema.json"
+            ))?);
+        }
+        if uri.as_str().ends_with("/agent-agents.schema.json") {
+            return Ok(serde_json::from_str(include_str!(
+                "../../../contracts/runtime/agent-agents.schema.json"
             ))?);
         }
         Err(format!("unknown contract {uri}").into())
@@ -1993,6 +1998,37 @@ async fn a_session_keeps_the_agent_it_was_created_for() {
     assert_eq!(agents, vec!["grok", "kition"]);
 }
 
+/// Validates `instance` against one `$defs` entry of the sessions contract.
+fn check_sessions_contract(def: &str, instance: &Value) {
+    let mut schema: Value = serde_json::from_str(include_str!(
+        "../../../contracts/runtime/agent-sessions.schema.json"
+    ))
+    .unwrap_or_else(|err| panic!("{err}"));
+    schema["$ref"] = json!(format!("#/$defs/{def}"));
+    let validator = jsonschema::options()
+        .with_retriever(Contracts)
+        .build(&schema)
+        .unwrap_or_else(|err| panic!("{err}"));
+    let errors: Vec<String> = validator
+        .iter_errors(instance)
+        .map(|error| format!("{error} at {}", error.instance_path()))
+        .collect();
+    assert!(
+        errors.is_empty(),
+        "{def}: {}\n{instance}",
+        errors.join("; ")
+    );
+}
+
+/// The chats `GET /agent/sessions` answers.
+async fn listed_sessions(app: &Router) -> Vec<Value> {
+    let (status, bytes) = call(app, "GET", "/agent/sessions", Value::Null).await;
+    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&bytes));
+    let page = data(&bytes);
+    check_sessions_contract("page", &page);
+    page["items"].as_array().cloned().unwrap_or_default()
+}
+
 #[tokio::test]
 async fn the_session_list_includes_named_sessions_past_the_latest_hundred() {
     let Fixture { app, .. } = app();
@@ -2037,6 +2073,98 @@ async fn the_session_list_includes_named_sessions_past_the_latest_hundred() {
         "each session once; an unknown id adds nothing"
     );
     assert_eq!(with_pinned.last(), Some(&left_out[0]));
+}
+
+#[tokio::test]
+async fn a_chat_is_named_and_pinned_through_its_session() {
+    let Fixture { app, .. } = app();
+    let session_id = new_session(&app).await;
+    let uri = format!("/agent/sessions/{session_id}");
+    let update = json!({ "own_title": "  Harbour plan ", "pinned": true });
+    check_sessions_contract("update", &update);
+    let (status, bytes) = call(&app, "PATCH", &uri, update).await;
+    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&bytes));
+    let named = data(&bytes);
+    check_sessions_contract("session", &named);
+    assert_eq!(
+        (&named["own_title"], &named["pinned"], &named["title"]),
+        (&json!("Harbour plan"), &json!(true), &json!("New chat"))
+    );
+    // Each part by itself; the title from the first message replaces nothing the person gave.
+    let (status, _) = call(&app, "PATCH", &uri, json!({ "title": "Plan the week" })).await;
+    assert_eq!(status, 200);
+    let (status, _) = call(&app, "PATCH", &uri, json!({ "pinned": false })).await;
+    assert_eq!(status, 200);
+    let listed = listed_sessions(&app).await;
+    assert_eq!(listed.len(), 1);
+    assert_eq!(
+        (
+            &listed[0]["own_title"],
+            &listed[0]["pinned"],
+            &listed[0]["title"]
+        ),
+        (
+            &json!("Harbour plan"),
+            &json!(false),
+            &json!("Plan the week")
+        )
+    );
+    assert_eq!(listed[0]["chat_id"], named["chat_id"]);
+
+    for blank in [json!({ "own_title": " " }), json!({ "title": "" })] {
+        let (status, _) = call(&app, "PATCH", &uri, blank).await;
+        assert_eq!(status, 400);
+    }
+    let (status, _) = call(&app, "DELETE", &uri, Value::Null).await;
+    assert_eq!(status, 200);
+    for uri in [uri, "/agent/sessions/999999".to_owned()] {
+        let (status, _) = call(&app, "PATCH", &uri, json!({ "own_title": "Back" })).await;
+        assert_eq!(status, 404, "{uri}");
+    }
+}
+
+/// The turn does not know that its chat is gone: what it still says must not fill it again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_deleted_while_it_answers_stays_empty() {
+    let Fixture { app, db, .. } = app();
+    let session_id = new_session(&app).await;
+    let (entered, release) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+    let base_url = blocking_provider(entered.clone(), release.clone()).await;
+    let turn = {
+        let app = app.clone();
+        let body = json!({
+            "content": "Quiet words",
+            "runtime_model": { "provider_type": "custom", "model_name": "test-model", "base_url": base_url, "wire_api": "responses", "api_key": "k" },
+        });
+        let uri = format!("/agent/sessions/{session_id}/messages/stream");
+        tokio::spawn(async move { call(&app, "POST", &uri, body).await })
+    };
+    entered.notified().await;
+    let said = |text: &str| -> i64 {
+        let conn = db.conn().unwrap_or_else(|err| panic!("{err}"));
+        conn.query_row(
+            "SELECT (SELECT COUNT(*) FROM agent_session_events WHERE instr(body, ?1)) \
+             + (SELECT COUNT(*) FROM agent_sessions WHERE title <> '')",
+            [text],
+            |row| row.get(0),
+        )
+        .unwrap_or(-1)
+    };
+    assert!(said("Quiet words") > 1, "it was logged");
+    let uri = format!("/agent/sessions/{session_id}");
+    let (status, _) = call(&app, "DELETE", &uri, Value::Null).await;
+    assert_eq!(status, 200);
+    release.notify_one();
+    turn.await.unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(said("Quiet"), 0);
+    let events: i64 = db
+        .conn()
+        .unwrap_or_else(|err| panic!("{err}"))
+        .query_row("SELECT COUNT(*) FROM agent_session_events", [], |row| {
+            row.get(0)
+        })
+        .unwrap_or(-1);
+    assert_eq!(events, 0, "no event of any kind");
 }
 
 #[tokio::test]

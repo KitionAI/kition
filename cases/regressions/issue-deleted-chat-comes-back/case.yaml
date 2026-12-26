@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-deleted-chat-comes-back
+feature: kition.agent.chat-history
+intent: >-
+  A chat a person deleted stayed in the database for good, came back from another computer's copy of the
+  workspace, and a turn that was still running filled it again. Its words leave the database, a mark without a
+  title or a text tells every computer, each removes its own files, and what comes late is refused. A chat that
+  parted from it and that the person kept stays.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/kition-workspacestorage/tests/computers.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-workspacestorage, test: computers, filter: a_deleted_chat_goes_everywhere_and_does_not_come_back }
+  - cargo-test: { package: kition-workspacestorage, test: computers, filter: deleting_one_of_two_chats_that_parted_leaves_the_other }
+  - cargo-test: { package: kition-workspacestorage, test: computers, filter: a_chat_that_is_empty_here_is_deleted_everywhere }
+  - cargo-test: { package: kition-store, filter: "chats::tests::" }
+  - cargo-test: { package: kition-agent, test: agent_flow, filter: a_chat_deleted_while_it_answers_stays_empty }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+since: "2026-12-26"

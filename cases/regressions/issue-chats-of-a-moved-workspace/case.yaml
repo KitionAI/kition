@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-chats-of-a-moved-workspace
+feature: kition.agent.chat-history
+intent: >-
+  A workspace whose folder, or one above it, was moved or renamed opened without its chats: they were kept under
+  its old path. They belong to the workspace its manifest names and come along; a copy is another workspace, with
+  chats of its own from its files, and a workspace that was there before keeps its chats until it is opened again.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/kition-workspacestorage/tests/workspace.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-workspacestorage, test: workspace, filter: a_workspace_that_was_moved_or_renamed_brings_its_chats }
+  - cargo-test: { package: kition-workspacestorage, test: workspace, filter: a_copy_ }
+  - cargo-test: { package: kition-workspacestorage, test: workspace, filter: another_workspace_at_the_same_path_has_its_own_chats }
+  - cargo-test: { package: kition-workspacestorage, test: workspace, filter: a_new_manifest_in_the_same_folder_keeps_the_chats }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+since: "2026-12-26"

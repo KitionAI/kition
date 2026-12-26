@@ -688,6 +688,7 @@
     "loadMessages": "Could not load this chat.",
     "createSession": "Could not start a new chat.",
     "deleteSession": "Could not delete the chat.",
+    "updateSession": "Could not keep the change to the chat.",
     "permissionGone": "The agent is no longer waiting for this answer.",
     "documentNotSaved": "Current document could not be saved. The agent request was not sent.",
     "documentNotPrepared": "Current document could not be prepared for the agent."

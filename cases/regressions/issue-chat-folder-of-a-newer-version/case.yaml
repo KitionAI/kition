@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-chat-folder-of-a-newer-version
+feature: kition.agent.chat-history
+intent: >-
+  On two computers with different versions of Kition the older one must not touch what it does not know: a chat's
+  folder with a file of a newer format is neither read nor written, also when the chat is deleted here. The folder
+  an earlier version kept a chat in goes only once the database and the chat's new folder hold all of it.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/kition-workspacestorage/tests/mirror.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-workspacestorage, test: mirror, filter: a_folder_of_a_newer_version_is_neither_read_nor_written }
+  - cargo-test: { package: kition-workspacestorage, test: mirror, filter: an_earlier_versions_folder_goes_once_the_database_holds_all_of_it }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+since: "2026-12-26"

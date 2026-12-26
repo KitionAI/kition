@@ -1,9 +1,11 @@
 //! Startup schema setup: creates missing tables, adds missing columns, and
-//! creates missing indexes from `schema/main.sql`.
+//! creates missing indexes from `schema/main.sql`; and keeps deleted chats
+//! empty (`crate::chats`).
 
 use kition_core::AppResult;
 use rusqlite::Connection;
 
+use crate::chats;
 use crate::schema::{self, MAIN_SQL};
 
 pub fn run(conn: &mut Connection) -> AppResult<()> {
@@ -30,6 +32,8 @@ pub fn run(conn: &mut Connection) -> AppResult<()> {
     for index in &schema.indexes {
         tx.execute_batch(&index.create_sql)?;
     }
+    tx.execute_batch(chats::TRIGGERS)?;
+    tx.execute_batch(chats::EMPTY_DELETED)?;
     tx.commit()?;
     Ok(())
 }

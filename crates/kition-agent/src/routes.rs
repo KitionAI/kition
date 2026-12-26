@@ -39,7 +39,7 @@ pub fn router(state: AgentState) -> Router {
         .route("/agent/sessions", get(list_sessions).post(create_session))
         .route(
             "/agent/sessions/{id}",
-            axum::routing::delete(delete_session),
+            axum::routing::patch(update_session).delete(delete_session),
         )
         .route(
             "/agent/sessions/{id}/session-events",
@@ -122,43 +122,18 @@ async fn skills(State(state): State<AgentState>, _user: CurrentUser) -> Response
     ok(json!({ "items": catalog::public_skills(&catalog::skills(state.agent.workspace().root())) }))
 }
 
-/// The most sessions one request's `include` names; a client with more
-/// sends several requests (`contracts/runtime/agent-sessions.schema.json`).
-const MAX_INCLUDED_SESSIONS: usize = 100;
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-struct SessionsQuery {
-    /// Sessions listed however old, as comma-separated ids: the chats pinned
-    /// in the history.
-    include: String,
-}
-
-/// The workspace's latest 100 sessions, then those `include` names that are
-/// older.
-async fn list_sessions(
-    State(state): State<AgentState>,
-    user: CurrentUser,
-    Query(query): Query<SessionsQuery>,
-) -> AppResult<Response> {
+/// The workspace's latest 100 sessions, then the pinned ones that are older
+/// (`contracts/runtime/agent-sessions.schema.json`).
+async fn list_sessions(State(state): State<AgentState>, user: CurrentUser) -> AppResult<Response> {
     let root = state.agent.workspace().root_text();
     let user_id = user.id;
-    let include: Vec<i64> = query
-        .include
-        .split(',')
-        .filter_map(|id| id.trim().parse().ok())
-        .filter(|id| *id > 0)
-        .take(MAX_INCLUDED_SESSIONS)
-        .collect();
     let items = state
         .agent
         .with_db(move |conn| {
             let mut items = store::list_sessions(conn, user_id, &root)?;
-            let older: Vec<i64> = include
-                .into_iter()
-                .filter(|id| items.iter().all(|session| session.id != *id))
-                .collect();
-            items.extend(store::sessions_by_id(conn, user_id, &root, &older)?);
+            let mut older = store::pinned_sessions(conn, user_id, &root)?;
+            older.retain(|pinned| items.iter().all(|session| session.id != pinned.id));
+            items.extend(older);
             Ok(items)
         })
         .await
@@ -206,6 +181,44 @@ async fn create_session(
         .await
         .map_err(|_| AppError::internal("Failed to create agent session"))?;
     Ok(ok(session))
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct UpdateSession {
+    title: Option<String>,
+    own_title: Option<String>,
+    pinned: Option<bool>,
+}
+
+/// Names a chat or pins it, and answers it as it is then.
+async fn update_session(
+    State(state): State<AgentState>,
+    user: CurrentUser,
+    Path(id): Path<String>,
+    JsonBody(request): JsonBody<UpdateSession>,
+) -> AppResult<Response> {
+    let session = session::owned_session(&state.agent, parse_id(&id)?, user.id).await?;
+    let named = |title: Option<String>| match title.map(|title| title.trim().to_owned()) {
+        Some(title) if title.is_empty() => Err(AppError::bad_request("A chat's title is empty")),
+        title => Ok(title),
+    };
+    let change = store::SessionChange {
+        title: named(request.title)?,
+        own_title: named(request.own_title)?,
+        pinned: request.pinned,
+    };
+    state
+        .agent
+        .with_db(move |conn| store::update_session(conn, session.id, &change))
+        .await
+        .map_err(|_| AppError::internal("Failed to update agent session"))?;
+    Ok(ok(session::owned_session(
+        &state.agent,
+        session.id,
+        user.id,
+    )
+    .await?))
 }
 
 async fn delete_session(

@@ -698,6 +698,7 @@
     "loadMessages": "Não foi possível carregar esta conversa.",
     "createSession": "Não foi possível iniciar uma nova conversa.",
     "deleteSession": "Não foi possível excluir a conversa.",
+    "updateSession": "Não foi possível salvar a alteração da conversa.",
     "permissionGone": "O agente não está mais esperando esta resposta.",
     "documentNotSaved": "Não foi possível salvar o documento atual. A solicitação não foi enviada ao agente.",
     "documentNotPrepared": "Não foi possível preparar o documento atual para o agente."

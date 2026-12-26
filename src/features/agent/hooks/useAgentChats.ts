@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import i18next from 'i18next'
-import type { AgentId, AgentSession, AgentStatus } from '@/api/agent'
-import { createAgentSession, listAgents, listAgentSessions } from '@/api/agent'
+import type { AgentId, AgentSession, AgentSessionChange, AgentStatus } from '@/api/agent'
+import { createAgentSession, listAgents, listAgentSessions, updateAgentSession } from '@/api/agent'
 import { emptyAgentSessionView, type AgentSessionView } from '@/features/agent/lib/agentSessionView'
 import { buildAgentModelOptions, resolveAgentModelKey } from '@/features/agent/lib/agentConfig'
 import { KITION_AGENT, newChatAgent, readUsedTerminals, writeUsedTerminals } from '@/features/agent/lib/agentDefault'
@@ -10,7 +10,6 @@ import {
   writeAgentChatHistoryForSession,
   type AgentChatHistory,
 } from '@/features/agent/lib/agentChatHistory'
-import { pinnedAgentChatIds } from '@/features/agent/lib/agentChatIndex'
 import { withoutSession } from '@/features/agent/lib/agentSessionRecords'
 import type { AgentDocumentContext } from '@/features/agent/lib/agentDocumentContexts'
 import { saveDesktopSettings } from '@/services/desktopSettings'
@@ -21,6 +20,11 @@ import type { AgentWorkspace } from './useAgentWorkspace'
 type AgentChatDocuments = {
   documentPaths?: string[]
   documentContext?: AgentDocumentContext
+}
+
+/** What the person's change took the place of, to show again when the runtime could not keep it. */
+function replacedBy(change: AgentSessionChange, { own_title = '', pinned = false }: AgentSession): AgentSessionChange {
+  return { ...(change.own_title === undefined ? {} : { own_title }), ...(change.pinned === undefined ? {} : { pinned }) }
 }
 
 /**
@@ -113,8 +117,7 @@ export function useAgentChats({
   ) => {
     const revisionAtStart = agentSessionsRevisionRef.current
     try {
-      // The chats pinned in the history are listed however old they are.
-      const response = await listAgentSessions(pinnedAgentChatIds(workspace.root))
+      const response = await listAgentSessions()
       if (agentSessionsRevisionRef.current !== revisionAtStart) {
         return
       }
@@ -126,6 +129,26 @@ export function useAgentChats({
       if (!options.silent) {
         onError(requestError?.message || i18next.t('errors.loadSessions', { ns: 'agent' }))
       }
+    }
+  }, [onError])
+
+  /**
+   * Names a chat or pins it: shown at once, and kept with the chat by the runtime. A change of the person's that the
+   * runtime could not keep is taken back and said; the title taken from a first message only stays unkept.
+   */
+  const updateAgentChat = useCallback(async (session: AgentSession, change: AgentSessionChange) => {
+    const generation = workspace.generation
+    const show = (shown: AgentSessionChange) => {
+      agentSessionsRevisionRef.current += 1
+      setAgentSessions((current) => current.map((item) => (item.id === session.id ? { ...item, ...shown } : item)))
+    }
+    show(change)
+    try {
+      await updateAgentSession(session.id, change)
+    } catch (requestError: any) {
+      if (workspace.generation !== generation || change.title !== undefined) return
+      show(replacedBy(change, session))
+      onError(requestError?.message || i18next.t('errors.updateSession', { ns: 'agent' }))
     }
   }, [onError, workspace])
 
@@ -243,6 +266,7 @@ export function useAgentChats({
     rememberDefaultAgent,
     handleAgentModelChange,
     refreshAgentSessions,
+    updateAgentChat,
     loadAgents,
     openAgentSession,
     createNewAgentChat,

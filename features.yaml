@@ -1583,11 +1583,20 @@ features:
       - src/features/workspace/components/WorkspaceAgentTabBar.tsx
       - src/features/workspace/components/WorkspaceAgentChrome.tsx
       - src/features/workspace/components/WorkspaceScreen.tsx
-    gap: "The runtime has no rename route, so a chat's title from its first message, a rename and a pin are kept on this computer, per workspace (kition.agent.chat-index.v1); another computer shows the runtime's title and no pins."
+      - crates/kition-workspacestorage/**
+      - crates/kition-store/src/chats.rs
+      - crates/kition-agent/src/store.rs
+    gap: "What another computer did with a chat shows when the page reads the list of chats again, not while it is open."
     cases:
       - kition.agent.chat-history/search-rename-delete
       - kition.agent.chat-history/new-messages
       - regressions/issue-chat-folders-kept
+      - regressions/issue-chat-on-two-computers
+      - regressions/issue-chat-files-in-part
+      - regressions/issue-deleted-chat-comes-back
+      - regressions/issue-chat-names-and-pins
+      - regressions/issue-chats-of-a-moved-workspace
+      - regressions/issue-chat-folder-of-a-newer-version
     since: "2026-12-20"
   - id: kition.onboarding.checklist
     title: The Getting Started checklist checks off six milestones when the person does each one, shows on the workspace home (hideable), in Settings › Help & feedback and in the Help menu, and each item takes the person where it is done

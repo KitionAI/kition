@@ -1,14 +1,11 @@
 /**
- * What AI Chat keeps about each chat on this computer, for its history: the chat's title (taken from its first message,
- * or the one the person gave it) and whether it is pinned. The runtime names a chat only after its first reply and has
- * no rename, so both live here, by workspace, in this browser profile's storage. Also the pure parts of the history's
- * search: a chat's searchable text and the part of a title or a message that matches.
+ * The pure parts of AI Chat's history: a chat's title (the one the person gave it, else the one taken from its first
+ * message; the runtime keeps both, and the pin, with the chat), its searchable text, and the part of a title or a
+ * message that matches a search.
  */
 import type { AgentSession } from '@/api/agent'
 import type { AgentChatHistory } from './agentChatHistory'
 import type { AgentSessionView } from './agentSessionView'
-
-const storageKey = 'kition.agent.chat-index.v1'
 
 /** The title the runtime gives a chat it has not named yet (`kition-agent`, `create_session`). */
 const RUNTIME_UNTITLED = 'New chat'
@@ -16,67 +13,6 @@ const RUNTIME_UNTITLED = 'New chat'
 const TITLE_LIMIT = 48
 /** How much of a message shows on each side of a match. */
 const SNIPPET_CONTEXT = 32
-
-export type AgentChatIndexEntry = { title?: string; pinned?: boolean }
-
-type Stored = Record<string, Record<string, AgentChatIndexEntry>>
-
-function readStored(): Stored {
-  if (typeof window === 'undefined') return {}
-  try {
-    const parsed: unknown = JSON.parse(window.localStorage.getItem(storageKey) || '{}')
-    return parsed && typeof parsed === 'object' ? parsed as Stored : {}
-  } catch {
-    return {}
-  }
-}
-
-function validEntry(value: unknown): AgentChatIndexEntry | null {
-  if (!value || typeof value !== 'object') return null
-  const { title, pinned } = value as AgentChatIndexEntry
-  const entry: AgentChatIndexEntry = {}
-  if (typeof title === 'string' && title.trim()) entry.title = title.trim()
-  if (pinned === true) entry.pinned = true
-  return entry.title || entry.pinned ? entry : null
-}
-
-/** The chats pinned in a workspace's history, listed however old they are. */
-export function pinnedAgentChatIds(rootPath: string): number[] {
-  return Object.entries(readAgentChatIndexForWorkspace(rootPath))
-    .filter(([, entry]) => entry.pinned)
-    .map(([sessionId]) => Number(sessionId))
-}
-
-/** The titles and pins of a workspace's chats, by session id. */
-export function readAgentChatIndexForWorkspace(rootPath: string): Record<number, AgentChatIndexEntry> {
-  const workspaceKey = String(rootPath || '').trim()
-  if (!workspaceKey) return {}
-  const entries: Record<number, AgentChatIndexEntry> = {}
-  for (const [sessionId, value] of Object.entries(readStored()[workspaceKey] || {})) {
-    const id = Number(sessionId)
-    const entry = validEntry(value)
-    if (Number.isFinite(id) && id > 0 && entry) entries[id] = entry
-  }
-  return entries
-}
-
-/** Keeps one chat's title and pin; an empty entry (or `undefined`, for a deleted chat) is forgotten. */
-export function writeAgentChatIndexEntry(rootPath: string, sessionId: number, entry: AgentChatIndexEntry | undefined) {
-  const workspaceKey = String(rootPath || '').trim()
-  if (typeof window === 'undefined' || !workspaceKey || !Number.isFinite(sessionId) || sessionId <= 0) return
-  const stored = readStored()
-  const entries = { ...(stored[workspaceKey] || {}) }
-  const valid = entry ? validEntry(entry) : null
-  if (valid) entries[String(sessionId)] = valid
-  else delete entries[String(sessionId)]
-  if (Object.keys(entries).length) stored[workspaceKey] = entries
-  else delete stored[workspaceKey]
-  try {
-    window.localStorage.setItem(storageKey, JSON.stringify(stored))
-  } catch {
-    // Without storage a title lasts until the app closes.
-  }
-}
 
 /**
  * A line without its Markdown marks: a heading, quote or list mark, code backticks, and the marks around emphasis
@@ -115,12 +51,12 @@ export function agentChatTitleFromMessage(message: string): string {
   return `${kept.trimEnd()}…`
 }
 
-/** A chat's title: the one kept here, else the runtime's once it has named the chat; empty for an untitled chat. */
-export function agentChatTitle(session: Pick<AgentSession, 'title'>, entry: AgentChatIndexEntry | undefined): string {
-  const own = entry?.title?.trim()
+/** A chat's title: the one the person gave it, else the one the runtime keeps; empty for an untitled chat. */
+export function agentChatTitle(session: Pick<AgentSession, 'title' | 'own_title'>): string {
+  const own = session.own_title?.trim()
   if (own) return own
-  const runtime = (session.title || '').trim()
-  return runtime === RUNTIME_UNTITLED ? '' : runtime
+  const title = (session.title || '').trim()
+  return title === RUNTIME_UNTITLED ? '' : title
 }
 
 /**

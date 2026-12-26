@@ -3,7 +3,7 @@ import i18next from 'i18next'
 import { deleteAgentSession } from '@/api/agent'
 import { sessionAgentId } from '@/features/agent/lib/agentDefault'
 import { forgetAgentChat } from '@/features/agent/lib/agentChatDelete'
-import { agentChatTitle, readAgentChatIndexForWorkspace } from '@/features/agent/lib/agentChatIndex'
+import { agentChatTitle } from '@/features/agent/lib/agentChatIndex'
 import { agentTranscriptUpTo } from '@/features/agent/lib/agentChatHistory'
 import { isDesktopRuntime, type WorkspaceDocumentTreeItem } from '@/services/desktop'
 import type { DesktopSettingsState } from '@/types/desktopSettings'
@@ -174,14 +174,14 @@ export function useWorkspaceAgent({
     const source = agentSessions.find((item) => item.id === sessionId)
     const transcript = agentTranscriptUpTo(view, chatHistoryOf(sessionId), turn)
     // The title the history shows for the chat: the person's rename, or the one from its first message.
-    const title = source ? agentChatTitle(source, readAgentChatIndexForWorkspace(workspace.root)[sessionId]) : ''
+    const title = source ? agentChatTitle(source) : ''
     return createNewAgentChat({
       focusTab: true,
       agent: sessionAgentId(source),
       documentContext: documentContextsOf(sessionId),
       history: { replaced: [], branch: { title, transcript } },
     })
-  }, [agentSessions, chatHistoryOf, createNewAgentChat, documentContextsOf, viewOf, workspace])
+  }, [agentSessions, chatHistoryOf, createNewAgentChat, documentContextsOf, viewOf])
 
   const followups = useAgentFollowups({ chats, receipts, sending })
 
@@ -228,6 +228,7 @@ export function useWorkspaceAgent({
     addAgentLocalSource: documents.addAgentLocalSource,
     clearModifiedDocumentPath: receipts.clearModifiedDocumentPath,
     deleteAgentChat,
+    updateAgentChat: chats.updateAgentChat,
     suspendAgentChat: composer.suspendAgentChat,
     handleAgentModelChange: chats.handleAgentModelChange,
     openAgentSession: chats.openAgentSession,

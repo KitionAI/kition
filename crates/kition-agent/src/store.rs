@@ -2,10 +2,12 @@
 //! the session event log (`agent_session_events`). `agent` names who answers
 //! (`kition`, or an external agent such as `grok`) for the session's whole
 //! life; `agent_session_id` is that agent's own session id, to resume it.
+//! `chat_id` is the chat's identity in the workspace folder, `own_title` and
+//! `pinned` what the person gave it (`kition_store::chats`).
 
 use kition_core::{AppError, AppResult, now_millis};
-use kition_store::row_type;
 use kition_store::rows::{self, TableRow};
+use kition_store::{chats, row_type};
 use rusqlite::Connection;
 use rusqlite::types::Value as SqlValue;
 
@@ -20,6 +22,9 @@ row_type!(AgentSession, "agent_sessions", {
     extra_data: json,
     created_at: time,
     updated_at: time,
+    chat_id: text,
+    own_title: text,
+    pinned: flag,
 });
 
 fn db_error(error: rusqlite::Error) -> AppError {
@@ -59,28 +64,21 @@ pub fn list_sessions(conn: &Connection, user_id: i64, root: &str) -> AppResult<V
     rows::select(conn, condition, &params, "updated_at DESC LIMIT 100").map_err(db_error)
 }
 
-/// The sessions `ids` of the user in exactly `root`, however old: a chat
-/// pinned in the history stays listed after a hundred newer ones. A session
-/// of no workspace, or of another one, is not among them.
-pub fn sessions_by_id(
+/// The user's pinned sessions in exactly `root`, however old: a chat pinned
+/// in the history stays listed after a hundred newer ones. A session of no
+/// workspace, or of another one, is not among them.
+pub fn pinned_sessions(
     conn: &Connection,
     user_id: i64,
     root: &str,
-    ids: &[i64],
 ) -> AppResult<Vec<AgentSession>> {
-    if ids.is_empty() {
-        return Ok(Vec::new());
-    }
-    let mut condition = "user_id = ?1 AND deleted_at IS NULL AND workspace_root = ?2".to_owned();
-    let mut params = vec![SqlValue::Integer(user_id), SqlValue::Text(root.to_owned())];
-    let first = params.len() + 1;
-    let placeholders = (first..first + ids.len())
-        .map(|index| format!("?{index}"))
-        .collect::<Vec<_>>()
-        .join(", ");
-    condition.push_str(&format!(" AND id IN ({placeholders})"));
-    params.extend(ids.iter().map(|id| SqlValue::Integer(*id)));
-    rows::select(conn, &condition, &params, "updated_at DESC").map_err(db_error)
+    rows::select(
+        conn,
+        "user_id = ?1 AND deleted_at IS NULL AND workspace_root = ?2 AND pinned = 1",
+        &[SqlValue::Integer(user_id), SqlValue::Text(root.to_owned())],
+        "updated_at DESC",
+    )
+    .map_err(db_error)
 }
 
 pub fn new_session(
@@ -99,25 +97,52 @@ pub fn new_session(
         active_document_path: document.to_owned(),
         created_at: now,
         updated_at: now,
+        chat_id: uuid::Uuid::new_v4().simple().to_string(),
         ..AgentSession::default()
     }
 }
 
-pub fn delete_session(conn: &Connection, id: i64) -> AppResult<()> {
-    conn.execute(
-        "UPDATE agent_sessions SET deleted_at = ?1 WHERE id = ?2",
-        rusqlite::params![now_millis(), id],
-    )
-    .map_err(db_error)?;
+/// What a change of a session names: the title taken from its first message,
+/// the title the person gives it, and whether it is pinned.
+#[derive(Debug, Default)]
+pub struct SessionChange {
+    pub title: Option<String>,
+    pub own_title: Option<String>,
+    pub pinned: Option<bool>,
+}
+
+/// Changes what `change` names, and nothing of a turn that is running.
+pub fn update_session(conn: &Connection, id: i64, change: &SessionChange) -> AppResult<()> {
+    if let Some(title) = &change.title {
+        // Not a word was added, so the list keeps its order; the row is newer than its copies.
+        conn.execute(
+            "UPDATE agent_sessions SET title = ?2, updated_at = updated_at + 1 \
+             WHERE id = ?1 AND deleted_at IS NULL",
+            rusqlite::params![id, title],
+        )
+        .map_err(db_error)?;
+    }
+    if let Some(title) = &change.own_title {
+        chats::set_own_title(conn, id, title, now_millis())?;
+    }
+    if let Some(pinned) = change.pinned {
+        chats::set_pinned(conn, id, pinned, now_millis())?;
+    }
     Ok(())
 }
 
-/// Saves the mutable session columns and bumps `updated_at`.
+pub fn delete_session(conn: &Connection, id: i64) -> AppResult<()> {
+    chats::delete(conn, id, now_millis())
+}
+
+/// Saves the mutable session columns and bumps `updated_at`. A title given
+/// since the turn began stays, and a session deleted since is left empty.
 pub fn save_session(conn: &Connection, session: &mut AgentSession) -> AppResult<()> {
     session.updated_at = now_millis();
     conn.execute(
-        "UPDATE agent_sessions SET title = ?1, active_document_path = ?2, model_id = ?3, \
-         agent_session_id = ?4, extra_data = ?5, updated_at = ?6 WHERE id = ?7",
+        "UPDATE agent_sessions SET title = CASE WHEN COALESCE(title, '') IN ('', 'New chat') THEN ?1 \
+         ELSE title END, active_document_path = ?2, model_id = ?3, agent_session_id = ?4, extra_data = ?5, \
+         updated_at = ?6 WHERE id = ?7 AND deleted_at IS NULL",
         rusqlite::params![
             session.title,
             session.active_document_path,
@@ -220,5 +245,65 @@ mod tests {
                 .unwrap_or_default()
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn a_new_session_is_a_chat_of_its_own() {
+        let ids: Vec<String> = (0..2)
+            .map(|_| new_session(1, "New chat", "/ws", "", "kition").chat_id)
+            .collect();
+        assert_ne!(ids[0], ids[1]);
+        for id in ids {
+            assert!(
+                id.len() == 32
+                    && id
+                        .chars()
+                        .all(|digit| matches!(digit, '0'..='9' | 'a'..='f')),
+                "{id}"
+            );
+        }
+    }
+
+    /// A turn saves the row as it was when the turn began.
+    #[test]
+    fn a_turn_that_ends_keeps_the_name_given_meanwhile() {
+        let db = Db::open_in_memory().unwrap_or_else(|err| panic!("{err}"));
+        let conn = db.conn().unwrap_or_else(|err| panic!("{err}"));
+        let mut running = new_session(1, "New chat", "/ws", "", "kition");
+        running.id = create(&conn, &running).unwrap_or_else(|err| panic!("{err}"));
+        let change = SessionChange {
+            title: Some("Plan the week".into()),
+            own_title: Some("My week".into()),
+            pinned: Some(true),
+        };
+        update_session(&conn, running.id, &change).unwrap_or_else(|err| panic!("{err}"));
+        running.title = "Here is a plan".into();
+        running.model_id = "m1".into();
+        save_session(&conn, &mut running).unwrap_or_else(|err| panic!("{err}"));
+        let row = find_session(&conn, running.id, 1)
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        assert_eq!(
+            (
+                row.title.as_str(),
+                row.own_title.as_str(),
+                row.pinned,
+                row.model_id.as_str()
+            ),
+            ("Plan the week", "My week", true, "m1")
+        );
+
+        delete_session(&conn, running.id).unwrap_or_else(|err| panic!("{err}"));
+        save_session(&conn, &mut running).unwrap_or_else(|err| panic!("{err}"));
+        update_session(&conn, running.id, &change).unwrap_or_else(|err| panic!("{err}"));
+        let titles: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM agent_sessions WHERE title <> '' OR COALESCE(own_title, '') <> ''",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap_or(-1);
+        assert_eq!(titles, 0, "nothing fills the row of a deleted chat");
     }
 }

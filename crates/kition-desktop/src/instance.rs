@@ -8,7 +8,12 @@
 //! gives this computer. Nothing is sent until the
 //! window has reported the person's choice (Settings, General, Privacy), and nothing
 //! when they turned it off.
+//!
+//! [`computer_name`] is another name of this computer, for the files a synced
+//! workspace keeps apart by computer; it is made the same way under a key of
+//! its own, is not sent anywhere, and says nothing of the id above.
 
+use std::path::Path;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU8, Ordering};
 
@@ -18,6 +23,7 @@ use sha2::{Digest, Sha256};
 pub const HEADER: &str = "X-Kition-Instance";
 
 const KEY: &[u8] = b"kition.ai desktop install v1";
+const COMPUTER_KEY: &[u8] = b"kition.ai computer of a workspace v1";
 
 const UNKNOWN: u8 = 0;
 const ON: u8 = 1;
@@ -25,6 +31,7 @@ const OFF: u8 = 2;
 
 static SHARING: AtomicU8 = AtomicU8::new(UNKNOWN);
 static ID: OnceLock<Option<String>> = OnceLock::new();
+static MACHINE: OnceLock<Option<String>> = OnceLock::new();
 
 /// Records the person's choice from Settings.
 pub fn set_sharing(enabled: bool) {
@@ -37,8 +44,27 @@ pub fn id() -> Option<String> {
     if SHARING.load(Ordering::Relaxed) != ON {
         return None;
     }
-    ID.get_or_init(|| machine_id().map(|machine| derive(&machine)))
-        .clone()
+    ID.get_or_init(|| machine().map(derive)).clone()
+}
+
+/// The machine id, read once.
+fn machine() -> Option<&'static str> {
+    MACHINE.get_or_init(machine_id).as_deref()
+}
+
+/// The name this computer writes its files of a synced workspace under: 16
+/// hex digits of the machine id and the path of the database. It stays when
+/// the database is lost, and a copy of the database on another machine, or
+/// another account's database on this one, has another.
+pub fn computer_name(database: &Path) -> String {
+    name_of(machine().unwrap_or_default(), database)
+}
+
+fn name_of(machine: &str, database: &Path) -> String {
+    let place = format!("{}\n{}", machine.trim(), database.display());
+    let mut name = hex::encode(hmac_sha256(COMPUTER_KEY, place.as_bytes()));
+    name.truncate(16);
+    name
 }
 
 fn derive(machine: &str) -> String {
@@ -147,6 +173,21 @@ mod tests {
         );
         assert!(!id.contains("a1b2c3d4"));
         assert_ne!(id, derive("another machine"));
+    }
+
+    #[test]
+    fn a_computers_name_is_its_own_and_its_databases() {
+        let database = Path::new("/Users/ada/Library/desktop.db");
+        let name = name_of("a1b2c3d4-0000", database);
+        assert_eq!(name, name_of("a1b2c3d4-0000", database));
+        assert!(name.len() == 16 && name.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(name, name_of("another machine", database));
+        assert_ne!(
+            name,
+            name_of("a1b2c3d4-0000", Path::new("/Users/eve/desktop.db"))
+        );
+        assert!(!derive("a1b2c3d4-0000").starts_with(&name));
+        assert_eq!(computer_name(database), computer_name(database));
     }
 
     #[test]

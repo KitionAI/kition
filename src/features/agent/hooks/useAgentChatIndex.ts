@@ -1,6 +1,6 @@
 import i18next from 'i18next'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { listAgentSessionEvents, type AgentSession } from '@/api/agent'
+import { listAgentSessionEvents, type AgentSession, type AgentSessionChange } from '@/api/agent'
 import { deleteAgentChatOfWorkspace } from '@/features/agent/lib/agentChatDelete'
 import type { AgentChatHistory } from '@/features/agent/lib/agentChatHistory'
 import {
@@ -8,9 +8,6 @@ import {
   agentChatText,
   agentChatTitle,
   agentChatTitleFromMessage,
-  readAgentChatIndexForWorkspace,
-  writeAgentChatIndexEntry,
-  type AgentChatIndexEntry,
 } from '@/features/agent/lib/agentChatIndex'
 import {
   applySessionEvent,
@@ -37,6 +34,8 @@ type UseAgentChatIndexOptions = {
   histories: Record<number, AgentChatHistory>
   /** The message each chat just sent, until its turn is logged. */
   pendingUserText: Record<number, string>
+  /** Names a chat or pins it, shown at once and kept by the runtime. */
+  updateChat: (session: AgentSession, change: AgentSessionChange) => Promise<void>
   /** Deletes a chat of the workspace shown in the runtime; false when it could not. */
   deleteChat: (sessionId: number) => Promise<boolean>
   /** Holds a chat's queued messages while its delete waits for Undo (`true`), and lets them go again (`false`). */
@@ -67,22 +66,24 @@ const deleteNoticeId = (sessionId: number) => `agent-chat-delete-${sessionId}`
 
 /**
  * AI Chat's history of a workspace's chats: each chat's title (from its first message, trimmed here with no model
- * call, or the person's rename), its pin, the text its search reads, and delete with undo: a deleted chat is hidden
+ * call, or the person's rename) and its pin, which the runtime keeps with the chat, the text its search reads, and delete with undo: a deleted chat is hidden
  * at once, its queued messages wait, and it is deleted in the runtime only after `AGENT_CHAT_UNDO_MS`, unless Undo in
  * its notice brings it back. A delete still waiting runs at once when its workspace is left or the window leaves.
  */
-export function useAgentChatIndex({ rootPath, sessions, views, histories, pendingUserText, deleteChat, suspendChat }: UseAgentChatIndexOptions) {
-  const [entries, setEntries] = useState<Record<number, AgentChatIndexEntry>>(() => readAgentChatIndexForWorkspace(rootPath))
-  const entriesRef = useRef(entries)
+export function useAgentChatIndex({
+  rootPath, sessions, views, histories, pendingUserText, updateChat, deleteChat, suspendChat,
+}: UseAgentChatIndexOptions) {
   const rootRef = useRef(rootPath)
   const [deleting, setDeleting] = useState<Set<number>>(() => new Set())
   // The deletes waiting for their Undo to pass, and those the runtime is running, for the window to wait on.
   const deleteTimers = useRef(new Map<number, ReturnType<typeof setTimeout>>())
   const runningDeletes = useRef(new Set<Promise<unknown>>())
-  // Updated after each commit; a delete of the workspace shown goes through them.
+  // Updated after each commit; a change or a delete in the workspace shown goes through them.
+  const updateChatRef = useRef(updateChat)
   const deleteChatRef = useRef(deleteChat)
   const suspendChatRef = useRef(suspendChat)
   useEffect(() => {
+    updateChatRef.current = updateChat
     deleteChatRef.current = deleteChat
     suspendChatRef.current = suspendChat
   })
@@ -100,40 +101,21 @@ export function useAgentChatIndex({ rootPath, sessions, views, histories, pendin
     void running.finally(() => runningDeletes.current.delete(running))
   }, [])
 
-  const storeEntry = useCallback((sessionId: number, change: (entry: AgentChatIndexEntry) => AgentChatIndexEntry | undefined) => {
-    const next = { ...entriesRef.current }
-    const entry = change(next[sessionId] ?? {})
-    if (entry && (entry.title || entry.pinned)) next[sessionId] = entry
-    else delete next[sessionId]
-    entriesRef.current = next
-    setEntries(next)
-    writeAgentChatIndexEntry(rootRef.current, sessionId, entry)
-  }, [])
-
   const deleteNow = useCallback((sessionId: number) => {
     deleteTimers.current.delete(sessionId)
     const root = rootRef.current
     track(deleteChatRef.current(sessionId).then((deleted) => {
       if (rootRef.current !== root) return
-      if (deleted) {
-        const next = { ...entriesRef.current }
-        delete next[sessionId]
-        entriesRef.current = next
-        setEntries(next)
-      } else {
-        // The runtime kept it: the chat comes back, and its queue goes on.
-        suspendChatRef.current(sessionId, false)
-      }
+      // The runtime kept it: the chat comes back, and its queue goes on.
+      if (!deleted) suspendChatRef.current(sessionId, false)
       setDeleting((current) => without(current, sessionId))
     }))
   }, [track])
 
-  // Another workspace: its own titles and pins. A chat of the workspace left that was deleted a moment ago is deleted
-  // now, in that workspace, touching nothing of the one shown next.
+  // Another workspace: a chat of the workspace left that was deleted a moment ago is deleted now, in that workspace,
+  // touching nothing of the one shown next.
   useEffect(() => {
     rootRef.current = rootPath
-    entriesRef.current = readAgentChatIndexForWorkspace(rootPath)
-    setEntries(entriesRef.current)
     readTextsRef.current = {}
     setReadTexts({})
     readingRef.current = new Set()
@@ -167,36 +149,37 @@ export function useAgentChatIndex({ rootPath, sessions, views, histories, pendin
   const provisional = useMemo(() => {
     const titles: Record<number, string> = {}
     for (const session of sessions) {
-      if (agentChatTitle(session, entries[session.id]) || agentChatFirstMessage(views[session.id])) continue
+      if (agentChatTitle(session) || agentChatFirstMessage(views[session.id])) continue
       const title = agentChatTitleFromMessage(pendingUserText[session.id] || '')
       if (title) titles[session.id] = title
     }
     return titles
-  }, [entries, pendingUserText, sessions, views])
+  }, [pendingUserText, sessions, views])
 
   useEffect(() => {
     for (const id of Object.keys(provisional)) provisionalRef.current.add(Number(id))
     for (const session of sessions) {
-      const entry = entriesRef.current[session.id]
-      if (entry?.title) continue
+      if (session.own_title?.trim()) continue
       // The runtime names a chat after its reply; a title shown before that stays.
-      if (agentChatTitle(session, entry) && !provisionalRef.current.has(session.id)) continue
+      if (agentChatTitle(session) && !provisionalRef.current.has(session.id)) continue
       const title = agentChatTitleFromMessage(agentChatFirstMessage(views[session.id]))
       if (title) {
         provisionalRef.current.delete(session.id)
-        storeEntry(session.id, (current) => ({ ...current, title }))
+        void updateChatRef.current(session, { title })
       }
     }
-  }, [provisional, sessions, storeEntry, views])
+  }, [provisional, sessions, views])
 
   const rename = useCallback((sessionId: number, title: string) => {
     const name = title.replace(/\s+/g, ' ').trim()
-    if (name) storeEntry(sessionId, (entry) => ({ ...entry, title: name }))
-  }, [storeEntry])
+    const session = sessions.find((each) => each.id === sessionId)
+    if (name && session) void updateChatRef.current(session, { own_title: name })
+  }, [sessions])
 
   const togglePin = useCallback((sessionId: number) => {
-    storeEntry(sessionId, (entry) => ({ ...entry, pinned: !entry.pinned || undefined }))
-  }, [storeEntry])
+    const session = sessions.find((each) => each.id === sessionId)
+    if (session) void updateChatRef.current(session, { pinned: !session.pinned })
+  }, [sessions])
 
   const undoDelete = useCallback((sessionId: number) => {
     const timer = deleteTimers.current.get(sessionId)
@@ -213,7 +196,7 @@ export function useAgentChatIndex({ rootPath, sessions, views, histories, pendin
     suspendChatRef.current(session.id, true)
     setDeleting((current) => new Set(current).add(session.id))
     deleteTimers.current.set(session.id, setTimeout(() => deleteNow(session.id), AGENT_CHAT_UNDO_MS))
-    const title = agentChatTitle(session, entriesRef.current[session.id])
+    const title = agentChatTitle(session)
       || provisional[session.id]
       || i18next.t('chatHistory.untitled', { ns: 'agent' })
     notify.info(i18next.t('chatHistory.deleted', { ns: 'agent', title }), {
@@ -266,10 +249,13 @@ export function useAgentChatIndex({ rootPath, sessions, views, histories, pendin
     [deleting, sessions],
   )
   const titleOf = useCallback(
-    (session: Pick<AgentSession, 'id' | 'title'>) => agentChatTitle(session, entries[session.id]) || provisional[session.id] || '',
-    [entries, provisional],
+    (session: Pick<AgentSession, 'id' | 'title' | 'own_title'>) => agentChatTitle(session) || provisional[session.id] || '',
+    [provisional],
   )
-  const isPinned = useCallback((sessionId: number) => Boolean(entries[sessionId]?.pinned), [entries])
+  const isPinned = useCallback(
+    (sessionId: number) => sessions.some((session) => session.id === sessionId && session.pinned),
+    [sessions],
+  )
   const contentOf = useCallback((sessionId: number) => {
     if (views[sessionId]) return agentChatText(views[sessionId], histories[sessionId])
     return [agentChatText(undefined, histories[sessionId]), readTexts[sessionId]?.text ?? ''].filter(Boolean).join('\n')

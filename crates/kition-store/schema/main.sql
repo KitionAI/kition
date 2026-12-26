@@ -55,7 +55,7 @@ CREATE INDEX `idx_desktop_bootstrap_events_device_id` ON `desktop_bootstrap_even
 CREATE INDEX `idx_desktop_bootstrap_events_installation_id` ON `desktop_bootstrap_events`(`installation_id`);
 CREATE INDEX `idx_desktop_bootstrap_events_challenge_id` ON `desktop_bootstrap_events`(`challenge_id`);
 CREATE INDEX `idx_desktop_bootstrap_events_startup_id` ON `desktop_bootstrap_events`(`startup_id`);
-CREATE TABLE `agent_sessions` (`id` integer PRIMARY KEY AUTOINCREMENT,`user_id` integer NOT NULL,`title` text NOT NULL,`workspace_root` text,`active_document_path` text,`model_id` text,`agent` text,`agent_session_id` text,`extra_data` JSON,`created_at` integer,`updated_at` integer,`deleted_at` integer);
+CREATE TABLE `agent_sessions` (`id` integer PRIMARY KEY AUTOINCREMENT,`user_id` integer NOT NULL,`title` text NOT NULL,`workspace_root` text,`active_document_path` text,`model_id` text,`agent` text,`agent_session_id` text,`extra_data` JSON,`created_at` integer,`updated_at` integer,`deleted_at` integer,`chat_id` text,`origin_id` text,`workspace_id` text,`own_title` text,`own_title_at` integer,`pinned` integer,`pinned_at` integer,`kept_chats` JSON);
 CREATE INDEX `idx_agent_sessions_deleted_at` ON `agent_sessions`(`deleted_at`);
 CREATE INDEX `idx_agent_sessions_user_id` ON `agent_sessions`(`user_id`);
 CREATE TABLE `agent_session_events` (`id` integer PRIMARY KEY AUTOINCREMENT,`session_key` text NOT NULL,`seq` integer NOT NULL,`event_type` text NOT NULL,`body` JSON NOT NULL,`created_at` integer NOT NULL);

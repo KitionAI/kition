@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-chat-files-in-part
+feature: kition.agent.chat-history
+intent: >-
+  A chat file that a sync client had brought in part, or that could not be opened, counted as a chat of its own or
+  was written over, and one broken chat stopped the others. It counts as far as it can be read, is no reason to
+  write anything, and the other chats and the mirroring go on. A log of this computer that is damaged is put aside.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/kition-workspacestorage/tests/computers.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-workspacestorage, test: computers, filter: a_log_cut_anywhere_counts_as_far_as_it_can_be_read }
+  - cargo-test: { package: kition-workspacestorage, test: computers, filter: a_mark_that_has_not_come_whole_changes_nothing_yet }
+  - cargo-test: { package: kition-workspacestorage, test: computers, filter: a_file_that_cannot_be_opened_is_not_written_over_and_stops_nobody }
+  - cargo-test: { package: kition-workspacestorage, test: mirror, filter: a_damaged_ }
+  - cargo-test: { package: kition-workspacestorage, test: mirror, filter: a_crash_between_any_two_steps_is_finished_by_the_next_look }
+  - cargo-test: { package: kition-workspacestorage, test: workspace, filter: the_mirroring_goes_on_when_a_chat_cannot_be_kept }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+since: "2026-12-26"

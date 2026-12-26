@@ -1,0 +1,27 @@
+format: 1
+id: regressions/issue-chat-on-two-computers
+feature: kition.agent.chat-history
+intent: >-
+  A workspace that a sync client carries between computers: a chat that one of them went on with was written
+  back to the other's older log, two chats of one number were taken for one, and the last writer won. A chat has
+  an id of its own, a computer writes only the files with its own name, and what a chat holds is worked out from
+  all of them: what goes on from another is the same chat, two that part are both there, with the same ids on
+  every computer. In random runs with two and three computers nobody loses a word, whatever comes when.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/kition-workspacestorage/tests/computers.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-workspacestorage, test: computers, filter: a_chat_goes_on_on_another_computer_and_comes_back }
+  - cargo-test: { package: kition-workspacestorage, test: computers, filter: chats_that_part_are_both_there_on_every_computer }
+  - cargo-test: { package: kition-workspacestorage, test: computers, filter: every_chat_has_a_folder_of_its_own_that_says_all_of_it }
+  - cargo-test: { package: kition-workspacestorage, test: computers, filter: a_conflict_copy_is_the_computers_it_is_named_by }
+  - cargo-test: { package: kition-workspacestorage, test: computers, filter: computers_lose_nothing_and_bring_nothing_back_whatever_the_order }
+  - cargo-test: { package: kition-workspacestorage, filter: "history::tests::" }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+since: "2026-12-26"

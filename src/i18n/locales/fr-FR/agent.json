@@ -698,6 +698,7 @@
     "loadMessages": "Impossible de charger cette discussion.",
     "createSession": "Impossible de démarrer une nouvelle discussion.",
     "deleteSession": "Impossible de supprimer la discussion.",
+    "updateSession": "Impossible d’enregistrer la modification de la discussion.",
     "permissionGone": "L’agent n’attend plus cette réponse.",
     "documentNotSaved": "Le document actuel n’a pas pu être enregistré. La demande n’a pas été envoyée à l’agent.",
     "documentNotPrepared": "Le document actuel n’a pas pu être préparé pour l’agent."

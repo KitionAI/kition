@@ -28,7 +28,11 @@ export type AgentPaneContext =
 export type AgentSession = {
   id: number
   user_id: number
+  /** The title taken from what was said. */
   title: string
+  /** The title the person gave the chat, shown in place of `title`. */
+  own_title?: string
+  pinned?: boolean
   workspace_root?: string
   active_document_path?: string
   model_id?: string

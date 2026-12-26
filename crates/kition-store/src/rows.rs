@@ -54,6 +54,12 @@ pub mod de {
             _ => None,
         }
     }
+    pub fn flag(value: Option<Value>) -> bool {
+        match value {
+            Some(Value::Bool(on)) => on,
+            other => int(other) != 0,
+        }
+    }
     pub fn text(value: Option<Value>) -> String {
         match value {
             Some(Value::String(s)) => s,
@@ -76,12 +82,13 @@ pub mod de {
 }
 
 /// Declares a row struct. Field kinds: `int` (`i64`), `opt` (`Option<i64>`),
-/// `text` (`String`), `json` (`serde_json::Value`), `time` (`Millis`),
-/// `opt_time` (`Option<Millis>`).
+/// `flag` (`bool`), `text` (`String`), `json` (`serde_json::Value`), `time`
+/// (`Millis`), `opt_time` (`Option<Millis>`).
 #[macro_export]
 macro_rules! row_type {
     (@ty int) => { i64 };
     (@ty opt) => { Option<i64> };
+    (@ty flag) => { bool };
     (@ty text) => { String };
     (@ty json) => { serde_json::Value };
     (@ty time) => { kition_core::Millis };
@@ -89,6 +96,7 @@ macro_rules! row_type {
 
     (@get $row:ident, $i:expr, int) => { $row.get::<_, Option<i64>>($i)?.unwrap_or_default() };
     (@get $row:ident, $i:expr, opt) => { $row.get::<_, Option<i64>>($i)? };
+    (@get $row:ident, $i:expr, flag) => { $row.get::<_, Option<i64>>($i)?.unwrap_or_default() != 0 };
     (@get $row:ident, $i:expr, text) => { $row.get::<_, Option<String>>($i)?.unwrap_or_default() };
     (@get $row:ident, $i:expr, json) => { $crate::json_column($row.get::<_, Option<String>>($i)?) };
     (@get $row:ident, $i:expr, time) => { $row.get::<_, Option<i64>>($i)?.unwrap_or_default() };
@@ -96,6 +104,7 @@ macro_rules! row_type {
 
     (@put $v:expr, int) => { $crate::rows::convert::int($v) };
     (@put $v:expr, opt) => { $crate::rows::convert::opt($v) };
+    (@put $v:expr, flag) => { $crate::rows::convert::int(i64::from($v)) };
     (@put $v:expr, text) => { $crate::rows::convert::text(&$v) };
     (@put $v:expr, json) => { $crate::rows::convert::json(&$v) };
     (@put $v:expr, time) => { $crate::rows::convert::int($v) };
@@ -224,10 +233,17 @@ pub fn insert_if_absent<T: TableRow>(conn: &Connection, row: &T) -> rusqlite::Re
 crate::row_type!(
     /// An agent conversation's index entry; the conversation itself is the
     /// session event log (`agent_session_events`).
+    ///
+    /// `chat_id` is the chat's own identity, `origin_id` the chat it parted
+    /// from (empty for a chat made here), `workspace_id` its workspace's
+    /// (`.kition/workspace.json`); `own_title` and `pinned` are what the
+    /// person gave it, and when; `kept_chats` is what a deleted chat's mark
+    /// says (`crate::chats`).
     AgentSession, "agent_sessions", {
         user_id: int, title: text, workspace_root: text, active_document_path: text,
         model_id: text, agent: text, agent_session_id: text, extra_data: json, created_at: time,
-        updated_at: time,
+        updated_at: time, deleted_at: opt_time, chat_id: text, origin_id: text, workspace_id: text,
+        own_title: text, own_title_at: time, pinned: flag, pinned_at: time, kept_chats: text,
     }
 );
 

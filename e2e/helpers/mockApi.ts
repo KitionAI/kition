@@ -140,11 +140,10 @@ export async function mockLocalWorkspaceApi(page: Page, options: MockLocalWorksp
       })
     }
 
-    // As the runtime lists them (agent-sessions.schema.json): the latest 100, then the older ones `include` names.
+    // As the runtime lists them (agent-sessions.schema.json): the latest 100, then the pinned ones that are older.
     if (method === 'GET' && path === '/api/v1/agent/sessions') {
       const latest = agentSessions.slice(0, 100)
-      const include = (url.searchParams.get('include') || '').split(',').map(Number).filter((id) => id > 0).slice(0, 100)
-      const older = agentSessions.slice(100).filter((session) => include.includes(session.id))
+      const older = agentSessions.slice(100).filter((session) => session.pinned)
       return fulfill(route, {
         code: 200,
         data: {
@@ -154,6 +153,11 @@ export async function mockLocalWorkspaceApi(page: Page, options: MockLocalWorksp
     }
 
     const agentSessionMatch = path.match(/^\/api\/v1\/agent\/sessions\/(\d+)$/)
+    if (method === 'PATCH' && agentSessionMatch) {
+      const session = agentSessions.find((each) => each.id === Number(agentSessionMatch[1]))
+      if (!session) return fulfill(route, { code: 404, message: 'Agent session not found' }, 404)
+      return fulfill(route, { code: 200, data: Object.assign(session, request.postDataJSON()) })
+    }
     if (method === 'DELETE' && agentSessionMatch) {
       const index = agentSessions.findIndex((session) => session.id === Number(agentSessionMatch[1]))
       if (index < 0) return fulfill(route, { code: 404, message: 'Agent session not found' }, 404)
