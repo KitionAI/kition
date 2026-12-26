@@ -601,7 +601,8 @@
     "notSigned": "A pessoa não assinou.",
     "beforeClose": "Antes de fechar",
     "beforeCloseTimedOut": "O documento demorou demais para se preparar para fechar.",
-    "beforeCloseNotRun": "O documento não conseguiu executar sua etapa antes de fechar."
+    "beforeCloseNotRun": "O documento não conseguiu executar sua etapa antes de fechar.",
+    "spaceAroundName": "“{{name}}” começa ou termina com um espaço, e o editor não consegue distingui-lo do arquivo sem ele. Renomeie-o primeiro."
   },
   "analysisFolderDialog": {
     "title": "Escolha uma pasta de análise somente leitura"

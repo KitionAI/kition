@@ -168,6 +168,34 @@ describe('useWorkspaceAgent keeps what a send did not use', () => {
     await unmount()
   })
 
+  it('keeps a message on its way before what was typed after it when the workspace is left, and shows both on the way back', async () => {
+    const account = deferred<boolean>()
+    const { latest, render, unmount } = await mountHook({
+      settings: hostedSettings, ensureHostedAccountReady: () => account.promise,
+    })
+    await newChat(latest, 1)
+    await act(async () => { latest.current.setAgentDraft(1, 'Draft the launch note') })
+    await act(async () => {
+      latest.current.sendAiComposerMessage(1)
+      await flushAsyncWork()
+    })
+    await act(async () => { latest.current.setAgentDraft(1, 'Then a summary') })
+    await act(async () => {
+      latest.current.queueAgentDraft(1)
+      await flushAsyncWork()
+    })
+    await act(async () => { latest.current.setAgentDraft(1, 'Half a thought') })
+    await render(WORKSPACE_B)
+    await render(WORKSPACE_A)
+    await act(async () => {
+      account.resolve(true)
+      await flushAsyncWork()
+    })
+    expect(mocks.streamAgentMessage).not.toHaveBeenCalled()
+    expect(latest.current.agentDrafts[1]).toBe('Draft the launch note\n\nThen a summary\n\nHalf a thought')
+    await unmount()
+  })
+
   it('sends nothing when Stop comes while the account is checked, and gives the message back', async () => {
     const account = deferred<boolean>()
     const ensureHostedAccountReady = vi.fn(() => account.promise)

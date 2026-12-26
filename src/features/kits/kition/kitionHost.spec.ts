@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createHmac } from 'node:crypto'
 
+import { i18nReady } from '@/i18n'
 import { renameDocument } from '@/lib/documentIndex'
 import { forgetSessionDocumentData, readDocumentIndex } from '@/services/desktop'
 import { setRuntimeTokenForTests } from '@/services/runtimeAuth'
@@ -35,6 +36,17 @@ describe('the files kits read in Kition (rule LR2)', () => {
     // Kition itself still reads its own files, and the document a kit opens, through the workspace file service.
     await KITION_KIT_HOST.read('Shared/Poster.psd')
     expect(fetched.at(-1)).toEqual({ url: '/workspace-files/Shared/Poster.psd', method: 'GET' })
+  })
+})
+
+describe('a document whose name begins or ends with a space', () => {
+  it('is refused with the reason, before a save could reach the file without it', async () => {
+    await i18nReady
+    const fetched = vi.fn(async () => new Response('abc', { headers: { etag: '"1"' } }))
+    vi.stubGlobal('fetch', fetched)
+    await expect(KITION_KIT_HOST.read('Plan.md ')).rejects.toThrow('begins or ends with a space')
+    expect(fetched).not.toHaveBeenCalled()
+    await expect(KITION_KIT_HOST.read('Notes/My plan.md')).resolves.toMatchObject({ stamp: '"1"' })
   })
 })
 

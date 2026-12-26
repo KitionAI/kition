@@ -136,7 +136,8 @@ export function useAgentComposerDrafts({ workspace, takeAgentTurn }: {
   /**
    * A send that did not go out gives its message back: the typed draft and pasted texts to the composer
    * (`restoreComposer`), a queued message to the head of the queue. When its workspace was left meanwhile (`left`),
-   * the message waits in the composer of the workspace it came from, on this computer, unless that holds a draft.
+   * the message waits in the composer of the workspace it came from, before what that holds: the queue and the
+   * pasted texts were put there when it was left, and were written after it.
    */
   const giveBackSend = useCallback((send: {
     root: string
@@ -147,13 +148,16 @@ export function useAgentComposerDrafts({ workspace, takeAgentTurn }: {
   }, left: boolean) => {
     const { root, sessionId, typedDraft, pastedTexts, queued } = send
     if (left) {
-      const message = composeAgentMessage(typedDraft, pastedTexts)
-      if (message && !readAgentDraftsForWorkspace(root)[sessionId]?.trim()) writeAgentDraftForSession(root, sessionId, message)
+      const message = composeAgentMessage(typedDraft, pastedTexts) || queued?.text || ''
+      if (!message) return
+      keepInComposer(root, sessionId, [message])
+      // The person is back there already: the composer shows it.
+      if (workspace.root === root) setAgentDrafts(readAgentDraftsForWorkspace(root))
       return
     }
     if (typedDraft || pastedTexts.length) restoreComposer(root, sessionId, typedDraft, pastedTexts)
     if (queued) updateAgentQueue(sessionId, (queue) => queue.some((item) => item.id === queued.id) ? queue : [queued, ...queue])
-  }, [restoreComposer, updateAgentQueue])
+  }, [restoreComposer, updateAgentQueue, workspace])
 
   /** Whether a chat's composer holds a typed message or a pasted text, read as it is now. */
   const holdsDraft = useCallback((sessionId: number) => Boolean(

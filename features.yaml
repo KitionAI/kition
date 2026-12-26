@@ -611,6 +611,7 @@ features:
     cases:
       - kition.agent.file-writes/document-write
       - kition.agent.file-writes/patch
+      - kition.agent.file-writes/patch-taken-back
       - kition.agent.file-writes/text-encodings
     since: "2026-12-25"
   - id: kition.agent.mcp-servers
@@ -882,6 +883,7 @@ features:
     cases:
       - kition.kits.assets/store-and-packages
       - regressions/issue-package-linked-files
+      - regressions/issue-package-taken-in-part
       - regressions/issue-sent-copy-opened-outside
     since: "2026-12-03"
   - id: kition.onboarding.ai-fields
@@ -1065,6 +1067,8 @@ features:
     cases:
       - kition.kits.files-desktop/open-pick-save
       - regressions/issue-first-save-over-open-edits
+      - regressions/issue-save-on-an-exfat-disk
+      - regressions/issue-space-around-name
     since: "2026-11-28"
   - id: kition.kits.common-host
     title: Kit editors can reveal exports, attribute comments, save as a workspace document and print through Kition Desktop

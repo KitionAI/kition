@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-space-around-name
+feature: kition.kits.files-desktop
+intent: >-
+  A document whose name begins or ends with a space was read, and could be saved, as the file without
+  it. The address of a file keeps the spaces of its name, and an editor says that such a document has to
+  be renamed first.
+layer: gate
+dimension: data-safety
+source:
+  kind: probe
+  from: review before the launch 2026-12-26
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/services/workspaceFiles.spec.ts, src/features/kits/kition/kitionHost.spec.ts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-26"

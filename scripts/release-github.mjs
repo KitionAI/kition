@@ -404,15 +404,22 @@ function verifyPublishedRelease(version) {
   return release
 }
 
-/** The version installs on the beta channel are offered (`updater-beta`, publish-release.yml); empty when it names none. */
+/**
+ * The version installs on the beta channel are offered (`updater-beta`, publish-release.yml); empty when the
+ * channel has no manifest. One that is there and does not read is an error, not a channel to write over.
+ */
 function betaChannelVersion() {
-  const result = run('gh', [
+  const channel = viewRelease(PUBLIC_REPOSITORY, BETA_CHANNEL_TAG)
+  if (!channel) throw new Error(`The release ${BETA_CHANNEL_TAG} (the beta channel) could not be read`)
+  if (missingAssets(channel, ['latest.json']).length) return ''
+  const version = JSON.parse(capture('gh', [
     'release', 'download', BETA_CHANNEL_TAG,
     '--repo', PUBLIC_REPOSITORY,
     '--pattern', 'latest.json',
     '--output', '-',
-  ], { capture: true, allowFailure: true })
-  return result.status === 0 ? String(JSON.parse(String(result.stdout || '{}')).version || '') : ''
+  ])).version
+  if (!version) throw new Error('The beta channel manifest names no version')
+  return String(version)
 }
 
 /**

@@ -1,3 +1,4 @@
+import i18next from 'i18next'
 import { writeKitFile } from '@/api/kits'
 import { bindDocumentId, recognizeDocumentId } from '@/lib/documentIndex'
 import { NOTHING_STORED, isDocumentStoreDamaged, readDocumentComments, readDocumentCommentsAt, readDocumentIndex, readDocumentStore, uint8ArrayToBase64, writeDocumentStore, type DocumentCheckpointInput, type KitKdmStateMeta } from '@/services/desktop'
@@ -37,7 +38,11 @@ async function stampFile(url: string) {
  * through the kit file service, which never serves hidden paths or `.kition/` (rule LR2).
  */
 export const KITION_KIT_HOST: KitHost = {
-  read: (path) => readFile(resolveWorkspaceFileURL(path), path),
+  // The runtime and the document store leave the spaces around a path out: they would save the neighbour.
+  read: async (path) => {
+    if (path !== path.trim()) throw new Error(i18next.t('kitHost.spaceAroundName', { ns: 'workspace', name: path }))
+    return readFile(resolveWorkspaceFileURL(path), path)
+  },
   stamp: (path) => stampFile(resolveWorkspaceFileURL(path)),
   // A failed write tells the kit why in plain words (the system's error goes to the console).
   write: async (path, bytes) => {

@@ -601,7 +601,8 @@
     "notSigned": "The person did not sign.",
     "beforeClose": "Before close",
     "beforeCloseTimedOut": "The document took too long to get ready to close.",
-    "beforeCloseNotRun": "The document could not run its step before closing."
+    "beforeCloseNotRun": "The document could not run its step before closing.",
+    "spaceAroundName": "“{{name}}” begins or ends with a space, and an editor cannot tell it from the file without it. Rename it first."
   },
   "analysisFolderDialog": {
     "title": "Choose a read-only analysis folder"

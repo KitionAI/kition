@@ -114,6 +114,12 @@ describe('workspace image file URLs', () => {
     }
   })
 
+  it('names a file whose name begins with a space as it is, not its neighbour', async () => {
+    const { resolveKitFileURL, resolveWorkspaceFileURL } = await import('./workspaceFiles')
+    expect(resolveWorkspaceFileURL(' Plan.docx')).toContain('/%20Plan.docx')
+    expect(resolveKitFileURL('in/Plan.docx ')).toContain('/in/Plan.docx%20')
+  })
+
   it('signs runtime file URLs once the desktop shell handed over its token, never with the token', async () => {
     const workspaceFiles = await loadWorkspaceFilesModule()
     const auth = await import('./runtimeAuth')

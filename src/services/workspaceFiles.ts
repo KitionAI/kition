@@ -114,7 +114,7 @@ export function resolveKitResourcesURL() {
 }
 
 function resolveFileServiceURL(service: string, path: string) {
-  const normalized = normalizeWorkspacePath(path)
+  const normalized = pathSegments(path)
     .map((part) => encodeURIComponent(part))
     .join('/')
   return normalized ? resolvePublicFileURL(`${service}${normalized}`) : ''
@@ -139,9 +139,13 @@ export function resolveWorkspaceMarkdownImagePath(path: string, documentFolder: 
 }
 
 export function normalizeWorkspacePath(path: string) {
+  return pathSegments(String(path || '').trim())
+}
+
+/** The segments of a workspace path, each name as it is: ` Plan.docx` and `Plan.docx` are two files. */
+function pathSegments(path: string) {
   const parts: string[] = []
   String(path || '')
-    .trim()
     .replace(/^\/+/, '')
     .split('/')
     .forEach((part) => {

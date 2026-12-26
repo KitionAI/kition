@@ -218,7 +218,7 @@ function HeadlessDraftReviewSheet({ path }: { path: string }) {
         <div className="kit-draft-review__footer">
           <p>{t('kitEditor.headlessDraft.hint')}</p>
           <div className="kit-draft-review__actions">
-            <Button variant="secondary" size="sm" type="button" disabled={busy} onClick={() => void discard()} data-testid="headless-draft-discard">
+            <Button variant="secondary" size="sm" type="button" disabled={busy || (!comparison && !failure)} onClick={() => void discard()} data-testid="headless-draft-discard">
               <X />
               {t('kitEditor.draft.discard')}
             </Button>

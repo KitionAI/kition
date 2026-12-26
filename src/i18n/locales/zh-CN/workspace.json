@@ -601,7 +601,8 @@
     "notSigned": "对方没有签名。",
     "beforeClose": "关闭前",
     "beforeCloseTimedOut": "文档准备关闭用时过长。",
-    "beforeCloseNotRun": "文档没能在关闭前完成它的步骤。"
+    "beforeCloseNotRun": "文档没能在关闭前完成它的步骤。",
+    "spaceAroundName": "“{{name}}”的名称以空格开头或结尾，编辑器无法把它和不带空格的文件分开。请先重命名。"
   },
   "analysisFolderDialog": {
     "title": "选择一个只读的分析文件夹"
