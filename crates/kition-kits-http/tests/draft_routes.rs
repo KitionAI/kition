@@ -240,3 +240,47 @@ async fn the_person_reviews_merges_and_discards_headless_drafts() {
     let (_, listed) = call(&app, "GET", "/kits/drafts", None).await;
     assert_eq!(listed["data"]["drafts"], json!([]));
 }
+
+#[tokio::test]
+async fn a_draft_changed_since_its_review_is_neither_merged_nor_discarded() {
+    let Some(binary) = mock_binary() else {
+        eprintln!("skipped: build kition-kit-mock first (cargo build -p kition-kit-mock)");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+    let workspace = dir.path();
+    write(&workspace.join(FILE), b"hello");
+    make_draft(workspace, FILE, b"hello", b"hello world");
+    let app = app(workspace, binary);
+    let compare = format!("/kits/drafts/compare?path={FILE}");
+    let (_, compared) = call(&app, "GET", &compare, None).await;
+    let reviewed = compared["data"]["version"].clone();
+    assert!(reviewed.is_string(), "{compared}");
+
+    make_draft(workspace, FILE, b"hello", b"hello again");
+    for (route, overwrite) in [("merge", true), ("merge", false), ("discard", false)] {
+        let mut body = json!({ "path": FILE, "version": reviewed });
+        if overwrite {
+            body["overwrite"] = json!(true);
+        }
+        let uri = format!("/kits/drafts/{route}");
+        let (status, refused) = call(&app, "POST", &uri, Some(body)).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{route}: {refused}");
+        assert_eq!(refused["data"]["reason"], "stale", "{route}: {refused}");
+    }
+    assert_eq!(
+        std::fs::read(workspace.join(FILE)).unwrap_or_default(),
+        b"hello"
+    );
+
+    let (_, compared) = call(&app, "GET", &compare, None).await;
+    let version = &compared["data"]["version"];
+    assert_ne!(*version, reviewed);
+    let body = json!({ "path": FILE, "version": version });
+    let (status, merged) = call(&app, "POST", "/kits/drafts/merge", Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{merged}");
+    assert_eq!(
+        std::fs::read(workspace.join(FILE)).unwrap_or_default(),
+        b"hello again"
+    );
+}

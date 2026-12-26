@@ -834,10 +834,13 @@ struct MergeDraftBody {
     overwrite: bool,
     /// The comparison's `versions`, as reviewed: an overwrite of anything newer is refused.
     versions: Option<Value>,
+    /// The comparison's `version` of the draft: a draft the agent changed since is not merged.
+    version: Option<String>,
 }
 
 /// `POST /kits/drafts/merge`: writes the draft of `path` as the file; refused as `stale` (409)
-/// when the file changed since the draft forked, unless `overwrite`.
+/// when the file changed since the draft forked, unless `overwrite`, and when the draft is not the
+/// `version` the person reviewed.
 async fn merge_draft(
     State(state): State<KitsState>,
     _user: CurrentUser,
@@ -856,16 +859,23 @@ async fn merge_draft(
             })?,
         ),
     };
-    let answer =
-        kition_kits::drafts::merge(&state.kits, &body.path, body.overwrite, reviewed.as_ref())
-            .await
-            .map_err(draft_error)?;
+    let answer = kition_kits::drafts::merge_version(
+        &state.kits,
+        &body.path,
+        body.version.as_deref(),
+        body.overwrite,
+        reviewed.as_ref(),
+    )
+    .await
+    .map_err(draft_error)?;
     Ok(ok(answer))
 }
 
 #[derive(Deserialize)]
 struct DiscardDraftBody {
     path: String,
+    /// The comparison's `version` of the draft: one the agent changed since is not dropped.
+    version: Option<String>,
 }
 
 /// `POST /kits/drafts/discard`: drops the draft of `path`; the file stays as it is.
@@ -874,8 +884,9 @@ async fn discard_draft(
     _user: CurrentUser,
     JsonBody(body): JsonBody<DiscardDraftBody>,
 ) -> AppResult<Response> {
-    let answer = kition_kits::drafts::discard(&state.kits, &body.path)
-        .await
-        .map_err(draft_error)?;
+    let answer =
+        kition_kits::drafts::discard_version(&state.kits, &body.path, body.version.as_deref())
+            .await
+            .map_err(draft_error)?;
     Ok(ok(answer))
 }

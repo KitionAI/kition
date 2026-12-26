@@ -308,7 +308,8 @@ static REREAD_LATE: LazyLock<bool> = LazyLock::new(|| std::env::var("KITION_KIT_
 
 /// Whether the kit answers `context.*` (`KITION_KIT_MOCK_CONTEXT=none` stands in for a kit
 /// without the editor-state hooks: the requests are not found, and its commands still declare
-/// what they read).
+/// what they read). `stop-restore`: the kit stops when it is asked to restore the editor state of a
+/// document with unsaved edits, as one that crashes between a run's last step and its save does.
 static CONTEXT: LazyLock<bool> = LazyLock::new(|| std::env::var("KITION_KIT_MOCK_CONTEXT").map_or(true, |value| value.trim() != "none"));
 
 /// The stable id of the slide at `index` (counted from 0), as `slide.inspect` lists it and
@@ -2408,6 +2409,12 @@ impl Kit {
     /// call's `part` (`{slide}` counted from 1, or `{slideId}`) and `on` (ids of that slide), and
     /// `context.restore` puts back what `context.get` answered. None of them is an edit.
     fn context(&self, method: &str, params: &Value) -> Handled {
+        if method == "context.restore"
+            && self.state().documents.iter().any(|document| document.dirty)
+            && std::env::var("KITION_KIT_MOCK_CONTEXT").is_ok_and(|value| value == "stop-restore")
+        {
+            std::process::exit(70);
+        }
         if *crate::matrix::MATRIX
             && let Ok(path) = std::env::var("KITION_KIT_MOCK_EDITOR_FILE")
         {

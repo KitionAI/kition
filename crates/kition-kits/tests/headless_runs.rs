@@ -856,3 +856,42 @@ async fn files_are_named_by_their_workspace_path_whatever_the_documents_folder()
     }
     f.shutdown().await;
 }
+
+// ---- The file as it was before Kition (document-data standard, D20) ----
+
+#[tokio::test]
+async fn the_file_an_agent_first_saves_over_is_kept() {
+    let Some(f) = Fixture::new("original", "", &[("a.original", "hello")]) else { return };
+    let path = "a.original";
+    f.ok("original_run", json!({ "path": path, "steps": [append(" one")] })).await;
+    f.ok("original_run", json!({ "path": path, "steps": [append(" two")] })).await;
+    assert_eq!(f.read(path), "hello one two");
+
+    let root = f.workspace.path().canonicalize().unwrap_or_else(|err| panic!("{err}"));
+    let store = kition_document_store::DocumentStore::new(&root);
+    let originals = store.originals(path).unwrap_or_else(|err| panic!("{err}"));
+    let kept = originals.list().unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(kept.len(), 1, "one file, as it was before the first save: {kept:?}");
+    originals.copy_to(&kept[0].sha256, &root.join("copy.original")).unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(f.read("copy.original"), "hello");
+    f.shutdown().await;
+}
+
+// ---- A kit that stops between a run's steps and its save ----
+
+#[tokio::test]
+async fn a_run_whose_kit_stopped_before_the_save_does_not_say_saved() {
+    let Some(f) = Fixture::new("stops", "KITION_KIT_MOCK_PARTS=slides KITION_KIT_MOCK_CONTEXT=stop-restore", &[("a.stops", "hello")]) else {
+        return;
+    };
+    let path = "a.stops";
+    let failed = f.refused("stops_run", json!({ "path": path, "steps": [append(" one")] })).await;
+    assert_eq!(failed["saved"], false, "{failed}");
+    assert_eq!(failed["completed"], json!([]), "{failed}");
+    assert_eq!(commands(&failed["rolledBack"]), ["text.append"], "the step went with the process: {failed}");
+    assert_eq!(f.read(path), "hello");
+    // With `save: false` the steps are gone as well, and the answer says so.
+    let failed = f.refused("stops_run", json!({ "path": path, "steps": [append(" one")], "save": false })).await;
+    assert_eq!(commands(&failed["rolledBack"]), ["text.append"], "{failed}");
+    f.shutdown().await;
+}

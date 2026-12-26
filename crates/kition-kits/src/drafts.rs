@@ -188,6 +188,22 @@ fn read_meta(dir: &Path) -> Option<Value> {
     serde_json::from_str(&text).ok()
 }
 
+/// [`read_meta`] where a draft is made when there is none (`None`): one whose `draft.json` is there and
+/// does not read is an error, never none, or the new draft would replace its content.
+fn meta_if_any(path: &str, dir: &Path) -> Result<Option<Value>, KitToolError> {
+    let unread = |why: String| {
+        KitToolError::new(
+            ErrorCode::Failed,
+            format!("the draft of `{path}` does not read, so it is left as it is and no other is made: {why}. The person can discard it."),
+        )
+    };
+    match std::fs::read(dir.join(META)) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map(Some).map_err(|error| unread(error.to_string())),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(unread(error.to_string())),
+    }
+}
+
 // Shutdown and idle reclaim can flush an already reviewed draft. Keep the previous
 // file readable if the process exits in the middle of that write, and to who is reading it:
 // Windows refuses `NamedTempFile::persist` over a file that is open, `std::fs::rename` does it.
@@ -317,7 +333,10 @@ async fn is_current(kits: &KitManager, path: &str, folder: &Folder, meta: &Value
 /// file without a draft forks one; without, it is `draft-required`.
 pub(crate) async fn document(kits: &KitManager, kit: &'static KitDefinition, path: &str, create: bool) -> Result<String, KitToolError> {
     let folder = existing(kits, path)?;
-    let meta = folder.as_ref().and_then(|folder| read_meta(&folder.dir));
+    let meta = match &folder {
+        Some(folder) => meta_if_any(path, &folder.dir)?,
+        None => None,
+    };
     let held = kits.inner.draft_documents.lock().await.get(path).map(|held| (held.id.clone(), held.unkept));
     if let Some((id, unkept)) = held {
         if let (Some(folder), Some(meta)) = (&folder, &meta)
@@ -448,6 +467,21 @@ enum Forked {
 /// `draft.json`, so of two processes one makes the draft and the other finds it.
 async fn fork(kits: &KitManager, kit: &'static KitDefinition, path: &str, folder: &Folder) -> Result<Forked, KitToolError> {
     let bytes = std::fs::read(kits.resolve(path)?).map_err(|error| io(path, &error))?;
+    // The draft's base is the file. A document with unsaved edits was not read again when its file
+    // changed: a draft of it would say it was made of the newer file, and its merge would replace that
+    // file with the older content. The kit is told to look, and says whether the file is another one:
+    // asked as the host, on the connection the notice went over, so it is answered after the notice.
+    if kits.open(Caller::Agent, path).await?.dirty {
+        kits.changed_on_disk(path).await;
+        if kits.open(Caller::User, path).await?.conflict {
+            return Err(KitToolError::new(
+                ErrorCode::Conflict,
+                format!(
+                    "`{path}` changed on disk and its open document has edits that are not saved: reload it, or save it elsewhere, before a draft of it is made"
+                ),
+            ));
+        }
+    }
     let kdm_state = match fork_kdm_state(kits, kit, path).await {
         Ok(fork) => {
             let lists_comments = kits.lists_comments(kit, &fork.id).await;
@@ -457,8 +491,13 @@ async fn fork(kits: &KitManager, kit: &'static KitDefinition, path: &str, folder
     };
     let made: Result<Option<(String, Option<String>)>, KitToolError> = async {
         let _lock = lock(kits, path, folder)?;
-        if read_meta(&folder.dir).is_some() {
+        if meta_if_any(path, &folder.dir)?.is_some() {
             return Ok(None);
+        }
+        // The state forked is the open document's: only while the file is still the one it was read from
+        // is that the draft's base.
+        if std::fs::read(kits.resolve(path)?).map_err(|error| io(path, &error))? != bytes {
+            return Err(KitToolError::new(ErrorCode::Conflict, format!("`{path}` changed while its draft was made: make it again")));
         }
         std::fs::create_dir_all(&folder.dir).map_err(|error| io(path, &error))?;
         let (mode, id, kdm_state_error, data_read, lists_comments) = match &kdm_state {
@@ -846,7 +885,7 @@ pub fn list(workspace: &Path) -> Vec<Value> {
 fn stored(kits: &KitManager, path: &str) -> Result<(Folder, Value), DraftError> {
     let not_found = || DraftError::new("not-found", format!("`{path}` has no draft"));
     let folder = existing(kits, path)?.ok_or_else(not_found)?;
-    let meta = read_meta(&folder.dir).ok_or_else(not_found)?;
+    let meta = meta_if_any(path, &folder.dir)?.ok_or_else(not_found)?;
     Ok((folder, meta))
 }
 
@@ -1140,12 +1179,43 @@ pub async fn compare(kits: &KitManager, path: &str, previews: bool) -> Result<Va
 /// not kept yet. It is one of the document's calls: it waits for the one that runs (an agent's run,
 /// a save, an idle reclaim), and the next one waits for it.
 pub async fn merge(kits: &KitManager, path: &str, overwrite: bool, reviewed: Option<&Versions>) -> Result<Value, DraftError> {
-    let key = kits.document_key(&json!({ "path": path }));
-    kits.in_document(key, merge_inner(kits, path, overwrite, reviewed)).await
+    merge_version(kits, path, None, overwrite, reviewed).await
 }
 
-async fn merge_inner(kits: &KitManager, path: &str, overwrite: bool, reviewed: Option<&Versions>) -> Result<Value, DraftError> {
+/// [`merge`] of the draft a person reviewed: `version` is the one its comparison answered. Refused as
+/// `stale`, `changed: ["draft"]`, when the agent edited the draft since.
+pub async fn merge_version(
+    kits: &KitManager,
+    path: &str,
+    version: Option<&str>,
+    overwrite: bool,
+    reviewed: Option<&Versions>,
+) -> Result<Value, DraftError> {
+    let key = kits.document_key(&json!({ "path": path }));
+    kits.in_document(key, merge_inner(kits, path, version, overwrite, reviewed)).await
+}
+
+/// Refuses a draft that is not the one a person reviewed (`version`; `None`: not said).
+fn check_reviewed(kits: &KitManager, path: &str, folder: &Folder, meta: &Value, version: Option<&str>) -> Result<(), DraftError> {
+    if version.is_none_or(|version| content_version(kits, path, folder, meta).as_deref() == Some(version)) {
+        return Ok(());
+    }
+    Err(DraftError {
+        code: "stale",
+        message: format!("the draft of `{path}` changed since it was compared: compare it again"),
+        data: Some(json!({ "changed": ["draft"] })),
+    })
+}
+
+async fn merge_inner(
+    kits: &KitManager,
+    path: &str,
+    version: Option<&str>,
+    overwrite: bool,
+    reviewed: Option<&Versions>,
+) -> Result<Value, DraftError> {
     let (folder, meta) = stored(kits, path)?;
+    check_reviewed(kits, path, &folder, &meta, version)?;
     let kit = kit_of(kits, path)?;
     let Some(merging) = revision(kits, path, &folder, &meta) else {
         return Err(DraftError::new("failed", format!("the draft of `{path}` does not read now, so it was not merged")));
@@ -1342,12 +1412,25 @@ async fn merged(kits: &KitManager, path: &str, folder: &Folder, mut warnings: Ve
 /// Discards the draft of `path` (A14): the file stays as it is. `discarded: false` with the reason
 /// when the draft could not be removed. It is one of the document's calls, as [`merge`] is.
 pub async fn discard(kits: &KitManager, path: &str) -> Result<Value, DraftError> {
-    let key = kits.document_key(&json!({ "path": path }));
-    kits.in_document(key, discard_inner(kits, path)).await
+    discard_version(kits, path, None).await
 }
 
-async fn discard_inner(kits: &KitManager, path: &str) -> Result<Value, DraftError> {
-    let (folder, _) = stored(kits, path)?;
+/// [`discard`] of the draft a person reviewed, as [`merge_version`].
+pub async fn discard_version(kits: &KitManager, path: &str, version: Option<&str>) -> Result<Value, DraftError> {
+    let key = kits.document_key(&json!({ "path": path }));
+    kits.in_document(key, discard_inner(kits, path, version)).await
+}
+
+async fn discard_inner(kits: &KitManager, path: &str, version: Option<&str>) -> Result<Value, DraftError> {
+    let folder = match (stored(kits, path), existing(kits, path)?) {
+        (Ok((folder, meta)), _) => {
+            check_reviewed(kits, path, &folder, &meta, version)?;
+            folder
+        }
+        // A draft that does not read is discarded too: nothing else can be done with it.
+        (Err(_), Some(folder)) if folder.dir.join(META).exists() => folder,
+        (Err(error), _) => return Err(error),
+    };
     Ok(match discard_folder(kits, path, &folder, None).await {
         Ok(_) => json!({ "path": path, "discarded": true }),
         Err(why) => json!({ "path": path, "discarded": false, "warnings": [format!("the draft of {path} could not be removed: {why}")] }),

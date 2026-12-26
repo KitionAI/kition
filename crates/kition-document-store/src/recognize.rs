@@ -54,7 +54,7 @@ pub fn file_stamp(metadata: &fs::Metadata) -> String {
 }
 
 /// The hash and size of the file at `path`, read in chunks.
-fn hash_file(path: &Path) -> io::Result<(String, u64)> {
+pub(crate) fn hash_file(path: &Path) -> io::Result<(String, u64)> {
     let mut file = fs::File::open(path)?;
     let mut hasher = Sha256::new();
     let mut buffer = vec![0; READ_CHUNK];

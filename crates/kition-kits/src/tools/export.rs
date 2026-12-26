@@ -21,7 +21,7 @@ use super::errors::{ErrorCode, KitToolError};
 use super::{KitToolOutput, KitToolResult, draft_editor, kit_path, live, reads_headless_draft, short, text_field};
 use crate::bridge::LiveDocument;
 use crate::drafts;
-use crate::manager::{Caller, FileWrite, KitDefinition, KitExport, KitManager};
+use crate::manager::{Caller, KitDefinition, KitExport, KitManager};
 
 /// The formats `kit` exports for the agent, for a message: `png, jpg, svg, or pdf`.
 pub(super) fn listed(export: &KitExport) -> String {
@@ -158,7 +158,7 @@ pub(super) fn decode(export: &KitExport, answer: Option<&Value>) -> Result<Vec<u
 }
 
 /// `to`, or the first of `name 2.ext`, `name 3.ext`, ... that `taken` says is free.
-pub(super) fn free_name(to: &str, taken: impl Fn(&str) -> bool) -> String {
+pub(crate) fn free_name(to: &str, taken: impl Fn(&str) -> bool) -> String {
     if !taken(to) {
         return to.to_owned();
     }
@@ -177,7 +177,7 @@ pub(super) fn first_result(answer: &Value) -> Option<&Value> {
 pub(super) async fn export(kits: &KitManager, kit: &'static KitDefinition, input: &Value, draft: bool) -> KitToolResult {
     let path = kit_path(input, kit)?;
     let explicit = input.get("draft").and_then(Value::as_bool) == Some(true);
-    if !explicit && let Some(answer) = own_format(kits, kit, &path, input).await? {
+    if !explicit && let Some(answer) = own_format(kits, kit, &path, input, draft).await? {
         return Ok(answer);
     }
     let Some(export) = &kit.agent.export else {
@@ -242,8 +242,7 @@ pub(super) async fn export(kits: &KitManager, kit: &'static KitDefinition, input
     // Each file with its name before a free one is found, and the page a picture shows.
     let several: Vec<(String, Option<u64>, Vec<u8>)> = match files {
         Files::One(bytes) => {
-            let written = free_name(&to, |candidate| kits.resolve(candidate).is_ok_and(|real| real.exists()));
-            kits.write_file(&written, &bytes, FileWrite::New)?;
+            let written = kits.write_new_file(&to, &bytes)?;
             let mut summary = format!("Exported {what} as {} to `{written}` ({} bytes).", format.to_ascii_uppercase(), bytes.len());
             let mut answer = json!({
                 "files": [{ "path": written, "version": drafts::sha256(&bytes), "created": true }],
@@ -271,8 +270,7 @@ pub(super) async fn export(kits: &KitManager, kit: &'static KitDefinition, input
     let mut files = Vec::new();
     let mut total = 0;
     for (name, page, bytes) in &several {
-        let written = free_name(name, |candidate| kits.resolve(candidate).is_ok_and(|real| real.exists()));
-        kits.write_file(&written, bytes, FileWrite::New)?;
+        let written = kits.write_new_file(name, bytes)?;
         total += bytes.len();
         let mut file = json!({ "path": written, "version": drafts::sha256(bytes), "created": true });
         if let Some(page) = page {
@@ -600,9 +598,10 @@ async fn one_page_of_several(kits: &KitManager, kit_id: &str, document_id: &str,
 /// An export to the format the file already is (`Deck.pptx` as pptx, `report.docx` as docx): the
 /// file itself is the export. Without `to`, or with `to` naming the file, the answer says so and
 /// writes nothing; another `to` gets a copy of the file as it is on disk, under the next free name
-/// (a new file never replaces one). The copy is refused while the document holds edits its file
-/// does not have yet. `None` when the asked format is another than the file's.
-async fn own_format(kits: &KitManager, kit: &KitDefinition, path: &str, input: &Value) -> Result<Option<KitToolOutput>, KitToolError> {
+/// (a new file never replaces one). Refused while the document holds edits its file does not have
+/// yet; the answer says when the agent has a draft of it (`draft`, the server's mode), whose edits
+/// the file does not have either. `None` when the asked format is another than the file's.
+async fn own_format(kits: &KitManager, kit: &KitDefinition, path: &str, input: &Value, draft: bool) -> Result<Option<KitToolOutput>, KitToolError> {
     let own = path.rsplit_once('.').map(|(_, extension)| extension.to_ascii_lowercase()).unwrap_or_default();
     let to = text_field(input, "to");
     let named = to.rsplit('/').next().unwrap_or(&to).rsplit_once('.').map(|(_, extension)| extension.to_ascii_lowercase());
@@ -612,15 +611,12 @@ async fn own_format(kits: &KitManager, kit: &KitDefinition, path: &str, input: &
         return Ok(None);
     }
     let file = kits.resolve(path)?;
+    if !file.is_file() {
+        return Err(KitToolError::new(ErrorCode::NOT_FOUND, format!("there is no file `{path}` in the workspace: nothing was exported")));
+    }
     let to = if !to.is_empty() && named.is_none() { format!("{to}.{own}") } else { to };
     let same = to.is_empty() || kits.resolve(&to).is_ok_and(|other| other == file);
     let summary = |files: Value, text: String| KitToolOutput::new(text, json!({ "files": files, "format": own, "already": true }));
-    if same {
-        return Ok(Some(summary(
-            json!([{ "path": path, "created": false }]),
-            format!("`{path}` already is a .{own} file: it is the export, and nothing was written. Give the person `{path}`."),
-        )));
-    }
     let unsaved = match live(kits, kit, path).await {
         Some(document) => document.dirty,
         None => kits.held(Caller::Agent, path).await.is_some_and(|view| view.dirty),
@@ -630,12 +626,22 @@ async fn own_format(kits: &KitManager, kit: &KitDefinition, path: &str, input: &
             "`{path}` has edits its file does not have yet: save it first (run a step with `save`), then export again; nothing was written"
         )));
     }
+    let drafted = if reads_headless_draft(kits, kit, path, draft, false).await {
+        " The edits of your draft are not in it: they are once the person merged the draft."
+    } else {
+        ""
+    };
+    if same {
+        return Ok(Some(summary(
+            json!([{ "path": path, "created": false }]),
+            format!("`{path}` already is a .{own} file: it is the export, and nothing was written. Give the person `{path}`.{drafted}"),
+        )));
+    }
     let bytes = std::fs::read(&file).map_err(|error| KitToolError::new(ErrorCode::Failed, format!("cannot read `{path}`: {error}")))?;
-    let written = free_name(&to, |candidate| kits.resolve(candidate).is_ok_and(|real| real.exists()));
-    kits.write_file(&written, &bytes, FileWrite::New)?;
+    let written = kits.write_new_file(&to, &bytes)?;
     Ok(Some(summary(
         json!([{ "path": written, "version": drafts::sha256(&bytes), "created": true }]),
-        format!("`{path}` already is a .{own} file: copied it as it is to `{written}` ({} bytes).", bytes.len()),
+        format!("`{path}` already is a .{own} file: copied it as it is to `{written}` ({} bytes).{drafted}", bytes.len()),
     )))
 }
 

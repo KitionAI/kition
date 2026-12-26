@@ -20,6 +20,7 @@ mod context;
 pub(crate) mod derived;
 mod errors;
 mod export;
+pub(crate) use export::free_name;
 mod files;
 mod given;
 mod guard;
@@ -2049,7 +2050,7 @@ type Timed = std::sync::Arc<std::collections::HashMap<String, (Value, Option<Val
 /// become seconds after.
 async fn call_timed(kits: &KitManager, name: &str, input: &Value, options: CallOptions, agent: &str, environment: bool) -> Option<KitToolResult> {
     let (kit, action) = parse(name).or_else(|| unified_route(name, input))?;
-    if let Err(refused) = refuse_unknown_arguments(kit, name, action, input) {
+    if let Err(refused) = refuse_unknown_arguments(kit, name, action, input).and_then(|()| refuse_malformed_arguments(kit, action, input)) {
         return Some(Err(refused));
     }
     // An export's times are in its `options`; one without options asks the kit for nothing here (a
@@ -5413,12 +5414,32 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
     // open sequence, a viewport) must save the person's, never the run's navigation. A failed save
     // rolls back and restores again.
     let unrestored = context::restore_noted(kits, view.kit_id, &view.document_id, &saved).await.unwrap_or_default();
+    // A kit that stopped after a step opens the file again under the same id: its steps are gone, and
+    // saving that document would report them saved.
+    if !was.is_still(kits, &view).await {
+        let failure = KitToolError::new(ErrorCode::Failed, format!("the kit stopped during the run on `{path}`, before it was saved."));
+        return Err(rolled_back(kits, &path, &view, &was, done, &saved, failure).await);
+    }
     if save && view.dirty {
         // The file as the call began on it when that was read (a clean document): read once. A file
         // that changed since reads as changed after a failed save, which is reported as not known.
         let before_save = if was.dirty { file_sha256(kits, &path) } else { was.file.clone() };
         match kits.save_checked(Caller::Agent, view.kit_id, &view.document_id).await {
-            Ok(saved_view) => view = saved_view,
+            Ok(saved_view) if was.is_still(kits, &saved_view).await => view = saved_view,
+            // The kit stopped around the save, and the document that answers now is the file opened
+            // again: whether that file holds the steps is not known.
+            Ok(now) => {
+                let failure = KitToolError::new(
+                    ErrorCode::Failed,
+                    format!(
+                        "the kit stopped while `{path}` was saved, and whether its file was written with the {} step(s) is not known. Inspect the document before going on.",
+                        done.len()
+                    ),
+                );
+                return Err(
+                    failure.with_output(json!({ "completed": done, "saved": null, "savedUnknown": true, "document": document_summary_json(&now) }))
+                );
+            }
             // The save failed, and the file is not the one it was before the save (or cannot be
             // read): the write may have happened. Nothing is rolled back (the steps may be in the
             // file), whether it was saved is not known, and the call is not to be retried (the steps
@@ -5634,6 +5655,29 @@ fn refuse_unknown_arguments(kit: &'static KitDefinition, name: &str, action: Act
     let required = |name: &str| spec.input_schema["required"].as_array().is_some_and(|names| names.iter().any(|required| required == name));
     let taken: Vec<(&str, bool)> = taken.keys().map(|name| (name.as_str(), required(name))).collect();
     Err(KitToolError::invalid(format!("{}. Nothing was run.", kition_kit::schema::unoffered_member(name, unknown, &taken, None))))
+}
+
+/// Refuses, before anything runs, a value the call would read as left out or as another document:
+/// a yes or no that is neither (`"draft": "true"` edited the file itself, `"save": "false"` saved it),
+/// and a path with a `.` or `..` part, which the open editor's document was found by though the
+/// document's queue, its required `basis` and its undo owners are kept by its workspace path.
+fn refuse_malformed_arguments(kit: &'static KitDefinition, action: Action, input: &Value) -> Result<(), KitToolError> {
+    let path = text_field(input, "path");
+    if path.split(['/', '\\']).any(|part| matches!(part, "." | "..")) {
+        return Err(KitToolError::invalid(format!(
+            "`path` is the file's path from the workspace folder, with no `.` or `..` part, not `{path}`. Nothing was run."
+        )));
+    }
+    let Some(spec) = specs_of(kit).into_iter().find(|spec| spec.name == tool_name(kit, action)) else { return Ok(()) };
+    let wrong = input
+        .as_object()
+        .into_iter()
+        .flatten()
+        .find(|(name, value)| spec.input_schema["properties"][name.as_str()]["type"] == "boolean" && !value.is_boolean() && !given::empty(value));
+    match wrong {
+        Some((name, value)) => Err(KitToolError::invalid(format!("`{name}` is `true` or `false` (a JSON boolean), not {value}. Nothing was run."))),
+        None => Ok(()),
+    }
 }
 
 /// The capability of an editor whose `ai/run` honours a step's `as` and a later step's `$name` as
@@ -5867,6 +5911,14 @@ struct Was {
     incarnation: Option<crate::document_data::Incarnation>,
 }
 
+impl Was {
+    /// Whether `view` is still that document, in the same kit process: a kit that stopped opens the
+    /// file again under the same id.
+    async fn is_still(&self, kits: &KitManager, view: &DocumentView) -> bool {
+        self.incarnation.is_some() && kits.current_incarnation(&view.document_id).await == self.incarnation
+    }
+}
+
 /// The SHA-256 of the workspace file `path` now; `None` when it does not read.
 fn file_sha256(kits: &KitManager, path: &str) -> Option<String> {
     std::fs::read(kits.resolve(path).ok()?).ok().map(|bytes| drafts::sha256(&bytes))
@@ -5985,7 +6037,7 @@ fn rollback_report(path: &str, done: Vec<Value>, restored: &Restored, view: &Doc
 /// began on (the kit's process and its document unchanged); otherwise whether they stay is not
 /// known.
 async fn kept_or_lost(kits: &KitManager, view: &DocumentView, was: &Was, reason: String) -> Restored {
-    let same = was.incarnation.is_some() && kits.current_incarnation(&view.document_id).await == was.incarnation;
+    let same = was.is_still(kits, view).await;
     no_undo_outcome(Some(reason), view.clone(), same)
 }
 
@@ -6038,7 +6090,7 @@ async fn restore(kits: &KitManager, path: &str, view: &DocumentView, was: &Was, 
     };
     if was.dirty {
         if undone.made == 0 {
-            let same = was.incarnation.is_some() && kits.current_incarnation(&view.document_id).await == was.incarnation;
+            let same = was.is_still(kits, view).await;
             return no_undo_outcome(undone.stopped, undone.now.unwrap_or(now), same);
         }
         return verified_outcome(kits, view, was, changed, undone).await;

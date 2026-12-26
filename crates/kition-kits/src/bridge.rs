@@ -8,7 +8,8 @@
 //! `kit/documents`, `kit/call`, and `kit/preview` requests. The renderer answers with
 //! `POST /v1/kits/bridge?session=<id>`, one JSON-RPC message per request, and sends `kit.changed`
 //! notifications the same way. A stream that closes takes its pending requests with it; the
-//! agent then falls back to the headless kit.
+//! agent then falls back to the headless kit. A window that is only silent (its editor is busy)
+//! still has the documents it listed last: the agent waits for it and never edits the file under it.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -23,6 +24,9 @@ use tokio::sync::{mpsc, oneshot};
 const SESSION_ID_MASK: u64 = (1 << 53) - 1;
 /// How long the renderer has to list its open documents.
 const DOCUMENTS_TIMEOUT: Duration = Duration::from_secs(3);
+/// The failure of a request whose window went away, and the `data.reason` of one not answered in time.
+const WINDOW_CLOSED: &str = "the editor window closed";
+const TIMEOUT: &str = "timeout";
 /// How long one tool call on a live document may take (a long series of edits).
 const CALL_TIMEOUT: Duration = Duration::from_secs(120);
 
@@ -67,6 +71,17 @@ impl BridgeFailure {
     fn new(message: impl Into<String>) -> Self {
         Self { message: message.into(), data: None }
     }
+
+    /// This failure of a request that edits a document, sent to its window: one the window never
+    /// answered may have been carried out, which `data.unanswered` says.
+    fn of_edit(mut self) -> Self {
+        let timeout = self.data.as_ref().is_some_and(|data| data["reason"] == TIMEOUT);
+        if timeout || self.message == WINDOW_CLOSED {
+            self.message.push_str(": it may have made the edits, or make them yet. Inspect the document before you make them again");
+            self.data.get_or_insert_with(|| json!({}))["unanswered"] = Value::Bool(true);
+        }
+        self
+    }
 }
 
 impl From<&str> for BridgeFailure {
@@ -86,6 +101,8 @@ type Pending = oneshot::Sender<Result<Value, BridgeFailure>>;
 struct Session {
     tx: mpsc::UnboundedSender<Value>,
     pending: Mutex<HashMap<u64, Pending>>,
+    /// The documents it listed last.
+    listed: Mutex<Vec<LiveDocument>>,
 }
 
 /// A live document's edit, as `kit.changed` reported it.
@@ -138,7 +155,7 @@ impl Bridge {
             }
         };
         let _ = tx.send(json!({ "jsonrpc": "2.0", "method": "bridge.ready", "params": { "session": id } }));
-        sessions.insert(id, Arc::new(Session { tx, pending: Mutex::new(HashMap::new()) }));
+        sessions.insert(id, Arc::new(Session { tx, pending: Mutex::default(), listed: Mutex::default() }));
         (id, rx)
     }
 
@@ -147,7 +164,7 @@ impl Bridge {
         let removed = self.sessions.lock().unwrap_or_else(PoisonError::into_inner).remove(&session);
         if let Some(session) = removed {
             for (_, waiting) in session.pending.lock().unwrap_or_else(PoisonError::into_inner).drain() {
-                let _ = waiting.send(Err("the editor window closed".into()));
+                let _ = waiting.send(Err(BridgeFailure::new(WINDOW_CLOSED)));
             }
         }
     }
@@ -208,34 +225,48 @@ impl Bridge {
     }
 
     async fn request_detailed(&self, session: u64, method: &str, params: Value, timeout: Duration) -> Result<Value, BridgeFailure> {
-        let open = self.session(session).ok_or_else(|| BridgeFailure::new("the editor window closed"))?;
+        let open = self.session(session).ok_or_else(|| BridgeFailure::new(WINDOW_CLOSED))?;
         let id = self.next_request.fetch_add(1, Ordering::Relaxed) + 1;
         let (tx, rx) = oneshot::channel();
         open.pending.lock().unwrap_or_else(PoisonError::into_inner).insert(id, tx);
         if open.tx.send(json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })).is_err() {
             self.disconnect(session);
-            return Err(BridgeFailure::new("the editor window closed"));
+            return Err(BridgeFailure::new(WINDOW_CLOSED));
         }
         match tokio::time::timeout(timeout, rx).await {
             Ok(Ok(outcome)) => outcome,
-            Ok(Err(_)) => Err(BridgeFailure::new("the editor window closed")),
+            Ok(Err(_)) => Err(BridgeFailure::new(WINDOW_CLOSED)),
             Err(_) => {
                 open.pending.lock().unwrap_or_else(PoisonError::into_inner).remove(&id);
-                Err(BridgeFailure { message: format!("the editor did not answer `{method}` in time"), data: Some(json!({ "reason": "timeout" })) })
+                Err(BridgeFailure { message: format!("the editor did not answer `{method}` in time"), data: Some(json!({ "reason": TIMEOUT })) })
             }
         }
     }
 
-    /// The documents open in every connected renderer window.
+    /// The documents open in every connected renderer window: a window that does not answer in
+    /// time has those it listed last.
     pub async fn documents(&self) -> Vec<LiveDocument> {
-        let sessions: Vec<u64> = self.sessions.lock().unwrap_or_else(PoisonError::into_inner).keys().copied().collect();
+        self.documents_within(DOCUMENTS_TIMEOUT).await
+    }
+
+    async fn documents_within(&self, timeout: Duration) -> Vec<LiveDocument> {
+        let sessions: Vec<(u64, Arc<Session>)> =
+            self.sessions.lock().unwrap_or_else(PoisonError::into_inner).iter().map(|(id, session)| (*id, Arc::clone(session))).collect();
         let mut all = Vec::new();
-        for session in sessions {
-            let Ok(listed) = self.request(session, "kit/documents", json!({}), DOCUMENTS_TIMEOUT).await else {
-                continue;
-            };
-            let documents: Vec<LiveDocument> = serde_json::from_value(listed.get("documents").cloned().unwrap_or(Value::Null)).unwrap_or_default();
-            all.extend(documents.into_iter().map(|document| LiveDocument { session, path: normalize(&document.path), ..document }));
+        for (session, open) in sessions {
+            match self.request_detailed(session, "kit/documents", json!({}), timeout).await {
+                Ok(answer) => {
+                    let documents: Vec<LiveDocument> =
+                        serde_json::from_value(answer.get("documents").cloned().unwrap_or(Value::Null)).unwrap_or_default();
+                    let documents = documents.into_iter().map(|document| LiveDocument { session, path: normalize(&document.path), ..document });
+                    let documents: Vec<LiveDocument> = documents.collect();
+                    open.listed.lock().unwrap_or_else(PoisonError::into_inner).clone_from(&documents);
+                    all.extend(documents);
+                }
+                // Closed meanwhile: it has nothing open.
+                Err(_) if self.session(session).is_none() => {}
+                Err(_) => all.extend(open.listed.lock().unwrap_or_else(PoisonError::into_inner).iter().cloned()),
+            }
         }
         all
     }
@@ -252,8 +283,14 @@ impl Bridge {
     /// Runs one of the kit's document tools (`inspect`, `commands`, `run`, `describe`, `batch`,
     /// `draft_ready`, `draft_reopen`) on the live document; answers the tool's canonical output.
     pub async fn call(&self, document: &LiveDocument, tool: &str, arguments: Value) -> Result<Value, BridgeFailure> {
+        self.call_within(document, tool, arguments, CALL_TIMEOUT).await
+    }
+
+    async fn call_within(&self, document: &LiveDocument, tool: &str, arguments: Value, timeout: Duration) -> Result<Value, BridgeFailure> {
         let params = json!({ "path": document.path, "kit": document.kit, "tool": tool, "arguments": arguments });
-        self.request_detailed(document.session, "kit/call", params, CALL_TIMEOUT).await
+        let sent = self.session(document.session).is_some();
+        let answer = self.request_detailed(document.session, "kit/call", params, timeout).await;
+        answer.map_err(|failure| if sent && matches!(tool, "run" | "batch") { failure.of_edit() } else { failure })
     }
 
     /// A PNG preview of the live document, at most `max_size` pixels on its longer side.
@@ -348,6 +385,42 @@ mod tests {
         assert_eq!(outcome, Err("the editor window closed".into()));
         assert!(!bridge.connected());
         assert!(bridge.receive(session, &json!({ "id": 1, "result": {} })).is_err());
+    }
+
+    /// regressions/issue-silent-window: a window whose editor was busy for three seconds counted as
+    /// having nothing open, so the agent edited the file under the open editor; and edits it did
+    /// not answer in time were answered as ones to make again, so they were made twice.
+    #[tokio::test]
+    async fn a_silent_window_keeps_its_documents_and_its_edits_are_not_retried() {
+        use crate::tools::KitToolError;
+        let short = Duration::from_millis(40);
+        let bridge = Arc::new(Bridge::default());
+        let (session, mut rx) = bridge.connect();
+        let _ = rx.recv().await;
+        let listing = tokio::spawn({
+            let bridge = bridge.clone();
+            async move { bridge.documents().await }
+        });
+        let asked = rx.recv().await.unwrap_or_default();
+        let open = json!([{ "path": "a.kvector", "kit": "kit.vector", "dirty": true, "revision": 2 }]);
+        bridge.receive(session, &json!({ "id": asked["id"], "result": { "documents": open } })).unwrap_or_else(|err| panic!("{err}"));
+        let listed = listing.await.unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!(listed.len(), 1);
+        // From here the window gets every request and answers none.
+        assert_eq!(bridge.documents_within(short).await, listed, "still open");
+        for tool in ["run", "batch"] {
+            let late = bridge.call_within(&listed[0], tool, json!({}), short).await.unwrap_err();
+            assert!(late.message.contains("may have made the edits"), "{late}");
+            let error = KitToolError::from_bridge(late);
+            assert!(!error.retryable && error.to_json()["code"] == "timeout", "{error:?}");
+        }
+        let read = bridge.call_within(&listed[0], "inspect", json!({}), short).await.unwrap_err();
+        assert!(KitToolError::from_bridge(read).retryable, "a read may be made again");
+        // A window that closes has nothing open.
+        bridge.disconnect(session);
+        assert!(bridge.documents_within(short).await.is_empty());
+        let gone = bridge.call(&listed[0], "run", json!({})).await;
+        assert_eq!(gone, Err("the editor window closed".into()), "nothing was sent");
     }
 
     /// Bridge session ids were a counter (1, 2, 3, ...), so whoever could post to the bridge could

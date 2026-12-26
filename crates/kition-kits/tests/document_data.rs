@@ -543,3 +543,66 @@ async fn comments_of_an_older_store_are_read_before_the_first_save() {
     assert!(!kition.join("docs").exists());
     f.kits.shutdown().await;
 }
+
+/// A draft whose `draft.json` does not read is not "no draft": an edit makes no other over it, and
+/// the person can still discard it.
+#[tokio::test]
+async fn a_draft_that_does_not_read_is_never_replaced() {
+    let f = Fixture::new();
+    let dir = f.kdm_state_draft().await;
+    f.kits.shutdown().await;
+    let draft = std::fs::read(dir.join("draft.kdm")).unwrap();
+    std::fs::write(dir.join("draft.json"), "{\"version\": 1, \"mo").unwrap();
+    let kits = f.kits.clone().with_headless_drafts();
+    let step = json!({ "command": "text.append", "params": { "text": " again" } });
+    let ran = kition_kits::tools::call(&kits, "example_run", &json!({ "path": FILE, "draft": true, "steps": [step] })).await;
+    let refused = ran.unwrap_or_else(|| panic!("no tool")).err().map(|error| error.structured().to_string()).unwrap_or_default();
+    assert!(refused.contains("does not read"), "{refused}");
+    assert_eq!(std::fs::read(dir.join("draft.kdm")).unwrap(), draft, "the draft is as it was");
+    assert_eq!(kition_kits::drafts::merge(&f.kits, FILE, false, None).await.expect_err("merged").code, "failed");
+    let discarded = kition_kits::drafts::discard(&f.kits, FILE).await.unwrap_or_else(|error| panic!("{}", error.message));
+    assert_eq!(discarded["discarded"], true, "{discarded}");
+    assert!(!dir.exists());
+}
+
+/// A draft's base is the file as it is: a document with unsaved edits whose file another program
+/// changed is not drafted, or the merge would put the older content over the newer file.
+#[tokio::test]
+async fn a_document_whose_file_changed_under_unsaved_edits_is_not_drafted() {
+    let f = Fixture::new();
+    let id = f.open().await;
+    f.append(&id, " unsaved").await;
+    let kits = f.kits.clone().with_headless_drafts();
+    let call = || async {
+        let step = json!({ "command": "text.append", "params": { "text": " drafted" } });
+        kition_kits::tools::call(&kits, "example_run", &json!({ "path": FILE, "draft": true, "steps": [step] }))
+            .await
+            .unwrap_or_else(|| panic!("no tool"))
+    };
+    std::fs::write(f.root().join(FILE), "a newer plan").unwrap();
+    let refused = call().await.err().map(|error| error.structured()).unwrap_or_default();
+    assert_eq!(refused["error"]["code"], "conflict", "{refused}");
+    assert!(kition_kits::drafts::list(&f.root()).is_empty(), "nothing of the refused draft stays");
+    assert_eq!(std::fs::read_to_string(f.root().join(FILE)).unwrap(), "a newer plan");
+    f.kits.shutdown().await;
+}
+
+/// The person merges or discards the draft they compared: one the agent edited since is refused.
+#[tokio::test]
+async fn a_draft_edited_since_its_comparison_is_neither_merged_nor_discarded() {
+    let f = Fixture::new();
+    f.kdm_state_draft().await;
+    let compared = kition_kits::drafts::compare(&f.kits, FILE, false).await.unwrap_or_else(|error| panic!("{}", error.message));
+    let seen = compared["version"].as_str().unwrap_or_else(|| panic!("no version: {compared}")).to_owned();
+    f.kdm_state_draft().await;
+    let refused = kition_kits::drafts::merge_version(&f.kits, FILE, Some(&seen), false, None).await.expect_err("merged another draft");
+    assert_eq!((refused.code, refused.data), ("stale", Some(json!({ "changed": ["draft"] }))));
+    let refused = kition_kits::drafts::discard_version(&f.kits, FILE, Some(&seen)).await.expect_err("discarded another draft");
+    assert_eq!(refused.code, "stale");
+    assert_eq!(std::fs::read_to_string(f.root().join(FILE)).unwrap(), "plan");
+    let compared = kition_kits::drafts::compare(&f.kits, FILE, false).await.unwrap_or_else(|error| panic!("{}", error.message));
+    let merged = kition_kits::drafts::merge_version(&f.kits, FILE, compared["version"].as_str(), false, None).await;
+    assert_eq!(merged.unwrap_or_else(|error| panic!("{}", error.message))["merged"], true);
+    assert_eq!(std::fs::read_to_string(f.root().join(FILE)).unwrap(), "plan drafted drafted");
+    f.kits.shutdown().await;
+}

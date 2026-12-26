@@ -125,7 +125,7 @@ function Comparison({ comparison }: { comparison: KitsDraftComparison }) {
 
 /**
  * The review of a headless draft (KHP A27): the file now and with the draft merged, and
- * the person's Merge and Discard (A14). A merge the runtime refuses because the file changed since
+ * the person's Merge and Discard (A14), of the draft as the comparison showed it. A merge the runtime refuses because the file changed since
  * the draft forked compares again and asks before replacing those edits; a file open in a kit editor with unsaved
  * edits is never replaced.
  */
@@ -155,14 +155,22 @@ function HeadlessDraftReviewSheet({ path }: { path: string }) {
     }
   }, [path, draft?.updated])
 
+  // Something moved since the comparison: it is shown again as it is now. A draft the agent changed is
+  // the person's to read before they decide; a file that changed asks for the overwrite.
+  const compareAgain = async () => {
+    const again = await compareKitDraft(path)
+    const draftChanged = again.version !== comparison?.version
+    setComparison(again)
+    if (draftChanged) notify.info(t('kitEditor.headlessDraft.draftChanged'))
+    return draftChanged
+  }
   const merge = async (overwrite: boolean) => {
     setBusy(true)
     try {
-      const outcome = await mergeHeadlessDraft(path, overwrite, overwrite ? comparison?.versions : undefined)
+      const outcome = await mergeHeadlessDraft(path, overwrite, comparison ?? undefined)
       if (outcome === 'stale') {
-        // Shown again as it is now: an overwrite replaces only what the person saw.
-        setComparison(await compareKitDraft(path))
-        setConfirmOverwrite(true)
+        // An overwrite replaces only what the person saw.
+        if (!(await compareAgain())) setConfirmOverwrite(true)
       }
       else if (outcome === 'dirty') notify.error(t('kitEditor.draft.mergeFailed'), { description: t('kitEditor.headlessDraft.dirty') })
       else {
@@ -180,7 +188,10 @@ function HeadlessDraftReviewSheet({ path }: { path: string }) {
   const discard = async () => {
     setBusy(true)
     try {
-      await discardHeadlessDraft(path)
+      if ((await discardHeadlessDraft(path, comparison?.version)) === 'stale') {
+        await compareAgain()
+        return
+      }
       // The person undid the agent's change (Getting Started, kept on this computer only).
       void recordChecklistItem('agentChange')
       notify.info(t('kitEditor.draft.discarded'))

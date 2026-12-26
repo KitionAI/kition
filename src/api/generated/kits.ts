@@ -482,7 +482,7 @@ export type KitsDraftComparison = {
 }
 
 /**
- * POST /v1/kits/drafts/merge: writes the draft as the file. 409 reason stale when the file or its document data changed since the draft forked, unless overwrite; changed data is replaced only by an overwrite that names versions, and an overwrite is refused as stale again when either moved since those. 404 reason not-found when there is no draft.
+ * POST /v1/kits/drafts/merge: writes the draft as the file. 409 reason stale when the file or its document data changed since the draft forked, unless overwrite; changed data is replaced only by an overwrite that names versions, and an overwrite is refused as stale again when either moved since those; stale too, with or without overwrite, when the draft is not the version named. 404 reason not-found when there is no draft.
  */
 export type KitsDraftMergeRequest = {
   path: KitsWorkspacePath
@@ -491,6 +491,10 @@ export type KitsDraftMergeRequest = {
    */
   overwrite?: boolean
   versions?: KitsDraftVersions
+  /**
+   * The version of the draft the person reviewed (the comparison's): a draft changed since is not merged.
+   */
+  version?: string
 }
 
 export type KitsDraftMergeResult = {
@@ -506,10 +510,14 @@ export type KitsDraftMergeResult = {
 }
 
 /**
- * POST /v1/kits/drafts/discard: drops the draft; the file stays as it is. 404 reason not-found when there is none.
+ * POST /v1/kits/drafts/discard: drops the draft; the file stays as it is. 409 reason stale when the draft is not the version named. 404 reason not-found when there is none.
  */
 export type KitsDraftDiscardRequest = {
   path: KitsWorkspacePath
+  /**
+   * The version of the draft the person reviewed (the comparison's): a draft changed since is not dropped.
+   */
+  version?: string
 }
 
 export type KitsDraftDiscardResult = {

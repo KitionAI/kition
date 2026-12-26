@@ -10,7 +10,8 @@
 //! folder whichever variable it reads first. The whole folder is removed when the process ends; one
 //! a host left behind (it crashed) is removed by the next launch under the same base, told apart by
 //! its lock file, which a running host holds locked. The default base, `kition-kits` in the
-//! system's temporary folder, goes with the last private folder in it.
+//! system's temporary folder ([`KitHome::default_bases`] says where else), goes with the last
+//! private folder in it.
 //!
 //! This keeps an engine's accidental writes (an auto-save beside a bare name, a cache in `HOME`,
 //! a print file in the temporary folder) out of the person's folders and where a test can see
@@ -90,17 +91,45 @@ pub struct KitHome {
 }
 
 impl KitHome {
-    /// The default base: `kition-kits` in the system's temporary folder.
+    /// The default bases, the first that can be used first: `kition-kits` in the system's
+    /// temporary folder, then one of this account's own, there and in a folder all accounts share.
+    /// The temporary folder lies in the person's home folder on Windows, so it is inside a workspace
+    /// that is that folder; and on a shared Linux machine another account's `kition-kits` may be there.
     #[must_use]
-    pub fn default_base() -> PathBuf {
-        std::env::temp_dir().join("kition-kits")
+    pub fn default_bases() -> Vec<PathBuf> {
+        let temp = std::env::temp_dir();
+        let account = std::env::var_os(if cfg!(windows) { "USERNAME" } else { "USER" }).unwrap_or_default();
+        let own = format!("kition-kits-{}", hex::encode(account.as_encoded_bytes()));
+        let shared = if cfg!(windows) { std::env::var_os("ProgramData").map(PathBuf::from) } else { Some(PathBuf::from("/tmp")) };
+        let mut bases = vec![temp.join("kition-kits"), temp.join(&own)];
+        bases.extend(shared.map(|shared| shared.join(own)));
+        bases
     }
 
-    /// [`KitHome::create`] under [`KitHome::default_base`], which goes when the last private
-    /// folder in it does, so a host leaves nothing in the system's temporary folder (which is a
-    /// harness's private runtime folder when the host is a kit server itself, KHP A58).
-    pub fn create_default() -> io::Result<Self> {
-        Self::create_in(&Self::default_base(), true)
+    /// [`KitHome::create`] under the first of [`KitHome::default_bases`] that lies outside
+    /// `workspace` (KHP A58) and takes a folder. The base goes when the last private folder in it
+    /// does, so a host leaves nothing in the system's temporary folder (which is a harness's private
+    /// runtime folder when the host is a kit server itself, KHP A58).
+    pub fn create_default(workspace: Option<&Path>) -> io::Result<Self> {
+        Self::create_first(&Self::default_bases(), workspace)
+    }
+
+    fn create_first(bases: &[PathBuf], workspace: Option<&Path>) -> io::Result<Self> {
+        let mut refused = None;
+        for base in bases {
+            if workspace.is_some_and(|workspace| in_workspace(base, workspace)) {
+                continue;
+            }
+            match Self::create_in(base, true) {
+                Ok(home) => return Ok(home),
+                // The first says the most: it is where a kit's folder belongs.
+                Err(error) => refused = refused.or(Some(error)),
+            }
+        }
+        Err(refused.unwrap_or_else(|| {
+            let tried = bases.iter().map(|base| base.display().to_string()).collect::<Vec<_>>().join(", ");
+            io::Error::other(format!("every folder a kit's own files may go to is inside the workspace: {tried}"))
+        }))
     }
 
     /// Makes a fresh private folder under `base` (made, mode `0700`, when missing), after removing
@@ -148,6 +177,8 @@ impl KitHome {
         let root = base.join(name);
         let made = (|| {
             make_private(&root, false)?;
+            #[cfg(windows)]
+            close_to_other_accounts(&root)?;
             for dir in ["work", "home", "tmp"] {
                 make_private(&root.join(dir), false)?;
             }
@@ -197,6 +228,13 @@ impl KitHome {
     }
 }
 
+/// Whether `base`, which may not exist yet, lies in `workspace`, links followed.
+fn in_workspace(base: &Path, workspace: &Path) -> bool {
+    let real = |path: &Path| std::fs::canonicalize(path).ok();
+    let base = base.ancestors().find_map(real).unwrap_or_else(|| base.to_path_buf());
+    base.starts_with(real(workspace).unwrap_or_else(|| workspace.to_path_buf()))
+}
+
 /// Whether `error` is what making a folder answers when another host removes the base meanwhile:
 /// the base was there when it was to be made and gone when it was looked at (`AlreadyExists`), or
 /// it went before a file was made in it (`NotFound`, on macOS `InvalidInput`, `EINVAL`, as well).
@@ -235,6 +273,24 @@ fn make_private(dir: &Path, recursive: bool) -> io::Result<()> {
         builder.mode(0o700);
     }
     builder.create(dir)
+}
+
+/// Lets only the owner into `dir`, a new empty folder outside this account's temporary folder: what
+/// is made in the folder all accounts share can be read by all of them (the mode `0700` elsewhere).
+#[cfg(windows)]
+fn close_to_other_accounts(dir: &Path) -> io::Result<()> {
+    if in_workspace(dir, &std::env::temp_dir()) {
+        return Ok(());
+    }
+    let system = std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from);
+    let plain = dir.to_string_lossy().trim_start_matches(r"\\?\").to_owned();
+    // S-1-3-4 is "owner rights"; nothing is inherited from the shared folder.
+    let done = std::process::Command::new(system.join(r"System32\icacls.exe"))
+        .arg(plain)
+        .args(["/inheritance:r", "/grant:r", "*S-1-3-4:(OI)(CI)F"])
+        .stdin(std::process::Stdio::null())
+        .output()?;
+    if done.status.success() { Ok(()) } else { Err(io::Error::other(format!("could not make {} private", dir.display()))) }
 }
 
 /// Removes the private folders under `base` that no running host holds: a lock file that can be
@@ -474,6 +530,34 @@ mod tests {
         assert!(second.tmp().is_dir(), "another server's stays");
         drop(second);
         let _ = std::fs::remove_dir_all(base);
+    }
+
+    /// regressions/issue-home-folder-workspace: the temporary folder of Windows lies in the person's
+    /// home folder, so no kit started in a workspace that is the home folder. A base inside the
+    /// workspace is passed over, and so is one another account made; with none left it says why.
+    #[test]
+    fn a_base_in_the_workspace_or_of_another_account_is_passed_over() {
+        let (home, outside) = (base("home-workspace"), base("outside"));
+        std::fs::create_dir_all(&home).unwrap();
+        let inside = home.join("AppData/Local/Temp/kition-kits");
+        let shared = outside.join("kition-kits-own");
+        let made = KitHome::create_first(&[inside.clone(), shared.clone()], Some(&home)).unwrap();
+        assert!(made.root().starts_with(std::fs::canonicalize(&shared).unwrap()), "{}", made.root().display());
+        assert!(!home.join("AppData").exists(), "nothing was made in the workspace");
+        drop(made);
+        assert!(!shared.exists(), "the base goes with its last folder");
+        // Without a workspace the first is used, as before.
+        assert!(KitHome::create_first(&[inside.clone(), shared.clone()], None).unwrap().root().starts_with(std::fs::canonicalize(&home).unwrap()));
+        // One that takes no folder (another account's, mode 0700): the next is used.
+        let taken = outside.join("kition-kits");
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(&taken, b"").unwrap();
+        assert!(KitHome::create_first(&[taken, shared.clone()], Some(&home)).is_ok());
+        let refused = KitHome::create_first(std::slice::from_ref(&inside), Some(&home)).unwrap_err().to_string();
+        assert!(refused.contains("inside the workspace") && refused.contains("kition-kits"), "{refused}");
+        assert!(KitHome::default_bases().len() >= 2);
+        let _ = std::fs::remove_dir_all(home);
+        let _ = std::fs::remove_dir_all(outside);
     }
 
     /// The host's own base (`kition-kits` in the system's temporary folder by default) goes with

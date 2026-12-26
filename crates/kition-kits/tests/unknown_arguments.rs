@@ -114,6 +114,21 @@ async fn a_misspelt_argument_changes_and_reads_nothing() {
     assert!(refused["message"].as_str().unwrap_or_default().contains("a step has no `param`"), "{refused}");
     assert_eq!(std::fs::read_to_string(f.file("a.ukmiss")).unwrap(), "hello");
 
+    // Nor is a yes or no taken as left out when it is neither: `"draft": "true"` edited the file.
+    for (name, value) in [("draft", json!("true")), ("save", json!("false")), ("draft", json!(1))] {
+        let refused = f.call("ukmiss_run", json!({ "path": "a.ukmiss", "steps": [step], name: value })).await.unwrap_err();
+        assert_eq!(refused["code"], "invalid-params", "{refused}");
+        assert!(refused["message"].as_str().unwrap_or_default().starts_with(&format!("`{name}` is `true` or `false`")), "{refused}");
+    }
+    // One document has one path: the guards of its edits are kept by it.
+    for path in ["./a.ukmiss", "sub/../a.ukmiss", "sub/./a.ukmiss"] {
+        for tool in ["ukmiss_run", "kit_run"] {
+            let refused = f.call(tool, json!({ "path": path, "steps": [step] })).await.unwrap_err();
+            assert_eq!(refused["code"], "invalid-params", "{refused}");
+        }
+    }
+    assert_eq!(std::fs::read_to_string(f.file("a.ukmiss")).unwrap(), "hello");
+
     // `ids` is no argument of a query, which answered the whole root object for it.
     let refused = f.call("ukmiss_query", json!({ "path": "a.ukmiss", "ids": ["tag:nope"] })).await.unwrap_err();
     assert_eq!(refused["code"], "invalid-params", "{refused}");

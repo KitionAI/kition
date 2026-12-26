@@ -207,7 +207,10 @@ impl KitToolError {
         let named = ["code", "reason"].into_iter().find_map(|key| data.get(key).and_then(Value::as_str)).and_then(ErrorCode::parse);
         let number = |key: &str| data.get(key).and_then(Value::as_u64).and_then(|value| usize::try_from(value).ok());
         let code = named.unwrap_or_else(|| guess(&failure.message));
-        Self { step: number("step"), ..Self::new(code, failure.message).at(number("index")) }
+        let error = Self::new(code, failure.message);
+        // Made again, edits the window got and never answered may be made twice.
+        let retryable = error.retryable && data["unanswered"] != true;
+        Self { step: number("step"), retryable, ..error.at(number("index")) }
     }
 }
 

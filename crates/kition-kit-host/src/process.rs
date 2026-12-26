@@ -53,8 +53,8 @@ pub struct LaunchOptions {
     pub memory_limit_bytes: Option<u64>,
     pub stderr: KitStderr,
     /// Where the kit's private folder is made (its current folder, `HOME`, `TMPDIR`,
-    /// [`crate::kit_home`]); [`KitHome::default_base`] by default, which goes with the last
-    /// private folder in it.
+    /// [`crate::kit_home`]); by default the first of [`KitHome::default_bases`] outside
+    /// `workspace`, which goes with the last private folder in it.
     pub private_base: Option<PathBuf>,
     /// Run the kit under the platform's sandbox ([`crate::sandbox`]); `None` runs it without. A
     /// platform without one refuses the launch ([`LaunchError::Sandbox`]), never runs the kit
@@ -155,7 +155,7 @@ impl KitProcess {
         let endpoint = Endpoint::create_in(&socket_dir).map_err(LaunchError::Endpoint)?;
         let home = match &options.private_base {
             Some(base) => KitHome::create(base),
-            None => KitHome::create_default(),
+            None => KitHome::create_default(options.workspace.as_deref()),
         }
         .map_err(LaunchError::PrivateFolder)?;
         // The private runtime folder lies outside the workspace (KHP A58, A29).

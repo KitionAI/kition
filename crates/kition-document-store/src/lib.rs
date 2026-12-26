@@ -19,7 +19,10 @@
 //!     history.json           the checkpoints (format 2)
 //!     states/<sha256>        each checkpoint's snapshot, the same bytes once
 //!     drafts/                an agent's draft of the document (written by `kition-kits`)
+//!     originals.json         the file as it was before Kition wrote over it (`originals`)
+//!     originals/<sha256>     its bytes
 //!   <fileId>.drafts.lock     held while the draft changes, or the document's data is deleted
+//!   <fileId>.originals.lock  held while the originals change, or the document's data is deleted
 //! ```
 //!
 //! The formats are Kition Desktop's (its older `.kition/docs/` store, which opening the writer lock
@@ -31,8 +34,8 @@
 //!
 //! Who writes what: the process holding `store.lock` writes `meta.json`, `state.bin`,
 //! `comments.json`, `blobs/`, `history.json` and `states/` ([`Access::Writer`]); any process may add
-//! to the index and keep a document's drafts, under the short locks `index.lock` and `<fileId>.drafts.lock`,
-//! so an agent without an editor works beside Kition Desktop. See [`lock`].
+//! to the index and keep a document's drafts and originals, under the short locks `index.lock`,
+//! `<fileId>.drafts.lock` and `<fileId>.originals.lock`, so an agent without an editor works beside Kition Desktop. See [`lock`].
 //!
 //! The store holds user data (comments of files that have no place for them, version history,
 //! drafts) and never deletes what it cannot read: a read that fails is an error
@@ -63,6 +66,7 @@ mod history;
 pub mod lock;
 mod migrate;
 pub mod objects;
+mod originals;
 mod recognize;
 mod safety;
 
@@ -83,6 +87,7 @@ pub use history::{
 };
 pub use lock::{FileLock, STORE_BUSY, STORE_READ_ONLY, StoreLock};
 pub use objects::ObjectStore;
+pub use originals::{MAX_ORIGINALS, ORIGINAL_NOT_FOUND, ORIGINALS_DIR, ORIGINALS_FORMAT, Original, Originals};
 pub use recognize::{BoundFile, file_stamp};
 pub use safety::normalize_relative;
 
@@ -815,8 +820,16 @@ impl DocumentStore {
                 return Ok(());
             }
             let _drafts = FileLock::acquire(&drafts_lock_path(dir)?)?;
+            let originals = Originals::of_entry(&self.root, dir.to_path_buf());
+            let _originals = originals.exist().then(|| originals.lock()).transpose()?;
             remove_folder(&self.root, dir)
         })
+    }
+
+    /// The originals of the workspace file `path`, which gets an id when it has none.
+    pub fn originals(&self, path: &str) -> io::Result<Originals> {
+        let file_id = self.assign_file_id(path)?;
+        Ok(Originals::of_entry(&self.root, self.entry_dir(&file_id)?))
     }
 
     /// Removes the blob and state files that neither the stored state nor a checkpoint names.

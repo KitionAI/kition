@@ -179,8 +179,18 @@ impl Registries {
 
     /// The registries, joined for a message.
     pub fn named(&self) -> String {
-        self.0.join(", ")
+        self.0.iter().map(|registry| shown(registry)).collect::<Vec<_>>().join(", ")
     }
+}
+
+/// `registry` as a message may show it: without the name and password, and the query, a company's
+/// address may carry. A message goes to logs, to bug reports and to agents.
+pub fn shown(registry: &str) -> String {
+    let address = registry.split(['?', '#']).next().unwrap_or(registry);
+    let Some((scheme, rest)) = address.split_once("://") else { return address.to_owned() };
+    let (host, path) = rest.split_once('/').map_or((rest, ""), |(host, path)| (host, path));
+    let host = host.rsplit_once('@').map_or(host, |(_, host)| host);
+    format!("{scheme}://{host}/{path}")
 }
 
 /// The `key=value` settings of an `.npmrc`, in order: comments (`#`, `;`) and blank lines skipped,
@@ -272,7 +282,8 @@ fn agent() -> ureq::Agent {
 
 /// What one registry said about a request: its reason, for the message naming every one tried.
 fn failed(registry: &str, why: impl std::fmt::Display) -> String {
-    format!("{registry}: {why}")
+    let shown = shown(registry);
+    format!("{shown}: {}", why.to_string().replace(registry, &shown))
 }
 
 /// The JSON at `path` from the first registry that answers it; with the registry that did.
@@ -443,6 +454,17 @@ mod tests {
     fn env_of(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
         let pairs: Vec<(String, String)> = pairs.iter().map(|(key, value)| ((*key).to_owned(), (*value).to_owned())).collect();
         move |name: &str| pairs.iter().find(|(key, _)| key == name).map(|(_, value)| value.clone())
+    }
+
+    #[test]
+    fn a_message_never_shows_the_credentials_of_a_registry() {
+        let registry = "https://reader:s3cret@npm.example.com/team/?token=abc";
+        assert_eq!(shown(registry), "https://npm.example.com/team/");
+        assert_eq!(shown("https://registry.npmjs.org/"), "https://registry.npmjs.org/");
+        let named = Registries(vec![registry.to_owned(), "https://registry.npmjs.org/".to_owned()]).named();
+        assert_eq!(named, "https://npm.example.com/team/, https://registry.npmjs.org/");
+        let why = failed(registry, format!("cannot reach it: {registry}x: bad address"));
+        assert_eq!(why, "https://npm.example.com/team/: cannot reach it: https://npm.example.com/team/x: bad address");
     }
 
     #[test]

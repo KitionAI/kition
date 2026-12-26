@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { discardKitDraft, kitDraftRefusal, listKitDrafts, mergeKitDraft, type KitsDraftVersions, type KitsHeadlessDraft } from '@/api/kits'
+import { discardKitDraft, kitDraftRefusal, listKitDrafts, mergeKitDraft, type KitsDraftComparison, type KitsHeadlessDraft } from '@/api/kits'
 import { mountedKitDocument } from './kitConnections'
 import { KITION_KIT_HOST } from './kitionHost'
 
@@ -98,17 +98,18 @@ export function closeHeadlessDraftReview() {
 /**
  * What a merge did: `merged`; `stale` when the file or its comments changed since the draft forked
  * (merging would drop those edits; the person may merge with `overwrite`, naming the `versions` of
- * the comparison they reviewed) or, with `overwrite`, since that comparison; `dirty` when the file is open in a kit
+ * the comparison they reviewed) or, with `overwrite`, since that comparison, and when the agent changed the draft since
+ * that comparison; `dirty` when the file is open in a kit
  * editor with unsaved edits, which a merge never replaces (standard H6).
  */
 export type HeadlessDraftMerge = 'merged' | 'stale' | 'dirty'
 
-/** Merges the draft of `path` as the person's decision; an open, clean kit editor reloads the file. */
-export async function mergeHeadlessDraft(path: string, overwrite = false, reviewed?: KitsDraftVersions): Promise<HeadlessDraftMerge> {
+/** Merges the draft of `path` as the person's decision on `reviewed`; an open, clean kit editor reloads the file. */
+export async function mergeHeadlessDraft(path: string, overwrite = false, reviewed?: Pick<KitsDraftComparison, 'version' | 'versions'>): Promise<HeadlessDraftMerge> {
   const open = mountedKitDocument(path)
   if (open && (await open.connection.state()).dirty) return 'dirty'
   try {
-    await mergeKitDraft(path, overwrite, reviewed)
+    await mergeKitDraft(path, overwrite, overwrite ? reviewed?.versions : undefined, reviewed?.version ?? undefined)
   } catch (error) {
     if (kitDraftRefusal(error) === 'stale') return 'stale'
     throw error
@@ -121,10 +122,16 @@ export async function mergeHeadlessDraft(path: string, overwrite = false, review
   return 'merged'
 }
 
-/** Discards the draft of `path`; the file stays as it is. */
-export async function discardHeadlessDraft(path: string) {
-  await discardKitDraft(path)
+/** Discards the draft of `path`, at the `version` the person reviewed (`stale` when the agent changed it since); the file stays as it is. */
+export async function discardHeadlessDraft(path: string, version?: string | null): Promise<'discarded' | 'stale'> {
+  try {
+    await discardKitDraft(path, version ?? undefined)
+  } catch (error) {
+    if (kitDraftRefusal(error) === 'stale') return 'stale'
+    throw error
+  }
   await refreshHeadlessDrafts()
+  return 'discarded'
 }
 
 /** Forgets every draft (tests). */

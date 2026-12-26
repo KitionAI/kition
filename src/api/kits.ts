@@ -181,15 +181,16 @@ export function compareKitDraft(path: string, previews = true) {
  * Writes the draft of `path` as the file. Refused with reason `stale` (409) when the file or its
  * comments changed since the draft forked, unless `overwrite`, which drops those edits. `versions`
  * are the ones of the comparison the person reviewed: changed comments are replaced only by an
- * overwrite that names them, and one is refused as `stale` again when either changed since.
+ * overwrite that names them, and one is refused as `stale` again when either changed since. `version` is
+ * the draft's in that comparison: a draft the agent changed since is `stale` too.
  */
-export function mergeKitDraft(path: string, overwrite = false, versions?: KitsDraftVersions) {
-  return request.post<KitsDraftMergeResult>('/v1/kits/drafts/merge', { path, overwrite, versions }, { timeout: 120_000, suppressErrorMessage: true })
+export function mergeKitDraft(path: string, overwrite = false, versions?: KitsDraftVersions, version?: string) {
+  return request.post<KitsDraftMergeResult>('/v1/kits/drafts/merge', { path, overwrite, versions, version }, { timeout: 120_000, suppressErrorMessage: true })
 }
 
-/** Drops the draft of `path`; the file stays as it is. */
-export function discardKitDraft(path: string) {
-  return request.post<KitsDraftDiscardResult>('/v1/kits/drafts/discard', { path }, { suppressErrorMessage: true })
+/** Drops the draft of `path`; the file stays as it is. Refused as `stale` when the draft is no more the `version` the person reviewed. */
+export function discardKitDraft(path: string, version?: string) {
+  return request.post<KitsDraftDiscardResult>('/v1/kits/drafts/discard', { path, version }, { suppressErrorMessage: true })
 }
 
 /** The runtime's reason for refusing a draft command (`stale`, `not-found`, a kit tool code). */

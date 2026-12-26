@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-headless-draft-reviewed-version
+feature: kition.agent.kit-adaptation
+intent: >-
+  An agent went on editing its draft while the person looked at the comparison, and Merge or Discard
+  then took the draft as it was by that time, which the person had not seen. Both now name the
+  version the comparison showed; for another one nothing is written or dropped, and the review shows
+  the draft again with a notice, without asking to replace edits of the file, which did not change.
+layer: gate
+dimension: data-safety
+source:
+  kind: probe
+  from: review before the launch 2026-12-25
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-kits-http, test: draft_routes, filter: a_draft_changed_since_its_review_is_neither_merged_nor_discarded }
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/HeadlessDraftReview.version.spec.tsx]
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-25"

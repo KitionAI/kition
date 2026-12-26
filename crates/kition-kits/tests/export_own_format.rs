@@ -90,8 +90,49 @@ async fn a_file_is_its_own_export_in_its_own_format() {
     assert_eq!(refused["error"]["code"], "invalid-params", "{refused}");
     assert!(!workspace.path().join("out/Later.exown").exists());
 
+    // Nor is the stale file named as the export, or one that is not there.
+    let stale = call(&kits, "exown_export", json!({"path":"deck.exown","to":"deck.exown"})).await.err().unwrap_or_else(|| panic!("dirty"));
+    assert_eq!(stale["error"]["code"], "invalid-params", "{stale}");
+    let missing = call(&kits, "exown_export", json!({"path":"gone.exown","format":"exown"})).await.err().unwrap_or_else(|| panic!("no file"));
+    assert_eq!(missing["error"]["code"], "not-found", "{missing}");
+
     // Another format goes to the kit's own export, which this kit has none of.
     let other = call(&kits, "exown_export", json!({"path":"deck.exown","to":"deck.pdf"})).await.err().unwrap_or_else(|| panic!("no export"));
     assert_eq!(other["error"]["code"], "unsupported", "{other}");
+    kits.shutdown().await;
+}
+
+/// Two calls that copy to the same name at the same time make two files: neither is lost under the
+/// other, and each answer names the file it wrote.
+#[tokio::test]
+async fn copies_made_at_once_each_get_a_file() {
+    let Some(mock) = mock_binary() else {
+        eprintln!("skipped: build kition-kit-mock first (cargo build -p kition-kit-mock)");
+        return;
+    };
+    let bin = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+    let workspace = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+    let kit = kit("exmany");
+    let names: Vec<String> = (0..8).map(|index| format!("from{index}.exmany")).collect();
+    for name in &names {
+        std::fs::write(workspace.path().join(name), name).unwrap_or_else(|err| panic!("{err}"));
+    }
+    let kits = KitManager::new(Some(workspace.path().to_path_buf()), vec![(kit, Some(as_kit(bin.path(), &mock, "exmany")))]);
+    let copies: Vec<_> = names
+        .iter()
+        .map(|name| {
+            let (kits, name) = (kits.clone(), name.clone());
+            tokio::spawn(async move {
+                let answer =
+                    call(&kits, "exmany_export", json!({"path":name,"to":"out/Copy.exmany"})).await.unwrap_or_else(|error| panic!("{error}"));
+                (name, answer["files"][0]["path"].as_str().unwrap_or_default().to_owned())
+            })
+        })
+        .collect();
+    for copy in copies {
+        let (name, written) = copy.await.unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!(std::fs::read_to_string(workspace.path().join(&written)).unwrap_or_default(), name, "{written}");
+    }
+    assert_eq!(std::fs::read_dir(workspace.path().join("out")).unwrap_or_else(|err| panic!("{err}")).count(), names.len());
     kits.shutdown().await;
 }

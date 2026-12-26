@@ -1108,7 +1108,7 @@
     "draftMergeRequest": {
       "type": "object",
       "additionalProperties": false,
-      "description": "POST /v1/kits/drafts/merge: writes the draft as the file. 409 reason stale when the file or its document data changed since the draft forked, unless overwrite; changed data is replaced only by an overwrite that names versions, and an overwrite is refused as stale again when either moved since those. 404 reason not-found when there is no draft.",
+      "description": "POST /v1/kits/drafts/merge: writes the draft as the file. 409 reason stale when the file or its document data changed since the draft forked, unless overwrite; changed data is replaced only by an overwrite that names versions, and an overwrite is refused as stale again when either moved since those; stale too, with or without overwrite, when the draft is not the version named. 404 reason not-found when there is no draft.",
       "required": [
         "path"
       ],
@@ -1122,6 +1122,10 @@
         },
         "versions": {
           "$ref": "#/$defs/draftVersions"
+        },
+        "version": {
+          "type": "string",
+          "description": "The version of the draft the person reviewed (the comparison's): a draft changed since is not merged."
         }
       }
     },
@@ -1163,13 +1167,17 @@
     "draftDiscardRequest": {
       "type": "object",
       "additionalProperties": false,
-      "description": "POST /v1/kits/drafts/discard: drops the draft; the file stays as it is. 404 reason not-found when there is none.",
+      "description": "POST /v1/kits/drafts/discard: drops the draft; the file stays as it is. 409 reason stale when the draft is not the version named. 404 reason not-found when there is none.",
       "required": [
         "path"
       ],
       "properties": {
         "path": {
           "$ref": "#/$defs/workspacePath"
+        },
+        "version": {
+          "type": "string",
+          "description": "The version of the draft the person reviewed (the comparison's): a draft changed since is not dropped."
         }
       }
     },
