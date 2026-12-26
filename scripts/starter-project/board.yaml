@@ -95,7 +95,7 @@ steps:
           frame:
             x: 318
             y: 248
-            width: 31
+            width: 60
             height: 23
         - kind: text
           text: Feb
@@ -105,7 +105,7 @@ steps:
           frame:
             x: 433
             y: 248
-            width: 31
+            width: 60
             height: 23
         - kind: text
           text: Mar
@@ -115,7 +115,7 @@ steps:
           frame:
             x: 548
             y: 248
-            width: 31
+            width: 60
             height: 23
         - kind: text
           text: Apr
@@ -125,7 +125,7 @@ steps:
           frame:
             x: 663
             y: 248
-            width: 31
+            width: 60
             height: 23
         - kind: text
           text: May
@@ -135,7 +135,7 @@ steps:
           frame:
             x: 778
             y: 248
-            width: 31
+            width: 60
             height: 23
         - kind: text
           text: Jun
@@ -145,7 +145,7 @@ steps:
           frame:
             x: 893
             y: 248
-            width: 31
+            width: 60
             height: 23
         - kind: text
           text: Jul
@@ -155,7 +155,7 @@ steps:
           frame:
             x: 1008
             y: 248
-            width: 31
+            width: 60
             height: 23
         - kind: text
           text: Aug
@@ -165,7 +165,7 @@ steps:
           frame:
             x: 1123
             y: 248
-            width: 31
+            width: 60
             height: 23
         - kind: text
           text: Sep
@@ -175,7 +175,7 @@ steps:
           frame:
             x: 1238
             y: 248
-            width: 31
+            width: 60
             height: 23
         - kind: text
           text: Oct
@@ -185,7 +185,7 @@ steps:
           frame:
             x: 1353
             y: 248
-            width: 31
+            width: 60
             height: 23
         - kind: text
           text: Nov
@@ -195,7 +195,7 @@ steps:
           frame:
             x: 1468
             y: 248
-            width: 31
+            width: 60
             height: 23
         - kind: text
           text: Dec
@@ -205,7 +205,7 @@ steps:
           frame:
             x: 1583
             y: 248
-            width: 31
+            width: 60
             height: 23
         - kind: shape
           fillColor:
@@ -227,7 +227,7 @@ steps:
           frame:
             x: 60
             y: 318
-            width: 93
+            width: 180
             height: 34
         - kind: shape
           fillColor:
@@ -249,7 +249,7 @@ steps:
           frame:
             x: 60
             y: 414
-            width: 47
+            width: 180
             height: 34
         - kind: shape
           fillColor:
@@ -271,7 +271,7 @@ steps:
           frame:
             x: 60
             y: 510
-            width: 123
+            width: 180
             height: 34
         - kind: shape
           fillColor:
@@ -293,7 +293,7 @@ steps:
           frame:
             x: 60
             y: 606
-            width: 93
+            width: 180
             height: 34
     as: grid
   - command: element.add
@@ -505,7 +505,7 @@ steps:
           frame:
             x: 649
             y: 722
-            width: 127
+            width: 170
             height: 26
         - kind: shape
           shapeKind: diamond
@@ -527,7 +527,7 @@ steps:
           frame:
             x: 994
             y: 722
-            width: 70
+            width: 110
             height: 26
         - kind: shape
           shapeKind: diamond
@@ -549,7 +549,7 @@ steps:
           frame:
             x: 1569
             y: 722
-            width: 104
+            width: 150
             height: 26
     as: milestones
   - command: element.add
