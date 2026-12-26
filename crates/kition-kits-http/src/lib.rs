@@ -453,36 +453,47 @@ fn served_time(file: &std::fs::Metadata) -> String {
         .unwrap_or_default()
 }
 
+/// Runs a save on a thread that may wait for the disk: a save copies, writes, flushes and hashes a
+/// whole file, and the runtime's threads answer the other requests meanwhile. The answer is given
+/// when the file is on the disk, as `save` says it.
+async fn on_disk<T: Send + 'static>(save: impl FnOnce() -> T + Send + 'static) -> AppResult<T> {
+    tokio::task::spawn_blocking(save)
+        .await
+        .map_err(|error| AppError::internal(format!("the file could not be saved: {error}")))
+}
+
 async fn write_file(
     State(state): State<KitsState>,
     _user: CurrentUser,
     Query(query): Query<WriteFileQuery>,
     body: axum::body::Bytes,
 ) -> AppResult<Response> {
-    let write = match query.document.as_deref() {
-        Some(document) => FileWrite::Save {
-            document,
-            expected: query
-                .expected
-                .as_deref()
-                .filter(|expected| !expected.is_empty())
-                .map(|stamp| ExpectedVersion {
-                    stamp,
-                    // An answer without its length leaves the time alone.
-                    of: if stamp.contains('|') {
-                        served_version
-                    } else {
-                        served_time
-                    },
-                }),
-        },
-        None => FileWrite::New,
-    };
-    state
-        .kits
-        .write_file(&query.path, &body, write)
-        .map_err(app_error)?;
-    Ok(ok(json!({ "path": query.path, "bytes": body.len() })))
+    let written = on_disk(move || {
+        let write = match query.document.as_deref() {
+            Some(document) => FileWrite::Save {
+                document,
+                expected: query
+                    .expected
+                    .as_deref()
+                    .filter(|expected| !expected.is_empty())
+                    .map(|stamp| ExpectedVersion {
+                        stamp,
+                        // An answer without its length leaves the time alone.
+                        of: if stamp.contains('|') {
+                            served_version
+                        } else {
+                            served_time
+                        },
+                    }),
+            },
+            None => FileWrite::New,
+        };
+        state
+            .kits
+            .write_file(&query.path, &body, write)
+            .map(|_| json!({ "path": query.path, "bytes": body.len() }))
+    });
+    Ok(ok(written.await?.map_err(app_error)?))
 }
 
 // File grants (Kition platform `KitFiles 1.1`, `kition_kit_host::files`): the renderer serves a kit's `files/*`
@@ -793,9 +804,9 @@ async fn write_chunk(
     Query(query): Query<WriteQuery>,
     body: axum::body::Bytes,
 ) -> AppResult<Response> {
-    let version = state
-        .kits
-        .write_granted(
+    let runtime = tokio::runtime::Handle::current();
+    let written = on_disk(move || {
+        runtime.block_on(state.kits.write_granted(
             &query.session,
             &caller.principal,
             &handle,
@@ -805,10 +816,9 @@ async fn write_chunk(
                 last: query.last,
                 expected: query.expected.as_deref(),
             },
-        )
-        .await
-        .map_err(file_error)?;
-    Ok(ok(match version {
+        ))
+    });
+    Ok(ok(match written.await?.map_err(file_error)? {
         Some(version) => json!({ "version": version }),
         None => json!({}),
     }))
