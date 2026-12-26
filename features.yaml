@@ -1083,6 +1083,23 @@ features:
       - kition.kits.common-host/system-print
       - regressions/issue-outside-file-comments
     since: "2026-12-01"
+  - id: kition.kits.file-originals
+    title: A file another program made is kept as it was before Kition first writes over it, in the workspace and outside it, and saved as a copy beside the document from the tab's menu or the version history
+    dimension: [function, data-safety]
+    priority: P0
+    status: has
+    paths:
+      - crates/kition-document-store/src/originals.rs
+      - crates/kition-kits/src/originals.rs
+      - src-tauri/src/originals.rs
+      - src-tauri/src/open_files.rs
+      - src/features/history/FileOriginals.tsx
+      - src/features/history/DocumentHistoryDialog.tsx
+      - src/features/workspace/components/WorkspaceTabStrip.tsx
+      - src/services/desktopClient/fileOriginals.ts
+    cases:
+      - kition.kits.file-originals/kept-and-copied
+    since: "2026-12-25"
   - id: kition.kits.file-menu
     title: A kit editor's File menu runs the workspace's New, Rename, Move to, Show in Finder and Delete for its document, and its Ask Agent replaces Open AI Chat in the topbar
     dimension: [function]

@@ -19,6 +19,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::desktop::{Desktop, MAIN_WINDOW, blocking};
 use crate::kit_files::workspace_relative;
+use crate::originals;
 use crate::workspace::guarded::SAVE_CONFLICT;
 use crate::workspace::safety::{invalid, write_atomically};
 use crate::workspace::{files, formats};
@@ -115,7 +116,7 @@ fn external_token(path: PathBuf) -> String {
     token
 }
 
-fn external_path(token: &str) -> Result<PathBuf, String> {
+pub(crate) fn external_path(token: &str) -> Result<PathBuf, String> {
     external_files()
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -147,16 +148,47 @@ fn version_of(path: &Path) -> io::Result<Option<String>> {
     Ok(Some(format!("{time}-{}", metadata.len())))
 }
 
-/// Replaces the file at `path` with `bytes` and answers its new version. With `expected`, the
-/// version the editor read or last wrote, a file changed since is left as it is.
-fn save_external(path: &Path, expected: Option<&str>, bytes: &[u8]) -> io::Result<String> {
+/// Refuses a save over a file that is no more the version `expected`, the one the editor read or last
+/// wrote.
+fn unchanged(path: &Path, expected: Option<&str>) -> io::Result<()> {
     if let (Some(expected), Some(now)) = (expected, version_of(path)?)
         && now != expected
     {
         return Err(io::Error::other(SAVE_CONFLICT));
     }
+    Ok(())
+}
+
+/// Replaces the file at `path` with `bytes` and answers its new version, unless it changed since
+/// `expected` (`unchanged`).
+fn save_external(path: &Path, expected: Option<&str>, bytes: &[u8]) -> io::Result<String> {
+    unchanged(path, expected)?;
     write_atomically(path, bytes)?;
     Ok(version_of(path)?.unwrap_or_default())
+}
+
+/// `save_external`, with the file as it was before Kition wrote over it kept (`crate::originals`). The
+/// save goes on when it cannot be kept: refusing it would cost the person the work in the editor.
+fn save_and_keep(
+    shared_data_dir: &Path,
+    path: &Path,
+    expected: Option<&str>,
+    bytes: &[u8],
+) -> io::Result<String> {
+    unchanged(path, expected)?;
+    let originals = || originals::outside(shared_data_dir, path);
+    if path.exists()
+        && let Err(error) = originals().and_then(|originals| originals.keep(path))
+    {
+        tracing::warn!(
+            "a file outside the workspace is saved without keeping it as it was: {error}"
+        );
+    }
+    let version = save_external(path, expected, bytes)?;
+    if let Err(error) = originals().and_then(|originals| originals.written(path)) {
+        tracing::warn!("a file outside the workspace is not recorded as Kition's own: {error}");
+    }
+    Ok(version)
 }
 
 /// The version of the external file `token` on disk now; `null` when it is not there.
@@ -168,9 +200,12 @@ pub async fn stamp_external_file(token: String) -> Result<Option<String>, String
 
 /// Saves the external file the header `kition-external-file` names in its place: the raw body is
 /// the whole file. The header `kition-external-expected` holds the version it replaces
-/// (`save_external`). Answers the version written.
+/// (`save_and_keep`). Answers the version written.
 #[tauri::command]
-pub async fn write_external_file(request: tauri::ipc::Request<'_>) -> Result<String, String> {
+pub async fn write_external_file(
+    desktop: State<'_, Desktop>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<String, String> {
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
         return Err("write_external_file takes the file as raw bytes".into());
     };
@@ -183,7 +218,8 @@ pub async fn write_external_file(request: tauri::ipc::Request<'_>) -> Result<Str
     let path = external_path(header("kition-external-file").unwrap_or_default())?;
     let expected = header("kition-external-expected").map(str::to_owned);
     let bytes = bytes.clone();
-    blocking(move || save_external(&path, expected.as_deref(), &bytes)).await
+    let shared = desktop.shared_data_dir.clone();
+    blocking(move || save_and_keep(&shared, &path, expected.as_deref(), &bytes)).await
 }
 
 /// Its tab closed: the page can no longer read or save the file.
@@ -381,6 +417,36 @@ mod tests {
         assert_eq!(version_of(&path)?, None);
         save_external(&path, Some(&saved), b"again")?;
         assert_eq!(fs::read(&path)?, b"again");
+        Ok(())
+    }
+
+    #[test]
+    fn the_file_as_it_was_is_kept_before_the_first_save() -> io::Result<()> {
+        let data = tempfile::tempdir()?;
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("Budget.xlsx");
+        fs::write(&path, b"as it came")?;
+        let kept = |number: usize| -> io::Result<Vec<u8>> {
+            let originals = originals::outside(data.path(), &path)?;
+            let list = originals.list()?;
+            assert_eq!(list.len(), number);
+            let copy = folder.path().join("copy.xlsx");
+            originals.copy_to(&list[number - 1].sha256, &copy)?;
+            let bytes = fs::read(&copy)?;
+            fs::remove_file(&copy)?;
+            Ok(bytes)
+        };
+        let saved = save_and_keep(data.path(), &path, None, b"mine")?;
+        save_and_keep(data.path(), &path, Some(&saved), b"mine too")?;
+        assert_eq!(kept(1)?, b"as it came");
+        // Another program's change is the person's again; one the editor did not see is not
+        // replaced, so there is nothing to keep.
+        fs::write(&path, b"changed by another app")?;
+        assert!(save_and_keep(data.path(), &path, Some(&saved), b"mine again").is_err());
+        assert_eq!(kept(1)?, b"as it came");
+        save_and_keep(data.path(), &path, None, b"mine again")?;
+        assert_eq!(kept(2)?, b"changed by another app");
+        assert_eq!(fs::read(&path)?, b"mine again");
         Ok(())
     }
 }

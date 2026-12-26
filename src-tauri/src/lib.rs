@@ -18,6 +18,7 @@ mod open_files;
 // The tests run on every Unix; the menu that lists the windows is macOS's.
 #[cfg(any(target_os = "macos", all(test, unix)))]
 mod open_windows;
+mod originals;
 mod pdf;
 mod policy;
 mod printing;
@@ -491,6 +492,8 @@ pub fn run() {
             open_files::read_external_file,
             open_files::stamp_external_file,
             open_files::write_external_file,
+            originals::list_file_originals,
+            originals::copy_file_original,
             open_files::forget_external_file,
             commands::import_workspace_file,
             transfers::begin_upload,

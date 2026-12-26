@@ -133,6 +133,8 @@ export function createTauriBridge(
     // The file as the raw body; its token, and the version it replaces, in headers.
     WriteExternalFile: (token: string, bytes: Uint8Array, expected?: string | null) =>
       call('write_external_file', bytes, { headers: { 'kition-external-file': token, ...(expected ? { 'kition-external-expected': expected } : {}) } }).then((version) => String(version), (error: unknown) => { throw asError(error) }),
+    ListFileOriginals: request('list_file_originals'),
+    CopyFileOriginal: request('copy_file_original'),
     ForgetExternalFile: (token: string) => command<void>('forget_external_file', { token }),
     OpenWorkspaceFile: request('open_workspace_file'),
     ImportWorkspaceFile: request('import_workspace_file'),

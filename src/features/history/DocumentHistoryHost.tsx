@@ -5,6 +5,7 @@ import { notify } from '@/lib/notify'
 import { documentStoreStatus, onDocumentStoreAccess, type DocumentStoreStatus } from '@/services/desktop'
 import { recordChecklistItem, recordFeatureUsed } from '@/services/desktopState'
 import { DocumentHistoryDialog } from './DocumentHistoryDialog'
+import { FileOriginalsHost } from './FileOriginals'
 import { historyDocumentFor } from './historyDocuments'
 import type { HistoryRange } from './historyModel'
 
@@ -72,8 +73,8 @@ function useDocumentStoreNotice() {
 }
 
 /**
- * The window's version history: the dialog `requestDocumentHistory` opens, and the notice of a read-only document
- * store. `kitFor` names the kit package that shows a kit document's past versions.
+ * The window's version history: the dialog `requestDocumentHistory` opens, the one with the files as they were before
+ * Kition (`requestFileOriginals`), and the notice of a read-only document store. `kitFor` names the kit package that shows a kit document's past versions.
  */
 export function DocumentHistoryHost({ kitFor }: { kitFor: (kitId: string) => EmbeddedKit | null }) {
   const [shown, setShown] = useState<{ path: string; range?: HistoryRange; seq: number } | null>(null)
@@ -92,5 +93,10 @@ export function DocumentHistoryHost({ kitFor }: { kitFor: (kitId: string) => Emb
     return () => window.removeEventListener(OPEN_EVENT, open)
   }, [])
   // The person looked at a document's history once it was read (Getting Started, kept on this computer only).
-  return shown ? <DocumentHistoryDialog key={`${shown.path}:${shown.seq}`} path={shown.path} range={shown.range} kitFor={kitFor} onClose={() => setShown(null)} onLoaded={() => void recordChecklistItem('history')} /> : null
+  return (
+    <>
+      {shown ? <DocumentHistoryDialog key={`${shown.path}:${shown.seq}`} path={shown.path} range={shown.range} kitFor={kitFor} onClose={() => setShown(null)} onLoaded={() => void recordChecklistItem('history')} /> : null}
+      <FileOriginalsHost />
+    </>
+  )
 }

@@ -25,6 +25,16 @@
     "open": "Opened",
     "other": "Version"
   },
+  "originals": {
+    "title": "Before Kition",
+    "open": "File before Kition…",
+    "description": "When Kition first writes over a file that another program made, it keeps the file as it was. Save a copy to get {{name}} back as it was; the document you have open does not change.",
+    "none": "Nothing is kept for this file: Kition has not written over a version made by another program.",
+    "save": "Save a Copy",
+    "saved": "Saved “{{name}}” beside the file",
+    "saveFailed": "Could not save the copy",
+    "readFailed": "Could not read what is kept of this file."
+  },
   "store": {
     "readOnlyTitle": "Version history is read-only in this window",
     "readOnlyOther": "Kition on {{host}} keeps this workspace's history, so this window does not record versions. Your edits are still saved to your files.",

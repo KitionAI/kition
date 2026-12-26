@@ -74,6 +74,8 @@ describe('createTauriBridge', () => {
       MoveWorkspaceFolder: 'move_workspace_folder',
       DeleteWorkspaceDocument: 'delete_workspace_document',
       CountWorkspaceFolderFiles: 'count_workspace_folder_files',
+      ListFileOriginals: 'list_file_originals',
+      CopyFileOriginal: 'copy_file_original',
       DeleteWorkspaceFolder: 'delete_workspace_folder',
       OpenWorkspaceFile: 'open_workspace_file',
       ImportWorkspaceFile: 'import_workspace_file',

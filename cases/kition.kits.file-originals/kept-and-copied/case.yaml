@@ -1,0 +1,32 @@
+format: 1
+id: kition.kits.file-originals/kept-and-copied
+feature: kition.kits.file-originals
+intent: >-
+  An editor saves a file a second after the first change, and what its kit does not read leaves the
+  file at that save, with nothing that brings it back. Before Kition writes over a file another
+  program made, it keeps the file as it was, a workspace file's in its document data and an outside
+  file's in the app's own data; its own later saves keep nothing more. The tab's menu and the
+  version history list what is kept with its day and size, a copy goes beside the file under a name
+  that replaces nothing, and "nothing is kept" is not said when the list could not be read.
+layer: gate
+dimension: data-safety
+source:
+  kind: probe
+  from: review before the launch 2026-12-25
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [cargo, test, -p, kition-document-store, originals]
+  - exec:
+      cmd: [cargo, test, -p, kition-app, --lib, originals]
+  - exec:
+      cmd: [cargo, test, -p, kition-app, --lib, the_file_as_it_was_is_kept_before_the_first_save]
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/history/FileOriginals.spec.tsx]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-25"
+timeout_s: 900

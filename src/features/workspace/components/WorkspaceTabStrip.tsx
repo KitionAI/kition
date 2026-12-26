@@ -3,8 +3,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { WorkspaceTabContextMenu, type WorkspaceTabContextMenuItem } from '@/features/workspace/components/WorkspaceTabContextMenu'
 import { getWorkspaceItemIcon, getWorkspaceItemIconColorClass, type WorkspaceTab } from '@/features/workspace/lib/workspace'
-import { canShowDocumentHistory, requestDocumentHistory } from '@/features/history/public'
-import { KitDraftTabMark } from '@/features/kits/public'
+import { canShowDocumentHistory, canShowFileOriginals, requestDocumentHistory, requestFileOriginals } from '@/features/history/public'
+import { KitDraftTabMark, untitledDocument } from '@/features/kits/public'
 import { cn } from '@/lib/cn'
 import { shortcutLabel } from '@/lib/shortcutLabel'
 import { useAppShortcuts } from '@/features/settings/public'
@@ -13,6 +13,13 @@ import { useAppShortcuts } from '@/features/settings/public'
 function documentTabPath(tab: WorkspaceTab): string | null {
   if (tab.type === 'file-viewer') return tab.path
   return null
+}
+
+/** The file a tab saves to, one of the workspace or one opened from outside it, for what is kept of it from before Kition. */
+function savedFile(tab: WorkspaceTab) {
+  if (tab.type === 'file-viewer') return { path: tab.path }
+  const external = tab.type === 'untitled' ? untitledDocument(tab.untitledId)?.external : undefined
+  return external ? { external } : null
 }
 
 export function WorkspaceTabStrip({
@@ -202,6 +209,7 @@ export function WorkspaceTabStrip({
     const hasOthers = tabs.length > 1
     const supportsCopyRef = tab.type === 'file-viewer'
     const documentPath = documentTabPath(tab)
+    const file = canShowFileOriginals() ? savedFile(tab) : null
     return [
       {
         key: 'close',
@@ -257,6 +265,8 @@ export function WorkspaceTabStrip({
       ...(documentPath && canShowDocumentHistory(documentPath)
         ? [{ key: 'history', label: tHistory('open'), onSelect: () => requestDocumentHistory(documentPath) }]
         : []),
+      // The file as another program left it, before Kition wrote over it.
+      ...(file ? [{ key: 'originals', label: tHistory('originals.open'), onSelect: () => requestFileOriginals(file, tab.title) }] : []),
     ]
   }
 

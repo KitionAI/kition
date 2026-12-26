@@ -25,6 +25,16 @@
     "open": "Aberto",
     "other": "Versão"
   },
+  "originals": {
+    "title": "Antes do Kition",
+    "open": "Arquivo antes do Kition…",
+    "description": "Quando o Kition grava pela primeira vez sobre um arquivo criado por outro programa, ele guarda o arquivo como estava. Salve uma cópia para recuperar {{name}} como estava; o documento aberto não muda.",
+    "none": "Nada foi guardado deste arquivo: o Kition não gravou sobre uma versão criada por outro programa.",
+    "save": "Salvar uma cópia",
+    "saved": "“{{name}}” foi salvo ao lado do arquivo",
+    "saveFailed": "Não foi possível salvar a cópia",
+    "readFailed": "Não foi possível ler o que foi guardado deste arquivo."
+  },
   "store": {
     "readOnlyTitle": "O histórico de versões é somente leitura nesta janela",
     "readOnlyOther": "O Kition em {{host}} mantém o histórico deste espaço de trabalho, então esta janela não registra versões. Suas edições continuam sendo salvas nos seus arquivos.",

@@ -25,6 +25,16 @@
     "open": "已打开",
     "other": "版本"
   },
+  "originals": {
+    "title": "Kition 改写之前",
+    "open": "Kition 改写之前的文件…",
+    "description": "Kition 第一次改写其他程序制作的文件时，会先把原来的文件留一份。另存一份副本，就能拿回 {{name}} 原来的样子；正在打开的文档不会变。",
+    "none": "这个文件没有保留的原件：Kition 还没有改写过其他程序制作的版本。",
+    "save": "另存副本",
+    "saved": "已把“{{name}}”保存在原文件旁边",
+    "saveFailed": "无法保存副本",
+    "readFailed": "无法读取这个文件保留的原件。"
+  },
   "store": {
     "readOnlyTitle": "此窗口中的版本历史为只读",
     "readOnlyOther": "{{host}} 上的 Kition 正在保存此工作区的历史，因此此窗口不记录版本。你的编辑仍会保存到文件中。",

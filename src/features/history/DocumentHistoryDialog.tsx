@@ -6,6 +6,7 @@ import { Button, Modal, ModalContent, ModalDescription, ModalFooter, ModalHeader
 import { KitFrame, type EmbeddedKit } from '@/features/kits/public'
 import { notify } from '@/lib/notify'
 import { historyDocumentFor, type HistoryDocument } from './historyDocuments'
+import { FileOriginalsSection } from './FileOriginals'
 import { HistoryComparePane } from './HistoryComparePane'
 import { compareEntry, compareRange, loadHistory, previewOf, restoreEntry, type CompareMode, type HistoryComparison, type HistoryEntry, type HistoryPreview, type HistoryRange } from './historyModel'
 
@@ -215,6 +216,7 @@ export function DocumentHistoryDialog({ path, range, onClose, kitFor, onLoaded }
                 <HistorySection label={t('device')} entries={entries} selected={selected?.id ?? null} onSelect={choose} />
               </div>
             )}
+            <FileOriginalsSection path={path} />
           </nav>
           <div className="flex min-w-0 flex-1 flex-col bg-surface-soft">
             {selected ? (

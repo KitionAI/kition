@@ -128,6 +128,10 @@ type KitionDesktopBridge = {
   StampExternalFile?: (token: string) => Promise<string | null>
   /** Saves that file in its place and answers its new version; refused when the file is not at version `expected` any more. */
   WriteExternalFile?: (token: string, bytes: Uint8Array, expected?: string | null) => Promise<string>
+  /** The file as it was before Kition wrote over it, one entry for each time another program had changed it. */
+  ListFileOriginals?: (request: FileOriginalsOf) => Promise<{ originals: FileOriginal[] }>
+  /** Writes one of those as a new file beside it; `reveal` is the token `RevealChosenFile` shows the copy by. */
+  CopyFileOriginal?: (request: FileOriginalsOf & { sha256: string }) => Promise<{ name: string; reveal: string }>
   /** Its tab closed: the token reads and saves nothing any more. */
   ForgetExternalFile?: (token: string) => Promise<void>
   OpenWorkspaceFile?: (request: WorkspaceDocumentPathRequest) => Promise<string>
@@ -496,6 +500,12 @@ export type WorkspaceCopyResult = {
   linked?: number
   unlinked?: string[]
 }
+
+/** The file whose originals are asked for: one of the workspace by its path, or an open one from outside it by its token. */
+export type FileOriginalsOf = { path: string } | { external: string }
+
+/** A file as it was before Kition wrote over it: its bytes' hash and size, its name then, and when it was kept (milliseconds). */
+export type FileOriginal = { sha256: string; size: number; name: string; at: number }
 
 export type WorkspacePackageRequest = {
   expected_root?: string

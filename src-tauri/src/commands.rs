@@ -23,9 +23,9 @@ use crate::updates::UpdateManager;
 use crate::workspace::{assets, docstore, files, package, viewstate};
 use crate::{desktop_state, feedback, pdf, window, workspace_window};
 
-type CommandResult<T = Value> = Result<T, String>;
+pub(crate) type CommandResult<T = Value> = Result<T, String>;
 
-fn req(request: Option<Value>) -> Request {
+pub(crate) fn req(request: Option<Value>) -> Request {
     Request::new(request)
 }
 
