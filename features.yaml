@@ -372,6 +372,7 @@ features:
       - kition.command.one-install/host-pins
       - kition.command.one-install/in-place
       - kition.command.one-install/in-the-installers
+      - kition.command.one-install/installers-while-off
       - kition.command.one-install/with-the-kits
     since: "2026-12-26"
   - id: kition.settings.apps

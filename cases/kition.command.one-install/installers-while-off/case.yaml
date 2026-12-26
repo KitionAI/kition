@@ -1,0 +1,19 @@
+format: 1
+id: kition.command.one-install/installers-while-off
+feature: kition.command.one-install
+intent: >-
+  The Windows installer and uninstaller ask Kition for its command also while Kition brings none: it
+  says so and ends before the app is built, so neither is kept waiting.
+layer: unit
+dimension: platform
+source:
+  kind: synthetic
+  from: src-tauri/src/command.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-app, filter: "command::tests::a_kition_that_brings_no_command_ends_without_building_the_app" }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-26"

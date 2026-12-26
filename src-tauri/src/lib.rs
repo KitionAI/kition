@@ -376,15 +376,17 @@ fn init_logging(log_file: &std::path::Path) {
     }
 }
 
+/// The app as it was built: its settings and all of its page.
+fn context() -> tauri::Context<tauri::Wry> {
+    tauri::generate_context!()
+}
+
 pub fn run() {
     let args: Vec<String> = std::env::args().collect();
-    let context = tauri::generate_context!();
-    if args.iter().any(|arg| arg == command::PLACE_FLAG) {
-        return command::place(&context, &args);
+    if command::flagged(&args, context) {
+        return;
     }
-    if args.iter().any(|arg| arg == command::REMOVE_FLAG) {
-        return command::remove(&context, &args);
-    }
+    let context = context();
     // The app session begins with the process (or is the opener's, for a workspace window).
     desktop_state::session();
     let workspace_request = workspace_window::read_request(&args);

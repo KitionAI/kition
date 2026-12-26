@@ -72,23 +72,40 @@ pub fn start(package: &PackageInfo, manifests: &[String], is_workspace_window: b
     }
 }
 
-/// Whether this Kition brings the command; it says so when it does not, and logs what follows when it does.
-fn brings(args: &[String]) -> bool {
-    if !one_install() {
-        println!("this Kition brings no kition command");
+/// Does what [`PLACE_FLAG`] or [`REMOVE_FLAG`] in `args` asks, `true`; `false` when neither is there. The
+/// installer and the uninstaller wait for it, so a Kition that brings no command says so and ends before
+/// the app's `context` is built.
+pub fn flagged(args: &[String], context: impl FnOnce() -> tauri::Context<tauri::Wry>) -> bool {
+    flagged_in(args, one_install, context)
+}
+
+fn flagged_in(
+    args: &[String],
+    brings: impl FnOnce() -> bool,
+    context: impl FnOnce() -> tauri::Context<tauri::Wry>,
+) -> bool {
+    let asked = |flag: &str| args.iter().any(|arg| arg == flag);
+    let (place_it, remove_it) = (asked(PLACE_FLAG), asked(REMOVE_FLAG));
+    if !place_it && !remove_it {
         return false;
+    }
+    if !brings() {
+        println!("this Kition brings no kition command");
+        return true;
     }
     if let Ok(env) = DesktopEnv::resolve(args) {
         crate::init_logging(&env.log_file);
+    }
+    if place_it {
+        place(&context());
+    } else {
+        remove(&context());
     }
     true
 }
 
 /// [`REMOVE_FLAG`]: what the uninstaller's log gets is the answer.
-pub fn remove(context: &tauri::Context<tauri::Wry>, args: &[String]) {
-    if !brings(args) {
-        return;
-    }
+fn remove(context: &tauri::Context<tauri::Wry>) {
     let removed = command(context.package_info(), &[], false)
         .map(|command| command.uninstall(INSTALLER_PATIENCE));
     match removed {
@@ -100,10 +117,7 @@ pub fn remove(context: &tauri::Context<tauri::Wry>, args: &[String]) {
 }
 
 /// [`PLACE_FLAG`]: what the installer's log gets is the answer. Kition's own log has the reason.
-pub fn place(context: &tauri::Context<tauri::Wry>, args: &[String]) {
-    if !brings(args) {
-        return;
-    }
+fn place(context: &tauri::Context<tauri::Wry>) {
     let assets = context.assets();
     let paths: Vec<String> = assets.iter().map(|(path, _)| path.into_owned()).collect();
     let manifests = crate::bundled_kit_manifests(paths, |path| {
@@ -123,5 +137,20 @@ pub fn place(context: &tauri::Context<tauri::Wry>, args: &[String]) {
             println!("the kition command is turned off and is still there: {error}");
         }
         Some(CommandState::Placing) | None => println!("the kition command is not in place"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_kition_that_brings_no_command_ends_without_building_the_app() {
+        let context = || -> tauri::Context<tauri::Wry> { panic!("the app's context was built") };
+        let args = |word: &str| ["Kition", word].map(str::to_owned);
+        for flag in [PLACE_FLAG, REMOVE_FLAG] {
+            assert!(flagged_in(&args(flag), || false, context), "{flag}");
+        }
+        assert!(!flagged_in(&args("notes.md"), || true, context));
     }
 }
