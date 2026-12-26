@@ -673,6 +673,7 @@
       "run": "这台电脑不让它运行：{{why}}。请允许运行 {{path}}，然后重试。",
       "silent": "它没有及时回应，可能安全软件还在检查。过一会儿再试。",
       "wrong": "这份 Kition 带来的不是它要的命令：{{why}}。请重新安装 Kition。",
+      "theirs": "{{path}} 原来就在那里，不是 Kition 放的，Kition 没有动它。如果那里用不到它，请移走或改名，然后重试。",
       "gone": "{{path}} 不见了，可能被安全软件删除。请在安全软件里允许它，然后重试。",
       "busy": "另一份 Kition 正好也在放。请重试。"
     },
@@ -680,6 +681,7 @@
     "absent": "这份 Kition 没有自带 kition 命令",
     "keep": "在这台电脑上放 kition 命令",
     "keepDescription": "关掉后，Kition 会删除这个命令，AI 应用不能再启动它。正在用它的应用，会一直用到你关掉那个应用。",
+    "keepBeforeDelete": "删除 Kition 之前请先关掉它，否则这个命令会留在这台电脑上。",
     "environment": "这台电脑设置成了不放 kition 命令（KITION_NO_COMMAND 已打开）。设置这台电脑的人可以改。",
     "off": "kition 命令已关掉",
     "other": "另一份 Kition 正在提供这个命令：{{path}}",

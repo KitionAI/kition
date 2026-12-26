@@ -63,8 +63,8 @@
       "required": ["kind", "path", "why"],
       "properties": {
         "kind": {
-          "description": "write: the system did not let Kition write the path. run: the program at the path does not run. silent: it did not answer in time. wrong: it runs and is not the command this Kition brings. gone: it was in place and something deleted it. busy: another Kition is putting its own in place.",
-          "enum": ["write", "run", "silent", "wrong", "gone", "busy"]
+          "description": "write: the system did not let Kition write the path. run: the program at the path does not run. silent: it did not answer in time. wrong: it runs and is not the command this Kition brings. theirs: a file or folder that Kition did not put there is at the path. gone: it was in place and something deleted it. busy: another Kition is putting its own in place.",
+          "enum": ["write", "run", "silent", "wrong", "theirs", "gone", "busy"]
         },
         "path": { "type": ["string", "null"] },
         "why": {

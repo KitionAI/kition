@@ -279,12 +279,12 @@ jobs:
           NODE
 
       - name: Verify the kition command in the app
-        # The version kits/cli.lock.json pins; `Kition --kition-place-command`, which the Windows
-        # installer runs, puts it in a Kition home while a Kition is open.
+        # The version kits/cli.lock.json pins; a Kition that is opened and, on Windows, the installer put
+        # it in a Kition home, the line of Settings connects Cursor with it, and the uninstaller takes it away.
         shell: bash
         env:
           TRIPLE: ${{ matrix.triple }}
-        timeout-minutes: 5
+        timeout-minutes: 10
         run: |
           set -euo pipefail
           check=(node src-tauri/scripts/check-bundled-command.mjs --target "$TRIPLE")

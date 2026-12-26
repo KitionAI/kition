@@ -164,9 +164,10 @@ pub struct FieldDef {
     #[serde(default)]
     pub sample: Option<bool>,
     /// A field the kit keeps for its own records rather than as what a write did: a time the
-    /// kit stamps on every write (`updatedAt`), a counter of its own (M4d). It is stored,
-    /// synced, undone and saved like any other field, but change sets leave it out
-    /// ([`crate::diff::StateDiff::without_bookkeeping`]). Only fields that hold a value take it:
+    /// kit stamps on every write (`updatedAt`), a counter of its own that only grows (M4d). It is
+    /// stored, synced, undone and saved like any other field, but change sets leave it out
+    /// ([`crate::diff::StateDiff::without_bookkeeping`]), and a merge or two live editors that wrote
+    /// it both keep the later value. Only fields that hold a value take it:
     /// not `list` or `tree` fields, nor a `ref` or `map` declared `owns`.
     #[serde(default)]
     pub bookkeeping: bool,

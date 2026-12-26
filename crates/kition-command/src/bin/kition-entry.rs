@@ -52,6 +52,10 @@ fn started(folder: &Path) -> Result<Child, String> {
 
 fn start(folder: &Path) -> Result<Child, String> {
     let current = folder.join("current");
+    // A pipe in its place would be read without an end.
+    if !current.is_file() {
+        return Err(format!("{} is not there", current.display()));
+    }
     let version =
         fs::read_to_string(&current).map_err(|error| format!("{}: {error}", current.display()))?;
     let version = version.trim();

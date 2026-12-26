@@ -18,7 +18,7 @@
 use serde_json::Value;
 
 use super::guard::overlaps;
-use super::journal::Entry;
+use super::journal::{Entry, Own};
 
 /// A path premise with a selector.
 #[derive(Clone, Debug, PartialEq)]
@@ -401,10 +401,10 @@ fn list_edits(change: &Value, list: &str, model: Option<&Value>) -> Vec<ListEdit
     out
 }
 
-/// Whether any entry by others (`author != agent`) changed something at or under `list` (or what
+/// Whether any entry by others (not `own`) changed something at or under `list` (or what
 /// holds it) for object `id`: when none did, the premise holds without reading the list.
-pub(crate) fn others_touch(entries: &[&Entry], id: &str, list: &str, agent: &str) -> bool {
-    entries.iter().filter(|entry| entry.author != agent).filter_map(|entry| entry.changes.as_ref()).any(|changes| {
+pub(crate) fn others_touch(entries: &[&Entry], id: &str, list: &str, own: Own<'_>) -> bool {
+    entries.iter().filter(|entry| !own.wrote(entry)).filter_map(|entry| entry.changes.as_ref()).any(|changes| {
         changes["changed"]
             .as_array()
             .into_iter()
@@ -418,10 +418,19 @@ pub(crate) fn others_touch(entries: &[&Entry], id: &str, list: &str, agent: &str
 /// `now` (the list's items now, by member) through `entries` (oldest first, everyone's), with
 /// `list` the list's positional path. `now: None`: the list could not be read, and any entry by
 /// others that changed it touches the premise.
-pub(crate) fn touched(selector: &Selector, list: &str, now: Option<Items>, entries: &[&Entry], id: &str, agent: &str, model: Option<&Value>) -> bool {
+pub(crate) fn touched<'a>(
+    selector: &Selector,
+    list: &str,
+    now: Option<Items>,
+    entries: &[&Entry],
+    id: &str,
+    own: impl Into<Own<'a>>,
+    model: Option<&Value>,
+) -> bool {
+    let own = own.into();
     let mut state = now;
     for entry in entries.iter().rev() {
-        let others = entry.author != agent;
+        let others = !own.wrote(entry);
         let Some(changes) = &entry.changes else {
             if others {
                 return true;
@@ -465,7 +474,7 @@ pub(crate) fn touched(selector: &Selector, list: &str, now: Option<Items>, entri
 /// Classify a name selector using an explicitly declared stable member identity. Reconstruct
 /// its identity at `basis`, then follow that entry and the name's assignment at each save.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn named_reason(
+pub(crate) fn named_reason<'a>(
     selector: &Selector,
     identity: &str,
     list: &str,
@@ -473,9 +482,10 @@ pub(crate) fn named_reason(
     keys: Option<Items>,
     entries: &[&Entry],
     id: &str,
-    agent: &str,
+    own: impl Into<Own<'a>>,
     model: Option<&Value>,
 ) -> Option<&'static str> {
+    let own = own.into();
     let (Some(now), Some(keys)) = (now, keys) else { return Some("unknown") };
     let valid = |names: &Items, keys: &Items| {
         let mut seen = std::collections::BTreeSet::new();
@@ -536,7 +546,7 @@ pub(crate) fn named_reason(
         if rewind(&mut names, &mut identities, &edits).is_none() {
             return Some("unknown");
         }
-        if entry.author == agent {
+        if own.wrote(entry) {
             continue;
         }
         let before = selected_name(&names, &identities);
@@ -551,7 +561,7 @@ pub(crate) fn named_reason(
             reason = Some("relocated");
         }
     }
-    reason.or_else(|| touched(selector, list, Some(now), entries, id, agent, model).then_some("changed"))
+    reason.or_else(|| touched(selector, list, Some(now), entries, id, own, model).then_some("changed"))
 }
 
 /// An indexed JSON resource with an explicitly declared stable member identity.
@@ -568,7 +578,7 @@ impl Indexed {
         Some(Self { list: parts[..at].join("."), index, rest: parts[at + 1..].join(".") })
     }
 
-    pub(crate) fn reason(&self, identity: &str, now: Option<Value>, entries: &[Entry], id: &str, agent: &str) -> Option<&'static str> {
+    pub(crate) fn reason(&self, identity: &str, now: Option<Value>, entries: &[Entry], id: &str, own: Own<'_>) -> Option<&'static str> {
         let Some(mut after) = now else { return Some("unknown") };
         let occupant = |value: &Value| -> Option<Option<Value>> {
             let list = value.as_array()?;
@@ -589,7 +599,7 @@ impl Indexed {
             };
             let Some(before) = before_value(&self.list, &after, change) else { return Some("unknown") };
             let (Some(was), Some(now)) = (occupant(&before), occupant(&after)) else { return Some("unknown") };
-            if entry.author != agent {
+            if !own.wrote(entry) {
                 if was != now {
                     reason = Some("relocated");
                 } else if value_at(&before[self.index], &self.rest) != value_at(&after[self.index], &self.rest) && reason.is_none() {

@@ -185,12 +185,12 @@ fn is_font_file(path: &Path) -> bool {
     ["ttf", "otf", "ttc", "otc"].iter().any(|known| extension.eq_ignore_ascii_case(known))
 }
 
-/// A face's English family name (the first one fontdb lists) and a name in another language, if
-/// the font has one.
-fn names(face: &fontdb::FaceInfo) -> Option<(&str, Option<&str>)> {
+/// A face's English family name (the first one fontdb lists) and its others, each of which
+/// [`FontSource::faces`] finds it by.
+fn names(face: &fontdb::FaceInfo) -> Option<(&str, Vec<&str>)> {
     let (english, _) = face.families.first()?;
-    let local = face.families.iter().find(|(name, language)| *language != fontdb::Language::English_UnitedStates && name != english);
-    Some((english.as_str(), local.map(|(name, _)| name.as_str())))
+    let others = face.families.iter().map(|(name, _)| name.as_str()).filter(|name| name != english);
+    Some((english.as_str(), others.collect()))
 }
 
 /// Every face `database` has of the family `wanted` names.
@@ -216,17 +216,19 @@ fn faces_in(database: &fontdb::Database, wanted: &FontUse) -> Vec<FontFace> {
 
 impl FontSource for SystemFonts {
     fn families(&self) -> Vec<FontFamilyEntry> {
-        let mut seen = std::collections::BTreeMap::new();
+        let mut seen: std::collections::BTreeMap<String, Vec<String>> = std::collections::BTreeMap::new();
         let in_folders = self.in_folders(true);
         for face in in_folders.faces().chain(self.installed().into_iter().flat_map(fontdb::Database::faces)) {
-            if let Some((english, local)) = names(face) {
-                let entry = seen.entry(english.to_owned()).or_insert(None);
-                if entry.is_none() {
-                    *entry = local.map(str::to_owned);
+            if let Some((english, others)) = names(face) {
+                let listed = seen.entry(english.to_owned()).or_default();
+                for name in others {
+                    if !listed.iter().any(|known| known == name) {
+                        listed.push(name.to_owned());
+                    }
                 }
             }
         }
-        seen.into_iter().map(|(font_family, local_name)| FontFamilyEntry { font_family, local_name }).collect()
+        seen.into_iter().map(|(font_family, local_names)| FontFamilyEntry { font_family, local_names }).collect()
     }
 
     fn faces(&self, wanted: &FontUse) -> Vec<FontFace> {
@@ -437,7 +439,7 @@ mod tests {
 
     impl FontSource for OneFile {
         fn families(&self) -> Vec<FontFamilyEntry> {
-            vec![FontFamilyEntry { font_family: "Test Song".into(), local_name: Some("测试宋体".into()) }]
+            vec![FontFamilyEntry { font_family: "Test Song".into(), local_names: vec!["测试宋体".into()] }]
         }
         fn faces(&self, wanted: &FontUse) -> Vec<FontFace> {
             if wanted.font_family.eq_ignore_ascii_case("test song") {
@@ -457,7 +459,7 @@ mod tests {
         let call = |method: &str, params: Value| fonts.serve(method, params).unwrap_or_else(|| panic!("{method} is a fonts method"));
 
         let list = call("fonts.list", serde_json::json!({})).unwrap_or_else(|error| panic!("{error:?}"));
-        assert_eq!(list, serde_json::json!({ "fontFamilies": [{ "fontFamily": "Test Song", "localName": "测试宋体" }] }));
+        assert_eq!(list, serde_json::json!({ "fontFamilies": [{ "fontFamily": "Test Song", "localNames": ["测试宋体"] }] }));
 
         assert_eq!(
             call("fonts.read", serde_json::json!({ "font": "font1", "offset": 0, "length": 4 })).map_err(|error| error.code).err(),
@@ -475,6 +477,42 @@ mod tests {
         assert_eq!(read["data"], base64::encode(b"234"));
         assert!(call("fonts.read", serde_json::json!({ "font": "../song.ttf", "offset": 0, "length": 3 })).is_err(), "never a path");
         assert!(fonts.serve("storage.read", Value::Null).is_none());
+    }
+
+    /// A font that gives its family a traditional and a simplified Chinese name, as the system's
+    /// Songti does, is in the list by both: the list held the first alone, and a kit that looked the
+    /// other up in it said the font was not installed, while `fonts.match` lent it.
+    #[test]
+    fn a_family_is_listed_by_every_name_its_font_gives_it() {
+        use kition_fontbook::testing::TestFont;
+        use kition_fontbook::{Family, Fontbook};
+        let folder = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let mut database = fontdb::Database::new();
+        let song = |style: &str, weight| TestFont::new("Songti SC").style(style, weight, false).named_in(0x0404, "宋體-簡").named("宋体-简");
+        for (name, font) in [("regular.ttf", song("Regular", 400)), ("bold.ttf", song("Bold", 700)), ("lora.ttf", TestFont::new("Lora"))] {
+            let path = folder.path().join(name);
+            std::fs::write(&path, font.build()).unwrap_or_else(|error| panic!("{error}"));
+            database.load_font_file(&path).unwrap_or_else(|error| panic!("{error}"));
+        }
+        let fonts = HostFonts::new(Arc::new(SystemFonts::with_database(database)));
+
+        let list = fonts.serve("fonts.list", serde_json::json!({})).and_then(Result::ok).unwrap_or_else(|| panic!("fonts.list answers"));
+        assert_eq!(list["fontFamilies"][0], serde_json::json!({ "fontFamily": "Lora" }), "no other name, no member");
+        let mut names: Vec<&str> = list["fontFamilies"][1]["localNames"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        names.sort_unstable();
+        assert_eq!((names, list["fontFamilies"].as_array().map(Vec::len)), (vec!["宋体-简", "宋體-簡"], Some(2)), "{list}");
+
+        // What a kit asks of the list and what the host lends agree on every name.
+        let book = Fontbook::new();
+        book.set_lendable(
+            fonts.list().font_families.into_iter().map(|entry| Family { name: entry.font_family, local_names: entry.local_names }).collect(),
+        );
+        for name in ["Songti SC", "宋體-簡", "宋体-简", "songti sc"] {
+            assert!(book.can_lend(name), "{name}");
+            let lent = fonts.matched(&FontsMatchParams { font_families: vec![FontUse { font_family: name.into(), weight: None, italic: None }] });
+            assert_eq!(lent.faces.len(), 2, "{name}");
+        }
+        assert!(!book.can_lend("宋体"));
     }
 
     /// The faces of one collection, at the weights 300, 400 and 700.
@@ -565,9 +603,9 @@ mod tests {
         let folders = [first, second, root.path().join("nowhere")];
 
         let source = SystemFonts::with_folders(&folders).without_installed();
-        let families: Vec<_> = source.families().into_iter().map(|entry| (entry.font_family, entry.local_name)).collect();
-        let expected = [("Folder Body", None), ("Folder Other", None), ("Folder Title", Some("文件夹标题"))];
-        assert_eq!(families, expected.map(|(family, local)| (family.to_owned(), local.map(str::to_owned))));
+        let families: Vec<_> = source.families().into_iter().map(|entry| (entry.font_family, entry.local_names)).collect();
+        let expected = [("Folder Body", vec![]), ("Folder Other", vec![]), ("Folder Title", vec!["文件夹标题"])];
+        assert_eq!(families, expected.map(|(family, others)| (family.to_owned(), others.into_iter().map(str::to_owned).collect::<Vec<_>>())));
         assert_eq!(lent_for(&source, "文件夹标题", None), [("title.ttf".to_owned(), 400)]);
         assert_eq!(lent_for(&source, "folder body", Some(600)), [("Body.TTC".to_owned(), 700)]);
         assert_eq!(lent_for(&source, "Folder Text", None), [], "a font by its extension");

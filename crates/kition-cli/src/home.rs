@@ -1,17 +1,30 @@
 // Copied from kition-sdk crates/kition-cli/src/home.rs by scripts/sync-kit-host.mjs; change it there, not here.
-//! The Kition home: `~/.kition` on every system, or the folder `KITION_HOME` names.
+//! The Kition home: `~/.kition` on every system, or the folder `KITION_HOME` names. The `kition` that
+//! Kition Desktop put in a home belongs to that one, whatever the variable says: the apps that start it do
+//! not pass Kition Desktop's environment on.
 //!
 //! ```text
 //! ~/.kition/
 //!   bin/                      kition itself, when an installer put it there
+//!   apps/<app>.seen           when an app last used `kition mcp --app <app>` (`app_use.rs`)
+//!   desktop/bin/              the kition that Kition Desktop brought: <version>/kition, `current` naming the
+//!                             version to run, and kition, which starts that one; <version>.use is
+//!                             held by each running one ([`Home::hold_command`])
 //!   kits/<kit>/<version>/     an installed kit version: kit.json and kition-<kit> (.exe on Windows)
 //!   kits/<kit>/pinned         optional: the version to use instead of the newest
+//!   kits/host.json            optional: the kits' versions Kition Desktop wants (`host_pins.rs`)
 //!   resources/                the files the kits bring that not every document needs, once for all of them
 //!   cache/                    the last kit index read from each address
+//!   locks/<kit>.lock          held by the program that changes which version of a kit is in use
+//!   locks/<kit>-<version>.use held by each running program that uses that version (`store.rs`)
 //!   tmp/                      downloads and unpacking in progress; never read as kits
 //! ```
 
+use std::fs::{File, OpenOptions, TryLockError};
+use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::Once;
+use std::time::{Duration, Instant};
 
 /// The variable that names the Kition home instead of `~/.kition`.
 pub const HOME_VARIABLE: &str = "KITION_HOME";
@@ -28,14 +41,67 @@ impl Home {
         Self { root: root.into() }
     }
 
-    /// The home `KITION_HOME` names, else `.kition` in the person's home folder.
+    /// The home this program is in when Kition Desktop put it there; else the one `KITION_HOME` names; else
+    /// `.kition` in the person's home folder. An absolute path, whatever the variable's is.
     pub fn from_env() -> Result<Self, String> {
-        if let Some(root) = std::env::var_os(HOME_VARIABLE).filter(|value| !value.is_empty()) {
-            return Ok(Self::at(root));
+        let named = std::env::var_os(HOME_VARIABLE)
+            .filter(|value| !value.is_empty())
+            .map(|root| Self::at(std::path::absolute(&root).unwrap_or_else(|_| PathBuf::from(root))));
+        if let Some(own) = std::env::current_exe().ok().and_then(|exe| Self::of_desktop_command(&exe)) {
+            if let Some(named) = named.filter(|named| !same_folder(&named.root, &own.root)) {
+                static SAID: Once = Once::new();
+                SAID.call_once(|| {
+                    eprintln!(
+                        "kition: this kition is Kition Desktop's and uses the folder it is in, {}, not the one {HOME_VARIABLE} names, {}",
+                        own.root.display(),
+                        named.root.display()
+                    );
+                });
+            }
+            return Ok(own);
+        }
+        if let Some(named) = named {
+            return Ok(named);
         }
         match std::env::home_dir() {
             Some(home) => Ok(Self::at(home.join(".kition"))),
             None => Err(format!("cannot tell where your home folder is: set {HOME_VARIABLE} to the folder kition keeps its kits in")),
+        }
+    }
+
+    /// The home that Kition Desktop put this `kition` in: `executable` is in `desktop/bin/<version>/`
+    /// there, and `desktop/bin/current` is there. A link to such a program is the program.
+    pub fn of_desktop_command(executable: &Path) -> Option<Self> {
+        Self::desktop_command(executable).map(|(home, _)| home)
+    }
+
+    /// [`Home::of_desktop_command`], and the version `executable` is.
+    fn desktop_command(executable: &Path) -> Option<(Self, String)> {
+        let above = |executable: &Path| {
+            let folder = executable.parent()?;
+            let version = folder.file_name()?.to_str()?;
+            semver::Version::parse(version).ok()?;
+            let bin = folder.parent()?;
+            let home = Self::at(bin.parent()?.parent()?);
+            (home.desktop_bin() == bin && bin.join("current").is_file()).then(|| (home, version.to_owned()))
+        };
+        above(executable).or_else(|| above(&written(std::fs::canonicalize(executable).ok()?)))
+    }
+
+    /// Holds this program's version until the answer is dropped, when Kition Desktop put it in a home: the
+    /// app deletes the versions before the one it brings, and leaves one that is held. `None` when there
+    /// is nothing to hold; a home whose disk has no locks is not held. An error when the app deletes this
+    /// version now, or did while this program started.
+    pub fn hold_command() -> Result<Option<File>, String> {
+        let Ok(executable) = std::env::current_exe() else { return Ok(None) };
+        let Some((home, version)) = Self::desktop_command(&executable) else { return Ok(None) };
+        let held = hold(&home.desktop_bin().join(format!("{version}.use")));
+        // Linux names a program that was deleted as such, so this is never another's file.
+        let here = executable.is_file();
+        match held {
+            Ok(held) if here => Ok(Some(held)),
+            Err(NotHeld::NotPossible(_)) if here => Ok(None),
+            _ => Err(format!("Kition Desktop is replacing or removing this kition ({version}): start it again. If there is none then, open Kition")),
         }
     }
 
@@ -46,6 +112,16 @@ impl Home {
     /// `bin/`: where an installer puts `kition`.
     pub fn bin(&self) -> PathBuf {
         self.root.join("bin")
+    }
+
+    /// `desktop/bin/`: where Kition Desktop puts the `kition` it brings.
+    pub fn desktop_bin(&self) -> PathBuf {
+        self.root.join("desktop").join("bin")
+    }
+
+    /// `apps/`: when each app that was registered with a name last used `kition mcp`.
+    pub fn apps(&self) -> PathBuf {
+        self.root.join("apps")
     }
 
     /// `kits/`: one folder per kit, one folder per installed version in it.
@@ -63,6 +139,12 @@ impl Home {
         self.root.join("cache")
     }
 
+    /// `locks/`: one file a kit, locked while a program changes its version in use (`Store::hold`), and
+    /// one a version, locked while a program uses it (`Store::keep`). Nobody deletes them.
+    pub fn locks(&self) -> PathBuf {
+        self.root.join("locks")
+    }
+
     /// `data/`: what a gateway keeps for a person beside a workspace, never in it (view state),
     /// one folder per workspace.
     pub fn data(&self) -> PathBuf {
@@ -73,6 +155,87 @@ impl Home {
     /// into place with one rename.
     pub fn tmp(&self) -> PathBuf {
         self.root.join("tmp")
+    }
+}
+
+/// The most that [`read_small`] reads.
+const SMALL: u64 = 16 * 1024 * 1024;
+
+/// The text of a small file that a program keeps, in the home or elsewhere: `current`, a `kit.json`. What
+/// is no plain file is refused before it is opened, for a pipe in its place would be waited for without
+/// an end.
+pub fn read_small(path: &Path) -> std::io::Result<String> {
+    let refused = |why: &str| Err(std::io::Error::new(std::io::ErrorKind::InvalidData, why));
+    if !std::fs::metadata(path)?.is_file() {
+        return refused("it is not a plain file");
+    }
+    let mut text = String::new();
+    if File::open(path)?.take(SMALL + 1).read_to_string(&mut text)? as u64 > SMALL {
+        return refused("it is too large");
+    }
+    Ok(text)
+}
+
+/// Why a file that stands for a version (`<version>.use`) is not held.
+#[derive(Debug)]
+pub(crate) enum NotHeld {
+    /// Another program has it: one that uses the version, or one that deletes it.
+    Taken,
+    /// The disk has no locks, or takes no file there.
+    NotPossible(std::io::Error),
+}
+
+/// How long a program that deletes a version is waited for. It takes a moment.
+const DELETING: Duration = Duration::from_secs(3);
+
+/// The file at `path`, made when it is not there. Nobody deletes such a file: a program that waits for
+/// it, or has it, would then hold another than the next program asks for.
+fn lock_file(path: &Path) -> Result<File, NotHeld> {
+    let made = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path);
+    // One that another account made can be read, which is enough to lock it.
+    made.or_else(|error| File::open(path).map_err(|_| NotHeld::NotPossible(error)))
+}
+
+/// Holds the file at `path`, shared with other programs, until the answer is dropped. A program that has
+/// it alone is waited for: what the file stands for may be gone then, which is the caller's to see.
+/// [`NotHeld::Taken`] when that program does not let go.
+pub(crate) fn hold(path: &Path) -> Result<File, NotHeld> {
+    let (file, start) = (lock_file(path)?, Instant::now());
+    loop {
+        match file.try_lock_shared() {
+            Ok(()) => return Ok(file),
+            Err(TryLockError::Error(error)) => return Err(NotHeld::NotPossible(error)),
+            Err(TryLockError::WouldBlock) if start.elapsed() > DELETING => return Err(NotHeld::Taken),
+            Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(20)),
+        }
+    }
+}
+
+/// Has the file at `path` alone until the answer is dropped. Without it nothing that the file stands for
+/// may be deleted.
+pub(crate) fn hold_alone(path: &Path) -> Result<File, NotHeld> {
+    let file = lock_file(path)?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(TryLockError::Error(error)) => Err(NotHeld::NotPossible(error)),
+        Err(TryLockError::WouldBlock) => Err(NotHeld::Taken),
+    }
+}
+
+/// Whether two paths name one folder.
+fn same_folder(a: &Path, b: &Path) -> bool {
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
+    }
+}
+
+/// A canonical path as a person writes it, and as every program takes it: on Windows without the
+/// `\\?\` before the drive.
+fn written(path: PathBuf) -> PathBuf {
+    match path.to_str().and_then(|text| text.strip_prefix(r"\\?\")).filter(|rest| rest.as_bytes().get(1) == Some(&b':')) {
+        Some(rest) => PathBuf::from(rest),
+        None => path,
     }
 }
 

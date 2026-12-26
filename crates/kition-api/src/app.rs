@@ -225,6 +225,9 @@ fn router_in(deps: &Deps, home: Option<PathBuf>) -> Router {
     if let Some(home) = home {
         let resources =
             crate::kit_resources::KitResources::new(&names, &deps.config.kits_dir, &home);
+        // A kit's own program, which a person developing a kit names (KITION_KIT_<KIT>_BINARY), asks for
+        // the same files as its editor.
+        drop(deps.kits.clone().with_resources(resources.fetches()));
         app = app.nest_service("/kit-resources", file_service(resources.router()));
     }
     let routes = app
@@ -538,6 +541,57 @@ mod tests {
             assert_eq!(status("GET", uri).await, StatusCode::OK, "GET {uri}");
             assert_eq!(status("HEAD", uri).await, StatusCode::OK, "HEAD {uri}");
         }
+    }
+
+    /// A kit's own program gets the files its package lists as the editors do. It is given their folder
+    /// when it is started, which makes the folder: the one here is no program, and comes no further.
+    #[tokio::test]
+    async fn a_kits_own_program_is_given_the_kits_files() {
+        let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+        let root = dir.path();
+        let text = |name: &str| root.join(name).to_string_lossy().into_owned();
+        let manifest = serde_json::json!({
+            "khp": "1.0", "id": "kit.probe", "name": "Probe", "version": "0.1.0", "license": "Apache-2.0",
+            "formats": [{ "id": "probe", "extensions": ["kprobe"], "role": "edit" }],
+            "agent": { "prefix": "probe" },
+            "headless": { "executable": "kition-probe", "protocol": "kition-kit/1" },
+        });
+        let files = serde_json::json!({ "format": 1, "files": [{
+            "path": "fonts/a/A.ttf", "sha256": "a".repeat(64), "size": 5, "install": "use",
+            "from": "@kition/resource-fonts-a@1.0.0",
+        }] });
+        let files = files.to_string();
+        for (name, bytes) in [
+            ("probe/kition-probe", "no program"),
+            ("probe/resources.lock.json", files.as_str()),
+            ("workspace/a.kprobe", "a file"),
+        ] {
+            let path = root.join(name);
+            std::fs::create_dir_all(path.parent().unwrap_or(root))
+                .and_then(|()| std::fs::write(&path, bytes))
+                .unwrap_or_else(|err| panic!("{err}"));
+        }
+        let mut deps = build_deps(AppConfig {
+            name: "test".into(),
+            api_prefix: "/api/v1".into(),
+            portal_base_url: "https://kition.ai".into(),
+            sqlite_path: text("data/test.db"),
+            upload_dir: text("uploads"),
+            workspace_dir: text("workspace"),
+            ..AppConfig::default()
+        })
+        .unwrap_or_else(|err| panic!("{err}"));
+        let probe = kition_kits::KitDefinition::from_manifest_text(&manifest.to_string())
+            .unwrap_or_else(|err| panic!("{err}"));
+        let program = root.join("probe").join("kition-probe");
+        let workspace = Some(root.join("workspace"));
+        deps.kits = kition_kits::KitManager::new(workspace, vec![(probe, Some(program))]);
+        let home = root.join("home");
+        drop(router_in(&deps, Some(home.clone())));
+        assert!(!home.join("resources").exists());
+        let opened = deps.kits.open(kition_kits::Caller::User, "a.kprobe").await;
+        assert!(opened.is_err(), "it is no program");
+        assert!(home.join("resources").is_dir(), "{:?}", opened.err());
     }
 
     /// The runtime answers for the AI apps only while Kition brings the `kition` command, and to this

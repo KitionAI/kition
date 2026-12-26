@@ -36,9 +36,15 @@ struct Seen {
     /// Whether an agent, and whether the host, has called on the file.
     by_agent: bool,
     by_host: bool,
-    /// The document the kit held for the file when the agent's last call on it ended, and its
-    /// object model's version then.
-    served: Option<(String, String)>,
+    /// The document the kit held for the file when the agent's last call on it ended.
+    served: Option<Served>,
+}
+
+/// The document an agent's call left, in the state it left it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Served {
+    pub(crate) document: String,
+    pub(crate) state: super::reads::State,
 }
 
 fn table() -> &'static Mutex<HashMap<PathBuf, Seen>> {
@@ -69,14 +75,13 @@ pub(crate) fn moved(file: &Path) -> bool {
     before.is_some_and(|before| fingerprint(file) != Some(before))
 }
 
-/// The document and object-model version the kit held for `file` when the agent's last call on it
-/// ended.
-pub(crate) fn last_served(file: &Path) -> Option<(String, String)> {
+/// The document the kit held for `file` when the agent's last call on it ended.
+pub(crate) fn last_served(file: &Path) -> Option<Served> {
     table().lock().ok()?.get(file)?.served.clone()
 }
 
-/// Remembers the document and object-model version the kit holds for `file` at the end of a call.
-pub(crate) fn served(file: &Path, served: Option<(String, String)>) {
+/// Remembers the document the kit holds for `file` at the end of a call.
+pub(crate) fn served(file: &Path, served: Option<Served>) {
     let Ok(mut table) = table().lock() else { return };
     table.entry(file.to_path_buf()).or_default().served = served;
 }

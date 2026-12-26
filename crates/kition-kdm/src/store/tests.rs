@@ -37,9 +37,9 @@ fn base() -> Store {
     let board =
         Object::from_content(json!({ "$type": "Board", "title": "Q4", "notes": "hello world", "vars": { "gap": 8 } }).as_object().unwrap(), &schema)
             .unwrap();
-    let mut ops = vec![Op::Create { id: id("b1"), object: Box::new(board), trees: Vec::new() }];
+    let mut ops = vec![Op::Create { id: id("b1"), object: Box::new(board), trees: Vec::new(), undo: false }];
     for (index, (page_id, name)) in [("p1", "One"), ("p2", "Two"), ("p3", "Three")].into_iter().enumerate() {
-        ops.push(Op::Create { id: id(page_id), object: page(json!({ "name": name })), trees: Vec::new() });
+        ops.push(Op::Create { id: id(page_id), object: page(json!({ "name": name })), trees: Vec::new(), undo: false });
         ops.push(Op::ListInsert { id: id("b1"), field: super::op::Name::from("pages"), index, item: id(page_id) });
     }
     ops.push(Op::TreeCreate { id: id("b1"), field: Name::from("outline"), node: id("p1"), parent: None, index: None });
@@ -71,18 +71,19 @@ fn list_of(store: &Store, object: &str, field: &str) -> Vec<ObjectId> {
 fn operations() -> Vec<(&'static str, Op)> {
     let field = Name::from;
     vec![
-        ("create", Op::Create { id: id("p4"), object: page(json!({ "name": "Four", "count": 2 })), trees: Vec::new() }),
+        ("create", Op::Create { id: id("p4"), object: page(json!({ "name": "Four", "count": 2 })), trees: Vec::new(), undo: false }),
         (
             "create in a tree",
             Op::Create {
                 id: id("p4"),
                 object: page(json!({ "name": "Four" })),
                 trees: vec![TreePlace { owner: id("b1"), field: field("outline"), parent: Some(id("p1")), index: 1 }],
+                undo: false,
             },
         ),
-        ("delete a root node's object", Op::Delete { id: id("p3"), was: None, trees: Vec::new() }),
-        ("delete a child node's object", Op::Delete { id: id("p2"), was: None, trees: Vec::new() }),
-        ("delete a tree's owner", Op::Delete { id: id("b1"), was: None, trees: Vec::new() }),
+        ("delete a root node's object", Op::Delete { id: id("p3"), was: None, trees: Vec::new(), undo: false }),
+        ("delete a child node's object", Op::Delete { id: id("p2"), was: None, trees: Vec::new(), undo: false }),
+        ("delete a tree's owner", Op::Delete { id: id("b1"), was: None, trees: Vec::new(), undo: false }),
         ("set", Op::Set { id: id("p1"), field: field("name"), value: json!("New"), was: Value::Null }),
         ("set a new field", Op::Set { id: id("p1"), field: field("count"), value: json!(3), was: Value::Null }),
         ("unset", Op::Set { id: id("p1"), field: field("name"), value: Value::Null, was: Value::Null }),
@@ -160,7 +161,7 @@ fn a_change_applied_then_inverted_gives_back_the_state() {
         Op::Set { id: id("p1"), field: Name::from("name"), value: json!("A"), was: Value::Null },
         Op::TextInsert { id: id("p1"), field: Name::from("body"), index: 0, text: "x".into(), marks: None },
         Op::ListMove { id: id("b1"), field: Name::from("pages"), from: 2, to: 0, item: None },
-        Op::Delete { id: id("p2"), was: None, trees: Vec::new() },
+        Op::Delete { id: id("p2"), was: None, trees: Vec::new(), undo: false },
         Op::TreeMove { id: id("b1"), field: Name::from("outline"), node: id("p3"), parent: Some(id("p1")), index: Some(0), was: None },
     ];
     let applied = store.apply_all(ops, &schema).expect("applies");
@@ -176,17 +177,18 @@ fn an_operation_whose_preconditions_fail_changes_nothing() {
     let schema = schema();
     let field = Name::from;
     let refused = vec![
-        ("create an existing id", Op::Create { id: id("p1"), object: page(json!({})), trees: Vec::new() }),
+        ("create an existing id", Op::Create { id: id("p1"), object: page(json!({})), trees: Vec::new(), undo: false }),
         (
             "create into a missing parent",
             Op::Create {
                 id: id("p4"),
                 object: page(json!({})),
                 trees: vec![TreePlace { owner: id("b1"), field: field("outline"), parent: Some(id("p9")), index: 0 }],
+                undo: false,
             },
         ),
-        ("delete a missing object", Op::Delete { id: id("p9"), was: None, trees: Vec::new() }),
-        ("delete an object whose node has children", Op::Delete { id: id("p1"), was: None, trees: Vec::new() }),
+        ("delete a missing object", Op::Delete { id: id("p9"), was: None, trees: Vec::new(), undo: false }),
+        ("delete an object whose node has children", Op::Delete { id: id("p1"), was: None, trees: Vec::new(), undo: false }),
         ("set a container", Op::Set { id: id("b1"), field: field("notes"), value: json!("x"), was: Value::Null }),
         ("set on a missing object", Op::Set { id: id("p9"), field: field("name"), value: json!("x"), was: Value::Null }),
         ("text insert beyond the end", Op::TextInsert { id: id("p1"), field: field("body"), index: 8, text: "x".into(), marks: None }),
@@ -232,7 +234,7 @@ fn a_change_applies_whole_or_not_at_all() {
     let ops = vec![
         Op::Set { id: id("b1"), field: Name::from("title"), value: json!("Changed"), was: Value::Null },
         Op::TextInsert { id: id("b1"), field: Name::from("notes"), index: 0, text: "> ".into(), marks: None },
-        Op::Delete { id: id("p3"), was: None, trees: Vec::new() },
+        Op::Delete { id: id("p3"), was: None, trees: Vec::new(), undo: false },
         Op::ListRemove { id: id("b1"), field: Name::from("pages"), index: 0, item: Some(id("p2")) },
     ];
     assert!(matches!(store.apply_all(ops, &schema), Err(KdmError::Stale(_))));
@@ -243,13 +245,13 @@ fn a_change_applies_whole_or_not_at_all() {
 fn deleting_an_object_takes_its_nodes_out_of_trees_and_its_list_entries_stay() {
     let schema = schema();
     let mut store = base();
-    let applied = store.apply(Op::Delete { id: id("p2"), was: None, trees: Vec::new() }, &schema).unwrap();
+    let applied = store.apply(Op::Delete { id: id("p2"), was: None, trees: Vec::new(), undo: false }, &schema).unwrap();
     let Op::Delete { trees, was: Some(_), .. } = &applied else { panic!("{applied:?}") };
     assert_eq!(trees, &vec![TreePlace { owner: id("b1"), field: Name::from("outline"), parent: Some(id("p1")), index: 0 }]);
     assert!(store.holders(&id("p2")).is_empty());
     assert_eq!(list_of(&store, "b1", "pages"), vec![id("p1"), id("p2"), id("p3")]);
     // Its own tree's nodes leave the index with it.
-    store.apply(Op::Delete { id: id("b1"), was: None, trees: Vec::new() }, &schema).unwrap();
+    store.apply(Op::Delete { id: id("b1"), was: None, trees: Vec::new(), undo: false }, &schema).unwrap();
     assert!(store.holders(&id("p1")).is_empty() && store.holders(&id("p3")).is_empty());
 }
 
@@ -411,9 +413,9 @@ fn a_change_reads_back_from_its_json() {
     assert_eq!(json.get("actor"), Some(&json!("000000000000002a")));
     assert_eq!(json.get("origin"), Some(&json!(["agent", "agent:test", "edit", 2])));
     // A delete carries the whole object in its content form.
-    let applied = store.apply(Op::Delete { id: id("p1"), was: None, trees: Vec::new() }, &schema);
+    let applied = store.apply(Op::Delete { id: id("p1"), was: None, trees: Vec::new(), undo: false }, &schema);
     assert!(applied.is_err(), "p1 has a child node");
-    let applied = store.apply(Op::Delete { id: id("p2"), was: None, trees: Vec::new() }, &schema).unwrap();
+    let applied = store.apply(Op::Delete { id: id("p2"), was: None, trees: Vec::new(), undo: false }, &schema).unwrap();
     assert_eq!(
         applied.to_json(),
         json!({ "op": "delete", "id": "p2", "was": { "$type": "Page", "name": "Two" }, "trees": [{ "id": "b1", "field": "outline", "parent": "p1", "index": 0 }] })

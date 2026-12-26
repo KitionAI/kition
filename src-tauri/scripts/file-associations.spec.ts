@@ -42,6 +42,8 @@ describe('Open With', () => {
     const hooks = fs.readFileSync(bundle.windows.nsis.installerHooks, 'utf8')
     expect(hooks).toContain('!macro NSIS_HOOK_POSTINSTALL')
     expect(hooks).toContain('!macro NSIS_HOOK_POSTUNINSTALL')
+    // The kition command goes while Kition's program is still there to do it.
+    expect(hooks).toMatch(/!macro NSIS_HOOK_PREUNINSTALL\n[^!]*--kition-remove-command[^!]*!macroend/)
     expect(hooks).toContain('"$INSTDIR\\${MAINBINARYNAME}.exe" "%1"')
     for (const ext of fileAssociations.flatMap((entry) => entry.ext)) {
       const key = '"Software\\Classes\\.' + ext + '\\OpenWithProgids" "Kition.Document"'

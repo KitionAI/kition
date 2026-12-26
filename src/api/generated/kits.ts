@@ -99,9 +99,9 @@ export type KitsFontList = {
   fontFamilies: Array<{
     fontFamily: string
     /**
-     * Its name in another language, when the font has one.
+     * Its names in other languages, every one the font gives it.
      */
-    localName?: string
+    localNames?: string[]
   }>
 }
 

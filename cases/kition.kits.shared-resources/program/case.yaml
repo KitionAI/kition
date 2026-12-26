@@ -1,0 +1,19 @@
+format: 1
+id: kition.kits.shared-resources/program
+feature: kition.kits.shared-resources
+intent: >-
+  The program of a kit that this Kition starts is given the fonts and the other files the kits share,
+  as the kition command line gives them, so a document is the same whichever of the two worked on it.
+layer: unit
+dimension: function
+source:
+  kind: synthetic
+  from: crates/kition-api/src/app.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-api, filter: "app::tests::a_kits_own_program_is_given_the_kits_files" }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-26"

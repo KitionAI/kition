@@ -29,7 +29,7 @@ hex = "0.4"
 rand = "0.9"
 semver = "1"
 serde = { workspace = true }
-serde_json = { workspace = true }
+serde_json = { workspace = true, features = ["raw_value"] }
 sha2 = "0.10"
 tar = { version = "0.4", default-features = false }
 ureq = { version = "3", default-features = false, features = ["rustls", "socks-proxy"] }

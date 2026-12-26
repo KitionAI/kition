@@ -510,12 +510,14 @@ features:
     paths:
       - crates/kition-kits/src/tools/model.rs
       - crates/kition-kits/src/manager.rs
+      - crates/kition-api/src/server.rs
       - src/features/kits/kition/kitBridgeModel.ts
       - src/features/kits/kition/kitBridge.ts
     gap: Through a headless kit a batch's model ops arrive as a collaborator's changes (kition-sdk `session::model::Exchange`), so the agent's undo takes back only its commands, not its renames.
     cases:
       - kition.agent.kit-object-model/design-headless
       - kition.agent.kit-object-model/design-open-editor
+      - kition.agent.kit-object-model/worker-stack
       - regressions/issue-bridge-model-schema
       - regressions/issue-live-inspect-target
       - regressions/issue-host-run-in-open-editor
@@ -827,6 +829,7 @@ features:
     priority: P1
     status: has
     paths:
+      - crates/kition-api/src/app.rs
       - crates/kition-api/src/kit_resources.rs
       - crates/kition-http/src/cors.rs
       - crates/kition-resources/**
@@ -843,6 +846,7 @@ features:
       - kition.kits.shared-resources/runtime
       - kition.kits.shared-resources/page
       - kition.kits.shared-resources/page-font-then-engine
+      - kition.kits.shared-resources/program
       - regressions/issue-check-removes-resources
       - regressions/issue-kit-without-resource-list
     since: "2026-12-24"
@@ -857,6 +861,7 @@ features:
       - crates/kition-kit-host/src/fonts.rs
       - contracts/runtime/kits.schema.json
       - src/features/kits/kition/computerFonts.ts
+      - src/features/kits/kition/computerFonts.spec.ts
       - src/features/kits/kition/convertToPdf.ts
       - src/features/kits/kition/convertToPdf.spec.ts
       - src/features/kits/kition/kitionHost.ts
@@ -864,6 +869,7 @@ features:
       - docs/kits.md
     cases:
       - kition.kits.computer-fonts/runtime
+      - kition.kits.computer-fonts/page
       - kition.kits.computer-fonts/converted-file
     since: "2026-12-24"
   - id: kition.kits.checkpoints

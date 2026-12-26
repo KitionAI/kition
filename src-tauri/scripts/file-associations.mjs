@@ -2,7 +2,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { HOST_FORMATS } from '../../src/services/hostFormats.ts'
-import { PLACE_COMMAND_HOOK } from './bundled-command.mjs'
+import { PLACE_COMMAND_HOOK, REMOVE_COMMAND_HOOK } from './bundled-command.mjs'
 
 // These formats have a preview without a kit. Office files require a reader for the exact
 // extension, even when the workspace tree gives them the same label as a newer format.
@@ -67,6 +67,9 @@ function installerHooks(extensions) {
     ...keys.map((key) => `  WriteRegStr SHCTX ${key} ""`),
     changed,
     ...PLACE_COMMAND_HOOK,
+    '!macroend',
+    '!macro NSIS_HOOK_PREUNINSTALL',
+    ...REMOVE_COMMAND_HOOK,
     '!macroend',
     '!macro NSIS_HOOK_POSTUNINSTALL',
     ...keys.map((key) => `  DeleteRegValue SHCTX ${key}`),

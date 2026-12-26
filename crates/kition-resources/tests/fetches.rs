@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
-use kition_resources::{Brought, Fetches, Folder, Install, Lock, LockedFile, Source, State, sha256_of};
+use kition_resources::{Brought, Fetches, Folder, Given, Install, Lock, LockedFile, Source, State, sha256_of};
 
 const LIMIT: Duration = Duration::from_secs(20);
 
@@ -223,4 +223,176 @@ fn what_a_program_was_installed_with_is_not_downloaded() {
     std::fs::remove_file(fetches.folder().path(a)).unwrap();
     assert_eq!(fetches.named(&alone, &a.name(), LIMIT), Ok(fetches.folder().path(a)));
     assert_eq!(fetches.named(&alone, &b.name(), LIMIT), Err(State::Unlisted));
+}
+
+/// A copy that was damaged on the disk keeps its name and its length: it was given out as it was, and a
+/// page that refused its bytes got the same ones again. Each start reads a file before it gives it.
+#[test]
+fn a_file_damaged_on_the_disk_is_got_again_after_a_start() {
+    let machine = Machine::new();
+    let lock = lock();
+    let (a, b) = (&lock.files[0], &lock.files[1]);
+    assert_eq!(machine.fetches().wait(&lock, a, LIMIT), State::Here);
+    let kept = machine.fetches().folder().path(a);
+    std::fs::write(&kept, b"face x").unwrap();
+
+    machine.source.offline.store(true, Ordering::Relaxed);
+    let started = machine.fetches();
+    assert_eq!(started.here(&a.name()), None, "its bytes are not the ones its name says");
+    assert_eq!(started.here(&b.name()), Some(started.folder().path(b)));
+    assert_eq!(started.wait(&lock, a, LIMIT), State::Unavailable("cannot reach it".into()), "never the damaged one");
+    assert_eq!(started.ask(&lock, b), State::Here, "the other face is as it was");
+
+    machine.source.offline.store(false, Ordering::Relaxed);
+    let started = machine.fetches();
+    assert_eq!(started.named(&lock, &a.name(), LIMIT), Ok(kept));
+    assert_eq!(started.folder().read(a).as_deref(), Some(&b"face a"[..]), "replaced");
+    assert_eq!((started.here(&a.name()).is_some(), machine.downloads(), machine.kept()), (true, 3, 2));
+}
+
+/// Whoever asks for a file by its name gets one of the folder and reads no other: not one beside the
+/// folder that has a right name and right bytes, by whichever path.
+#[test]
+fn only_a_files_own_name_is_looked_for_and_only_in_the_folder() {
+    let machine = Machine::new();
+    let (fetches, lock) = (machine.fetches(), lock());
+    let a = &lock.files[0];
+    assert_eq!(fetches.wait(&lock, a, LIMIT), State::Here);
+    let beside = Folder::new(machine.root.path().join("beside"));
+    std::fs::create_dir_all(beside.path(a).parent().unwrap()).unwrap();
+    std::fs::write(beside.path(a), b"face a").unwrap();
+    let bare = format!("{}.ttf", a.sha256);
+    std::fs::write(fetches.folder().root().join(&bare), b"face a").unwrap();
+    for name in [
+        format!("../beside/{}", a.name()),
+        format!("fonts/../../beside/{}", a.name()),
+        beside.path(a).display().to_string(),
+        fetches.folder().path(a).display().to_string(),
+        format!("./{}", a.name()),
+        bare,
+        format!("fonts/{}", a.sha256),
+        String::new(),
+    ] {
+        assert_eq!(fetches.here(&name), None, "{name}");
+    }
+    assert_eq!(fetches.here(&a.name()), Some(fetches.folder().path(a)));
+    #[cfg(unix)]
+    {
+        let linked = &lock.files[2];
+        std::fs::create_dir_all(beside.path(linked).parent().unwrap()).unwrap();
+        std::fs::write(beside.path(linked), b"table c").unwrap();
+        std::fs::create_dir_all(fetches.folder().path(linked).parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(beside.path(linked), fetches.folder().path(linked)).unwrap();
+        assert_eq!(fetches.here(&linked.name()), None, "a link leads out of the folder");
+        // Nor by the ways that get one: the link is as a file that is not there, and gives way to it.
+        assert!(!fetches.folder().has(linked) && fetches.folder().read(linked).is_none());
+        machine.source.offline.store(true, Ordering::Relaxed);
+        assert_eq!(fetches.give(&lock, &linked.name(), LIMIT), Err(State::Unavailable("cannot reach it".into())));
+        machine.source.offline.store(false, Ordering::Relaxed);
+        std::thread::sleep(Duration::from_millis(2100));
+        assert_eq!(fetches.give(&lock, &linked.name(), LIMIT), Ok(Given::File(fetches.folder().path(linked))));
+        assert!(std::fs::symlink_metadata(fetches.folder().path(linked)).unwrap().is_file(), "the file itself");
+    }
+}
+
+/// The folder of a kind that is a link to another place: nothing there is read, and nothing is put there.
+#[cfg(unix)]
+#[test]
+fn a_kinds_folder_that_is_a_link_is_not_followed() {
+    let machine = Machine::new();
+    let (fetches, lock) = (machine.fetches(), lock());
+    let (a, b) = (&lock.files[0], &lock.files[1]);
+    let beside = Folder::new(machine.root.path().join("beside"));
+    std::fs::create_dir_all(beside.path(a).parent().unwrap()).unwrap();
+    std::fs::write(beside.path(a), b"face a").unwrap();
+    std::fs::create_dir_all(fetches.folder().root()).unwrap();
+    std::os::unix::fs::symlink(beside.root().join("fonts"), fetches.folder().root().join("fonts")).unwrap();
+    assert_eq!(fetches.here(&a.name()), None);
+    for file in [a, b] {
+        let Err(State::Unavailable(why)) = fetches.give(&lock, &file.name(), LIMIT) else { panic!("{} was given", file.path) };
+        assert!(why.contains("a link to another folder"), "{why}");
+    }
+    assert_eq!(beside.files().len(), 1, "nothing was put there");
+}
+
+/// A file is looked through again once it is another: one written over, or put in its place, while the
+/// program runs.
+#[test]
+fn a_file_that_changed_since_it_was_given_is_looked_through_again() {
+    let machine = Machine::new();
+    let (fetches, lock) = (machine.fetches(), lock());
+    let (a, b) = (&lock.files[0], &lock.files[1]);
+    assert_eq!(fetches.wait(&lock, a, LIMIT), State::Here);
+    machine.source.offline.store(true, Ordering::Relaxed);
+    let at = |file: &LockedFile| fetches.folder().path(file);
+    let later = |path: &Path| {
+        let written = std::fs::File::options().write(true).open(path).unwrap();
+        written.set_modified(std::time::SystemTime::now() + Duration::from_secs(60)).unwrap();
+    };
+    std::fs::write(at(a), b"face x").unwrap();
+    later(&at(a));
+    let other = machine.root.path().join("other");
+    std::fs::write(&other, b"face y").unwrap();
+    later(&other);
+    std::fs::rename(&other, at(b)).unwrap();
+    for file in [a, b] {
+        assert_eq!(fetches.here(&file.name()), None, "{}", file.path);
+        assert_eq!(fetches.give(&lock, &file.name(), LIMIT), Err(State::Unavailable("cannot reach it".into())), "{}", file.path);
+    }
+}
+
+/// What a kit brought is read when it is a file as long as its lock says: a pipe under its name holds up
+/// nobody.
+#[test]
+fn only_a_file_as_long_as_the_lock_says_is_read() {
+    let machine = Machine::new();
+    let lock = lock();
+    let (a, b) = (&lock.files[0], &lock.files[1]);
+    let brought = Folder::new(machine.root.path().join("brought"));
+    std::fs::create_dir_all(brought.path(a).parent().unwrap()).unwrap();
+    std::fs::write(brought.path(a), b"face a and more").unwrap();
+    assert_eq!(brought.read(a), None);
+    std::fs::write(brought.path(a), b"face a").unwrap();
+    assert_eq!(brought.read(a).as_deref(), Some(&b"face a"[..]));
+    #[cfg(unix)]
+    {
+        assert!(Command::new("mkfifo").arg(brought.path(b)).status().unwrap().success());
+        let (ended, waits) = std::sync::mpsc::channel();
+        let (brought, b) = (brought.clone(), b.clone());
+        std::thread::spawn(move || ended.send(brought.read(&b)));
+        assert_eq!(waits.recv_timeout(LIMIT), Ok(None), "it waits for whoever writes to the pipe");
+    }
+    #[cfg(not(unix))]
+    let _ = b;
+}
+
+/// A home nobody may write, or a full disk: what the program was installed with is given from there.
+#[test]
+fn what_the_folder_does_not_take_is_given_from_the_installation() {
+    let lock = lock();
+    let (a, b, c) = (&lock.files[0], &lock.files[1], &lock.files[2]);
+    // A file where the folder should be, for what is whole and for what is not yet.
+    for blocked in ["resources", "tmp"] {
+        let machine = Machine::new();
+        std::fs::write(machine.root.path().join(blocked), b"").unwrap();
+        let installed = |file: &LockedFile| match file.path.as_str() {
+            "fonts/a.ttf" => Some(b"face a".to_vec()),
+            // Damaged there too.
+            "luts/c.cube" => Some(b"table x".to_vec()),
+            _ => None,
+        };
+        let both = Brought { read: installed, then: machine.source.clone() };
+        let fetches = Fetches::new(Folder::new(machine.root.path().join("resources")), machine.root.path().join("tmp"), both);
+        for _ in 0..2 {
+            assert_eq!(fetches.give(&lock, &a.name(), LIMIT), Ok(Given::Bytes(b"face a".to_vec())), "{blocked}");
+        }
+        for file in [b, c] {
+            let Err(State::Unavailable(why)) = fetches.give(&lock, &file.name(), LIMIT) else { panic!("{blocked}: {}", file.path) };
+            assert!(why.contains("cannot write"), "{blocked}: {why}");
+        }
+    }
+    let machine = Machine::new();
+    let fetches = machine.fetches();
+    assert_eq!(fetches.give(&lock, &b.name(), LIMIT), Ok(Given::File(fetches.folder().path(b))), "from the folder when it can be kept");
+    assert_eq!(fetches.give(&lock, "fonts/none.ttf", LIMIT), Err(State::Unlisted));
 }

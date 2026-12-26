@@ -460,7 +460,10 @@ pub fn output_schema(action: Action) -> Value {
         ),
         Action::Check => object(
             json!({
-                "diagnostics": { "type": "array", "items": { "$ref": "#/$defs/diagnostic" }, "description": "Errors first." }
+                "diagnostics": { "type": "array", "items": { "$ref": "#/$defs/diagnostic" }, "description": "Errors first; the first 10 of each code, fewer when they are long. When one of each does not fit either, a message ends with an ellipsis and `fix` is left out: `code` gives them whole." },
+                "truncated": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 1 }, "description": "How many of each code were left out." },
+                "total": { "type": "integer", "description": "With `code`: how many there are of it." },
+                "next": { "type": "string", "description": "With `code`: the `cursor` of the next page, while there is one." }
             }),
             &["diagnostics"],
         ),

@@ -626,8 +626,12 @@ pub fn derived(kdm_state: &KdmState, ids: Option<&Vec<Value>>) -> Result<Value, 
     if std::env::var_os("KITION_KIT_MOCK_DERIVED_FAILURE").is_some() && objects.values().any(|object| object["name"] == "Fail derived") {
         return Err("derived facts unavailable".into());
     }
+    let gaps = std::env::var_os("KITION_KIT_MOCK_DERIVED_GAPS").and_then(|file| std::fs::read_to_string(file).ok());
+    if gaps.as_deref() == Some("fail") {
+        return Err("derived facts unavailable".into());
+    }
     let mut values = Vec::new();
-    for (id, _) in objects.iter().filter(|(_, o)| o["$type"] == "Item") {
+    for (id, _) in objects.iter().filter(|(_, o)| o["$type"] == "Item").skip(usize::from(gaps.is_some())) {
         if ids.is_some_and(|ids| !ids.contains(&json!(id))) {
             continue;
         }

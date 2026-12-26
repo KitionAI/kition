@@ -7,11 +7,11 @@ use crate::Face;
 use crate::face::Traits;
 use crate::packaged::{Package, PackagedFont};
 
-/// A family the host can lend: its name, and its name in another language when the font has one.
+/// A family the host can lend: its name, and those in other languages that the font gives it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Family {
     pub name: String,
-    pub local_name: Option<String>,
+    pub local_names: Vec<String>,
 }
 
 /// The face text of a family is drawn with, and what the face lacks of the style asked for.
@@ -255,13 +255,11 @@ impl Fontbook {
         self.lendable.read().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
-    /// Whether the host can lend `family`, by either of the names it listed.
+    /// Whether the host can lend `family`, by any of the names it listed.
     #[must_use]
     pub fn can_lend(&self, family: &str) -> bool {
         let wanted = family.trim().to_lowercase();
         let lendable = self.lendable.read().unwrap_or_else(PoisonError::into_inner);
-        lendable
-            .iter()
-            .any(|family| family.name.to_lowercase() == wanted || family.local_name.as_ref().is_some_and(|name| name.to_lowercase() == wanted))
+        lendable.iter().any(|family| std::iter::once(&family.name).chain(&family.local_names).any(|name| name.to_lowercase() == wanted))
     }
 }

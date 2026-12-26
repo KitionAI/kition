@@ -204,6 +204,78 @@ static SAVE_FAILS: LazyLock<String> = LazyLock::new(|| std::env::var("KITION_KIT
 const TODO: &str = "TODO";
 const TODO_CODE: &str = "mock.todo";
 
+/// An undo step: the whole text before it, and the run of characters it changed. `put` characters from
+/// `at` came in the place of `taken`.
+#[derive(Default)]
+struct UndoStep {
+    text: String,
+    at: usize,
+    taken: usize,
+    put: usize,
+}
+
+impl UndoStep {
+    /// The step that put `put` characters at `at` into `text`.
+    fn insert(text: &str, at: usize, put: &str) -> Self {
+        Self { text: text.to_owned(), at, taken: 0, put: put.chars().count() }
+    }
+
+    /// The step that made `after` of `text`: all between what both begin and what both end with.
+    fn between(text: String, after: &str) -> Self {
+        let at = text.chars().zip(after.chars()).take_while(|(before, after)| before == after).count();
+        let (before, now) = (text.chars().count() - at, after.chars().count() - at);
+        let same_end = text.chars().rev().zip(after.chars().rev()).take(before.min(now)).take_while(|(before, after)| before == after).count();
+        Self { text, at, taken: before - same_end, put: now - same_end }
+    }
+
+    /// Takes what a host put at `at` in the text after this step into the text before it, and answers where
+    /// it is there: behind the step's run it stays behind it, and in the run it goes where that begins. The
+    /// place is known by the run alone, not by which characters are alike.
+    fn take_in(&mut self, at: usize, text: &str) -> usize {
+        let more = text.chars().count();
+        let goes = if at >= self.at + self.put {
+            at - self.put + self.taken
+        } else if at <= self.at {
+            self.at += more;
+            at
+        } else {
+            // It lies in the run now, and at its beginning in the text before.
+            self.put += more;
+            self.taken += more;
+            self.at
+        };
+        let byte = self.text.char_indices().nth(goes).map_or(self.text.len(), |(byte, _)| byte);
+        self.text.insert_str(byte, text);
+        goes
+    }
+}
+
+/// The faults every document has (`KITION_KIT_MOCK_FAULTS=<how many>`), as a file made from a template
+/// has the same fault on every picture: `mock.fault`, each on an object of its own. With
+/// `KITION_KIT_MOCK_FAULT_CODES=<how many>` they are of so many codes in turn (`mock.fault-1`, …), and
+/// what each says is 1,000 characters long; with `KITION_KIT_MOCK_FAULT_WORDS=<how many>` it says "Give it
+/// one." so often, and is at 1.5 seconds.
+fn faults() -> Vec<Value> {
+    let number = |name: &str| std::env::var(name).ok().and_then(|value| value.trim().parse::<usize>().ok());
+    let codes = number("KITION_KIT_MOCK_FAULT_CODES").filter(|codes| *codes > 0);
+    let words = number("KITION_KIT_MOCK_FAULT_WORDS");
+    let fault = |at: usize| {
+        let (code, message) = match codes {
+            Some(codes) => (
+                format!("mock.fault-{}", (at - 1) % codes + 1),
+                format!("The picture {at} has no description.{}", " Give it one.".repeat(words.unwrap_or(80))),
+            ),
+            None => ("mock.fault".to_owned(), "The picture has no description.".to_owned()),
+        };
+        let mut target = json!({ "objectId": format!("picture:{at}") });
+        if words.is_some() {
+            target["time"] = json!(kition_kdm::tick::TICKS_PER_SECOND * 3 / 2);
+        }
+        json!({ "code": code, "severity": "info", "target": target, "message": message })
+    };
+    (1..=number("KITION_KIT_MOCK_FAULTS").unwrap_or(0)).map(fault).collect()
+}
+
 /// The schema documents answer with: [`SCHEMA`], [`SCHEMA_EVERY_KIND`] when
 /// `KITION_KIT_MOCK_SCHEMA=every-kind`, or [`SCHEMA_TOOL_IDS`] when it is `tool-ids`.
 fn schema_text() -> &'static str {
@@ -306,6 +378,33 @@ fn file_text(text: &str, current: usize) -> String {
 /// next the one after; this makes that order certain.
 static REREAD_LATE: LazyLock<bool> = LazyLock::new(|| std::env::var("KITION_KIT_MOCK_REREAD").is_ok_and(|value| value.trim() == "late"));
 
+/// Adds a line to the file `KITION_KIT_MOCK_REQUESTS` names for each request: its method, and
+/// `model.batch objects` for a batch that lists every object, for tests that count what a host asks.
+fn note_request(method: &str, params: &Value) {
+    use std::io::Write as _;
+    static REQUESTS: LazyLock<Option<std::ffi::OsString>> = LazyLock::new(|| std::env::var_os("KITION_KIT_MOCK_REQUESTS"));
+    let Some(file) = REQUESTS.as_ref() else { return };
+    let whole = if method == "model.batch" && params["objects"] == true { " objects" } else { "" };
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(file) {
+        let _ = writeln!(file, "{method}{whole}");
+    }
+}
+
+/// Whether this request fails, once: the file `KITION_KIT_MOCK_FAILS_AT` names holds a method and how
+/// many more of its requests are answered first (`command.list 1`), and goes when one has failed.
+fn told_to_fail(method: &str) -> bool {
+    static FAILS_AT: LazyLock<Option<std::ffi::OsString>> = LazyLock::new(|| std::env::var_os("KITION_KIT_MOCK_FAILS_AT"));
+    let Some(file) = FAILS_AT.as_ref() else { return false };
+    let text = std::fs::read_to_string(file).unwrap_or_default();
+    let Some(left) = text.trim().strip_prefix(method).and_then(|left| left.trim().parse::<usize>().ok()) else { return false };
+    if left == 0 {
+        let _ = std::fs::remove_file(file);
+        return true;
+    }
+    let _ = std::fs::write(file, format!("{method} {}", left - 1));
+    false
+}
+
 /// Whether the kit answers `context.*` (`KITION_KIT_MOCK_CONTEXT=none` stands in for a kit
 /// without the editor-state hooks: the requests are not found, and its commands still declare
 /// what they read). `stop-restore`: the kit stops when it is asked to restore the editor state of a
@@ -357,12 +456,14 @@ pub struct Connection {
     id: u64,
     role: Option<Role>,
     writer: Writer,
+    /// The client asked for `answer.parts`: an answer longer than a message goes out in parts.
+    pub in_parts: bool,
 }
 
 impl Connection {
     pub fn new(writer: Writer) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(1);
-        Self { id: NEXT.fetch_add(1, Ordering::Relaxed), role: None, writer }
+        Self { id: NEXT.fetch_add(1, Ordering::Relaxed), role: None, writer, in_parts: false }
     }
 
     pub fn id(&self) -> u64 {
@@ -390,7 +491,7 @@ struct Document {
     /// The file changed since `version` while the text has unsaved edits.
     conflict: bool,
     text: String,
-    history: Vec<String>,
+    history: Vec<UndoStep>,
     dirty: bool,
     /// The text the file holds as last read or written: an undo back to it leaves the document
     /// clean, as a kit that compares with its saved state does. `None` for a document no file
@@ -676,7 +777,7 @@ impl Document {
             let text = text_of(kdm_state);
             let writes = text != written;
             if writes {
-                self.history.push(before);
+                self.history.push(UndoStep::between(before, &text));
                 self.text = text;
                 self.dirty = true;
             }
@@ -688,7 +789,7 @@ impl Document {
         // object model says (KitObjectModel OM4): only a successful one is sure to change.
         let writes = if answer.is_ok() { request["ops"].as_array().is_some_and(|ops| !ops.is_empty()) } else { text != before };
         if writes {
-            self.history.push(before);
+            self.history.push(UndoStep::between(before, &text));
             self.text = text;
             self.dirty = true;
         }
@@ -882,6 +983,7 @@ impl Kit {
     fn handle_request(&self, connection: &mut Connection, request: Request) -> Step {
         let mut step = Step::default();
         let params = request.params.unwrap_or_else(|| json!({}));
+        note_request(&request.method, &params);
         let late = {
             let mut late = self.late.lock().unwrap_or_else(PoisonError::into_inner);
             if late.as_ref().is_some_and(|(_, armed)| *armed) { late.take() } else { None }
@@ -904,6 +1006,7 @@ impl Kit {
             Some(Role::Agent) if request.method == "model.batch" && params["origin"]["kind"] != "agent" => {
                 Err(RpcError::kit_detail(ErrorReason::RoleForbidden, "an agent's connection sends batches with origin { kind: agent, principal }"))
             }
+            Some(_) if told_to_fail(&request.method) => Err(RpcError::kit_detail(ErrorReason::IoError, "told to fail this request")),
             Some(role) => self.dispatch(role, &request.method, params, &mut step),
         };
         step.reply = Some(Response { id: Some(request.id), outcome });
@@ -959,6 +1062,7 @@ impl Kit {
         }
         state.clients.insert(connection.id, Arc::clone(&connection.writer));
         connection.role = Some(params.role);
+        connection.in_parts = params.features.iter().any(|feature| feature == ANSWER_PARTS_FEATURE);
         to_value(InitializeResult {
             protocol_version: PROTOCOL_VERSION,
             kit: KitInfo { id: IDENTITY.0.clone(), version: VERSION.clone() },
@@ -975,6 +1079,7 @@ impl Kit {
                 .into_iter()
                 .chain(TEMPLATES.then(|| TEMPLATE_FEATURE.to_owned()))
                 .chain(outputs::handed_over().then(|| TAKE_OUTPUT_FEATURE.to_owned()))
+                .chain(connection.in_parts.then(|| ANSWER_PARTS_FEATURE.to_owned()))
                 .collect(),
                 capabilities: Vec::new(),
             },
@@ -1151,6 +1256,7 @@ impl Kit {
                 if *DECK {
                     diagnostics.extend(self.with_document(&params.document_id, |document| Ok(deck::diagnostics(document.model()?)))?);
                 }
+                diagnostics.extend(faults());
                 diagnostics.extend(invalid);
                 Ok(json!({ "diagnostics": diagnostics }))
             }
@@ -1246,6 +1352,11 @@ impl Kit {
             }
             "model.version" => {
                 let id = document_param(&params)?;
+                // `KITION_KIT_MOCK_SAME_VERSION=1`: one version for whatever the kit holds, as of a
+                // file that keeps its KDM state with its version, read or opened again.
+                if std::env::var_os("KITION_KIT_MOCK_SAME_VERSION").is_some() {
+                    return self.with_document(&id, |_| Ok(json!({ "version": base64::encode(&[1; 24]) })));
+                }
                 self.with_document(&id, |document| Ok(json!({ "version": base64::encode(&document.model()?.version().encode()) })))
             }
             "model.changes" => {
@@ -2069,8 +2180,9 @@ impl Kit {
             }
             _ => None,
         };
-        // A host's change (origin system) is no undo step; this kit keeps whole texts as its undo
-        // steps, so the earlier steps go too, rather than an undo taking the host's change back.
+        // A host's change (origin system) is no undo step. This kit keeps whole texts as its undo
+        // steps, so the change is made in each of them too, where it belongs there ([`UndoStep::take_in`]): an
+        // undo of the person's then keeps it.
         let system = params.origin == kition_kit_process_protocol::types::Origin::System;
         let state = self.with_document(&params.document_id, |document| {
             if document.read_only {
@@ -2094,27 +2206,30 @@ impl Kit {
                         .chain([document.text.len()])
                         .nth(at)
                         .ok_or_else(|| RpcError::invalid_params("at is past the text"))?;
-                    document.history.push(document.text.clone());
-                    document.text.insert_str(byte, appended.as_deref().unwrap_or_default());
+                    let text = appended.as_deref().unwrap_or_default();
+                    document.history.push(UndoStep::insert(&document.text, at, text));
+                    document.text.insert_str(byte, text);
                 }
                 "text.append" | "text.appendFile" => {
-                    document.history.push(document.text.clone());
-                    document.text.push_str(appended.as_deref().unwrap_or_default());
+                    let text = appended.as_deref().unwrap_or_default();
+                    document.history.push(UndoStep::insert(&document.text, document.text.chars().count(), text));
+                    document.text.push_str(text);
                     if DESCRIBE_FAILS.as_str() == "after-append" {
                         DESCRIBE_FAILS_NEXT.store(true, Ordering::SeqCst);
                     }
                 }
                 "text.clear" if !document.text.is_empty() => {
-                    document.history.push(std::mem::take(&mut document.text));
+                    let before = std::mem::take(&mut document.text);
+                    document.history.push(UndoStep::between(before, ""));
                 }
                 "edit.undo" => match document.history.pop() {
                     Some(previous) => {
-                        document.text = previous;
+                        document.text = previous.text;
                         match UNDO.as_str() {
                             "leave" => document.text.push('~'),
                             "grouped" => {
                                 if let Some(earlier) = document.history.pop() {
-                                    document.text = earlier;
+                                    document.text = earlier.text;
                                 }
                             }
                             _ => {}
@@ -2128,7 +2243,15 @@ impl Kit {
                 _ => return Err(RpcError::kit(ErrorReason::CommandDisabled)),
             }
             if system {
-                document.history.clear();
+                // Its own record goes again: it says where in the text of the person's last step it went.
+                let mut at = document.history.pop().unwrap_or_default().at;
+                for kept in document.history.iter_mut().rev() {
+                    if params.command == "text.clear" {
+                        *kept = UndoStep::default();
+                    } else {
+                        at = kept.take_in(at, appended.as_deref().unwrap_or_default());
+                    }
+                }
             }
             // An undo back to the text the file holds leaves the document clean.
             document.dirty = params.command != "edit.undo" || document.saved.as_deref() != Some(document.text.as_str());
@@ -2222,7 +2345,8 @@ impl Kit {
                             _ => format!("*{object}*"),
                         };
                     }
-                    document.history.push(std::mem::replace(&mut document.text, slides_text(&slides)));
+                    let before = std::mem::replace(&mut document.text, slides_text(&slides));
+                    document.history.push(UndoStep::between(before, &document.text));
                     document.dirty = true;
                     Ok((true, None, Some(document.state())))
                 }
@@ -2279,7 +2403,8 @@ impl Kit {
                     }
                     let result = deck::edit(kdm_state, command, given, &origin).map_err(|message| invalid("", message))?;
                     let text = deck::text_of(kdm_state);
-                    document.history.push(std::mem::replace(&mut document.text, text));
+                    let before = std::mem::replace(&mut document.text, text);
+                    document.history.push(UndoStep::between(before, &document.text));
                     document.current = document.current.min(deck::count(kdm_state).saturating_sub(1));
                     document.dirty = true;
                     Ok((true, result, Some(document.state())))
@@ -2326,7 +2451,8 @@ impl Kit {
                 return Ok((false, edited.result, None));
             }
             let text = tracks::text_of(kdm_state);
-            document.history.push(std::mem::replace(&mut document.text, text));
+            let before = std::mem::replace(&mut document.text, text);
+            document.history.push(UndoStep::between(before, &document.text));
             document.dirty = true;
             Ok((true, edited.result, Some(document.state())))
         })?;
@@ -2350,7 +2476,8 @@ impl Kit {
             if let Some(last) = sequences[open].last_mut() {
                 last.push_str(text);
             }
-            document.history.push(std::mem::replace(&mut document.text, slides_text(&sequences)));
+            let before = std::mem::replace(&mut document.text, slides_text(&sequences));
+            document.history.push(UndoStep::between(before, &document.text));
             document.dirty = true;
             Ok(document.state())
         })?;

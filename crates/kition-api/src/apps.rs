@@ -19,6 +19,8 @@ use axum::Router;
 use axum::extract::{FromRef, State};
 use axum::response::Response;
 use axum::routing::{get, post, put};
+use kition_cli::home::{Home, read_small};
+use kition_cli::host_pins::HostPins;
 use kition_command::{DesktopCommand, Off, PlaceError, line};
 use kition_core::{AppError, AppResult};
 use kition_http::{AuthConfig, JsonBody, ok};
@@ -26,7 +28,7 @@ use semver::Version;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::kit_programs::{Window, host_pins_file, on_disk, this_app};
+use crate::kit_programs::{Window, on_disk, this_app};
 
 /// The apps `kition agent add` connects, by the names it takes.
 const APPS: [(&str, &str); 3] = [
@@ -166,24 +168,15 @@ impl AppsState {
     /// When the app last used the command, which leaves a note then (kition-sdk, `kition mcp --app`).
     fn used(&self, id: &str) -> Option<i64> {
         let note = self.home.join("apps").join(format!("{id}.seen"));
-        let note: Value = serde_json::from_slice(&std::fs::read(note).ok()?).ok()?;
+        let note: Value = serde_json::from_str(&read_small(&note).ok()?).ok()?;
         // One of another app, or of a clock that was wrong, says nothing.
         note["seen"]
             .as_i64()
             .filter(|seen| note["format"] == 1 && note["app"] == id && (0..=now()).contains(seen))
     }
 
-    /// Another installed Kition that provides the command now: the one started last does.
     fn other(&self) -> Option<PathBuf> {
-        let told: Value =
-            serde_json::from_slice(&std::fs::read(host_pins_file(&self.home)).ok()?).ok()?;
-        let provider = PathBuf::from(
-            told["executable"]
-                .as_str()
-                .filter(|_| told["format"] == 1)?,
-        );
-        let own = self.own.as_ref()?;
-        (provider.is_file() && real(&provider) != real(own)).then_some(provider)
+        other_provider(&self.home, self.own.as_ref()?)
     }
 
     /// What typing `kition` in a terminal starts, and which it is unless it is the one Kition put in
@@ -267,6 +260,13 @@ fn by(off: Off) -> Option<&'static str> {
     }
 }
 
+/// Another installed Kition than the one at `own` that provides the command in the Kition home `home` now,
+/// by the rules the command goes by: the one started last does.
+pub(crate) fn other_provider(home: &Path, own: &Path) -> Option<PathBuf> {
+    let provider = HostPins::read(&Home::at(home))?.executable;
+    (real(&provider) != real(own)).then_some(provider)
+}
+
 fn text(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }
@@ -290,6 +290,7 @@ fn problem(error: &PlaceError) -> Value {
         PlaceError::NotRun { program, why } => told("run", Some(program), Some(why)),
         PlaceError::Silent { program } => told("silent", Some(program), None),
         PlaceError::Wrong { program, why } => told("wrong", Some(program), Some(why)),
+        PlaceError::NotOurs { path } => told("theirs", Some(path), None),
         // A command that was turned off meanwhile is there again at the next try.
         PlaceError::Busy | PlaceError::TurnedOff => told("busy", None, None),
     }
@@ -305,7 +306,7 @@ fn kition_version(program: &Path) -> Option<String> {
 }
 
 /// The version of npm's `@kition/cli` when `program` is its `kition`: a link into the package, or on
-/// Windows a script beside `node_modules`.
+/// Windows a script beside `node_modules`. npm puts no `.exe` there: that one is somebody else's.
 fn npm_version(program: &Path) -> Option<String> {
     let real = real(program);
     let beside = program
@@ -314,8 +315,8 @@ fn npm_version(program: &Path) -> Option<String> {
         .join("@kition")
         .join("cli");
     let package = |folder: &Path| -> Option<String> {
-        let package = std::fs::read(folder.join("package.json")).ok()?;
-        let package: Value = serde_json::from_slice(&package).ok()?;
+        let package = read_small(&folder.join("package.json")).ok()?;
+        let package: Value = serde_json::from_str(&package).ok()?;
         let version = package["version"].as_str()?;
         (package["name"] == "@kition/cli").then(|| version.to_owned())
     };
@@ -323,14 +324,17 @@ fn npm_version(program: &Path) -> Option<String> {
         .skip(1)
         .take(4)
         .find_map(package)
-        .or_else(|| package(&beside))
+        .or_else(|| {
+            let script = program.extension().is_none_or(|kind| kind != "exe");
+            script.then(|| package(&beside)).flatten()
+        })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::command::tests::installed_for;
-    use crate::kit_programs::host_pins;
+    use crate::kit_programs::{host_pins, host_pins_file};
     use axum::body::Body;
     use axum::http::{Method, Request, StatusCode};
     use http_body_util::BodyExt;
@@ -389,7 +393,7 @@ mod tests {
         }
     }
 
-    /// A command of `version` in place, as files.
+    /// A command of `version` in place, as files that Kition put there.
     fn put(command: &DesktopCommand, version: &str) {
         let (program, entry) = (command.program(version), command.entry());
         good(fs::create_dir_all(program.parent().unwrap_or(&program)));
@@ -408,6 +412,19 @@ mod tests {
         #[cfg(windows)]
         good(fs::write(&entry, "the entry"));
         good(fs::write(entry.with_file_name("current"), version));
+        let home = entry.ancestors().nth(3).unwrap_or(&entry);
+        let placed = [&program, &entry, &entry.with_file_name("current")].map(|path| {
+            let path = path.strip_prefix(home).unwrap_or(path).to_string_lossy();
+            path.replace('\\', "/")
+        });
+        let mut files: serde_json::Map<String, Value> =
+            placed.into_iter().map(|path| (path, Value::Null)).collect();
+        files.insert("kits/host.json".into(), Value::Null);
+        let list = json!({ "format": 1, "files": files });
+        good(fs::write(
+            home.join("desktop").join("placed.json"),
+            list.to_string(),
+        ));
     }
 
     /// What the Kition `app` tells the command line in the file `told`, as it writes it.
@@ -838,6 +855,29 @@ mod tests {
         assert_eq!(state["typed"], "own");
     }
 
+    /// On Windows npm's `kition.cmd` and a `kition.exe` may be in one folder: npm's version is the
+    /// script's, not the program's.
+    #[test]
+    fn npms_version_is_not_given_to_a_program_beside_it() {
+        let folder = good(tempfile::tempdir());
+        let package = folder.path().join("node_modules").join("@kition/cli");
+        good(fs::create_dir_all(&package));
+        let manifest = json!({ "name": "@kition/cli", "version": "1.2.0" });
+        good(fs::write(
+            package.join("package.json"),
+            manifest.to_string(),
+        ));
+        for (name, version) in [
+            ("kition.cmd", Some("1.2.0")),
+            ("kition", Some("1.2.0")),
+            ("kition.exe", None),
+        ] {
+            let program = folder.path().join(name);
+            good(fs::write(&program, "a program"));
+            assert_eq!(npm_version(&program).as_deref(), version, "{name}");
+        }
+    }
+
     /// What typing `kition` starts, told apart: nothing, another one, or one that only some terminals
     /// find. Another's program is not started to say its version.
     #[tokio::test]
@@ -911,6 +951,12 @@ mod tests {
                     why: why(),
                 },
                 "wrong",
+            ),
+            (
+                PlaceError::NotOurs {
+                    path: program.clone(),
+                },
+                "theirs",
             ),
             (PlaceError::Busy, "busy"),
         ] {

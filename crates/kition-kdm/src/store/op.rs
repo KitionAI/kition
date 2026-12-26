@@ -33,17 +33,21 @@ pub(crate) type Place = (Option<ObjectId>, usize);
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Op {
-    /// Makes object `id` (its fields, containers included) and puts it in `trees`.
+    /// Makes object `id` (its fields, containers included) and puts it in `trees`. `undo`: it gives
+    /// back the object a deletion took ([`inverse`]); an object made anew under the id is another one.
     Create {
         id: ObjectId,
         object: Box<Object>,
         trees: Vec<TreePlace>,
+        undo: bool,
     },
     /// Deletes object `id`; `was` is the object and `trees` its places in trees, once applied.
+    /// `undo`: it takes back the making of the object ([`inverse`]).
     Delete {
         id: ObjectId,
         was: Option<Box<Object>>,
         trees: Vec<TreePlace>,
+        undo: bool,
     },
     /// Sets a register (`null`: unsets it); `was` is its value before (`null`: none).
     Set {
@@ -194,11 +198,16 @@ impl Op {
 }
 
 /// The operations that undo `op`, which was applied (its `was` parts are set), in the order they
-/// apply.
+/// apply. Here alone a deletion and a making of one object are said to belong together (`undo`):
+/// the inverse of either takes it back, and the inverse of that is the first again. The answer goes
+/// with the operation, so a draft's merge ([`crate::merge`]) and the changes that wait while
+/// several people edit read it and need not guess it.
 pub(crate) fn inverse(op: &Op) -> Vec<Op> {
     match op {
-        Op::Create { id, .. } => vec![Op::Delete { id: id.clone(), was: None, trees: Vec::new() }],
-        Op::Delete { id, was: Some(object), trees } => vec![Op::Create { id: id.clone(), object: object.clone(), trees: trees.clone() }],
+        Op::Create { id, undo, .. } => vec![Op::Delete { id: id.clone(), was: None, trees: Vec::new(), undo: !undo }],
+        Op::Delete { id, was: Some(object), trees, undo } => {
+            vec![Op::Create { id: id.clone(), object: object.clone(), trees: trees.clone(), undo: !undo }]
+        }
         Op::Delete { was: None, .. } => Vec::new(),
         Op::Set { id, field, value, was } => vec![Op::Set { id: id.clone(), field: field.clone(), value: was.clone(), was: value.clone() }],
         Op::TextInsert { id, field, index, text, .. } => {
@@ -308,20 +317,26 @@ impl Op {
     /// The operation's JSON (plan 2026-11-24, section 1.2). Objects are in their content form.
     pub(crate) fn to_json(&self) -> Value {
         match self {
-            Self::Create { id, object, trees } => {
+            Self::Create { id, object, trees, undo } => {
                 let mut out = json!({ "op": "create", "id": id_json(id), "object": Value::Object(object.to_content()) });
                 if !trees.is_empty() {
                     put(&mut out, "trees", Value::Array(trees.iter().map(place_json).collect()));
                 }
+                if *undo {
+                    put(&mut out, "undo", Value::Bool(true));
+                }
                 out
             }
-            Self::Delete { id, was, trees } => {
+            Self::Delete { id, was, trees, undo } => {
                 let mut out = json!({ "op": "delete", "id": id_json(id) });
                 if let Some(object) = was {
                     put(&mut out, "was", Value::Object(object.to_content()));
                 }
                 if !trees.is_empty() {
                     put(&mut out, "trees", Value::Array(trees.iter().map(place_json).collect()));
+                }
+                if *undo {
+                    put(&mut out, "undo", Value::Bool(true));
                 }
                 out
             }
@@ -427,9 +442,13 @@ impl Op {
             None | Some(Value::Null) => Ok(None),
             Some(_) => number("index").map(Some),
         };
+        let undo = || match value.get("undo") {
+            None => Ok(false),
+            Some(undo) => undo.as_bool().ok_or_else(|| bad("undo")),
+        };
         Ok(match string("op")? {
-            "create" => Self::Create { id: id("id")?, object: object("object")?.ok_or_else(|| bad("object"))?, trees: trees()? },
-            "delete" => Self::Delete { id: id("id")?, was: object("was")?, trees: trees()? },
+            "create" => Self::Create { id: id("id")?, object: object("object")?.ok_or_else(|| bad("object"))?, trees: trees()?, undo: undo()? },
+            "delete" => Self::Delete { id: id("id")?, was: object("was")?, trees: trees()?, undo: undo()? },
             "set" => Self::Set {
                 id: id("id")?,
                 field: field()?,

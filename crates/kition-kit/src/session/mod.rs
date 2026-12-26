@@ -355,6 +355,22 @@ impl<M: KitModel> KitSession<M> {
         Ok((outcome, self.settle()?))
     }
 
+    /// [`KdmState::undo_step`]: the number of the last undo step of `scope`, 0 for none. A kit whose
+    /// undo history this is answers `Some` of the person's as [`crate::KitDocument::undo_step`].
+    pub fn undo_step(&self, scope: UndoScope) -> u64 {
+        self.kdm_state.undo_step(scope)
+    }
+
+    /// [`KdmState::take_back_step`]: takes back the last step of `scope` when it is `step`, without
+    /// leaving it to redo. Answers whether it did, and the damage; repairs the result like
+    /// [`KitSession::undo`]. A kit that keeps an undo label per step drops that step's.
+    pub fn take_back_step(&mut self, scope: UndoScope, step: u64) -> Result<(bool, Damage)> {
+        if !self.kdm_state.take_back_step(scope, step)? {
+            return Ok((false, Damage::None));
+        }
+        Ok((true, self.settle()?))
+    }
+
     /// [`KdmState::undo_depth`]: how many undo steps `scope` holds. A kit that keeps an undo label
     /// of its own per step keeps this many (a `model/batch` is one step, its commands included).
     pub fn undo_depth(&self, scope: UndoScope) -> usize {

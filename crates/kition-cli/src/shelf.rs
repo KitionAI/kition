@@ -211,13 +211,8 @@ impl Shelf {
     /// that runs already or there is nothing to get.
     pub fn install(&self, name: &str) -> Result<bool, String> {
         let kit = self.0.host_kit(name)?.clone();
-        if let Some(stored) = self.0.store.kit(name) {
-            if let Some(pinned) = stored.pinned.as_ref().filter(|pinned| stored.in_use().is_some_and(|used| &used.version == *pinned)) {
-                return Err(format!("{name} stays at {pinned}, the version chosen with `kition kit install {name}@{pinned}`"));
-            }
-            if stored.in_use().is_some_and(|used| used.version >= kit.version) {
-                return Ok(false);
-            }
+        if !self.0.behind(&kit)? {
+            return Ok(false);
         }
         if self.0.offer(&kit).is_none() {
             return Err(format!("{name} {} has no program for {}", kit.version, crate::home::platform()));
@@ -235,11 +230,13 @@ impl Shelf {
 
     fn fetch(&self, kit: &HostKit) -> Result<(), String> {
         let inner = &*self.0;
-        inner
-            .store
-            .install_reporting(&inner.pins, &kit.name, Some(&kit.version), &mut |done, total| inner.downloads.update(&kit.name, done, total))?;
-        inner.store.prune(&kit.name);
-        if let Some(used) = inner.store.kit(&kit.name).as_ref().and_then(|stored| stored.in_use()) {
+        let held = inner.store.hold(&kit.name, &mut || {})?;
+        // Another program may have changed the kit since this download was asked for.
+        if inner.behind(kit)? {
+            held.install(&inner.pins, Some(&kit.version), &mut |done, total| inner.downloads.update(&kit.name, done, total))?;
+            held.prune();
+        }
+        if let Some(used) = held.kit().as_ref().and_then(|stored| stored.in_use()) {
             inner.resources.begin(&used.folder);
         }
         Ok(())
@@ -263,6 +260,18 @@ impl Shelf {
 impl Inner {
     fn host_kit(&self, name: &str) -> Result<&HostKit, String> {
         self.kits.iter().find(|kit| kit.name == name).ok_or_else(|| format!("no kit named `{name}` is in this Kition"))
+    }
+
+    /// Whether there is no program of `kit`, or one older than its editor; an error for one a person
+    /// pinned, which stays.
+    fn behind(&self, kit: &HostKit) -> Result<bool, String> {
+        let Some(stored) = self.store.kit(&kit.name) else { return Ok(true) };
+        let Some(used) = stored.in_use() else { return Ok(true) };
+        if stored.pinned.as_ref() == Some(&used.version) {
+            let (name, pinned) = (&kit.name, &used.version);
+            return Err(format!("{name} stays at {pinned}, the version chosen with `kition kit install {name}@{pinned}`"));
+        }
+        Ok(used.version < kit.version)
     }
 
     /// The package of `kit`'s program for this machine, when it speaks this library's protocol.

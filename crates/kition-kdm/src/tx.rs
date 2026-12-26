@@ -68,6 +68,8 @@ pub struct Tx<'a> {
     raised: Option<u32>,
     /// The schema's type and field names as the operations hold them, made once each.
     names: HashMap<&'a str, Name>,
+    /// Whether others edit the document too ([`crate::KdmState::start_live`]).
+    live: bool,
 }
 
 /// A tree as a transaction sees it: each parent's children in order, and each node's parent.
@@ -75,7 +77,20 @@ type TreeView = (HashMap<Option<ObjectId>, Vec<ObjectId>>, HashMap<ObjectId, Opt
 
 impl<'a> Tx<'a> {
     pub(crate) fn new(store: &'a Store, schema: &'a Schema) -> Self {
-        Self { store, schema, ops: Vec::new(), overlay: Overlay::default(), raised: None, names: HashMap::new() }
+        Self { store, schema, ops: Vec::new(), overlay: Overlay::default(), raised: None, names: HashMap::new(), live: false }
+    }
+
+    /// The transaction, for a document others edit too when `live`: it then takes no bookkeeping
+    /// time back ([`Tx::set`]).
+    pub(crate) fn live(mut self, live: bool) -> Self {
+        self.live = live;
+        self
+    }
+
+    /// Whether `value`, written over `held` in a field `def` declares, would take a time back in a
+    /// document others edit too (data model 6.7, L5).
+    fn goes_back(&self, def: &FieldDef, value: &Value, held: impl FnOnce(&Self) -> Result<Value>) -> Result<bool> {
+        Ok(self.live && def.bookkeeping && crate::stamp::is_before(value, &held(self)?))
     }
 
     /// The transaction's operations, to apply.
@@ -166,7 +181,7 @@ impl<'a> Tx<'a> {
         }
         self.overlay.created.insert(id.clone(), (ty.as_str(), self.ops.len()));
         self.overlay.created_by_type.entry(ty.as_str()).or_default().push(id.clone());
-        self.ops.push(Op::Create { id: id.clone(), object: Box::new(object), trees: Vec::new() });
+        self.ops.push(Op::Create { id: id.clone(), object: Box::new(object), trees: Vec::new(), undo: false });
         Ok(id)
     }
 
@@ -174,7 +189,10 @@ impl<'a> Tx<'a> {
     /// ([`Schema::check_set_value`]; `null` empties it). A text keeps the characters the new one
     /// shares with it at its start and its end, with their marks; the characters put in their
     /// place take their marks from their neighbours by the field's expand rules, as inserted text
-    /// does. Setting the text a field holds changes nothing.
+    /// does. Setting the text a field holds changes nothing. While others edit the document too
+    /// ([`crate::KdmState::start_live`]), a bookkeeping field that holds a later time keeps it, as
+    /// with [`Tx::stamp`], and so does a key of a bookkeeping map ([`Tx::map_set`],
+    /// [`Tx::map_delete`]).
     pub fn set(&mut self, id: &ObjectId, field: &str, value: Value) -> Result<()> {
         let (ty, name, def) = self.field(id, field)?;
         if def.kind == FieldKind::Text {
@@ -186,10 +204,32 @@ impl<'a> Tx<'a> {
         if let Some(target) = value.as_str() {
             self.check_of(ty, name, def, &ObjectId::from_string(target))?;
         }
+        if self.goes_back(def, &value, |tx| tx.get(id, field))? {
+            return Ok(());
+        }
         self.overlay.registers.insert((id.clone(), name), self.ops.len());
         let field = self.name(name);
         self.ops.push(Op::Set { id: id.clone(), field, value: canonical(value), was: Value::Null });
         Ok(())
+    }
+
+    /// Sets a bookkeeping register (`KitModel` M4d), such as the time of an object's last change,
+    /// unless the object holds a later one: a write made by a slower clock than the last one's
+    /// never takes the time back. Dates in UTC (M29) and numbers have an order; no value and one
+    /// that is neither (`"unknown"`) do not replace one of them. Over anything else a value is
+    /// written as [`Tx::set`] does. Answers whether it wrote. A field the schema does not declare
+    /// `bookkeeping` is refused ([`KdmError::InvalidValue`]).
+    pub fn stamp(&mut self, id: &ObjectId, field: &str, value: Value) -> Result<bool> {
+        let (ty, name, def) = self.field(id, field)?;
+        if !def.bookkeeping {
+            return Err(KdmError::InvalidValue { ty: ty.to_owned(), field: name.to_owned(), reason: "is not declared `bookkeeping`: set it".into() });
+        }
+        let held = self.get(id, field)?;
+        if held == value || crate::stamp::is_before(&value, &held) {
+            return Ok(false);
+        }
+        self.set(id, field, value)?;
+        Ok(true)
     }
 
     /// Replaces the characters of text field `field` with `text`: deletes the run between the
@@ -238,7 +278,7 @@ impl<'a> Tx<'a> {
                 tree.deleted.insert(id.clone());
             }
         }
-        self.ops.push(Op::Delete { id: id.clone(), was: None, trees: Vec::new() });
+        self.ops.push(Op::Delete { id: id.clone(), was: None, trees: Vec::new(), undo: false });
         Ok(())
     }
 
@@ -514,6 +554,9 @@ impl<'a> Tx<'a> {
         if let Some(reason) = crate::schema::unportable(&value) {
             return Err(KdmError::InvalidValue { ty: ty.to_owned(), field: name.to_owned(), reason: reason.into() });
         }
+        if self.goes_back(def, &value, |tx| tx.map_get(id, field, key))? {
+            return Ok(());
+        }
         self.overlay.maps.entry((id.clone(), name)).or_default().insert(key.to_owned(), Some(self.ops.len()));
         let field = self.name(name);
         self.ops.push(Op::MapSet { id: id.clone(), field, key: key.to_owned(), value: Some(canonical(value)), was: None });
@@ -522,6 +565,10 @@ impl<'a> Tx<'a> {
 
     pub fn map_delete(&mut self, id: &ObjectId, field: &str, key: &str) -> Result<()> {
         let name = self.container_field(id, field, FieldKind::Map)?;
+        let (_, _, def) = self.field(id, field)?;
+        if self.goes_back(def, &Value::Null, |tx| tx.map_get(id, field, key))? {
+            return Ok(());
+        }
         self.overlay.maps.entry((id.clone(), name)).or_default().insert(key.to_owned(), None);
         let field = self.name(name);
         self.ops.push(Op::MapSet { id: id.clone(), field, key: key.to_owned(), value: None, was: None });

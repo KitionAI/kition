@@ -673,6 +673,7 @@
       "run": "This computer did not let it run: {{why}}. Allow {{path}} to run, then try again.",
       "silent": "It did not answer in time; security software may still be checking it. Try again in a moment.",
       "wrong": "What came with this Kition is not the command it expects: {{why}}. Install Kition again.",
+      "theirs": "{{path}} was there before and is not Kition's, so Kition left it as it is. If you do not need it there, move or rename it, then try again.",
       "gone": "{{path}} is no longer there; security software may have removed it. Allow it there, then try again.",
       "busy": "Another Kition was doing the same at that moment. Try again."
     },
@@ -680,6 +681,7 @@
     "absent": "This Kition does not bring the kition command",
     "keep": "Kition command on this computer",
     "keepDescription": "When this is off, Kition removes the command, and AI apps can no longer start it. An app that is using it now keeps it until you close the app.",
+    "keepBeforeDelete": "Turn it off before you delete Kition, or the command stays on this computer.",
     "environment": "This computer is set up to have no kition command: the setting KITION_NO_COMMAND is on. Whoever set up the computer can change it.",
     "off": "The kition command is turned off",
     "other": "Another Kition provides the command now: {{path}}",

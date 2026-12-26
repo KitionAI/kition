@@ -127,6 +127,10 @@ jobs:
         os: [ubuntu-22.04, macos-15, windows-2022]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
+    # The kits' tool calls outgrow a test thread's default 2 MiB in an unoptimized build; kition-sdk's
+    # CI gives its copy of these tests the same 8. The app's own workers: kition_api::runtime.
+    env:
+      RUST_MIN_STACK: '8388608'
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7

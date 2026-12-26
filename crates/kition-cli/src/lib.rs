@@ -17,6 +17,7 @@
 pub mod editors;
 pub mod fetch;
 pub mod home;
+pub mod host_pins;
 pub mod index;
 pub mod resources;
 pub mod shelf;

@@ -165,12 +165,12 @@
   "title": "Kition kit tools (KHP agent tools, `<prefix>_*`)",
   "tools": {
     "<prefix>_batch": {
-      "description": "Edit a document in <Kit> through its object model: one model/batch of `ops`, run in order as one undoable step (nothing changes when an op fails: a `command` op among other ops is taken back when a later op fails, and refused before anything runs where only undo could take it back, a file open in its editor or with unsaved edits; run commands with <prefix>_run then), then `load` reads objects back. Ops: create {type, fields?, ref?: \"$name\", in?: \"<target>.<field>\", at?, parent?}, set {target, field, value}, delete {target}, text.insert {target, field, index, text, attributes?}, text.delete {target, field, index, count}, text.set {target, field, text}, text.mark/text.unmark {target, field, start, end, key, value?}, list.insert {target, field, item, index?}, list.move {target, field, from, to}, list.remove {target, field, index}, map.set/map.delete {target, field, key, value?}, tree.insert/tree.move {target, field, item, parent?}, command {id, params?}. A target is `root`, an object id from <prefix>_query, or a `$name` bound by an earlier create. Saves the file unless `save` is false; with `draft`, edits your draft instead (never saved). Failures answer `error.code` and the op's `index`. The answer says what the call changed (`changes`: created, changed with each field before and after, moved, deleted, by the ids the inspect and query tools use; `revision`), so there is no need to inspect again just to see that, and which diagnostics it introduced or resolved (`diagnostics: { new, resolved }`); `changesUnavailable` says why when it cannot. Pass the latest `revision` you were given for the file as `basis`: the answer then lists what others changed since (`others`), and a `conflict` (nothing ran) means others deleted, moved or changed what this call acts on: look at `others` and `conflicts`, decide again, and pass the `revision` the refusal gives. Low level: `text.set` here replaces the text together with its formatting, and created objects get default styles; for ordinary edits prefer the kit's commands (its commands and run tools), which keep formatting.",
+      "description": "Edit a document in <Kit> through its object model: one model/batch of `ops`, run in order as one undoable step (nothing changes when an op fails: a `command` op among other ops is taken back when a later op fails, and refused before anything runs where only undo could take it back, a file open in its editor or with unsaved edits; run commands with <prefix>_run then), then `load` reads objects back. Ops: create {type, fields?, ref?: \"$name\", in?: \"<target>.<field>\", at?, parent?}, set {target, field, value}, delete {target}, text.insert {target, field, index, text, attributes?}, text.delete {target, field, index, count}, text.set {target, field, text}, text.mark/text.unmark {target, field, start, end, key, value?}, list.insert {target, field, item, index?}, list.move {target, field, from, to}, list.remove {target, field, index}, map.set/map.delete {target, field, key, value?}, tree.insert/tree.move {target, field, item, parent?}, command {id, params?}. A target is `root`, an object id from <prefix>_query, or a `$name` bound by an earlier create. Saves the file unless `save` is false; with `draft`, edits your draft instead (never saved). Failures answer `error.code` and the op's `index`. The answer says what the call changed (`changes`: created, changed with each field before and after, moved, deleted, by the ids the inspect and query tools use; `revision`), so there is no need to inspect again just to see that, and which diagnostics it introduced or resolved (`diagnostics: { new, resolved }`); `changesUnavailable` says why when it cannot. Pass the latest `revision` you were given for the file as `basis`: the answer then lists what others changed since (`others`), and a `conflict` (nothing ran) means others, or an earlier call on this connection after that revision, deleted, moved or changed what this call acts on: look at `others` and `conflicts`, decide again, and pass the `revision` the refusal gives. Low level: `text.set` here replaces the text together with its formatting, and created objects get default styles; for ordinary edits prefer the kit's commands (its commands and run tools), which keep formatting.",
       "input": {
         "additionalProperties": false,
         "properties": {
           "basis": {
-            "description": "The `revision` of the last answer you were given for this file. The answer then says what others (other agents, edits to the file) changed since (`others`); a write whose objects or part they deleted, moved or changed is refused with `conflict` and runs nothing.",
+            "description": "The `revision` of the last answer you were given for this file. The answer then says what others (other agents, edits to the file) changed since (`others`); a write whose objects or part they, or an earlier call on this connection after that revision, deleted, moved or changed is refused with `conflict` and runs nothing.",
             "type": "string"
           },
           "changes": {
@@ -1164,12 +1164,20 @@
       "writes": true
     },
     "<prefix>_check": {
-      "description": "Check a document in <Kit>: lists what the kit finds wrong with it (broken references, overflowing text, formula errors), each with a stable `code`, a `severity` (error, warning, info), its `target` (object id, slide, page, sheet, cell), a message, and sometimes a `fix` command for <prefix>_run. Call it after editing and fix the errors it reports. Changes nothing.",
+      "description": "Check a document in <Kit>: lists what the kit finds wrong with it (broken references, overflowing text, formula errors), each with a stable `code`, a `severity` (error, warning, info), its `target` (object id, slide, page, sheet, cell), a message, and sometimes a `fix` command for <prefix>_run. Lists the first 10 of each code and counts the others (`truncated`); `code` lists one code whole. Call it after editing and fix the errors it reports. Changes nothing.",
       "input": {
         "additionalProperties": false,
         "properties": {
           "basis": {
-            "description": "The `revision` of the last answer you were given for this file. The answer then says what others (other agents, edits to the file) changed since (`others`); a write whose objects or part they deleted, moved or changed is refused with `conflict` and runs nothing.",
+            "description": "The `revision` of the last answer you were given for this file. The answer then says what others (other agents, edits to the file) changed since (`others`); a write whose objects or part they, or an earlier call on this connection after that revision, deleted, moved or changed is refused with `conflict` and runs nothing.",
+            "type": "string"
+          },
+          "code": {
+            "description": "List every diagnostic of this code alone, a page at a time.",
+            "type": "string"
+          },
+          "cursor": {
+            "description": "The `next` of the previous page, with the same `code`, if one was given.",
             "type": "string"
           },
           "draft": {
@@ -1189,7 +1197,7 @@
       "output": {
         "properties": {
           "diagnostics": {
-            "description": "Errors first.",
+            "description": "Errors first; the first 10 of each code, fewer when they are long. When one of each does not fit either, a message ends with an ellipsis and `fix` is left out: `code` gives them whole.",
             "items": {
               "$ref": "#/$defs/diagnostic"
             },
@@ -1223,6 +1231,22 @@
           "live": {
             "description": "Edited or read in the file's open editor.",
             "type": "boolean"
+          },
+          "next": {
+            "description": "With `code`: the `cursor` of the next page, while there is one.",
+            "type": "string"
+          },
+          "total": {
+            "description": "With `code`: how many there are of it.",
+            "type": "integer"
+          },
+          "truncated": {
+            "additionalProperties": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "description": "How many of each code were left out.",
+            "type": "object"
           }
         },
         "required": [
@@ -1697,7 +1721,7 @@
         "additionalProperties": false,
         "properties": {
           "basis": {
-            "description": "The `revision` of the last answer you were given for this file. The answer then says what others (other agents, edits to the file) changed since (`others`); a write whose objects or part they deleted, moved or changed is refused with `conflict` and runs nothing.",
+            "description": "The `revision` of the last answer you were given for this file. The answer then says what others (other agents, edits to the file) changed since (`others`); a write whose objects or part they, or an earlier call on this connection after that revision, deleted, moved or changed is refused with `conflict` and runs nothing.",
             "type": "string"
           },
           "draft": {
@@ -2369,7 +2393,7 @@
         "additionalProperties": false,
         "properties": {
           "basis": {
-            "description": "The `revision` of the last answer you were given for this file. The answer then says what others (other agents, edits to the file) changed since (`others`); a write whose objects or part they deleted, moved or changed is refused with `conflict` and runs nothing.",
+            "description": "The `revision` of the last answer you were given for this file. The answer then says what others (other agents, edits to the file) changed since (`others`); a write whose objects or part they, or an earlier call on this connection after that revision, deleted, moved or changed is refused with `conflict` and runs nothing.",
             "type": "string"
           },
           "describe": {
@@ -2897,12 +2921,12 @@
       "writes": false
     },
     "<prefix>_run": {
-      "description": "Edit a document in <Kit> by running commands in order, then save the file. Each step is one undoable command with a JSON object of params, as documented by <prefix>_commands; `on` names the objects a step acts on by the ids <prefix>_inspect lists, and `at.part` the part it acts in (a time is the command's own parameter, in seconds). A step that creates an object may be named (`as: \"card\"`); a later step of the same run then writes `\"$card\"` wherever it gives that object's id (in `on` or in `params`), so one call can create an object and format, connect, group or animate it. The kit's selection and current part are set for each step and put back after the call, so a call leaves no state behind. Stops at the first failing step and takes the steps before it back: the error lists them in `rolledBack` when the document is as it was before the call (nothing saved), in `completed` when they could not be taken back and stay unsaved, and in neither when it is not known which stay (inspect the document); `alsoWrong` lists the later steps that are wrong too, to correct in one go; `saved: true` means the file was saved with the steps and only reading it afterwards failed (do not run them again). Answers each step's result and a short document summary. The answer says what the call changed (`changes`: created, changed with each field before and after, moved, deleted, by the ids the inspect and query tools use; `revision`), so there is no need to inspect again just to see that, and which diagnostics it introduced or resolved (`diagnostics: { new, resolved }`); `changesUnavailable` says why when it cannot. Pass the latest `revision` you were given for the file as `basis`: the answer then lists what others changed since (`others`), and a `conflict` (nothing ran) means others deleted, moved or changed what this call acts on: look at `others` and `conflicts`, decide again, and pass the `revision` the refusal gives. With `draft`, the steps edit your draft of the file instead (never saved); call <prefix>_draft_ready when it is done.",
+      "description": "Edit a document in <Kit> by running commands in order, then save the file. Each step is one undoable command with a JSON object of params, as documented by <prefix>_commands; `on` names the objects a step acts on by the ids <prefix>_inspect lists, and `at.part` the part it acts in (a time is the command's own parameter, in seconds). A step that creates an object may be named (`as: \"card\"`); a later step of the same run then writes `\"$card\"` wherever it gives that object's id (in `on` or in `params`), so one call can create an object and format, connect, group or animate it. The kit's selection and current part are set for each step and put back after the call, so a call leaves no state behind. Stops at the first failing step and takes the steps before it back: the error lists them in `rolledBack` when the document is as it was before the call (nothing saved), in `completed` when they could not be taken back and stay unsaved, and in neither when it is not known which stay (inspect the document); `alsoWrong` lists the later steps that are wrong too, to correct in one go; `saved: true` means the file was saved with the steps and only reading it afterwards failed (do not run them again). Answers each step's result and a short document summary. The answer says what the call changed (`changes`: created, changed with each field before and after, moved, deleted, by the ids the inspect and query tools use; `revision`), so there is no need to inspect again just to see that, and which diagnostics it introduced or resolved (`diagnostics: { new, resolved }`); `changesUnavailable` says why when it cannot. Pass the latest `revision` you were given for the file as `basis`: the answer then lists what others changed since (`others`), and a `conflict` (nothing ran) means others, or an earlier call on this connection after that revision, deleted, moved or changed what this call acts on: look at `others` and `conflicts`, decide again, and pass the `revision` the refusal gives. With `draft`, the steps edit your draft of the file instead (never saved); call <prefix>_draft_ready when it is done.",
       "input": {
         "additionalProperties": false,
         "properties": {
           "basis": {
-            "description": "The `revision` of the last answer you were given for this file. The answer then says what others (other agents, edits to the file) changed since (`others`); a write whose objects or part they deleted, moved or changed is refused with `conflict` and runs nothing.",
+            "description": "The `revision` of the last answer you were given for this file. The answer then says what others (other agents, edits to the file) changed since (`others`); a write whose objects or part they, or an earlier call on this connection after that revision, deleted, moved or changed is refused with `conflict` and runs nothing.",
             "type": "string"
           },
           "changes": {

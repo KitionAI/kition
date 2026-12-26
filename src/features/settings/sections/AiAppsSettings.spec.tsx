@@ -232,12 +232,21 @@ describe('Settings, AI apps', () => {
     expect(find('ai-apps-none')).not.toBeNull()
   })
 
-  it.each([['silent', 'did not answer in time'], ['wrong', 'it is version 1.1.0'], ['busy', 'Another Kition']] as const)(
+  it.each([['silent', 'did not answer in time'], ['wrong', 'it is version 1.1.0'], ['theirs', `${PATH} was there before`], ['busy', 'Another Kition']] as const)(
     'does not ask to allow a command that was not refused (%s)',
     async (kind, said) => {
       await mount(answer({ state: 'failed', path: null, version: null, problem: { kind, path: kind === 'busy' ? null : PATH, why: 'it is version 1.1.0' } }))
       expect(find('ai-apps-problem')!.textContent).toContain(said)
       expect(find('ai-apps-problem')!.textContent).not.toContain('Allow')
+    },
+  )
+
+  it.each([['darwin', true], ['linux', true], ['win32', false]] as const)(
+    'says to turn the command off before Kition is deleted where no uninstaller does it (%s)',
+    async (platform, said) => {
+      vi.stubGlobal('__KITION_DESKTOP__', { platform })
+      await mount(answer())
+      expect(text().includes('Turn it off before you delete Kition')).toBe(said)
     },
   )
 

@@ -30,5 +30,9 @@ pub(crate) async fn observe_from(kits: &KitManager, key: &str, reader: super::gu
             Some(Value::Object(values))
         })
         .unwrap_or(Value::Null);
-    kits.inner.journals.observe_inputs(key, values);
+    if kits.inner.journals.observe_inputs(key, values)
+        && let super::guard::Reader::Kit(view) = reader
+    {
+        kits.inner.reads.forget(&view.document_id);
+    }
 }

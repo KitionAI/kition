@@ -2,7 +2,8 @@
 //! in no kit's package or engine (kition-sdk, "Kit resources"). Each kit's `resources.lock.json` lists
 //! its own; a machine keeps each once, by its kind and content, in `~/.kition/resources/`, which the
 //! `kition` command line uses too. One that is not there is taken from what this Kition was installed with, else
-//! downloaded from the npm package its lock names; the request is answered once it is there.
+//! downloaded from the npm package its lock names; the request is answered once it is there. A folder that
+//! takes nothing (a full disk) keeps no file of the installation from the page.
 //!
 //! - `200`: the file. It never changes under its name.
 //! - `404`: no kit of this build lists it.
@@ -20,7 +21,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use kition_resources::registry::Registries;
 use kition_resources::{
-    Brought, FILE_NAME, Fetches, Folder, Install, Lock, LockedFile, Npm, Source, State as Standing,
+    Brought, FILE_NAME, Fetches, Folder, Given, Install, Lock, LockedFile, Npm, Source,
+    State as Standing,
 };
 use tower_http::services::ServeFile;
 
@@ -110,6 +112,11 @@ impl KitResources {
         Self(Arc::new(Inner { lock, fetches }))
     }
 
+    /// How the files are got, for the kits' programs too.
+    pub fn fetches(&self) -> Fetches {
+        self.0.fetches.clone()
+    }
+
     /// The router of the files; mount it at `/kit-resources`.
     pub fn router(self) -> Router {
         Router::new()
@@ -148,13 +155,16 @@ async fn serve(
     Name((kind, file)): Name<(String, String)>,
     request: Request,
 ) -> Response {
+    let name = format!("{kind}/{file}");
+    let asked = name.clone();
     let found = tokio::task::spawn_blocking(move || {
         let Inner { lock, fetches } = &*resources.0;
-        fetches.named(lock, &format!("{kind}/{file}"), WAIT)
+        fetches.give(lock, &asked, WAIT)
     })
     .await;
     let path = match found {
-        Ok(Ok(path)) => path,
+        Ok(Ok(Given::File(path))) => path,
+        Ok(Ok(Given::Bytes(bytes))) => return given(&name, bytes),
         Ok(Err(Standing::Unlisted)) => return StatusCode::NOT_FOUND.into_response(),
         Ok(Err(Standing::Unavailable(why))) => return unavailable(why),
         Ok(Err(_)) => return unavailable("it is still on its way".to_owned()),
@@ -163,15 +173,27 @@ async fn serve(
     match ServeFile::new(path).try_call(request).await {
         Ok(mut answer) => {
             if answer.status().is_success() {
-                answer.headers_mut().insert(
-                    header::CACHE_CONTROL,
-                    HeaderValue::from_static("private, max-age=31536000, immutable"),
-                );
+                answer
+                    .headers_mut()
+                    .insert(header::CACHE_CONTROL, HeaderValue::from_static(KEPT));
             }
             answer.into_response()
         }
         Err(error) => unavailable(error.to_string()),
     }
+}
+
+/// A file is another one under another name.
+const KEPT: &str = "private, max-age=31536000, immutable";
+
+/// The bytes of the file `name`, which is in no folder.
+fn given(name: &str, bytes: Vec<u8>) -> Response {
+    let kind = mime_guess::from_path(name).first_or_octet_stream();
+    let kind = HeaderValue::from_str(kind.as_ref())
+        .unwrap_or(HeaderValue::from_static("application/octet-stream"));
+    let kept = HeaderValue::from_static(KEPT);
+    let headers = [(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, kept)];
+    (headers, bytes).into_response()
 }
 
 fn unavailable(why: String) -> Response {
@@ -254,6 +276,31 @@ mod tests {
                 .to_bytes()
                 .to_vec(),
         )
+    }
+
+    /// A full disk, or a home nobody may write: a file of the installation needs no folder.
+    #[tokio::test]
+    async fn a_folder_that_takes_nothing_keeps_no_file_of_the_installation_from_a_page() {
+        let home = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        std::fs::write(home.path().join("resources"), "no folder")
+            .unwrap_or_else(|error| panic!("{error}"));
+        let packages: KitPackages = Arc::new(|path| match path {
+            "note-ui/resources.lock.json" => Some(lock(&[
+                ("a.ttf", b"face a", "use"),
+                ("b.ttf", b"face b", "use"),
+            ])),
+            path if *path == format!("resources/{}", name(b"face a")) => Some(b"face a".to_vec()),
+            _ => None,
+        });
+        let registry = Registry(Arc::default());
+        let router =
+            KitResources::over(&["note".to_owned()], &packages, home.path(), registry).router();
+        let (status, headers, body) = ask(&router, &name(b"face a")).await;
+        assert_eq!((status, body.as_slice()), (StatusCode::OK, &b"face a"[..]));
+        assert_eq!(headers[header::CONTENT_TYPE], "font/ttf");
+        assert_eq!(headers[header::CACHE_CONTROL], KEPT);
+        let (status, _, _) = ask(&router, &name(b"face b")).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     }
 
     #[tokio::test]

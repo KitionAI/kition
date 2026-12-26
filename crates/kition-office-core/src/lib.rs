@@ -22,6 +22,7 @@
 //! - [`chart`] and [`ink`]: charts (`KitDrawing` 1.1) and ink strokes (1.2);
 //! - [`custgeom`]: DrawingML custom geometry (`a:custGeom`) read from a kit's XML tree into
 //!   stored paths, and written back;
+//! - [`original`]: a saved file whose unchanged parts are as the opened file had them;
 //! - [`stored`]: the values the kits store in their files (colours, fills, lines, effects,
 //!   themes, geometry, pictures, document properties), one JSON form for all three.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
@@ -37,8 +38,10 @@ pub mod edit;
 pub mod geom;
 pub mod ink;
 pub mod math;
+pub mod merge;
 pub mod model;
 pub mod ops;
+pub mod original;
 pub mod preset;
 pub mod sides;
 pub mod smartart;

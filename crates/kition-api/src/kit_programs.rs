@@ -151,6 +151,7 @@ fn host_kits(kits: &[&KitDefinition], locks: &[(String, Lock)], pins: &str) -> V
 }
 
 /// The file in the Kition home that tells the `kition` command line what this Kition wants.
+#[cfg(test)]
 pub(crate) fn host_pins_file(home: &Path) -> PathBuf {
     Home::at(home).kits().join("host.json")
 }
@@ -344,6 +345,18 @@ mod tests {
     /// The routes for a note kit that is pinned and a table kit that is not, over a registry that
     /// cannot be reached.
     fn routes(home: &Path) -> Router {
+        let pins = json!({
+            "$comment": "what it is",
+            "note": {
+                "scope": "@kition", "version": "0.2.0",
+                "platforms": { platform(): { "integrity": "sha512-AAAA", "size": 7 } },
+            },
+        });
+        routes_over(home, &pins, "nowhere://")
+    }
+
+    /// The same with the pins `pins`, over the npm registry at `registry`.
+    fn routes_over(home: &Path, pins: &Value, registry: &str) -> Router {
         let db = kition_store::Db::open_in_memory().unwrap_or_else(|error| panic!("{error}"));
         let kits = kition_kits::KitManager::discover(
             None,
@@ -359,13 +372,6 @@ mod tests {
                 executables: Vec::new(),
             },
         );
-        let pins = json!({
-            "$comment": "what it is",
-            "note": {
-                "scope": "@kition", "version": "0.2.0",
-                "platforms": { platform(): { "integrity": "sha512-AAAA", "size": 7 } },
-            },
-        });
         let file = |path: &str, sha: char, install: &str| {
             let license = json!({ "id": "OFL-1.1", "text": "fonts/OFL.txt" });
             let from = "@kition/resource-fonts-a@1.0.0";
@@ -380,7 +386,7 @@ mod tests {
             &[("note".to_owned(), lock)],
             home,
             &pins.to_string(),
-            Registries(vec!["nowhere://".to_owned()]),
+            Registries(vec![registry.to_owned()]),
         ))
     }
 
@@ -480,6 +486,54 @@ mod tests {
         assert_eq!(told, expected);
     }
 
+    /// Every pinned kit with a program for this machine, as `kition` reads the file. It takes the file
+    /// whole or not at all.
+    #[test]
+    fn the_command_line_reads_what_this_kition_writes() {
+        let pins: BTreeMap<String, Value> =
+            serde_json::from_str(PINS).unwrap_or_else(|error| panic!("{error}"));
+        let pinned: Vec<(&String, Pin)> = pins
+            .iter()
+            .filter(|(_, pin)| pin.is_object())
+            .map(|(kit, pin)| {
+                let pin = Pin::deserialize(pin).unwrap_or_else(|error| panic!("{kit}: {error}"));
+                (kit, pin)
+            })
+            .collect();
+        let manifests: Vec<String> = pinned
+            .iter()
+            .map(|(kit, _)| formats(kit, json!([kit]), json!(["ods"])))
+            .collect();
+        let kits: Vec<&KitDefinition> = manifests
+            .iter()
+            .map(|text| {
+                KitDefinition::from_manifest_text(text).unwrap_or_else(|error| panic!("{error}"))
+            })
+            .collect();
+        let folder = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let app = folder.path().join("Kition");
+        let told = host_pins_file(folder.path());
+        for (file, text) in [
+            (&app, "Kition".to_owned()),
+            (&told, host_pins(&kits, "1.2.3", &app).to_string()),
+        ] {
+            std::fs::create_dir_all(file.parent().unwrap_or(file))
+                .and_then(|()| std::fs::write(file, text))
+                .unwrap_or_else(|error| panic!("{error}"));
+        }
+        let read = kition_cli::host_pins::HostPins::read(&Home::at(folder.path()))
+            .unwrap_or_else(|| panic!("kition does not take it"));
+        assert_eq!(
+            (read.executable.as_path(), read.version.as_str()),
+            (app.as_path(), "1.2.3")
+        );
+        for (kit, pin) in &pinned {
+            let wanted = read.wanted(kit).map(|version| version.to_string());
+            assert_eq!(wanted.as_ref(), Some(&pin.version), "{kit}");
+        }
+        assert_eq!(read.index.kits.len(), pinned.len());
+    }
+
     #[test]
     fn an_app_image_is_its_file_and_not_the_folder_it_runs_from() {
         let env = |image: &'static [(&str, &str)]| {
@@ -504,6 +558,110 @@ mod tests {
         ]);
         assert_eq!(app_file(running(), &others), running());
         assert_eq!(app_file(running(), &env(&[])), running());
+    }
+
+    /// The note kit's program at `version` as npm has it: the path a registry serves it at, its bytes, and
+    /// Kition's pin of it.
+    fn published(version: &str) -> (String, Vec<u8>, Value) {
+        let package = format!("@kition/note-{}", platform());
+        let mut kit: Value = serde_json::from_str(&manifest("note", json!({})))
+            .unwrap_or_else(|error| panic!("{error}"));
+        kit["version"] = json!(version);
+        let program = format!("package/kition-note{}", std::env::consts::EXE_SUFFIX);
+        let gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        let mut archive = tar::Builder::new(gzip);
+        for (path, text) in [
+            (
+                "package/package.json",
+                json!({ "name": package, "version": version }).to_string(),
+            ),
+            ("package/kit.json", kit.to_string()),
+            (program.as_str(), version.to_owned()),
+        ] {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(text.len() as u64);
+            header.set_mode(0o755);
+            header.set_cksum();
+            archive
+                .append_data(&mut header, path, text.as_bytes())
+                .unwrap_or_else(|error| panic!("{error}"));
+        }
+        let bytes = archive
+            .into_inner()
+            .and_then(flate2::write::GzEncoder::finish)
+            .unwrap_or_else(|error| panic!("{error}"));
+        let integrity = {
+            use sha2::Digest;
+            kition_resources::registry::integrity_of(&sha2::Sha512::digest(&bytes))
+        };
+        let pins = json!({ "note": {
+            "scope": "@kition", "version": version,
+            "platforms": { platform(): { "integrity": integrity, "size": bytes.len() } },
+        } });
+        let path = kition_resources::registry::tarball_path(&package, version);
+        (format!("/{path}"), bytes, pins)
+    }
+
+    /// Kition was updated while an AI app is using a kit: Kition's download leaves the version that is in
+    /// use, and the next one takes it away once nothing uses it.
+    #[tokio::test]
+    async fn a_version_in_use_stays_when_kition_downloads_the_next() {
+        let versions = ["0.1.0", "0.2.0", "0.3.0"].map(published);
+        let served: BTreeMap<String, Vec<u8>> = versions
+            .iter()
+            .map(|(path, bytes, _)| (path.clone(), bytes.clone()))
+            .collect();
+        let registry = Router::new().fallback(move |uri: axum::http::Uri| {
+            let found = served.get(uri.path()).cloned();
+            async move { found.ok_or(StatusCode::NOT_FOUND) }
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await;
+        let listener = listener.unwrap_or_else(|error| panic!("{error}"));
+        let address = listener.local_addr();
+        let address = address.unwrap_or_else(|error| panic!("{error}"));
+        let server = tokio::spawn(async move { axum::serve(listener, registry).await });
+
+        let home = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let note = home.path().join("kits").join("note");
+        let there = || {
+            let entries = std::fs::read_dir(&note).into_iter().flatten().flatten();
+            let mut names: Vec<String> = entries
+                .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                .filter(|name| Version::parse(name).is_ok())
+                .collect();
+            names.sort();
+            names
+        };
+        let download = async |pins: &Value| {
+            let routes = routes_over(home.path(), pins, &format!("http://{address}/"));
+            window(&routes, Method::POST, "/kits/programs/note").await;
+            let start = Instant::now();
+            loop {
+                let state = window(&routes, Method::GET, "/kits/programs").await.1;
+                let note = state["kits"][0].clone();
+                if note["state"] == "ready" && note["inUse"] == pins["note"]["version"] {
+                    break;
+                }
+                assert!(start.elapsed() < Duration::from_secs(60), "{note}");
+                assert_ne!(note["state"], "failed", "{note}");
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+
+        download(&versions[0].2).await;
+        assert_eq!(there(), ["0.1.0"]);
+        // As a running `kition mcp` holds the version it uses.
+        let locks = home.path().join("locks");
+        let held = std::fs::create_dir_all(&locks)
+            .and_then(|()| std::fs::File::create(locks.join("note-0.1.0.use")))
+            .and_then(|held| held.lock_shared().map(|()| held))
+            .unwrap_or_else(|error| panic!("{error}"));
+        download(&versions[1].2).await;
+        assert_eq!(there(), ["0.1.0", "0.2.0"]);
+        drop(held);
+        download(&versions[2].2).await;
+        assert_eq!(there(), ["0.3.0"]);
+        server.abort();
     }
 
     #[tokio::test]

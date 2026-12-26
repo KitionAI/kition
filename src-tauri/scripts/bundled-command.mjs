@@ -8,6 +8,7 @@
 //
 // Never in one folder with Kition's own program under the name `kition`: most disks of macOS and Windows
 // take that for the same file.
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { commandFile, commandProblem, fetchCommand } from '../../scripts/lib/kitionCommand.mjs'
@@ -37,13 +38,49 @@ export function commandBundle({ os, triple, program, entry }) {
   return { resources: { [program]: 'bin/kition' } }
 }
 
-/**
- * What the Windows installer does with it once Kition is installed. It does not wait longer than ten
- * seconds, and nothing that goes wrong is the installation's: Kition tells it in Settings.
- */
-export const PLACE_COMMAND_HOOK = [
+/** Lines of the Windows installer that run the installed Kition with `flag`, and wait no longer than ten seconds. */
+const runKition = (flag) => [
   '  Push $0',
-  '  nsExec::ExecToLog /TIMEOUT=10000 \'"$INSTDIR\\${MAINBINARYNAME}.exe" --kition-place-command\'',
+  `  nsExec::ExecToLog /TIMEOUT=10000 '"$INSTDIR\\\${MAINBINARYNAME}.exe" ${flag}'`,
   '  Pop $0',
   '  Pop $0',
 ]
+
+/**
+ * What the Windows installer does with it once Kition is installed. Nothing that goes wrong is the
+ * installation's: Kition tells it in Settings.
+ */
+export const PLACE_COMMAND_HOOK = runKition('--kition-place-command')
+
+/**
+ * What the Windows uninstaller does with it before Kition's files go. One that runs for an update leaves
+ * the command, which an app may be about to start.
+ */
+export const REMOVE_COMMAND_HOOK = ['  ${If} $UpdateMode <> 1', ...runKition('--kition-remove-command').map((line) => `  ${line}`), '  ${EndIf}']
+
+/** Whether a program did not start for being another processor's: macOS's EBADARCH, which Node has no name for. */
+export const otherProcessor = (error) => error?.errno === -86
+
+/** What the line of an app in Settings, AI apps gives the command (`line` in crates/kition-command). */
+export const lineWords = (app) => ['agent', 'add', app, '--scope', 'user', '--app', app]
+
+/**
+ * Runs the line that connects Cursor with the command at `program`, the path that stays, for a person whose
+ * home folder is `person`. Answers what is wrong with it, or null when Cursor would start the command there
+ * and the command would know that it is Cursor.
+ */
+export function lineProblem(program, person) {
+  const ran = spawnSync(program, lineWords('cursor'), { cwd: person, encoding: 'utf8', env: { ...process.env, HOME: person, USERPROFILE: person }, timeout: 60_000 })
+  if (ran.error || ran.status !== 0) return `the line does not run: ${ran.error?.message ?? ran.stderr.trim()}`
+  let server
+  try {
+    server = JSON.parse(fs.readFileSync(path.join(person, '.cursor', 'mcp.json'), 'utf8')).mcpServers?.kition
+  } catch (error) {
+    return `the line connects nothing: ${error.message}`
+  }
+  const { command = '', args = [] } = server ?? {}
+  // By the folder: the path itself is a link to one version, which goes with an update.
+  const folder = (file) => (fs.existsSync(path.dirname(file)) ? fs.realpathSync.native(path.dirname(file)) : '')
+  const starts = path.basename(command) === path.basename(program) && folder(command) === folder(program)
+  return starts && args[args.indexOf('--app') + 1] === 'cursor' ? null : `Cursor is told to start ${JSON.stringify(server)}`
+}

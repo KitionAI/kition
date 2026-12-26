@@ -121,7 +121,8 @@ impl Index {
         Ok(index)
     }
 
-    fn check(&self, scope: &Scope) -> Result<(), String> {
+    /// Whether every kit, version and package is well formed and named as `scope` names it.
+    pub(crate) fn check(&self, scope: &Scope) -> Result<(), String> {
         for (name, kit) in &self.kits {
             let bad = |what: String| Err(format!("the kit index is malformed: kit `{name}`: {what}"));
             if !short_name(name) {
@@ -207,6 +208,11 @@ impl Source {
         Self { location }
     }
 
+    /// Where it is, as a message or a list may show it ([`crate::fetch::shown`]).
+    pub fn shown(&self) -> String {
+        crate::fetch::shown(&self.location)
+    }
+
     fn cache_file(&self, home: &Home) -> PathBuf {
         let key = hex::encode(&Sha256::digest(self.location.as_bytes())[..8]);
         home.cache().join(format!("kits-index-{key}.json"))
@@ -223,7 +229,7 @@ impl Source {
 #[derive(Clone, Debug)]
 pub struct Loaded {
     pub index: Index,
-    /// Where it came from: an address, a file, or `npm:<package>@<version> from <registry>`.
+    /// Where it came from, to be shown: an address, a file, or `npm:<package>@<version> from <registry>`.
     pub location: String,
     /// `Some(why)` when it is the copy kept from an earlier read, because reading it now failed.
     pub stale: Option<String>,
@@ -245,7 +251,7 @@ pub enum Freshness {
 pub fn load(home: &Home, source: &Source, freshness: Freshness) -> Result<Loaded, String> {
     let scope = Scope::from_env()?;
     let cache = source.cache_file(home);
-    let cached = || -> Option<Index> { Index::parse(&std::fs::read_to_string(&cache).ok()?, &scope).ok() };
+    let cached = || -> Option<Index> { Index::parse(&crate::home::read_small(&cache).ok()?, &scope).ok() };
     if let Freshness::Within(age) = freshness {
         let young = std::fs::metadata(&cache)
             .and_then(|meta| meta.modified())
@@ -253,12 +259,12 @@ pub fn load(home: &Home, source: &Source, freshness: Freshness) -> Result<Loaded
             .and_then(|at| SystemTime::now().duration_since(at).ok())
             .is_some_and(|since| since < age);
         if young && let Some(index) = cached() {
-            return Ok(Loaded { index, location: source.location.clone(), stale: None, registries: registry::configured() });
+            return Ok(Loaded { index, location: source.shown(), stale: None, registries: registry::configured() });
         }
     }
     let read = match source.location.strip_prefix("npm:") {
         Some(package) => read_package(home, package, &scope),
-        None => crate::fetch::read_text(&source.location, INDEX_LIMIT).map(|text| (text, source.location.clone())),
+        None => crate::fetch::read_text(&source.location, INDEX_LIMIT).map(|text| (text, source.shown())),
     }
     .and_then(|(text, location)| Index::parse(&text, &scope).map(|index| (index, text, location)));
     match read {
@@ -272,7 +278,7 @@ pub fn load(home: &Home, source: &Source, freshness: Freshness) -> Result<Loaded
             Ok(Loaded { index, location, stale: None, registries: registry::configured() })
         }
         Err(error) => match cached() {
-            Some(index) => Ok(Loaded { index, location: source.location.clone(), stale: Some(error), registries: registry::configured() }),
+            Some(index) => Ok(Loaded { index, location: source.shown(), stale: Some(error), registries: registry::configured() }),
             None => Err(error),
         },
     }
@@ -290,14 +296,14 @@ fn read_package(home: &Home, package: &str, scope: &Scope) -> Result<(String, St
     let version = metadata
         .get("version")
         .and_then(serde_json::Value::as_str)
-        .ok_or_else(|| format!("{answered}: {package}'s latest names no version"))?
+        .ok_or_else(|| format!("{}: {package}'s latest names no version", registry::shown(&answered)))?
         .to_owned();
     // A first publish: npm points latest at its placeholder until the version published shows.
     if registry::is_placeholder(&version) {
         return Err(registry::being_published(package));
     }
     let integrity = metadata.pointer("/dist/integrity").and_then(serde_json::Value::as_str).filter(|integrity| registry::integrity_form(integrity));
-    let integrity = integrity.ok_or_else(|| format!("{answered}: {package}@{version} gives no sha512 integrity"))?.to_owned();
+    let integrity = integrity.ok_or_else(|| format!("{}: {package}@{version} gives no sha512 integrity", registry::shown(&answered)))?.to_owned();
     // The registry that answered first, then the others.
     let mut order = vec![answered.clone()];
     order.extend(registries.0.into_iter().filter(|other| other != &answered));
@@ -306,7 +312,7 @@ fn read_package(home: &Home, package: &str, scope: &Scope) -> Result<(String, St
     let got = registry::download_bounded(&Registries(order), package, &version, INDEX_LIMIT, &integrity, &file);
     let text = got.and_then(|from| {
         let text = registry::read_member(&file, "package/kits-index.json", INDEX_LIMIT).map_err(|why| format!("{package}@{version}: {why}"))?;
-        Ok((text, format!("npm:{package}@{version} from {from}")))
+        Ok((text, format!("npm:{package}@{version} from {}", registry::shown(&from))))
     });
     let _ = std::fs::remove_file(&file);
     text

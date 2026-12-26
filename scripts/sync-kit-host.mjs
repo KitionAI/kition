@@ -21,7 +21,12 @@ import { fileURLToPath } from 'node:url'
 
 const repo = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: path.dirname(fileURLToPath(import.meta.url)) }).toString().trim()
 const checkout = process.env.KITION_SDK || path.join(repo, '..', 'kition-sdk')
-// kition-sdk after 0.2.2026122615 (a save replaces only what its editor saw, answers its own version and is
+// kition-sdk after the one install of the kition command (what a host says of its kits' versions is read
+// in one place, `host_pins`; the version of a kit's program that is in use stays when another comes; a
+// kit whose kit.json is too large to be read again is not installed; the address of an index is shown without
+// its password; a font family is listed by every name its
+// file gives it; an answer longer than one message comes in parts; a file the kits share is served with the
+// bytes that were checked), on 0.2.2026122615 (a save replaces only what its editor saw, answers its own version and is
 // whole on every disk; the file as it was before Kition writes over it is kept as a copy; a draft is merged or
 // discarded as it was compared; a run whose kit stopped before the save is an error; a filled template and a
 // long read answer in one call), on the 0.2.2026122601 release (a host with its own editors manages the kits' programs
@@ -53,7 +58,7 @@ const checkout = process.env.KITION_SDK || path.join(repo, '..', 'kition-sdk')
 // person's own by that name; OwnComments), phases 6 and 7 (links name their target by fileId; one
 // comment permission rule by role) and phases 3 to 5A (KDM state names, the document store, the
 // comments part).
-const revision = '80787d891033270a2410f621766ee0c4cda9c347'
+const revision = 'f19ef5622d0ebaa0fd38a420cc723102ced05962'
 // Later kition-sdk commits Kition carries on top of `revision`, until it copies a newer revision.
 // Each patch in scripts/kit-host-backports/ is the kition-sdk commit its name starts with, made on
 // `revision`'s sources; they are applied in this order before anything is copied.
@@ -259,7 +264,7 @@ const sourcesOnly = new Set(['crates/kition-kit', 'crates/kition-office-core', '
 // which Kition Desktop shows and manages (crates/kition-api/src/kit_programs.rs). The command itself, its
 // gateway and what only they build on are not carried, nor its tests, which kition-sdk runs.
 const kitionCli = 'crates/kition-cli'
-const kitionCliSources = new Set(['lib', 'editors', 'fetch', 'home', 'index', 'resources', 'shelf', 'store'].map((name) => `src/${name}.rs`))
+const kitionCliSources = new Set(['lib', 'editors', 'fetch', 'home', 'host_pins', 'index', 'resources', 'shelf', 'store'].map((name) => `src/${name}.rs`))
 sourcesOnly.add(kitionCli)
 /**
  * A source without the modules only `program` has (rustfmt reads a module's file whatever its `cfg`) and

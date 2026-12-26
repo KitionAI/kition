@@ -26,7 +26,7 @@
 //! its text format, a `MACRO` line is reported in `lossy`, a template's KDM state is forked when its
 //! files keep one, and attachments and a kept comments part are written as a package. `KITION_KIT_MOCK_SCHEMA=none` leaves documents without
 //! an object model (every `model.*` request is not found). `KITION_KIT_MOCK_OUTPUTS` gives it a `file.export`
-//! that answers its files as `outputs`, handed over (`1`, feature `file.takeOutput`) or not (`unlisted`). `KITION_KIT_MOCK_SCHEMA=grid` serves ordered
+//! that answers its files as `outputs`, handed over (`1`, feature `file.takeOutput`) or not (`unlisted`), or one file of any size in `data` (`data`). `KITION_KIT_MOCK_SCHEMA=grid` serves ordered
 //! batches with moves for the root’s rows and columns and follows held and edited cells in its context. Documents with one answer `model.version` and
 //! `model.changes` (a change set since a version, KDM `KdmState::changes_since`); a reload starts the
 //! object model again from the text. `file.check` warns (`mock.todo`) while the text holds `TODO`. It reports its manifest's version (`kit.json`), or what
@@ -62,6 +62,13 @@
 //! `KITION_KIT_MOCK_UNDO` (`leave`, `grouped`), `KITION_KIT_MOCK_CHANGES` (`unavailable`, `malformed`)
 //! and `KITION_KIT_MOCK_DESCRIBE_FAILS` (`after-undo`, `after-save`, `hang-after-save`) make its undo,
 //! its change sets and its reads misbehave, so a host's rollback and save reports can be tested.
+//! `KITION_KIT_MOCK_FAILS_AT=<file>`, while the file is there, fails the request it names after as many
+//! as it says (`command.list 1`), once. `KITION_KIT_MOCK_SAME_VERSION` answers one `model.version`
+//! whatever happens to a document, as one read again from a file that keeps its KDM state has.
+//! `KITION_KIT_MOCK_DERIVED_GAPS=<file>`, while the file is there, makes the derived values of the guard
+//! matrices fail (`fail`) or leaves an object out of them.
+//! `KITION_KIT_MOCK_FAULTS` and `KITION_KIT_MOCK_FAULT_CODES` give every document so many diagnostics, of
+//! so many codes; `KITION_KIT_MOCK_FAULT_WORDS` says how long each is.
 
 mod comments;
 mod deck;
@@ -89,7 +96,7 @@ use std::sync::Arc;
 use kition_kit_process_protocol::framing::{self, read_frame_async, write_frame_async};
 use kition_kit_process_protocol::launch::{ENV_ENDPOINT, ENV_PROTOCOL, ENV_SURFACE, ENV_TOKEN, LAUNCH_ARG, ReadyLine, Surface, is_valid_token};
 use kition_kit_process_protocol::transport::{BoxReader, BoxWriter, Listener};
-use kition_kit_process_protocol::{Message, Response};
+use kition_kit_process_protocol::{Message, Response, answer_parts};
 use serde_json::Value;
 use tokio::io::BufReader;
 
@@ -185,7 +192,7 @@ async fn handle_connection(kit: Arc<Kit>, reader: BoxReader, writer: BoxWriter) 
                 let Ok((back, step)) = handled else { return };
                 connection = back;
                 if let Some(reply) = step.reply {
-                    send(&writer, &reply.to_value()).await;
+                    answer(&writer, &reply, connection.in_parts).await;
                 }
                 for (target, notification) in step.broadcast {
                     send(&target, &notification).await;
@@ -239,10 +246,56 @@ async fn handle_connection(kit: Arc<Kit>, reader: BoxReader, writer: BoxWriter) 
     }
 }
 
+/// Sends the answer to a request: in parts when it is longer than a message and the client asked
+/// for them, else as [`whole`] has it.
+async fn answer(writer: &Writer, reply: &Response, in_parts: bool) {
+    let Ok(frame) = framing::encode(&reply.to_value()) else {
+        return;
+    };
+    let mut writer = writer.lock().await;
+    if let Some(parts) = answer_parts::split(&frame, framing::MAX_MESSAGE_BYTES).filter(|_| in_parts) {
+        for part in parts {
+            let _ = write_frame_async(&mut *writer, &part).await;
+        }
+        return;
+    }
+    let _ = write_frame_async(&mut *writer, &whole(frame, reply, framing::MAX_MESSAGE_BYTES)).await;
+}
+
+/// The `frame` of `reply`, or, when it is longer than a message of `limit` bytes, which the client
+/// skips, the error that says so.
+fn whole(frame: Vec<u8>, reply: &Response, limit: usize) -> Vec<u8> {
+    // The newline at the end is no part of the message.
+    let size = frame.len().saturating_sub(1);
+    if size <= limit {
+        return frame;
+    }
+    let too_long = Response { id: reply.id.clone(), outcome: Err(answer_parts::too_long("the answer", size, limit)) };
+    framing::encode(&too_long.to_value()).unwrap_or_default()
+}
+
 async fn send(writer: &Writer, message: &Value) {
     let Ok(frame) = framing::encode(message) else {
         return;
     };
     let mut writer = writer.lock().await;
     let _ = write_frame_async(&mut *writer, &frame).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An answer that neither a message nor its parts hold ends the request with an error.
+    #[test]
+    fn an_answer_too_long_to_send_is_sent_as_an_error() {
+        let reply = Response { id: Some(7.into()), outcome: Ok(serde_json::json!("a movie")) };
+        let frame = framing::encode(&reply.to_value()).unwrap_or_default();
+        let length = frame.len() - 1;
+        assert_eq!(whole(frame.clone(), &reply, length), frame);
+        let sent = whole(frame, &reply, length - 1);
+        let Ok(Message::Response(sent)) = Message::parse(std::str::from_utf8(&sent).unwrap_or_default()) else { panic!("no answer") };
+        assert_eq!(sent.id, reply.id);
+        assert!(sent.outcome.is_err_and(|error| error.message.contains("a message holds")));
+    }
 }

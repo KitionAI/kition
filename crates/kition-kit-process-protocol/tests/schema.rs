@@ -344,8 +344,8 @@ fn font_service_shapes_match_the_schema() {
         "fontsListResult",
         &FontsListResult {
             font_families: vec![
-                FontFamilyEntry { font_family: "SimSun".into(), local_name: Some("宋体".into()) },
-                FontFamilyEntry { font_family: "Inter".into(), local_name: None },
+                FontFamilyEntry { font_family: "SimSun".into(), local_names: vec!["宋体".into()] },
+                FontFamilyEntry { font_family: "Inter".into(), local_names: Vec::new() },
             ],
         },
     );
@@ -368,6 +368,7 @@ fn resource_service_shapes_match_the_schema() {
 
 #[test]
 fn notification_shapes_match_the_schema() {
+    round_trip("answerPartParams", &AnswerPartParams { id: 7.into(), text: "{\"jsonrpc\":".into(), done: false });
     round_trip(
         "progressParams",
         &ProgressParams {

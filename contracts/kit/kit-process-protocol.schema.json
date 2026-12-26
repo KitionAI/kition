@@ -58,7 +58,7 @@
           "uniqueItems": true
         },
         "features": {
-          "description": "Protocol features the client asks for on this connection; the kit lists those it grants in capabilities.features. `time.seconds`: every time on this connection is a JSON number of seconds.",
+          "description": "Protocol features the client asks for on this connection; the kit lists those it grants in capabilities.features. `time.seconds`: every time on this connection is a JSON number of seconds. `answer.parts`: an answer longer than a message arrives in parts (kit.answerPart).",
           "type": "array",
           "items": { "type": "string", "minLength": 1 },
           "uniqueItems": true
@@ -512,6 +512,17 @@
         "done": { "type": "boolean" }
       }
     },
+    "answerPartParams": {
+      "description": "kit.answerPart, on a connection with the feature answer.parts: the next part of an answer longer than a message.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "text", "done"],
+      "properties": {
+        "id": { "description": "The id of the request it answers.", "type": ["integer", "string"] },
+        "text": { "description": "The next piece of the answer's text, at most 8 MiB.", "type": "string" },
+        "done": { "description": "The answer is whole with this part.", "type": "boolean" }
+      }
+    },
     "logParams": {
       "type": "object",
       "additionalProperties": false,
@@ -709,7 +720,13 @@
       "required": ["fontFamily"],
       "properties": {
         "fontFamily": { "type": "string", "minLength": 1 },
-        "localName": { "type": "string", "minLength": 1 }
+        "localNames": {
+          "description": "The family's names in other languages, every one the font gives it.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        }
       }
     },
     "fontsListResult": {

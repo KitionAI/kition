@@ -1,6 +1,7 @@
 // Copied from kition-sdk crates/kition-kits/src/tools/guard.rs by scripts/sync-kit-host.mjs; change it there, not here.
 //! The premise guard: a write that passes `basis` is checked, before anything runs, against
-//! what others changed since (the journal's entries after `basis` by another author).
+//! what others changed since (the journal's entries after `basis` by another author), and then
+//! against what this connection's own earlier calls changed since (`changed_on_this_connection`).
 //!
 //! A write's premises are what it acts on as the agent was told about them: its targets (every id
 //! in a step's `on` and in the parameter a command declares as its `targets`, every object a batch
@@ -49,7 +50,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use serde_json::{Map, Value, json};
 
 use super::context::Acts;
-use super::journal::Entry;
+use super::journal::{Entry, Own};
 use super::model::agent_origin;
 use super::receipts;
 use crate::bridge::LiveDocument;
@@ -386,6 +387,11 @@ impl Conflict {
             Some(detail) => format!("{message} ({detail})"),
             None => message.into(),
         }
+    }
+
+    /// Whether the check found this change, and did not only fail to rule one out (`unknown`).
+    pub(crate) fn is_proven(&self) -> bool {
+        matches!(self.reason, "changed" | "deleted" | "relocated")
     }
 
     pub(crate) fn is_renumbered(&self) -> bool {
@@ -1009,7 +1015,7 @@ fn window_membership(
     Some(found)
 }
 
-async fn relative_order(kits: &KitManager, view: Reader<'_>, order: &Value, entries: &[Entry], agent: &str) -> Vec<Conflict> {
+async fn relative_order(kits: &KitManager, view: Reader<'_>, order: &Value, entries: &[Entry], own: Own<'_>) -> Vec<Conflict> {
     let unknown = || vec![Conflict::unknown().because(Unavailable::Place)];
     let (Some(parent), Some(field), Some(objects)) = (id_text(&order["parent"]), order["field"].as_str(), order["objects"].as_array()) else {
         return unknown();
@@ -1023,8 +1029,15 @@ async fn relative_order(kits: &KitManager, view: Reader<'_>, order: &Value, entr
     let project = |items: &[String]| items.iter().filter(|id| held.contains(*id)).cloned().collect::<Vec<_>>();
     let mut found = Vec::new();
     for entry in entries.iter().rev() {
-        let Some(before) = entry.changes.as_ref().and_then(|changes| previous_list(&now, &place, changes)) else { return unknown() };
-        if entry.author != agent && project(&before) != project(&now) {
+        let Some(before) = entry.changes.as_ref().and_then(|changes| previous_list(&now, &place, changes)) else {
+            // What the entries after it moved is proven, for the check that refuses that alone.
+            if !matches!(own, Own::ThisCall) {
+                found.clear();
+            }
+            found.extend(unknown());
+            return found;
+        };
+        if !own.wrote(entry) && project(&before) != project(&now) {
             for id in &held {
                 let reason =
                     if entry.changes.as_ref().and_then(|changes| listed(changes, "deleted", id)).is_some() { "deleted" } else { "relocated" };
@@ -1037,6 +1050,50 @@ async fn relative_order(kits: &KitManager, view: Reader<'_>, order: &Value, entr
         return unknown();
     }
     found
+}
+
+tokio::task_local! {
+    /// The first request of the running check ([`answered`]) that failed.
+    static FAILED: std::cell::RefCell<Option<super::KitToolError>>;
+}
+
+/// Runs `check`, and tells the first of its requests that failed. Its readers take one as a premise
+/// that cannot be established, which is no answer of the kit: whoever asked for the check decides
+/// whether it may stand.
+pub(crate) async fn answered<T>(check: impl Future<Output = T>) -> (T, Option<super::KitToolError>) {
+    let check = async {
+        let found = check.await;
+        (found, FAILED.with(std::cell::RefCell::take))
+    };
+    FAILED.scope(std::cell::RefCell::new(None), check).await
+}
+
+/// Notes, while a check runs, that a request of it failed with `error`.
+pub(crate) fn request_failed(error: impl FnOnce() -> super::KitToolError) {
+    let _ = FAILED.try_with(|failed| _ = failed.borrow_mut().get_or_insert_with(error));
+}
+
+/// Whether a request of the running check failed.
+fn has_failed() -> bool {
+    FAILED.try_with(|failed| failed.borrow().is_some()).unwrap_or(false)
+}
+
+/// Whether an editor's failure is of the request (its window went, or ran out of time) and not its
+/// kit's answer.
+fn is_unanswered(error: &super::KitToolError) -> bool {
+    use super::ErrorCode;
+    matches!(error.code, ErrorCode::Timeout | ErrorCode::Unavailable | ErrorCode::MemoryLimit | ErrorCode::Cancelled)
+}
+
+/// An editor's failure of a request, noted when it is no answer of its kit ([`request_failed`]; a kit
+/// session's is noted where its request is sent, `KitManager::model` and `KitManager::context`).
+fn editor_failed(failure: crate::bridge::BridgeFailure) -> super::KitToolError {
+    let unread = failure.data.as_ref().is_some_and(|data| data["reason"] == "io_error");
+    let error = super::KitToolError::from(failure);
+    if unread || is_unanswered(&error) || error.code == super::ErrorCode::NotOpen {
+        request_failed(|| error.clone());
+    }
+    error
 }
 
 /// Where the guard reads the document as it is now: a kit session's document (`model.batch`), or
@@ -1090,19 +1147,12 @@ impl Reader<'_> {
                     Some(tool) => (tool, params),
                     None => return Ok(None),
                 };
-                kits.bridge().call(document, tool, params).await.map(Some).map_err(Into::into)
+                kits.bridge().call(document, tool, params).await.map(Some).map_err(editor_failed)
             }
         };
         match answer {
             Ok(answer) => Ok(answer),
-            Err(error)
-                if matches!(
-                    error.code,
-                    super::ErrorCode::Timeout | super::ErrorCode::Unavailable | super::ErrorCode::MemoryLimit | super::ErrorCode::Cancelled
-                ) =>
-            {
-                Err(Unread::Unanswered)
-            }
+            Err(error) if is_unanswered(&error) => Err(Unread::Unanswered),
             Err(_) => Ok(None),
         }
     }
@@ -1139,7 +1189,7 @@ impl Reader<'_> {
                     .call(document, "premise", json!({"method":method,"params":params}))
                     .await
                     .map(|value| (!value.is_null()).then_some(value))
-                    .map_err(Into::into)
+                    .map_err(editor_failed)
             }
         }
     }
@@ -1230,7 +1280,8 @@ impl Reader<'_> {
             Self::Editor(document) => match kits.described(&document.kit) {
                 Some(described) => Some(described),
                 None => {
-                    let mut described = kits.bridge().call(document, "describe", json!({})).await.ok()?;
+                    let described = kits.bridge().call(document, "describe", json!({})).await;
+                    let mut described = described.map_err(editor_failed).ok()?;
                     if described.get("blobBytes").is_none() {
                         let support = kits.bridge().call(document, "premise", json!({"method":"blob-support","params":{}})).await.ok();
                         described["blobBytes"] = json!(support.is_some_and(|answer| answer["available"] == true));
@@ -1691,7 +1742,8 @@ async fn batch_windows(kits: &KitManager, view: Reader<'_>, premises: &mut Premi
 }
 
 /// Compare a numeric text gap/range against each recorded replacement in scalar offsets.
-fn text_range_reason(range: &TextRange, entries: &[Entry], agent: &str) -> Option<&'static str> {
+fn text_range_reason<'a>(range: &TextRange, entries: &[Entry], own: impl Into<Own<'a>>) -> Option<&'static str> {
+    let own = own.into();
     let mut reason = None;
     let (mut from, mut to) = (range.from, range.to);
     // A planned prefix can shift the range past an earlier outside edit.
@@ -1737,7 +1789,7 @@ fn text_range_reason(range: &TextRange, entries: &[Entry], agent: &str) -> Optio
             let Some(replacements) = replacements else { return Some("unknown") };
             for (at, removed, inserted) in replacements.into_iter().rev() {
                 let end = at.saturating_add(inserted);
-                if entry.author != agent {
+                if !own.wrote(entry) {
                     if (removed == 0 && inserted > 0 && at == from) || (at < from && (end > from || removed != inserted)) {
                         reason = Some("relocated");
                     } else if from < to && at < to && (end > from || removed > 0 && at >= from) && reason.is_none() {
@@ -2087,10 +2139,66 @@ async fn list_members(
     }
 }
 
-/// Records a conflict, the first found for each object.
-fn add_to(found: &mut BTreeMap<String, Conflict>, conflict: Conflict) {
-    let key = conflict.id.clone().unwrap_or_default();
-    found.entry(key).or_insert(conflict);
+/// The conflicts a check found: the first for each object.
+///
+/// The check against this connection's own earlier writes ([`Own::ThisCall`]) refuses only what is
+/// proven. There a premise that could not be established ends nothing and hides nothing: the check
+/// goes on, and a proven conflict takes the place of an `unknown` of the same object.
+struct Found {
+    conflicts: BTreeMap<String, Conflict>,
+    proven_only: bool,
+}
+
+impl Found {
+    fn new(own: Own<'_>) -> Self {
+        Self { conflicts: BTreeMap::new(), proven_only: matches!(own, Own::ThisCall) }
+    }
+
+    /// Records `conflict`, and says whether that ends the check of its object.
+    fn add(&mut self, conflict: Conflict) -> bool {
+        let key = conflict.id.clone().unwrap_or_default();
+        let ends = self.ends(&conflict);
+        let settles = self.proven_only && ends && !self.ended(&key);
+        if settles || !self.conflicts.contains_key(&key) {
+            self.conflicts.insert(key, conflict);
+        }
+        ends
+    }
+
+    /// Records `conflict` under `key` in place of one found before.
+    fn put(&mut self, key: String, conflict: Conflict) {
+        if self.ends(&conflict) || !self.conflicts.contains_key(&key) {
+            self.conflicts.insert(key, conflict);
+        }
+    }
+
+    fn ends(&self, conflict: &Conflict) -> bool {
+        !self.proven_only || conflict.is_proven()
+    }
+
+    /// Whether the check of the object `id` has ended.
+    fn ended(&self, id: &str) -> bool {
+        self.conflicts.get(id).is_some_and(|conflict| self.ends(conflict))
+    }
+
+    /// Whether the later steps of the call need no check: one before them is refused, or the kit
+    /// does not answer.
+    fn refuses(&self) -> bool {
+        self.conflicts.values().any(|conflict| self.ends(conflict)) || (self.proven_only && has_failed())
+    }
+
+    fn is_empty(&self) -> bool {
+        self.conflicts.is_empty()
+    }
+
+    fn into_vec(self) -> Vec<Conflict> {
+        self.conflicts.into_values().collect()
+    }
+}
+
+/// Records `conflict` ([`Found::add`]).
+fn add_to(found: &mut Found, conflict: Conflict) -> bool {
+    found.add(conflict)
 }
 
 /// The items of each list `places` names now, by the ids the tools use: the lists that are fields
@@ -2234,7 +2342,7 @@ async fn json_window(
     place: &Place,
     span: &Span,
     entries: &[Entry],
-    agent: &str,
+    own: Own<'_>,
 ) -> Option<Option<&'static str>> {
     let mut owner = place.0.clone();
     let mut path = place.1.as_str();
@@ -2281,7 +2389,7 @@ async fn json_window(
         for entry in entries.iter().rev() {
             let Some(change) = entry.changes.as_ref().and_then(|changes| listed(changes, "changed", &owner)) else { continue };
             let Some(before) = super::selector::before_value(field, &after, change) else { return Some(Some("unknown")) };
-            if entry.author != agent {
+            if !own.wrote(entry) {
                 let (Some(was), Some(now)) = (project(&before), project(&after)) else { return Some(Some("unknown")) };
                 if was != now {
                     return Some(Some("relocated"));
@@ -2307,7 +2415,7 @@ async fn covering(
     span: &Span,
     listed: &[String],
     entries: &[Entry],
-    agent: &str,
+    own: Own<'_>,
 ) -> Vec<(String, &'static str)> {
     let fields = span.fields();
     let at_place = |position: &Value| place_of_position(position).is_some_and(|(was, _)| was == *place);
@@ -2399,7 +2507,7 @@ async fn covering(
                 members.remove(id);
             }
         }
-        if entry.author == agent {
+        if own.wrote(entry) {
             continue;
         }
         let state = |members: &BTreeSet<String>, values: &HashMap<String, Map<String, Value>>, id: &str| {
@@ -2458,7 +2566,7 @@ async fn covered_by(
     now_under: &[String],
     covers: &[String],
     entries: &[Entry],
-    agent: &str,
+    own: Own<'_>,
 ) -> Result<Vec<(String, &'static str)>, String> {
     let relevant = |ty: &str, field: &str| described.position(ty, field) || covers.iter().any(|wanted| overlaps(field, wanted));
     let mut touched: BTreeMap<String, Touched> = BTreeMap::new();
@@ -2467,7 +2575,7 @@ async fn covered_by(
     let mut new: BTreeSet<String> = BTreeSet::new();
     for entry in entries {
         let Some(changes) = &entry.changes else { return Err("a change since your basis is not known".to_owned()) };
-        let others = entry.author != agent;
+        let others = !own.wrote(entry);
         for item in changes["created"].as_array().into_iter().flatten() {
             let Some(id) = id_text(&item["id"]) else { continue };
             new.insert(id.clone());
@@ -2702,7 +2810,7 @@ fn set_path(fields: &mut Map<String, Value>, path: &str, value: Value) {
 }
 
 /// The conflicts of `premises` with the entries after `basis` (`entries`, oldest first) by
-/// authors other than `agent`, on the document `view` reads. Empty: the write may run.
+/// authors that are not its `own`, on the document `view` reads. Empty: the write may run.
 /// A missing contract stays a conflict; an invalid input keeps the model's error.
 pub(crate) enum ContractError {
     Missing,
@@ -3026,7 +3134,7 @@ pub(crate) async fn batch_conflicts(
     view: Reader<'_>,
     batch: (&[Value], &HashMap<String, Acts>),
     entries: &[Entry],
-    agent: &str,
+    own: Own<'_>,
     inputs: Option<&Value>,
     basis_model: Option<&Value>,
 ) -> Result<Vec<Conflict>, super::KitToolError> {
@@ -3035,9 +3143,9 @@ pub(crate) async fn batch_conflicts(
         && let Ok(contract) = batch_contract(kits, view, ops).await
         && contract.iter().all(|op| op["op"] != "command")
     {
-        return checked_at(kits, view, &Premises::of_batch(&contract, acts), entries, agent, inputs, basis_model).await.map(|(found, _)| found);
+        return checked_at(kits, view, &Premises::of_batch(&contract, acts), entries, own, inputs, basis_model).await.map(|(found, _)| found);
     }
-    let mut found = BTreeMap::new();
+    let mut found = Found::new(own);
     let mut active: Option<String> = None;
     for index in 0..ops.len() {
         let plan = if index == 0 {
@@ -3062,11 +3170,7 @@ pub(crate) async fn batch_conflicts(
         let reader = token.map(|token| Reader::Plan { source: &view, token }).unwrap_or(view);
         let mut history = entries.to_vec();
         if let Some(plan) = &plan {
-            history.push(Entry {
-                seq: history.last().map_or(1, |entry| entry.seq + 1),
-                author: agent.to_owned(),
-                changes: Some(plan["changes"].clone()),
-            });
+            history.push(Entry::planned(plan["changes"].clone()));
         }
         let references = plan
             .as_ref()
@@ -3085,7 +3189,7 @@ pub(crate) async fn batch_conflicts(
             for step in &mut one.steps {
                 step.ask.step = index;
             }
-            let here = match checked_at(kits, reader, &one, &history, agent, inputs, basis_model).await {
+            let here = match checked_at(kits, reader, &one, &history, own, inputs, basis_model).await {
                 Ok((here, _)) => here,
                 Err(error) => {
                     end_plan(kits, view, active).await;
@@ -3098,12 +3202,12 @@ pub(crate) async fn batch_conflicts(
         } else {
             add_to(&mut found, Conflict::unknown());
         }
-        if !found.is_empty() {
+        if found.refuses() {
             break;
         }
     }
     end_plan(kits, view, active).await;
-    Ok(found.into_values().collect())
+    Ok(found.into_vec())
 }
 
 /// Ends the premise plan `active`, when one was begun.
@@ -3118,12 +3222,12 @@ pub(crate) async fn conflicts(
     view: Reader<'_>,
     premises: &Premises,
     entries: &[Entry],
-    agent: &str,
+    own: Own<'_>,
     inputs: Option<&Value>,
     basis_model: Option<&Value>,
 ) -> Result<Vec<Conflict>, super::KitToolError> {
     if premises.steps.len() < 2 || premises.raw_values.is_some() {
-        let (found, unheld) = checked_at(kits, view, premises, entries, agent, inputs, basis_model).await?;
+        let (found, unheld) = checked_at(kits, view, premises, entries, own, inputs, basis_model).await?;
         if found.is_empty()
             && premises.raw_values.is_none()
             && unheld.contains(&0)
@@ -3136,7 +3240,7 @@ pub(crate) async fn conflicts(
         }
         return Ok(found);
     }
-    let mut found = BTreeMap::new();
+    let mut found = Found::new(own);
     let mut previous = None;
     let mut active: Option<String> = None;
     // The run's step names (`as`), bound to the object each named step created in the plan.
@@ -3185,11 +3289,7 @@ pub(crate) async fn conflicts(
         if let Some(plan) = &plan {
             one.steps[0].later_time = None;
             one.state.retain(|field| plan["beforeState"].get(field) == plan["state"].get(field));
-            history.push(Entry {
-                seq: history.last().map_or(1, |entry| entry.seq + 1),
-                author: agent.to_owned(),
-                changes: Some(plan["changes"].clone()),
-            });
+            history.push(Entry::planned(plan["changes"].clone()));
         }
         // The step before held nothing: what it changed of existing objects, from the plan.
         if let (Some(before), Some(plan)) = (&unheld_before, &plan) {
@@ -3199,7 +3299,7 @@ pub(crate) async fn conflicts(
                 return Err(unheld_fault(&before.0, &touched));
             }
         }
-        let (here, unheld) = match checked_at(kits, planned, &one, &history, agent, inputs, basis_model).await {
+        let (here, unheld) = match checked_at(kits, planned, &one, &history, own, inputs, basis_model).await {
             Ok(checked) => checked,
             Err(error) => {
                 end_plan(kits, view, active).await;
@@ -3212,7 +3312,7 @@ pub(crate) async fn conflicts(
         unheld_before = unheld.contains(&0).then(|| (step.ask.clone(), plan.as_ref().map_or(Value::Null, |plan| plan["changes"].clone())));
         previous = Some(planned_step(&step));
         previous_name.clone_from(&step.called);
-        if !found.is_empty() {
+        if found.refuses() {
             break;
         }
     }
@@ -3227,7 +3327,7 @@ pub(crate) async fn conflicts(
         }
     }
     end_plan(kits, view, active).await;
-    Ok(found.into_values().collect())
+    Ok(found.into_vec())
 }
 
 /// A step as a premise plan runs it: its command, parameters and call context.
@@ -3577,7 +3677,7 @@ async fn checked_at(
     view: Reader<'_>,
     premises: &Premises,
     entries: &[Entry],
-    agent: &str,
+    own: Own<'_>,
     inputs: Option<&Value>,
     basis_model: Option<&Value>,
 ) -> Result<(Vec<Conflict>, Vec<usize>), super::KitToolError> {
@@ -3589,7 +3689,7 @@ async fn checked_at(
             unheld.push(number);
         }
     }
-    let found = conflicts_at(kits, view, premises, entries, agent, inputs, basis_model, answers).await;
+    let found = conflicts_at(kits, view, premises, entries, own, inputs, basis_model, answers).await;
     Ok((found, unheld))
 }
 
@@ -3616,12 +3716,12 @@ async fn conflicts_at(
     view: Reader<'_>,
     premises: &Premises,
     entries: &[Entry],
-    agent: &str,
+    own: Own<'_>,
     inputs: Option<&Value>,
     basis_model: Option<&Value>,
     mut answers: Vec<Option<Value>>,
 ) -> Vec<Conflict> {
-    let mut found: BTreeMap<String, Conflict> = BTreeMap::new();
+    let mut found = Found::new(own);
     for input in answers.iter().flatten().flat_map(|answer| answer["inputs"].as_array().into_iter().flatten()) {
         let Some(name) = input.as_str() else {
             add_to(&mut found, Conflict::unknown().because(Unavailable::Input));
@@ -3638,7 +3738,7 @@ async fn conflicts_at(
             }
         }
         if let Some(reason) = reason {
-            found.insert(format!("$input.{name}"), Conflict::of(None, reason, Some(json!({"input":name}))).because(Unavailable::Input));
+            found.put(format!("$input.{name}"), Conflict::of(None, reason, Some(json!({"input":name}))).because(Unavailable::Input));
         }
     }
     // Public rereads count unnamed objects; the private journal retains their positional edits.
@@ -3696,27 +3796,39 @@ async fn conflicts_at(
         })
         .collect();
     let entries = entries.as_slice();
-    let others: Vec<&Entry> = entries.iter().filter(|entry| entry.author != agent).collect();
+    let others: Vec<&Entry> = entries.iter().filter(|entry| !own.wrote(entry)).collect();
     if others.is_empty() {
-        return found.into_values().collect();
+        return found.into_vec();
     }
     if answers.iter().flatten().any(|answer| answer["$unavailable"] == true) {
         let mut conflict = Conflict::unknown().because(Unavailable::Place);
         conflict.place = Some(json!({"unknown":"the editor's kit cannot determine this call's premises"}));
-        return vec![conflict];
+        if !found.proven_only {
+            return vec![conflict];
+        }
+        // What the call itself names is checked all the same.
+        add_to(&mut found, conflict);
+        for answer in answers.iter_mut().flatten().filter(|answer| answer["$unavailable"] == true) {
+            *answer = json!({ "objects": [] });
+        }
     }
     if others.iter().any(|entry| entry.changes.is_none()) {
         return vec![Conflict::unknown()];
     }
     let mut expanded = premises.clone();
     if !batch_windows(kits, view, &mut expanded, entries).await {
-        return vec![Conflict::unknown().because(Unavailable::Place)];
+        let conflict = Conflict::unknown().because(Unavailable::Place);
+        if !found.proven_only {
+            return vec![conflict];
+        }
+        add_to(&mut found, conflict);
+        expanded = premises.clone();
     }
     let premises = &expanded;
     let described = Described(view.described(kits).await);
-    let by_others = |entry: &Entry| entry.author != agent;
+    let by_others = |entry: &Entry| !own.wrote(entry);
     for range in &premises.text_ranges {
-        if let Some(reason) = text_range_reason(range, entries, agent) {
+        if let Some(reason) = text_range_reason(range, entries, own) {
             add_to(&mut found, Conflict::of(Some(range.owner.clone()), reason, None));
         }
     }
@@ -3726,9 +3838,9 @@ async fn conflicts_at(
                 let before = change["before"].get(state);
                 let after = change["after"].get(state);
                 if before != after {
-                    found.insert(format!("$state.{state}"), Conflict::of(None, "changed", Some(json!({"state": state}))));
+                    found.put(format!("$state.{state}"), Conflict::of(None, "changed", Some(json!({"state": state}))));
                 } else if before.is_none() && change["before"] != change["after"] {
-                    found.insert(format!("$state.{state}"), premises.state_conflict(state));
+                    found.put(format!("$state.{state}"), premises.state_conflict(state));
                 }
             }
         }
@@ -3823,7 +3935,7 @@ async fn conflicts_at(
     }
     let premises = &windowed;
     for order in answers.iter().flatten().flat_map(|under| under["orders"].as_array().into_iter().flatten()) {
-        for conflict in relative_order(kits, view, order, entries, agent).await {
+        for conflict in relative_order(kits, view, order, entries, own).await {
             add_to(&mut found, conflict);
         }
     }
@@ -4074,7 +4186,9 @@ async fn conflicts_at(
                 }
             }
         }
-        Err(unread) => add_to(&mut found, unread.conflict(None, None)),
+        Err(unread) => {
+            add_to(&mut found, unread.conflict(None, None));
+        }
     }
     // The steps that name what they act on by a place: the objects under it now are those that
     // were there at `basis`, told exactly for a place in time.
@@ -4137,7 +4251,7 @@ async fn conflicts_at(
             // under it at `basis`, from their values then.
             if let Some(covers) = under.get("covers").filter(|covers| covers.is_object()) {
                 let fields: Vec<String> = covers["fields"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
-                match covered_by(kits, view, &described, &premises.steps[step.step].ask, &objects, &fields, entries, agent).await {
+                match covered_by(kits, view, &described, &premises.steps[step.step].ask, &objects, &fields, entries, own).await {
                     Ok(found_here) => {
                         for (id, reason) in found_here {
                             let now = Some(placed_now(&id, json!({}))).filter(|now| now.as_object().is_some_and(|now| !now.is_empty()));
@@ -4262,14 +4376,14 @@ async fn conflicts_at(
             };
             for (place, _, _, span) in &windows {
                 let Some(span) = span else { continue };
-                if let Some(reason) = json_window(kits, view, &described, place, span, entries, agent).await {
+                if let Some(reason) = json_window(kits, view, &described, place, span, entries, own).await {
                     if let Some(reason) = reason {
                         add_to(&mut found, conflict(&place.0, reason));
                     }
                     continue;
                 }
                 let listed = lists.get(place).cloned().unwrap_or_default();
-                for (id, reason) in covering(kits, view, place, span, &listed, entries, agent).await {
+                for (id, reason) in covering(kits, view, place, span, &listed, entries, own).await {
                     add_to(&mut found, conflict(&id, reason));
                 }
             }
@@ -4283,13 +4397,11 @@ async fn conflicts_at(
                     match window_membership(place, *from, *to, lists.get(place).map(Vec::as_slice), entries, &edits, by_others, positional) {
                         Some(changed) => {
                             for (id, reason) in changed {
-                                match id {
-                                    Some(id) => add_to(&mut found, conflict(&id, reason)),
-                                    None => add_to(
-                                        &mut found,
-                                        Conflict { id: None, reason, now: None, place: Some(place_of.clone()), ty: None, cause: None },
-                                    ),
-                                }
+                                let changed = match id {
+                                    Some(id) => conflict(&id, reason),
+                                    None => Conflict { id: None, reason, now: None, place: Some(place_of.clone()), ty: None, cause: None },
+                                };
+                                add_to(&mut found, changed);
                             }
                         }
                         None => {
@@ -4630,12 +4742,12 @@ async fn conflicts_at(
         let need = &need;
         if need.fields.as_ref().is_some_and(|fields| fields.iter().any(|field| field.starts_with(super::derived::MARK)))
             && others.iter().any(|entry| entry.changes.as_ref().is_some_and(|changes| !super::derived::told(changes) && !is_nothing(changes)))
+            && add_to(&mut found, Conflict::of(Some(id.clone()), "unknown", None).because(Unavailable::Fact))
         {
-            add_to(&mut found, Conflict::of(Some(id.clone()), "unknown", None).because(Unavailable::Fact));
             continue;
         }
         // A conflict found for it by its place already says it, with the place.
-        if found.contains_key(id) {
+        if found.ended(id) {
             continue;
         }
         let place_of = placed.get(id).map(|place| {
@@ -4658,8 +4770,8 @@ async fn conflicts_at(
             .into_iter()
             .flatten()
             .any(|(kind, change)| *kind == "changed" && change["fields"].as_array().is_some_and(|fields| fields.iter().any(|field| field == "$type")))
+            && add_to(&mut found, with_place(Conflict::of(Some(id.clone()), "unknown", None).because(Unavailable::Type)))
         {
-            add_to(&mut found, with_place(Conflict::of(Some(id.clone()), "unknown", None).because(Unavailable::Type)));
             continue;
         }
         let in_list = |list: &str| in_others(&others, list, id);
@@ -4691,17 +4803,23 @@ async fn conflicts_at(
                 .map(|(place, _)| place.1)
         });
         let list_matters = list_field.as_deref().map_or(need.positions.is_none(), |field| need.position(field));
+        // A place that slid because something beside it, or what holds it, was moved, created or
+        // deleted. For another's change it counts unless the step says it needs no position; for an
+        // earlier call of the same connection only when the step says it needs one or names the
+        // object by its place: an object named by its id is where the agent left it.
+        let slides = matches!(own, Own::Agent(_)) || need.positions.is_some() || placed.contains_key(id);
         if moved_for(id, need, list_matters) {
             add_to(&mut found, with_place(Conflict::of(Some(id.clone()), "relocated", now_at)));
             continue;
         }
         // The list it is in may be one others changed that was not read.
-        if let Some(unread) = lists_unread.filter(|_| list_matters && here.is_none()) {
-            add_to(&mut found, unread.conflict(Some(id.clone()), place_of.clone()));
+        if let Some(unread) = lists_unread.filter(|_| list_matters && here.is_none())
+            && add_to(&mut found, unread.conflict(Some(id.clone()), place_of.clone()))
+        {
             continue;
         }
         // An index others shifted, followed back from now through every entry since `basis`.
-        if let Some((place, index)) = here.as_ref().filter(|_| list_matters) {
+        if let Some((place, index)) = here.as_ref().filter(|_| list_matters && slides) {
             let mut index = *index;
             let mut shifted = false;
             for entry in entries.iter().rev() {
@@ -4736,7 +4854,7 @@ async fn conflicts_at(
             .filter_map(|moved| moved["id"].as_str())
             .filter(|holder| *holder != id)
             .collect();
-        if need.any_position() && !holders.is_empty() {
+        if slides && need.any_position() && !holders.is_empty() {
             let mut moved_holder = false;
             let mut unread = None;
             for holder in holders {
@@ -4755,8 +4873,9 @@ async fn conflicts_at(
                 add_to(&mut found, with_place(Conflict::of(Some(id.clone()), "relocated", now_at)));
                 continue;
             }
-            if let Some(unread) = unread {
-                add_to(&mut found, unread.conflict(Some(id.clone()), place_of.clone()));
+            if let Some(unread) = unread
+                && add_to(&mut found, unread.conflict(Some(id.clone()), place_of.clone()))
+            {
                 continue;
             }
         }
@@ -4791,7 +4910,7 @@ async fn conflicts_at(
                     all = normalized.iter().collect();
                 }
             }
-            if !super::selector::others_touch(&all, id, &wanted, agent) {
+            if !super::selector::others_touch(&all, id, &wanted, own) {
                 // The kit's words, not followed to a path: an edit by others with no words of the
                 // kit's under the object may be in the list.
                 let unnamed = list.is_none()
@@ -4821,10 +4940,10 @@ async fn conflicts_at(
                         Some(list) => list_members(kits, view, &described, id, list, key).await,
                         None => None,
                     };
-                    super::selector::named_reason(selector, key, &wanted, now, identities, &all, id, agent, described.0.as_ref())
+                    super::selector::named_reason(selector, key, &wanted, now, identities, &all, id, own, described.0.as_ref())
                 }
                 Some(_) => Some("unknown"),
-                None => super::selector::touched(selector, &wanted, now, &all, id, agent, described.0.as_ref()).then_some("changed"),
+                None => super::selector::touched(selector, &wanted, now, &all, id, own, described.0.as_ref()).then_some("changed"),
             };
             if let Some(reason) = reason {
                 by_selector = Some((reason, selector));
@@ -4836,8 +4955,9 @@ async fn conflicts_at(
             if need.identities.contains_key(&selector.path) {
                 conflict.place.get_or_insert_with(|| json!({}))["selector"] = json!(selector.path);
             }
-            add_to(&mut found, conflict);
-            continue;
+            if add_to(&mut found, conflict) {
+                continue;
+            }
         }
         let mut plain = plain;
         let mut indexed_conflict = None;
@@ -4847,7 +4967,7 @@ async fn conflicts_at(
                 let Some(indexed) = super::selector::Indexed::parse(&path) else { continue };
                 let object = view.object(kits, id).await;
                 let now = object.as_ref().and_then(|object| super::selector::value_at(&object["fields"], &indexed.list)).cloned();
-                let reason = if keys.len() == 1 { indexed.reason(keys.first().unwrap(), now, entries, id, agent) } else { Some("unknown") };
+                let reason = if keys.len() == 1 { indexed.reason(keys.first().unwrap(), now, entries, id, own) } else { Some("unknown") };
                 fields.remove(&path);
                 if let Some(reason) = reason {
                     if indexed_conflict.is_none() || reason == "relocated" {
@@ -4859,18 +4979,21 @@ async fn conflicts_at(
                 }
             }
         }
-        if let Some(reason) = indexed_conflict {
-            add_to(&mut found, with_place(Conflict::of(Some(id.clone()), reason, None)));
+        if let Some(reason) = indexed_conflict
+            && add_to(&mut found, with_place(Conflict::of(Some(id.clone()), reason, None)))
+        {
             continue;
         }
         let need = &Need { fields: plain.clone(), ..need.clone() };
         // Changed: the target's own fields, or the fields of what it holds, which change sets
         // name under it (`body.paragraphs.0.text`); a position field is no content.
+        let proven_only = found.proven_only;
         let hits = |change: &Value| {
             let ty = change["type"].as_str().unwrap_or_default();
             let skip = |field: &str| described.position(ty, field);
             let derived = need.fields.as_ref().is_some_and(|fields| fields.iter().any(|field| field.starts_with(super::derived::MARK)));
-            if derived && untold.contains(id.as_str()) && change["fields"].as_array().is_some_and(|fields| !fields.is_empty()) {
+            // Any change may have moved a fact that was not told, which proves nothing of it.
+            if derived && !proven_only && untold.contains(id.as_str()) && change["fields"].as_array().is_some_and(|fields| !fields.is_empty()) {
                 return true;
             }
             match &need.fields {
@@ -4943,8 +5066,8 @@ async fn conflicts_at(
             // Not every object inside was read: one others changed, not found, may be inside.
             if let Some(unread) = held.unread
                 && inside.iter().any(|other| !held.at.contains_key(*other) && !in_others(&others, "deleted", other))
+                && add_to(&mut found, unread.conflict(Some(id.clone()), place_of.clone()))
             {
-                add_to(&mut found, unread.conflict(Some(id.clone()), place_of.clone()));
                 continue;
             }
         }
@@ -4977,8 +5100,9 @@ async fn conflicts_at(
                             }
                             Ok(_) => {}
                             Err(unread) => {
-                                add_to(&mut found, unread.conflict(Some(id.clone()), place_of.clone()));
-                                break 'paths;
+                                if add_to(&mut found, unread.conflict(Some(id.clone()), place_of.clone())) || has_failed() {
+                                    break 'paths;
+                                }
                             }
                         }
                     }
@@ -5122,11 +5246,11 @@ async fn conflicts_at(
                     .cloned(),
             );
             for id in unproven.iter().filter(|id| objects.contains(id)).filter_map(id_text) {
-                found.insert(id.clone(), Conflict::of(Some(id), "unknown", None).because(Unavailable::Identity));
+                found.put(id.clone(), Conflict::of(Some(id), "unknown", None).because(Unavailable::Identity));
             }
         }
     }
-    let mut found: Vec<Conflict> = found.into_values().collect();
+    let mut found = found.into_vec();
     // Each object's type, from others' change sets or the read of the targets.
     for conflict in &mut found {
         let Some(id) = conflict.id.as_deref() else { continue };
@@ -5393,7 +5517,34 @@ pub(crate) async fn objects(kits: &KitManager, view: &DocumentView) -> Option<Ma
     objects_from(kits, Reader::Kit(view)).await
 }
 
+/// [`objects`] through any reader.
 pub(crate) async fn objects_from(kits: &KitManager, reader: Reader<'_>) -> Option<Map<String, Value>> {
+    whole_from(kits, reader).await.map(|(objects, _)| objects)
+}
+
+/// [`objects_from`], and whether that is all of it: `false`, and no derived value among them, when the
+/// kit declares some and did not say them all. What is kept of the document past the call is kept of a
+/// whole read alone. A kit session's document is read once a version ([`super::reads`]).
+pub(crate) async fn whole_from(kits: &KitManager, reader: Reader<'_>) -> Option<(Map<String, Value>, bool)> {
+    let Reader::Kit(view) = reader else { return read_whole(kits, reader).await };
+    let id = &view.document_id;
+    let state = super::reads::State::of(kits, view.kit_id, id).await;
+    if let Some(held) = state.as_ref().and_then(|state| kits.inner.reads.at(id, state)) {
+        return Some((held, true));
+    }
+    let (objects, complete) = read_whole(kits, reader).await?;
+    // A kit may read its file again on its own between two requests of one read.
+    if complete
+        && let Some(state) = state
+        && super::reads::State::of(kits, view.kit_id, id).await.as_ref() == Some(&state)
+    {
+        kits.inner.reads.keep(id, state, &objects);
+    }
+    Some((objects, complete))
+}
+
+/// Every object of the document, and whether that is all of it ([`whole_from`]).
+async fn read_whole(kits: &KitManager, reader: Reader<'_>) -> Option<(Map<String, Value>, bool)> {
     let described = Described(Some(reader.described(kits).await?));
     let mut found = Map::new();
     let inventory = reader.model(kits, "model.batch", json!({"origin":agent_origin(),"ops":[],"objects":true})).await?;
@@ -5458,13 +5609,14 @@ pub(crate) async fn objects_from(kits: &KitManager, reader: Reader<'_>) -> Optio
         candidates.retain(|id| !found.contains_key(id));
     }
     named_inside(kits, reader, &described, &mut found).await;
+    let mut complete = true;
     // Derived values as `~<name>` fields, so two reads compare them too.
     if !super::derived::declared(described.0.as_ref()).is_empty() {
         match reader {
             Reader::Kit(view) => {
                 let version = reader.model(kits, "model.version", json!({})).await;
                 let version = version.as_ref().and_then(|answer| answer["version"].as_str());
-                super::derived::into_objects(kits, view.kit_id, &view.document_id, described.0.as_ref(), version, &mut found).await;
+                complete = super::derived::into_objects(kits, view.kit_id, &view.document_id, described.0.as_ref(), version, &mut found).await;
             }
             Reader::Editor(_) | Reader::Plan { .. } => {
                 let names: BTreeSet<_> = super::derived::declared(described.0.as_ref()).into_values().flatten().collect();
@@ -5477,18 +5629,13 @@ pub(crate) async fn objects_from(kits: &KitManager, reader: Reader<'_>) -> Optio
                     }
                 }
                 let declared = super::derived::declared(described.0.as_ref());
-                if found.values().any(|object| {
-                    object["$type"]
-                        .as_str()
-                        .and_then(|ty| declared.get(ty))
-                        .is_some_and(|names| names.iter().any(|name| object.get(format!("~{name}")).is_none()))
-                }) {
+                if !found.values().all(|object| super::derived::covers(&declared, object)) {
                     return None;
                 }
             }
         }
     }
-    Some(found)
+    Some((found, complete))
 }
 
 /// A tree as a load answers it (`[{ object, parent }]`, pre-order) as the canonical state holds

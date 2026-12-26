@@ -5,10 +5,21 @@
 //! so a shell alias (`alias claude='claude --dangerously-skip-permissions'`)
 //! never changes how they run.
 
+use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::OnceLock;
+use std::sync::mpsc::channel;
+use std::time::Duration;
 
-/// The login shell's PATH, read once per process.
+/// How long the login shell is waited for: it reads the person's settings, which may wait for something
+/// that never comes.
+const SHELL_PATIENCE: Duration = Duration::from_secs(10);
+
+/// The most that is read of what it says.
+const SHELL_WORDS: u64 = 1024 * 1024;
+
+/// The login shell's PATH, read once per process; none when the shell does not answer in time.
 fn login_path() -> &'static str {
     static PATH: OnceLock<String> = OnceLock::new();
     PATH.get_or_init(|| {
@@ -16,16 +27,42 @@ fn login_path() -> &'static str {
             return String::new();
         }
         let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
-        std::process::Command::new(shell)
-            .args(["-l", "-c", "printf %s \"$PATH\""])
-            .stdin(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .output()
-            .ok()
-            .filter(|output| output.status.success())
-            .and_then(|output| String::from_utf8(output.stdout).ok())
-            .unwrap_or_default()
+        said(&mut login_shell(&shell), SHELL_PATIENCE).unwrap_or_default()
     })
+}
+
+/// `shell` as a login shell that says its PATH.
+fn login_shell(shell: &str) -> Command {
+    let mut ask = Command::new(shell);
+    ask.args(["-l", "-c", "printf '%s\\0' \"$PATH\""]);
+    ask
+}
+
+/// What the program of `command` says up to the zero byte its answer ends with; `None` when that has not come
+/// within `patience`. The program is stopped then: its answer is all that is wanted of it, and neither it
+/// nor one it started is waited for.
+fn said(command: &mut Command, patience: Duration) -> Option<String> {
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let output = child.stdout.take()?;
+    let (send, answer) = channel();
+    std::thread::spawn(move || {
+        let mut words = Vec::new();
+        let read = BufReader::new(output.take(SHELL_WORDS)).read_until(0, &mut words);
+        let _ = send.send(read.map(|_| words));
+    });
+    let answer = answer.recv_timeout(patience);
+    let _ = child.kill();
+    let _ = child.wait();
+    let mut words = answer.ok()?.ok()?;
+    if words.pop() != Some(0) {
+        return None;
+    }
+    String::from_utf8(words).ok()
 }
 
 /// The folders searched, in order: the process PATH, the login shell's
@@ -79,13 +116,33 @@ fn names(program: &str) -> Vec<String> {
     }
 }
 
+/// The file names that typing `program` in a terminal starts, in the order it looks for them: Windows
+/// has it in `PATHEXT`, and starts nothing without such an end.
+fn typed_names(program: &str, windows: bool, pathext: &str) -> Vec<String> {
+    if !windows {
+        return vec![program.to_owned()];
+    }
+    let pathext = if pathext.trim().is_empty() {
+        ".com;.exe;.bat;.cmd"
+    } else {
+        pathext
+    };
+    pathext
+        .split(';')
+        .map(str::trim)
+        .filter(|end| end.starts_with('.'))
+        .map(|end| format!("{program}{}", end.to_ascii_lowercase()))
+        .collect()
+}
+
 /// The absolute path of `program`, if it is installed.
 pub fn find(program: &str) -> Option<PathBuf> {
     let home = std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
         .map(PathBuf::from);
     let path = std::env::var("PATH").unwrap_or_default();
-    find_in(search_dirs(home.as_deref(), &path, login_path()), program)
+    let dirs = search_dirs(home.as_deref(), &path, login_path());
+    find_in(dirs, &names(program))
 }
 
 /// The absolute path of what typing `program` in a terminal starts: only the folders of the PATH
@@ -96,11 +153,11 @@ pub fn find_typed(program: &str) -> Option<PathBuf> {
         .chain(std::env::split_paths(&path))
         .filter(|dir| dir.is_absolute())
         .collect();
-    find_in(dirs, program)
+    let pathext = std::env::var("PATHEXT").unwrap_or_default();
+    find_in(dirs, &typed_names(program, cfg!(windows), &pathext))
 }
 
-fn find_in(dirs: Vec<PathBuf>, program: &str) -> Option<PathBuf> {
-    let names = names(program);
+fn find_in(dirs: Vec<PathBuf>, names: &[String]) -> Option<PathBuf> {
     dirs.into_iter()
         .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
         .find(|candidate| is_executable(candidate))
@@ -161,6 +218,85 @@ mod tests {
             .count();
         assert_eq!(local, 1);
         assert!(dirs.contains(&PathBuf::from("/usr/local/bin")));
+    }
+
+    /// A terminal starts the end that `PATHEXT` has first, within one folder.
+    #[test]
+    fn a_terminal_finds_the_end_its_system_puts_first() {
+        let names = |pathext| typed_names("kition", true, pathext);
+        assert_eq!(
+            names(""),
+            ["kition.com", "kition.exe", "kition.bat", "kition.cmd"]
+        );
+        assert_eq!(
+            typed_names("kition", false, ".EXE"),
+            ["kition"],
+            "not on Windows"
+        );
+        let folder = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let dirs = ["one", "two"].map(|name| folder.path().join(name));
+        for file in ["one/kition.cmd", "two/kition.exe", "two/kition.cmd"] {
+            let file = folder.path().join(file);
+            let made = std::fs::create_dir_all(file.parent().unwrap_or(&file))
+                .and_then(|()| std::fs::write(&file, ""));
+            made.unwrap_or_else(|error| panic!("{error}"));
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let run = std::fs::Permissions::from_mode(0o755);
+                std::fs::set_permissions(&file, run).unwrap_or_else(|error| panic!("{error}"));
+            }
+        }
+        let [one, two] = &dirs;
+        for (dirs, pathext, found) in [
+            (
+                vec![two.clone()],
+                ".COM;.EXE;.BAT;.CMD",
+                two.join("kition.exe"),
+            ),
+            (vec![two.clone()], ".CMD;.EXE", two.join("kition.cmd")),
+            (dirs.to_vec(), ".EXE;.CMD", one.join("kition.cmd")),
+        ] {
+            assert_eq!(find_in(dirs, &names(pathext)), Some(found), "{pathext}");
+        }
+    }
+
+    /// A shell whose settings wait for something that never comes, or start a program that stays, keeps
+    /// nobody waiting.
+    #[cfg(unix)]
+    #[test]
+    fn a_login_shell_that_does_not_answer_is_not_waited_for() {
+        let start = std::time::Instant::now();
+        let sh = |script: &str, patience: u64| {
+            let mut command = Command::new("/bin/sh");
+            said(
+                command.args(["-c", script]),
+                Duration::from_millis(patience),
+            )
+        };
+        let answer = "printf '%s\\0' /a:/b";
+        assert_eq!(sh(answer, 60_000).as_deref(), Some("/a:/b"));
+        assert_eq!(
+            sh(&format!("sleep 60 & {answer}; sleep 60"), 60_000).as_deref(),
+            Some("/a:/b")
+        );
+        assert_eq!(sh("exec sleep 60", 200), None);
+        // A part of an answer is none, and neither is nothing.
+        assert_eq!(sh("printf %s /a:/b; exec sleep 60", 200), None);
+        assert_eq!(sh("printf %s /a:/b", 60_000), None);
+        assert_eq!(sh("exit 3", 60_000), None);
+        assert_eq!(sh("cat /dev/zero | tr '\\0' a", 60_000), None);
+        assert!(start.elapsed() < Duration::from_secs(30));
+    }
+
+    /// Asked as the person's own shell is.
+    #[cfg(unix)]
+    #[test]
+    fn the_login_shell_says_its_path() {
+        let mut ask = login_shell("/bin/sh");
+        ask.env("PATH", "/usr/bin:/bin").env("HOME", "/nonexistent");
+        let path = said(&mut ask, Duration::from_secs(60)).unwrap_or_default();
+        assert!(path.split(':').any(|folder| folder == "/bin"), "{path}");
     }
 
     #[test]

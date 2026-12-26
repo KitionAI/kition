@@ -7,7 +7,8 @@
 #[derive(Clone, Debug)]
 pub struct TestFont {
     family: String,
-    local_name: Option<String>,
+    /// Its names in other languages, each with the language's Windows identifier.
+    local_names: Vec<(u16, String)>,
     style: String,
     weight: u16,
     italic: bool,
@@ -25,7 +26,7 @@ impl TestFont {
     pub fn new(family: &str) -> Self {
         Self {
             family: family.to_owned(),
-            local_name: None,
+            local_names: Vec::new(),
             style: "Regular".to_owned(),
             weight: 400,
             italic: false,
@@ -39,8 +40,15 @@ impl TestFont {
 
     /// The family's name in Simplified Chinese, beside its English one.
     #[must_use]
-    pub fn named(mut self, name: &str) -> Self {
-        self.local_name = Some(name.to_owned());
+    pub fn named(self, name: &str) -> Self {
+        self.named_in(0x0804, name)
+    }
+
+    /// The family's name in the language Windows numbers `language` (`0x0404` for Traditional
+    /// Chinese), beside those it has.
+    #[must_use]
+    pub fn named_in(mut self, language: u16, name: &str) -> Self {
+        self.local_names.push((language, name.to_owned()));
         self
     }
 
@@ -163,7 +171,7 @@ impl TestFont {
         let post_script: String = format!("{}-{}", self.family, self.style).chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
         let mut records: Vec<(u16, u16, String)> =
             vec![(0x0409, 1, self.family.clone()), (0x0409, 2, self.style.clone()), (0x0409, 4, full), (0x0409, 6, post_script)];
-        records.extend(self.local_name.iter().map(|name| (0x0804, 1, name.clone())));
+        records.extend(self.local_names.iter().map(|(language, name)| (*language, 1, name.clone())));
         let mut strings = Vec::new();
         let mut out = be(&[0, number(records.len()), number(6 + records.len() * 12)]);
         for (language, id, text) in records {
