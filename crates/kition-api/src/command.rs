@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use kition_command::{Brought, DesktopCommand, Off, PlaceError, Placed};
 use kition_kits::KitDefinition;
@@ -22,7 +22,7 @@ const PIN: &str = include_str!("../../../kits/cli.lock.json");
 pub struct KitionCommand {
     there: DesktopCommand,
     brought: Brought,
-    /// A build for developing Kition puts none there.
+    /// A Kition that is being developed: the command there is an installed Kition's, and stays as it is.
     development: bool,
     env: fn(&str) -> Option<String>,
     state: Mutex<CommandState>,
@@ -33,15 +33,19 @@ pub struct KitionCommand {
 impl KitionCommand {
     /// The command whose file the installer left at `program`, for the kits of `manifests` (their
     /// `kit.json`) in Kition `version`. `None` when this computer tells no home folder. `places`: this
-    /// process is about to [`settle`](Self::settle) it; another sees what is there.
+    /// process is about to [`settle`](Self::settle) it; another sees what is there. `development`: this
+    /// Kition is being developed, whether or not it is built for release.
     pub fn new(
         program: PathBuf,
         manifests: &[String],
         version: &str,
         places: bool,
+        development: bool,
     ) -> Option<Self> {
         let kits = told(manifests, version, &this_app()?);
-        Self::in_home(&default_home()?, program, kits, places)
+        let mut command = Self::in_home(&default_home()?, program, kits, places)?;
+        command.development = development;
+        Some(command)
     }
 
     fn in_home(home: &Path, program: PathBuf, kits: String, places: bool) -> Option<Self> {
@@ -68,15 +72,26 @@ impl KitionCommand {
         })
     }
 
-    /// The command as this Kition is to have it: put in place, waiting no longer than `patience`, or
-    /// taken away when it is turned off. Kition works without it: what goes wrong is the answer.
+    /// The command as this Kition is to have it: put in place, or taken away when it is turned off,
+    /// waiting no longer than `patience`. Kition works without it: what goes wrong is the answer.
     pub fn settle(&self, patience: Duration) -> CommandState {
         let _turn = held(&self.turn);
+        let start = Instant::now();
         let state = match self.off() {
             None => self.there.place_within(patience, &self.brought).into(),
             // The command there is an installed Kition's.
             Some(Off::Build) => CommandState::Off(Off::Build),
-            Some(off) => self.without(off, &self.there.remove()),
+            Some(Off::Environment) => {
+                self.without(Off::Environment, &self.there.remove_within(patience))
+            }
+            Some(Off::Person) => match self.there.stay_off(patience) {
+                // Turned on since, perhaps in another window.
+                Ok(false) => {
+                    let left = patience.saturating_sub(start.elapsed());
+                    self.there.place_within(left, &self.brought).into()
+                }
+                taken => self.without(Off::Person, &taken.map(drop)),
+            },
         };
         if let CommandState::Refused(error) = &state {
             tracing::warn!(%error, "the kition command could not be put in place");
@@ -128,6 +143,10 @@ impl BroughtCommand for KitionCommand {
     }
 
     fn set_enabled(&self, enabled: bool) -> Result<CommandState, PlaceError> {
+        // Not this Kition's to change: neither the command there nor what the person chose for it.
+        if let Some(Off::Build | Off::Environment) = self.off() {
+            return Err(PlaceError::TurnedOff);
+        }
         if enabled {
             self.there.turn_on()?;
             return Ok(self.settle(PATIENCE));
@@ -177,8 +196,9 @@ pub(crate) mod tests {
         result.unwrap_or_else(|error| panic!("{error:?}"))
     }
 
-    /// A command of an installed Kition whose program is a script that states the pinned version, in
-    /// a home of its own. (The program itself: `crates/kition-command/tests`.)
+    /// A command of an installed Kition whose program is a stand-in that states its version
+    /// (`examples/stand_in_command.rs`), in a home of its own. (The real program:
+    /// `crates/kition-command/tests`.)
     fn installed(folder: &Path, env: fn(&str) -> Option<String>) -> KitionCommand {
         installed_for(&folder.join("home"), folder, true, env)
     }
@@ -197,18 +217,20 @@ pub(crate) mod tests {
         let mut command = made.unwrap_or_else(|| panic!("no command"));
         command.development = false;
         command.env = env;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let program = command.brought.program.clone();
-            let says = format!("#!/bin/sh\necho kition {}\n", command.brought.version);
-            good(fs::write(&program, says));
-            good(fs::set_permissions(
-                &program,
-                fs::Permissions::from_mode(0o755),
-            ));
-        }
+        good(fs::copy(stand_in(), &command.brought.program));
+        #[cfg(windows)]
+        good(fs::copy(stand_in(), shipped.join("kition-entry.exe")));
         command
+    }
+
+    /// `cargo test` builds the examples too, in a folder above this program's or beside one.
+    fn stand_in() -> PathBuf {
+        let name = format!("stand_in_command{}", std::env::consts::EXE_SUFFIX);
+        let own = good(std::env::current_exe());
+        own.ancestors()
+            .map(|folder| folder.join("examples").join(&name))
+            .find(|built| built.is_file())
+            .unwrap_or_else(|| panic!("{name} is not built"))
     }
 
     fn told_in(folder: &Path) -> Option<String> {
@@ -216,7 +238,6 @@ pub(crate) mod tests {
     }
 
     /// The command and the kits it is told come and go together.
-    #[cfg(unix)]
     #[test]
     fn the_command_is_put_in_place_turned_off_and_on() {
         let folder = good(tempfile::tempdir());
@@ -254,7 +275,6 @@ pub(crate) mod tests {
 
     /// A Kition that starts with `KITION_NO_COMMAND=1` takes away what an earlier start put there; one
     /// for development leaves what an installed Kition put there.
-    #[cfg(unix)]
     #[test]
     fn a_kition_that_is_to_have_no_command_takes_it_away() {
         let folder = good(tempfile::tempdir());
@@ -273,10 +293,85 @@ pub(crate) mod tests {
         assert_eq!(told_in(folder.path()), None);
     }
 
+    /// A Kition that is being developed, and one started to have no command, change nothing in the
+    /// window: not the command, and not what the person chose for the installed Kition.
+    #[test]
+    fn a_kition_without_a_command_leaves_what_the_person_chose() {
+        let folder = good(tempfile::tempdir());
+        let mut command = installed(folder.path(), |_| None);
+        let mark = folder.path().join("home").join("desktop").join("off");
+        for turned_off in [false, true] {
+            assert_eq!(command.settle(PATIENCE), CommandState::Placed);
+            if turned_off {
+                good(command.set_enabled(false));
+            }
+            let (version, told) = (command.there.in_place(), told_in(folder.path()));
+            assert_eq!(version.is_none(), turned_off);
+            for off in [Off::Build, Off::Environment] {
+                command.development = off == Off::Build;
+                command.env = |name| (name == kition_command::NO_COMMAND).then(|| "1".into());
+                for enabled in [true, false] {
+                    assert_eq!(command.set_enabled(enabled), Err(PlaceError::TurnedOff));
+                    assert_eq!(mark.exists(), turned_off, "{off:?} {enabled}");
+                    assert_eq!(command.there.in_place(), version);
+                    assert_eq!(told_in(folder.path()), told);
+                }
+            }
+            command.development = false;
+            command.env = |_| None;
+        }
+        assert_eq!(command.set_enabled(true), Ok(CommandState::Placed));
+    }
+
+    /// Another Kition is at it and does not end: the wait has the limit that the installer says, also
+    /// when the command is to be taken away.
+    #[test]
+    fn a_kition_that_never_ends_is_not_waited_for_longer_than_said() {
+        let folder = good(tempfile::tempdir());
+        let mut command = installed(folder.path(), |_| None);
+        assert_eq!(command.settle(PATIENCE), CommandState::Placed);
+        let desktop = folder.path().join("home").join("desktop");
+        let lock = good(fs::File::open(desktop.join(".lock")));
+        good(lock.lock());
+        let start = Instant::now();
+        let short = Duration::from_millis(100);
+        assert_eq!(
+            command.settle(short),
+            CommandState::Refused(PlaceError::Busy)
+        );
+        good(fs::write(desktop.join("off"), ""));
+        let left = |off| CommandState::Left(off, PlaceError::Busy);
+        assert_eq!(command.settle(short), left(Off::Person));
+        command.env = |name| (name == kition_command::NO_COMMAND).then(|| "1".into());
+        assert_eq!(command.settle(short), left(Off::Environment));
+        assert!(start.elapsed() < PATIENCE);
+    }
+
+    /// The person turned the command on in another window after this Kition had seen that it is off.
+    #[test]
+    fn a_command_that_is_turned_on_meanwhile_is_put_in_place() {
+        let folder = good(tempfile::tempdir());
+        let command = installed(folder.path(), |_| None);
+        good(command.set_enabled(false));
+        let desktop = folder.path().join("home").join("desktop");
+        let lock = good(fs::File::open(desktop.join(".lock")));
+        good(lock.lock());
+        let state = std::thread::scope(|threads| {
+            let settled = threads.spawn(|| command.settle(PATIENCE));
+            // It has seen the mark by now, and waits for the lock.
+            std::thread::sleep(Duration::from_millis(300));
+            good(fs::remove_file(desktop.join("off")));
+            good(lock.unlock());
+            settled.join()
+        });
+        assert!(matches!(state, Ok(CommandState::Placed)), "{state:?}");
+        assert!(command.there.in_place().is_some());
+        assert!(told_in(folder.path()).is_some());
+    }
+
     /// What the system does not let go is an error and not "off", whatever part of the command it is:
     /// asked for in the window, and when Kition starts. (A folder with something in it is no file to
     /// delete.)
-    #[cfg(unix)]
     #[test]
     fn a_command_that_cannot_be_taken_away_is_not_off() {
         let folder = good(tempfile::tempdir());
@@ -315,7 +410,6 @@ pub(crate) mod tests {
 
     /// The command is off, and a file of it stays: the person hears of it once, and the next start
     /// deletes it.
-    #[cfg(unix)]
     #[test]
     fn what_stays_of_a_command_that_is_off_is_said() {
         let folder = good(tempfile::tempdir());

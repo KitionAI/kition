@@ -32,6 +32,8 @@ fn command(package: &PackageInfo, manifests: &[String], places: bool) -> Option<
         manifests,
         &package.version.to_string(),
         places,
+        // `tauri dev` also builds for release: that Kition is no installed one either.
+        cfg!(debug_assertions) || tauri::is_dev(),
     )
 }
 
