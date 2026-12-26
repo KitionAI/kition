@@ -476,17 +476,14 @@ async fn scan(app: &AppHandle, settings: ScanSettings, folder: &Path) -> Command
 
 #[cfg(windows)]
 async fn scanners(_app: &AppHandle) -> CommandResult<Vec<Scanner>> {
-    let output = tokio::process::Command::new("powershell.exe")
-        .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            "$manager = New-Object -ComObject WIA.DeviceManager; @($manager.DeviceInfos | Where-Object { $_.Type -eq 1 } | ForEach-Object { [pscustomobject]@{ Id = $_.DeviceID; Name = $_.Properties.Item('Name').Value } }) | ConvertTo-Json -Compress",
-        ])
-        .output()
-        .await
-        .map_err(|_| "PowerShell is not available on this computer".to_owned())?;
-    let listed: Value = serde_json::from_slice(&output.stdout).unwrap_or(Value::Null);
+    let output = tokio::process::Command::from(crate::powershell::command(
+        "$manager = New-Object -ComObject WIA.DeviceManager; @($manager.DeviceInfos | Where-Object { $_.Type -eq 1 } | ForEach-Object { [pscustomobject]@{ Id = $_.DeviceID; Name = $_.Properties.Item('Name').Value } }) | ConvertTo-Json -Compress",
+        false,
+    ))
+    .output()
+    .await
+    .map_err(|_| "PowerShell is not available on this computer".to_owned())?;
+    let listed = crate::powershell::answer(&output.stdout).unwrap_or(Value::Null);
     let entries = match listed {
         Value::Array(entries) => entries,
         Value::Null => Vec::new(),
@@ -514,8 +511,7 @@ async fn scan(_app: &AppHandle, settings: ScanSettings, folder: &Path) -> Comman
         "$dialog = New-Object -ComObject WIA.CommonDialog; $image = $dialog.ShowAcquireImage(1, 0, 131072, '{{B96B3CAF-0728-11D3-9D7B-0000F81EF32E}}', $false, $true, $false); if ($image) {{ $image.SaveFile('{}') }}",
         target.to_string_lossy().replace('\'', "''")
     );
-    let status = tokio::process::Command::new("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-STA", "-Command", &script])
+    let status = tokio::process::Command::from(crate::powershell::command(&script, true))
         .status()
         .await
         .map_err(|_| "PowerShell is not available on this computer".to_owned())?;

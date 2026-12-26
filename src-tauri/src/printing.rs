@@ -362,19 +362,14 @@ async fn submit(job: &Job, bytes: Vec<u8>) -> CommandResult<Option<String>> {
 
 #[cfg(windows)]
 async fn powershell(script: &str) -> CommandResult<Value> {
-    let output = tokio::process::Command::new("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+    let output = tokio::process::Command::from(crate::powershell::command(script, false))
         .output()
         .await
         .map_err(|_| "PowerShell is not available on this computer".to_owned())?;
     if !output.status.success() {
         return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned());
     }
-    let text = String::from_utf8_lossy(&output.stdout);
-    if text.trim().is_empty() {
-        return Ok(Value::Null);
-    }
-    serde_json::from_str(text.trim()).map_err(|error| error.to_string())
+    crate::powershell::answer(&output.stdout)
 }
 
 #[cfg(windows)]

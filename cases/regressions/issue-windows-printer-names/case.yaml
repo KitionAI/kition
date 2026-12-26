@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-windows-printer-names
+feature: kition.kits.host-print
+intent: >-
+  On Windows the names of printers, scanners and certificates are asked of PowerShell, which wrote
+  them in the console's old code page: a printer named in Chinese was listed as question marks and
+  a job to it failed. A console window also flashed at every question. PowerShell now answers in
+  UTF-8 and runs without a window.
+layer: gate
+dimension: platform
+source:
+  kind: probe
+  from: review before the launch 2026-12-25
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-app, filter: "powershell::" }
+expected:
+  - { actual: out:exit, compare: exit, value: 0 }
+since: "2026-12-25"
+timeout_s: 900

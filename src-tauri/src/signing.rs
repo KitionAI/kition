@@ -198,18 +198,13 @@ mod store {
     use super::{BASE64, Engine, Identity, Signature};
 
     fn powershell(script: &str) -> Result<Value, String> {
-        let output = std::process::Command::new("powershell.exe")
-            .args(["-NoProfile", "-NonInteractive", "-Command", script])
+        let output = crate::powershell::command(script, false)
             .output()
             .map_err(|_| "PowerShell is not available on this computer".to_owned())?;
         if !output.status.success() {
             return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned());
         }
-        let text = String::from_utf8_lossy(&output.stdout);
-        if text.trim().is_empty() {
-            return Ok(Value::Null);
-        }
-        serde_json::from_str(text.trim()).map_err(|error| error.to_string())
+        crate::powershell::answer(&output.stdout)
     }
 
     const LIST: &str = "Get-ChildItem Cert:\\CurrentUser\\My | Where-Object { $_.HasPrivateKey } | ForEach-Object { $chain = New-Object System.Security.Cryptography.X509Certificates.X509Chain; [void]$chain.Build($_); [pscustomobject]@{ Name = $_.GetNameInfo('SimpleName', $false); Raw = [Convert]::ToBase64String($_.RawData); Chain = @($chain.ChainElements | Select-Object -Skip 1 | ForEach-Object { [Convert]::ToBase64String($_.Certificate.RawData) }) } } | ConvertTo-Json -Compress -Depth 4";

@@ -21,6 +21,8 @@ mod open_windows;
 mod originals;
 mod pdf;
 mod policy;
+#[cfg(any(windows, test))]
+mod powershell;
 mod printing;
 mod proxy;
 mod request;

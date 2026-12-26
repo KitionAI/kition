@@ -1136,12 +1136,14 @@ features:
       - src/features/kits/kition/kitHostActions.ts
       - src/features/kits/kition/kitHostActions.spec.ts
       - src-tauri/src/printing.rs
+      - src-tauri/src/powershell.rs
       - src-tauri/src/pdf/dialog_windows.rs
       - src-tauri/src/pdf/mod.rs
       - docs/kits.md
     gap: "No test prints on a real printer; the CUPS parsing and arguments and the renderer's checks are unit-tested, the Windows device-mode path only compiles on CI."
     cases:
       - kition.kits.host-print/printers-options-job
+      - regressions/issue-windows-printer-names
     since: "2026-11-28"
   - id: kition.kits.host-before-close
     title: A kit names a command Kition runs and saves before its document's tab or the window closes, unless the person drops the edits
