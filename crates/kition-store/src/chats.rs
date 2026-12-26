@@ -461,6 +461,7 @@ mod tests {
         let db = Db::open_in_memory().unwrap_or_else(|err| panic!("{err}"));
         let conn = db.conn().unwrap_or_else(|err| panic!("{err}"));
         let id = chat(&conn, "Plan", "a1");
+        note_earlier(&conn).unwrap_or_else(|err| panic!("{err}"));
         let earlier = |title: Option<&str>, pinned: Option<bool>| {
             set_earlier(&conn, id, title, pinned).unwrap_or_else(|err| panic!("{err}"));
             let row = rows::find::<AgentSession>(&conn, id).ok().flatten();
