@@ -93,7 +93,7 @@ jobs:
           // Every desktop build a release has; `targets` names one by its artifact name without the prefix.
           const builds = [
             { os: 'macos-26-intel', triple: 'aarch64-apple-darwin', platform: 'darwin', target: 'darwin-arm64' },
-            { os: 'macos-26', triple: 'x86_64-apple-darwin', platform: 'darwin', target: 'darwin-x64' },
+            { os: 'macos-26-intel', triple: 'x86_64-apple-darwin', platform: 'darwin', target: 'darwin-x64' },
             { os: 'windows-2022', triple: 'x86_64-pc-windows-msvc', platform: 'win32', target: 'windows-x64' },
             { os: 'ubuntu-22.04', triple: 'x86_64-unknown-linux-gnu', platform: 'linux', target: 'linux-x64' },
           ]
