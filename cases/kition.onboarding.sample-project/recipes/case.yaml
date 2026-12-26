@@ -1,0 +1,22 @@
+format: 1
+id: kition.onboarding.sample-project/recipes
+feature: kition.onboarding.sample-project
+intent: >-
+  The seven scripted examples of the sample project can be built again from their recipes with the
+  editors Kition pins, each opens again without an error, and their text is set in the kits' fonts; a
+  recipe whose command or parameter an editor no longer has fails when that editor is pinned.
+layer: gate
+source:
+  kind: synthetic
+  from: scripts/starter-project
+  license: owned
+  note: Needs the pinned editors (node scripts/fetch-kits.mjs); the verify job of CI has them.
+input: []
+steps:
+  - exec:
+      cmd: [node, scripts/build-starter-project.mjs, --out, target/examples]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-26"

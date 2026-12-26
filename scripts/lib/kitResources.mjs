@@ -47,10 +47,28 @@ function shippedResources(kitsDir) {
 }
 
 /** The bytes of the file the package in `kitDir` lists at `wanted`, from the folder all kits share; null when it is not there. */
-export function kitResource(kitDir, wanted) {
+function kitResource(kitDir, wanted) {
   const file = readLock(path.join(kitDir, LOCK)).find((each) => each.path === wanted)
   const bytes = file ? readIf(path.join(kitDir, '..', FOLDER, nameOf(file))) : null
   return bytes && holds(bytes, file) ? bytes : null
+}
+
+/**
+ * What `doc`, a `Document` of the kit in `kitDir`, draws, whole, with the files of its package (its
+ * fonts) that the engine names once it draws text, given as the editor gives them (contract E9c): text
+ * whose font never came draws nothing. An empty file says the package has none.
+ */
+export function drawWithResources(Document, doc, kitDir) {
+  let pixels = doc.render(0, 0, 1, doc.width, doc.height)
+  // A font the engine takes may need another.
+  for (let round = 0; round < 8 && typeof doc.packageResources === 'function'; round += 1) {
+    const wanted = JSON.parse(doc.packageResources())
+    if (!wanted.length) break
+    for (const file of wanted) Document.addPackageResource(file, new Uint8Array(kitResource(kitDir, file) ?? []))
+    doc.resourcesCame?.()
+    pixels = doc.render(0, 0, 1, doc.width, doc.height)
+  }
+  return pixels
 }
 
 /** The packages in `kitsDir` whose kit.json names shared files, and that bring no list of them. */

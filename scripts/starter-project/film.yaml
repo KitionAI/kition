@@ -5,11 +5,6 @@ size:
   height: 720
 steps:
   - command: file.openDemoProject
-  - command: project.delete
-    params:
-      items:
-        - 21
-        - 27
   - command: sequence.new
     params:
       name: Summer Recap
@@ -19,6 +14,11 @@ steps:
       video: 2
       audio: 1
     as: sequence
+  - command: project.delete
+    params:
+      items:
+        - 21
+        - 27
   - command: timeline.place
     params:
       item: 11

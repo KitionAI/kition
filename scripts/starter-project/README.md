@@ -8,12 +8,13 @@ The welcome note links to each file and uses a still of the FLUX animation. No m
 ## Editing the samples
 
 The seven YAML recipes here use commands from the editors pinned in `kits/kits.lock.json`.
-Fetch those editors and build into a temporary directory to review the result.
+Fetch those editors and build into a temporary directory to review the result. CI builds all of
+them on every change, so a recipe whose command or parameter a new editor no longer has fails there.
 
 ```sh
 node scripts/fetch-kits.mjs
-node scripts/build-starter-project.mjs --local --out /tmp/kition-examples
-node scripts/build-starter-project.mjs --local motion --out /tmp/kition-examples
+node scripts/build-starter-project.mjs --out /tmp/kition-examples
+node scripts/build-starter-project.mjs motion --out /tmp/kition-examples
 ```
 
 Omit `--out` to write the scripted files in `public/onboarding/project/`. The other nine

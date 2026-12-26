@@ -988,11 +988,14 @@ features:
       - src/features/onboarding/maybeSeedOnboardingPack.ts
       - src/features/settings/OnboardingGuidesPanel.tsx
       - src/features/settings/useImportOnboardingPacks.ts
+      - scripts/build-starter-project.mjs
+      - scripts/starter-project/**
       - e2e/desktop-bundled-assets.spec.ts
     cases:
       - kition.onboarding.sample-project/first-run
       - kition.onboarding.sample-project/first-run-desktop
       - kition.onboarding.sample-project/import-keeps-files
+      - kition.onboarding.sample-project/recipes
       - regressions/issue-first-run-examples-refused
       - regressions/issue-samples-in-own-folder
     since: "2026-12-05"

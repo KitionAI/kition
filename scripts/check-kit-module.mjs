@@ -13,7 +13,7 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { spawnSync } from 'node:child_process'
 import { checkParameterSchema } from './lib/kitParameterSchema.mjs'
-import { kitResource } from './lib/kitResources.mjs'
+import { drawWithResources } from './lib/kitResources.mjs'
 
 const SUPPORTED_CONTRACT = 1
 
@@ -79,23 +79,7 @@ await sdk.default({ module_or_path: fs.readFileSync(path.join(dir, `${moduleName
 const Document = sdk[className]
 assert(Document, `${moduleName}.js exports no ${className}`)
 
-/**
- * What `doc` draws, whole, with the files of its package (its fonts) that the engine names once it
- * draws text, given as the editor gives them (contract E9c): text whose font never came draws
- * nothing. An empty file says the package has none.
- */
-function draw(doc) {
-  let pixels = doc.render(0, 0, 1, doc.width, doc.height)
-  // A font the engine takes may need another.
-  for (let round = 0; round < 8 && typeof doc.packageResources === 'function'; round += 1) {
-    const wanted = JSON.parse(doc.packageResources())
-    if (!wanted.length) break
-    for (const file of wanted) Document.addPackageResource(file, new Uint8Array(kitResource(path.dirname(dir), file) ?? []))
-    doc.resourcesCame?.()
-    pixels = doc.render(0, 0, 1, doc.width, doc.height)
-  }
-  return pixels
-}
+const draw = (doc) => drawWithResources(Document, doc, path.dirname(dir))
 
 check('contract version is supported', () => {
   const version = typeof Document.contractVersion === 'function' ? Document.contractVersion() : 1

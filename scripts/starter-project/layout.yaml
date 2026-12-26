@@ -1,5 +1,4 @@
 kit: layout
-fonts: [Lora-Variable.ttf, SourceSerif4-Regular.ttf, Inter-Variable.ttf]
 file: Tideline magazine.klayout
 size:
   width: 612

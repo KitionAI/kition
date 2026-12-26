@@ -108,6 +108,9 @@ jobs:
       - name: Check the kit engines against the kit engine contract
         run: pnpm run check:kit-modules
 
+      - name: Build the scripted examples with the pinned editors
+        run: node scripts/build-starter-project.mjs --out "$RUNNER_TEMP/examples"
+
       - name: Enforce the production performance budget
         run: pnpm run perf:budget
 
