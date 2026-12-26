@@ -1423,6 +1423,9 @@ fn scratch(folder: &Path, target: &Path) -> std::io::Result<Staging> {
         }
         kept
     };
+    // A new file has the permissions its folder gives there.
+    #[cfg(not(unix))]
+    let _ = target;
     let staging = Staging { file: options.open(&temp)?, temp: Temporary(temp) };
     #[cfg(unix)]
     if let Some(mode) = kept {
