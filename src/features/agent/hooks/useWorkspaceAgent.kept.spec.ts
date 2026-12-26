@@ -7,6 +7,7 @@
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { chatIdentity, keptByWorkspace } from '@/features/agent/lib/__fixtures__/chatIdentity'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -63,8 +64,10 @@ const WORKSPACE_A = '/test/workspace-a'
 const WORKSPACE_B = '/test/workspace-b'
 
 function chat(id: number, agent = 'kition') {
-  return { id, user_id: 1, title: 'Launch plan', agent, created_at: 1, updated_at: 1 }
+  return { id, ...chatIdentity(id, 'workspace-a'), user_id: 1, title: 'Launch plan', agent, created_at: 1, updated_at: 1 }
 }
+
+const chatOfB = { ...chat(3), ...chatIdentity(3, 'workspace-b') }
 
 /** One finished turn of a chat's log, from `seq` on: the person's message and the agent's reply. */
 function exchange(message: string, reply: string, seq = 0) {
@@ -144,7 +147,6 @@ describe('useWorkspaceAgent keeps what a send did not use', () => {
   })
 
   it('keeps a message whose workspace was left before it went out in that workspace\'s composer, not the one shown', async () => {
-    const { readAgentDraftsForWorkspace } = await import('@/features/agent/lib/agentComposerStore')
     const { latest, render, unmount } = await mountHook()
     await newChat(latest, 1)
     await act(async () => { latest.current.setAgentDraft(1, 'Draft the launch note') })
@@ -155,6 +157,7 @@ describe('useWorkspaceAgent keeps what a send did not use', () => {
       latest.current.sendAiComposerMessage(1)
       await flushAsyncWork()
     })
+    mocks.listAgentSessions.mockResolvedValue({ items: [chatOfB] })
     await render(WORKSPACE_B)
     await act(async () => {
       reading.resolve({ items: [] })
@@ -163,8 +166,9 @@ describe('useWorkspaceAgent keeps what a send did not use', () => {
 
     expect(mocks.streamAgentMessage).not.toHaveBeenCalled()
     expect(latest.current.agentDrafts[1]).toBeUndefined()
-    expect(readAgentDraftsForWorkspace(WORKSPACE_B)[1]).toBeUndefined()
-    expect(readAgentDraftsForWorkspace(WORKSPACE_A)[1]).toBe('Draft the launch note')
+    const kept = keptByWorkspace('kition.agent.drafts.v2')
+    expect(kept['workspace-b']).toBeUndefined()
+    expect(kept['workspace-a']).toEqual({ 1: 'Draft the launch note' })
     await unmount()
   })
 
@@ -186,6 +190,7 @@ describe('useWorkspaceAgent keeps what a send did not use', () => {
     })
     await act(async () => { latest.current.setAgentDraft(1, 'Half a thought') })
     await render(WORKSPACE_B)
+    mocks.listAgentSessions.mockResolvedValue({ items: [chat(1)] })
     await render(WORKSPACE_A)
     await act(async () => {
       account.resolve(true)

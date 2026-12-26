@@ -1,6 +1,7 @@
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { chatIdentity } from '@/features/agent/lib/__fixtures__/chatIdentity'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -109,7 +110,7 @@ describe('useWorkspaceAgent message actions', () => {
     for (const mock of Object.values(mocks)) mock.mockReset()
     window.localStorage.clear()
     const log = logOf([['Draft a launch note', 'First draft.'], ['Make it shorter', 'Shorter draft.']])
-    mocks.listAgentSessions.mockResolvedValue({ items: [{ id: 7, user_id: 1, title: 'Launch plan', agent: 'kition', created_at: 1, updated_at: 1 }] })
+    mocks.listAgentSessions.mockResolvedValue({ items: [{ id: 7, ...chatIdentity(7), user_id: 1, title: 'Launch plan', agent: 'kition', created_at: 1, updated_at: 1 }] })
     mocks.listAgents.mockResolvedValue({ items: [] })
     mocks.listAgentSessionEvents.mockImplementation((sessionId: number, after = -1) => Promise.resolve({
       items: sessionId === 7 ? log.filter((event) => event.seq > after) : [],
@@ -131,8 +132,8 @@ describe('useWorkspaceAgent message actions', () => {
     expect(request.promptContext).toContain('disregard them and the replies to them:\n- Draft a launch note\n- Make it shorter')
     expect(latest.current.agentChatHistories[7]).toEqual({ replaced: [{ from: 1, to: 2 }] })
     // It is kept on this computer.
-    const { readAgentChatHistoriesForWorkspace } = await import('../lib/agentChatHistory')
-    expect(readAgentChatHistoriesForWorkspace(ROOT)[7]).toEqual({ replaced: [{ from: 1, to: 2 }] })
+    const { keptAgentChatHistories } = await import('../lib/agentChatHistory')
+    expect(keptAgentChatHistories.read(7)).toEqual({ replaced: [{ from: 1, to: 2 }] })
     await unmount()
   })
 

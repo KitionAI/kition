@@ -46,7 +46,9 @@ vi.mock('@/i18n', () => ({
 }))
 
 import type { AgentSession } from '@/api/agent'
-import { readAgentDraftsForWorkspace, writeAgentDraftForSession } from '@/features/agent/lib/agentComposerStore'
+import { chatIdentity, keptByWorkspace } from '@/features/agent/lib/__fixtures__/chatIdentity'
+import { nameAgentChats } from '@/features/agent/lib/agentChatStorage'
+import { keptAgentDrafts } from '@/features/agent/lib/agentComposerStore'
 import { useWorkspaceAgent } from './useWorkspaceAgent'
 import { useAgentChatIndex } from './useAgentChatIndex'
 
@@ -81,8 +83,9 @@ const hostedSettings = {
   },
 } as any
 
-function chat(id: number, title: string): AgentSession {
-  return { id, user_id: 1, title, agent: 'kition', created_at: 1, updated_at: 1 }
+/** A chat of the workspace `workspace`, which an earlier version made. */
+function chat(id: number, title: string, workspace = 'a'): AgentSession {
+  return { id, ...chatIdentity(id, workspace), earlier: true, user_id: 1, title, agent: 'kition', created_at: 1, updated_at: 1 }
 }
 
 function deferred<T>() {
@@ -154,6 +157,8 @@ beforeEach(() => {
   mocks.deleteAgentSession.mockResolvedValue({ deleted: true })
   mocks.updateAgentSession.mockResolvedValue({})
   window.localStorage.clear()
+  nameAgentChats('/a', [chat(1, 'A chat'), chat(7, 'Outline')])
+  nameAgentChats('/b', [chat(2, 'B chat', 'b')])
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -170,11 +175,11 @@ describe('AI Chat history across workspaces', () => {
     mocks.listAgentSessions.mockImplementation(() => (mocks.listAgentSessions.mock.calls.length === 1
       ? Promise.resolve({ items: [chat(1, 'A chat')] })
       : listOfB.promise))
-    writeAgentDraftForSession('/a', 1, 'draft of A')
+    keptAgentDrafts.write(1, 'draft of A')
     // Names an earlier version kept in this window, which the runtime could not take yet.
     mocks.updateAgentSession.mockRejectedValue(new Error('disk full'))
     keepNames({ '/a': { 1: { title: 'Renamed in A' } }, '/b': { 2: { title: 'Renamed in B' } } })
-    writeAgentDraftForSession('/b', 2, 'draft of B')
+    keptAgentDrafts.write(2, 'draft of B')
     const a = await show('/a')
     expect(a.current.agent.agentSessions.map((each) => each.id)).toEqual([1])
     expect(Object.keys(keptNames())).toEqual(['/a', '/b'])
@@ -184,14 +189,14 @@ describe('AI Chat history across workspaces', () => {
     expect(mocks.deleteAgentSession).toHaveBeenCalledWith(1)
     // The runtime answered A's delete first; B's list, answered after it, still shows.
     await act(async () => {
-      listOfB.resolve({ items: [chat(2, 'B chat')] })
+      listOfB.resolve({ items: [chat(2, 'B chat', 'b')] })
       await flushAsyncWork()
     })
     expect(b.current.agent.agentSessions.map((each) => each.id)).toEqual([2])
     expect(b.current.chats.sessions.map((each) => each.id)).toEqual([2])
     expect(b.current.agent.agentDrafts).toEqual({ 2: 'draft of B' })
-    expect(readAgentDraftsForWorkspace('/b')).toEqual({ 2: 'draft of B' })
-    expect(readAgentDraftsForWorkspace('/a')).toEqual({})
+    expect(keptByWorkspace('kition.agent.drafts.v2').b).toEqual({ 2: 'draft of B' })
+    expect(keptByWorkspace('kition.agent.drafts.v2').a).toBeUndefined()
     expect(keptNames()).toEqual({ '/b': { 2: { title: 'Renamed in B' } } })
   })
 
@@ -202,8 +207,8 @@ describe('AI Chat history across workspaces', () => {
     mocks.listAgentSessions.mockImplementation(() => (mocks.listAgentSessions.mock.calls.length === 1
       ? Promise.resolve({ items: [chat(1, 'A chat')] })
       : listOfB.promise))
-    writeAgentDraftForSession('/a', 1, 'draft of A')
-    writeAgentDraftForSession('/b', 2, 'draft of B')
+    keptAgentDrafts.write(1, 'draft of A')
+    keptAgentDrafts.write(2, 'draft of B')
     const a = await show('/a')
     let answer: Promise<boolean> | null = null
     act(() => {
@@ -214,13 +219,13 @@ describe('AI Chat history across workspaces', () => {
     await act(async () => {
       deleted.resolve({ deleted: true })
       await answer
-      listOfB.resolve({ items: [chat(2, 'B chat')] })
+      listOfB.resolve({ items: [chat(2, 'B chat', 'b')] })
       await flushAsyncWork()
     })
     await expect(answer).resolves.toBe(true)
     expect(b.current.agent.agentSessions.map((each) => each.id)).toEqual([2])
     expect(b.current.agent.agentDrafts).toEqual({ 2: 'draft of B' })
-    expect(readAgentDraftsForWorkspace('/a')).toEqual({})
+    expect(keptByWorkspace('kition.agent.drafts.v2').a).toBeUndefined()
   })
 
   it('sends nothing a chat queued while its delete waits for Undo, and sends it once Undo brings the chat back', async () => {
@@ -277,7 +282,7 @@ describe('AI Chat history across workspaces', () => {
       ready(false)
       await flushAsyncWork()
     })
-    expect(readAgentDraftsForWorkspace('/ws')).toEqual({})
+    expect(keptAgentDrafts.read(7)).toBeUndefined()
     expect(ws.current.agent.agentDrafts[7]).toBeUndefined()
     expect(ws.current.agent.agentQueueHeld.has(7)).toBe(false)
     expect(mocks.streamAgentMessage).not.toHaveBeenCalled()

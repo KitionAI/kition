@@ -1,6 +1,7 @@
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { chatIdentity } from '@/features/agent/lib/__fixtures__/chatIdentity'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -61,6 +62,10 @@ async function flushAsyncWork() {
   }
 }
 
+function chat(id: number) {
+  return { id, ...chatIdentity(id), user_id: 1, title: 'New chat', agent: 'kition', created_at: 1, updated_at: 1 }
+}
+
 /** A stream that stays open until `finish` (a clean end) or `abort` (Stop). */
 function openTurns() {
   const turns: { content: string; finish: () => void; abort: () => void }[] = []
@@ -115,7 +120,7 @@ describe('useWorkspaceAgent composer queue', () => {
   beforeEach(() => {
     vi.resetModules()
     for (const mock of Object.values(mocks)) mock.mockReset()
-    mocks.listAgentSessions.mockResolvedValue({ items: [] })
+    mocks.listAgentSessions.mockResolvedValue({ items: [7, 8, 9].map(chat) })
     mocks.listAgents.mockResolvedValue({ items: [] })
     mocks.listAgentSessionEvents.mockResolvedValue({ items: [] })
     mocks.cancelAgentTurn.mockResolvedValue({ cancelled: true })
@@ -130,9 +135,11 @@ describe('useWorkspaceAgent composer queue', () => {
     await typeAndQueue(latest, 7, 'And a title')
     await act(async () => latest.current.setAgentDraft(7, 'Half a thought'))
     await act(async () => latest.current.addAgentPastedText(9, 'A long text'))
+    mocks.listAgentSessions.mockResolvedValue({ items: [] })
     await show('/test/b')
     expect(latest.current.agentQueues).toEqual({})
     expect(latest.current.agentDrafts).toEqual({})
+    mocks.listAgentSessions.mockResolvedValue({ items: [7, 9].map(chat) })
     await show('/test/a')
     // Nothing is sent by itself: the person reads it first.
     expect(latest.current.agentQueues).toEqual({})
