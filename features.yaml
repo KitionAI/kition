@@ -257,6 +257,7 @@ features:
       - kition.agent.local-agents/turns-apart
       - kition.agent.local-agents/conversation-kept
       - kition.agent.local-agents/names-of-their-own
+      - kition.agent.local-agents/login-shell
     since: "2026-12-16"
   - id: kition.agent.kit-export
     title: The agent exports a kit document to a new file (KHP A41)

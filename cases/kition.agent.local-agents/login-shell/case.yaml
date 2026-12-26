@@ -1,0 +1,20 @@
+format: 1
+id: kition.agent.local-agents/login-shell
+feature: kition.agent.local-agents
+intent: >-
+  Kition finds a program that only the person's login shell has on its PATH: what the shell's settings
+  say of their own is not taken for the PATH, a shell that does not answer keeps nobody waiting, and is
+  asked again a minute later, and one that answered ends as the person has it end.
+layer: unit
+dimension: platform
+source:
+  kind: synthetic
+  from: crates/kition-agent/src/external/locate.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-agent, filter: "external::locate::tests" }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-26"

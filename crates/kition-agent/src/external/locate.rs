@@ -5,42 +5,74 @@
 //! so a shell alias (`alias claude='claude --dangerously-skip-permissions'`)
 //! never changes how they run.
 
-use std::io::{BufRead, BufReader, Read};
+use std::io::{self, BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::OnceLock;
 use std::sync::mpsc::channel;
-use std::time::Duration;
+use std::sync::{Mutex, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
 
 /// How long the login shell is waited for: it reads the person's settings, which may wait for something
 /// that never comes.
 const SHELL_PATIENCE: Duration = Duration::from_secs(10);
 
+/// How long a shell that did not answer is not asked again.
+const ASK_AGAIN: Duration = Duration::from_secs(60);
+
 /// The most that is read of what it says.
 const SHELL_WORDS: u64 = 1024 * 1024;
 
-/// The login shell's PATH, read once per process; none when the shell does not answer in time.
-fn login_path() -> &'static str {
-    static PATH: OnceLock<String> = OnceLock::new();
-    PATH.get_or_init(|| {
-        if cfg!(windows) {
-            return String::new();
+/// What the shell says around its PATH: the person's settings may say something of their own.
+const BEFORE: &[u8] = b"<kition-path>";
+const AFTER: &[u8] = b"</kition-path>";
+
+/// The PATH a login shell said, which holds for the process, or when it did not say one.
+struct LoginPath {
+    said: Option<String>,
+    missed: Option<Instant>,
+}
+
+impl LoginPath {
+    /// The PATH, which `ask` asks the shell for while there is none; empty when it does not say one. A
+    /// computer that was busy once is asked again at a later call, after [`ASK_AGAIN`].
+    fn get(&mut self, now: impl Fn() -> Instant, ask: impl FnOnce() -> Option<String>) -> String {
+        let waiting = |missed| now().duration_since(missed) < ASK_AGAIN;
+        if self.said.is_none() && !self.missed.is_some_and(waiting) {
+            self.said = ask();
+            self.missed = self.said.is_none().then(&now);
         }
+        self.said.clone().unwrap_or_default()
+    }
+}
+
+/// The login shell's PATH; empty when the shell does not answer in time, and on Windows, which has none.
+fn login_path() -> String {
+    static PATH: Mutex<LoginPath> = Mutex::new(LoginPath {
+        said: None,
+        missed: None,
+    });
+    if cfg!(windows) {
+        return String::new();
+    }
+    let mut path = PATH.lock().unwrap_or_else(PoisonError::into_inner);
+    path.get(Instant::now, || {
         let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
-        said(&mut login_shell(&shell), SHELL_PATIENCE).unwrap_or_default()
+        said(&mut login_shell(&shell), SHELL_PATIENCE)
     })
 }
 
 /// `shell` as a login shell that says its PATH.
 fn login_shell(shell: &str) -> Command {
     let mut ask = Command::new(shell);
-    ask.args(["-l", "-c", "printf '%s\\0' \"$PATH\""]);
+    let say = "printf '<kition-path>%s</kition-path>' \"$PATH\"";
+    ask.args(["-l", "-c", say]);
     ask
 }
 
-/// What the program of `command` says up to the zero byte its answer ends with; `None` when that has not come
-/// within `patience`. The program is stopped then: its answer is all that is wanted of it, and neither it
-/// nor one it started is waited for.
+/// What the program of `command` says between the two marks; `None` when that has not come within
+/// `patience`, and the program is stopped. One that answered ends by itself, as a shell with settings for
+/// its end does, and is stopped when it has not after `patience`; nobody waits for it.
 fn said(command: &mut Command, patience: Duration) -> Option<String> {
     let mut child = command
         .stdin(Stdio::null())
@@ -50,19 +82,42 @@ fn said(command: &mut Command, patience: Duration) -> Option<String> {
         .ok()?;
     let output = child.stdout.take()?;
     let (send, answer) = channel();
-    std::thread::spawn(move || {
+    thread::spawn(move || {
+        let mut output = BufReader::new(output.take(SHELL_WORDS));
         let mut words = Vec::new();
-        let read = BufReader::new(output.take(SHELL_WORDS)).read_until(0, &mut words);
-        let _ = send.send(read.map(|_| words));
+        while matches!(output.read_until(b'>', &mut words), Ok(1..)) {
+            if let Some(path) = between(&words) {
+                let _ = send.send(path);
+                let _ = io::copy(&mut output, &mut io::sink());
+                return;
+            }
+        }
     });
-    let answer = answer.recv_timeout(patience);
-    let _ = child.kill();
-    let _ = child.wait();
-    let mut words = answer.ok()?.ok()?;
-    if words.pop() != Some(0) {
-        return None;
+    let answer = answer.recv_timeout(patience).ok();
+    let left = answer.as_ref().map_or(Duration::ZERO, |_| patience);
+    let deadline = Instant::now() + left;
+    let mut end = move || {
+        while Instant::now() < deadline && matches!(child.try_wait(), Ok(None)) {
+            thread::sleep(Duration::from_millis(50));
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+    };
+    if answer.is_some() {
+        thread::spawn(end);
+    } else {
+        end();
     }
-    String::from_utf8(words).ok()
+    answer
+}
+
+/// What is between the two marks when `words` end with the second.
+fn between(words: &[u8]) -> Option<String> {
+    let words = words.strip_suffix(AFTER)?;
+    let mark = words
+        .windows(BEFORE.len())
+        .rposition(|part| part == BEFORE)?;
+    String::from_utf8(words[mark + BEFORE.len()..].to_vec()).ok()
 }
 
 /// The folders searched, in order: the process PATH, the login shell's
@@ -141,7 +196,7 @@ pub fn find(program: &str) -> Option<PathBuf> {
         .or_else(|| std::env::var_os("USERPROFILE"))
         .map(PathBuf::from);
     let path = std::env::var("PATH").unwrap_or_default();
-    let dirs = search_dirs(home.as_deref(), &path, login_path());
+    let dirs = search_dirs(home.as_deref(), &path, &login_path());
     find_in(dirs, &names(program))
 }
 
@@ -149,7 +204,8 @@ pub fn find(program: &str) -> Option<PathBuf> {
 /// count. A terminal's own settings may add others.
 pub fn find_typed(program: &str) -> Option<PathBuf> {
     let path = std::env::var("PATH").unwrap_or_default();
-    let dirs = std::env::split_paths(login_path())
+    let login = login_path();
+    let dirs = std::env::split_paths(&login)
         .chain(std::env::split_paths(&path))
         .filter(|dir| dir.is_absolute())
         .collect();
@@ -170,7 +226,7 @@ pub fn agent_env() -> Vec<(String, String)> {
     let login = login_path();
     let joined = match (path.is_empty(), login.is_empty()) {
         (_, true) => path,
-        (true, false) => login.to_owned(),
+        (true, false) => login,
         (false, false) => format!("{login}:{path}"),
     };
     vec![("PATH".into(), joined)]
@@ -261,32 +317,93 @@ mod tests {
         }
     }
 
+    /// What `/bin/sh` says with `script`, when it is waited for `patience` milliseconds.
+    #[cfg(unix)]
+    fn sh(script: &str, patience: u64) -> Option<String> {
+        said(
+            Command::new("/bin/sh").args(["-c", script]),
+            Duration::from_millis(patience),
+        )
+    }
+
+    #[cfg(unix)]
+    const ANSWER: &str = "printf '<kition-path>%s</kition-path>' /a:/b";
+
     /// A shell whose settings wait for something that never comes, or start a program that stays, keeps
     /// nobody waiting.
     #[cfg(unix)]
     #[test]
     fn a_login_shell_that_does_not_answer_is_not_waited_for() {
-        let start = std::time::Instant::now();
-        let sh = |script: &str, patience: u64| {
-            let mut command = Command::new("/bin/sh");
-            said(
-                command.args(["-c", script]),
-                Duration::from_millis(patience),
-            )
-        };
-        let answer = "printf '%s\\0' /a:/b";
-        assert_eq!(sh(answer, 60_000).as_deref(), Some("/a:/b"));
+        let start = Instant::now();
+        assert_eq!(sh(ANSWER, 60_000).as_deref(), Some("/a:/b"));
         assert_eq!(
-            sh(&format!("sleep 60 & {answer}; sleep 60"), 60_000).as_deref(),
+            sh(&format!("sleep 60 & {ANSWER}; sleep 60"), 20_000).as_deref(),
             Some("/a:/b")
         );
         assert_eq!(sh("exec sleep 60", 200), None);
         // A part of an answer is none, and neither is nothing.
-        assert_eq!(sh("printf %s /a:/b; exec sleep 60", 200), None);
-        assert_eq!(sh("printf %s /a:/b", 60_000), None);
+        assert_eq!(sh("printf '<kition-path>/a:/b'; exec sleep 60", 200), None);
+        assert_eq!(sh("printf '<kition-path>/a:/b'", 60_000), None);
+        assert_eq!(sh("printf '/a:/b</kition-path>'", 60_000), None);
         assert_eq!(sh("exit 3", 60_000), None);
         assert_eq!(sh("cat /dev/zero | tr '\\0' a", 60_000), None);
         assert!(start.elapsed() < Duration::from_secs(30));
+    }
+
+    /// The person's settings greet, print a zero byte, or say something when the shell ends.
+    #[cfg(unix)]
+    #[test]
+    fn what_the_settings_of_a_shell_say_is_not_its_path() {
+        for said in [
+            format!("echo '<Welcome> back'; {ANSWER}; echo bye"),
+            format!("printf '/x\\0/y\\0'; {ANSWER}; printf '\\0'; exit 3"),
+            format!("printf '<kition-path>'; {ANSWER}"),
+        ] {
+            assert_eq!(sh(&said, 60_000).as_deref(), Some("/a:/b"), "{said}");
+        }
+    }
+
+    /// A shell that answered is let do what the person has it do at its end.
+    #[cfg(unix)]
+    #[test]
+    fn a_shell_that_answered_ends_by_itself() {
+        let folder = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let ended = folder.path().join("ended");
+        let script = format!("{ANSWER}; sleep 3; echo > '{}'", ended.display());
+        assert_eq!(sh(&script, 60_000).as_deref(), Some("/a:/b"));
+        assert!(!ended.exists(), "it was waited for");
+        let there = (0..300).any(|_| {
+            thread::sleep(Duration::from_millis(100));
+            ended.exists()
+        });
+        assert!(there);
+    }
+
+    /// A computer that was busy at the first question finds the person's programs later all the same.
+    #[test]
+    fn a_shell_that_did_not_answer_is_asked_again_a_minute_later() {
+        let start = Instant::now();
+        let mut path = LoginPath {
+            said: None,
+            missed: None,
+        };
+        let mut asked = 0;
+        for (second, answer, found) in [
+            (0, None, ""),
+            (59, Some("/a"), ""),
+            (60, None, ""),
+            (119, Some("/a"), ""),
+            (120, Some("/a"), "/a"),
+            (500, Some("/b"), "/a"),
+        ] {
+            let now = || start + Duration::from_secs(second);
+            let said = path.get(now, || {
+                asked += 1;
+                answer.map(str::to_owned)
+            });
+            assert_eq!(said, found, "{second}");
+        }
+        assert_eq!(asked, 3);
     }
 
     /// Asked as the person's own shell is.
