@@ -8,8 +8,8 @@
 //! - `PUT /apps/command` `{"enabled": bool}`: puts it in place, or takes it away and keeps it away.
 //!
 //! Each answers the state after it (`contracts/runtime/apps.schema.json`). Only Kition's own window,
-//! with this launch's token, may ask. The desktop shell puts the command in place, for it knows where
-//! the installer left the program, and registers itself here ([`register_command`]).
+//! with this launch's token, may ask. The desktop shell registers the command it puts in place
+//! (`command.rs`, [`register_command`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -25,7 +25,7 @@ use semver::Version;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::kit_programs::{Window, host_pins_file, on_disk, write_host_pins};
+use crate::kit_programs::{Window, host_pins_file, on_disk, this_app};
 
 /// The apps `kition agent add` connects, by the names it takes.
 const APPS: [(&str, &str); 3] = [
@@ -40,8 +40,9 @@ pub trait BroughtCommand: Send + Sync {
     fn state(&self) -> CommandState;
     /// Puts it in place now and answers how that went.
     fn place(&self) -> CommandState;
-    /// The person wants the command, which is put in place, or does not: it is taken away.
-    fn set_enabled(&self, enabled: bool) -> CommandState;
+    /// The person wants the command, which is put in place, or does not: it is taken away. The error
+    /// is why it stays as it was.
+    fn set_enabled(&self, enabled: bool) -> Result<CommandState, PlaceError>;
 }
 
 /// How the last attempt to put the command in place went.
@@ -77,8 +78,8 @@ pub(crate) struct AppsState {
     /// `None` in a build that brings no command.
     command: Option<Arc<dyn BroughtCommand>>,
     find: Find,
-    /// What the command line is told (`kits/host.json`).
-    pins: Option<Arc<Value>>,
+    /// The file this Kition is started from.
+    own: Option<PathBuf>,
 }
 
 impl FromRef<AppsState> for AuthConfig {
@@ -88,28 +89,14 @@ impl FromRef<AppsState> for AuthConfig {
 }
 
 impl AppsState {
-    pub(crate) fn new(auth: AuthConfig, home: &Path, pins: Option<Value>) -> Self {
+    pub(crate) fn new(auth: AuthConfig, home: &Path) -> Self {
         Self {
             auth,
             home: home.to_path_buf(),
             person: std::env::home_dir(),
             command: COMMAND.get().cloned(),
             find: Arc::new(kition_agent::external::locate::find),
-            pins: pins.map(Arc::new),
-        }
-    }
-
-    /// Tells the `kition` command line which kits this Kition uses, unless this Kition puts no command
-    /// there. Kition does without: a command line that cannot be told installs the newest.
-    pub(crate) fn tell_command_line(&self) {
-        let off =
-            |command: &Arc<dyn BroughtCommand>| matches!(command.state(), CommandState::Off(_));
-        let Some(pins) = &self.pins else { return };
-        if self.command.as_ref().is_some_and(off) {
-            return;
-        }
-        if let Err(error) = write_host_pins(&self.home, pins) {
-            tracing::warn!(%error, home = %self.home.display(), "the kition command line could not be told the kits");
+            own: this_app(),
         }
     }
 
@@ -175,8 +162,8 @@ impl AppsState {
         let told: Value =
             serde_json::from_slice(&std::fs::read(host_pins_file(&self.home)).ok()?).ok()?;
         let provider = PathBuf::from(told["executable"].as_str()?);
-        let own = PathBuf::from(self.pins.as_ref()?["executable"].as_str()?);
-        (provider.exists() && real(&provider) != real(&own)).then_some(provider)
+        let own = self.own.as_ref()?;
+        (provider.exists() && real(&provider) != real(own)).then_some(provider)
     }
 
     /// The `kition` a terminal finds, when it is not the one Kition put in place.
@@ -202,21 +189,17 @@ impl AppsState {
     /// The state after `change`, off the runtime's threads.
     async fn changed(
         self,
-        change: impl FnOnce(&dyn BroughtCommand) -> CommandState + Send + 'static,
+        change: impl FnOnce(&dyn BroughtCommand) -> Result<CommandState, PlaceError> + Send + 'static,
     ) -> AppResult<Response> {
         let Some(command) = self.command.clone() else {
             return Err(AppError::conflict(
                 "this build of Kition brings no kition command",
             ));
         };
-        on_disk(move || {
-            if !matches!(change(command.as_ref()), CommandState::Off(_)) {
-                self.tell_command_line();
-            }
-            self.state()
-        })
-        .await
-        .map(ok)
+        on_disk(move || change(command.as_ref()).map(|_| self.state()))
+            .await?
+            .map(ok)
+            .map_err(|error| AppError::conflict(error.to_string()))
     }
 }
 
@@ -233,7 +216,7 @@ async fn apps(_: Window, State(state): State<AppsState>) -> AppResult<Response> 
 }
 
 async fn retry(_: Window, State(state): State<AppsState>) -> AppResult<Response> {
-    state.changed(|command| command.place()).await
+    state.changed(|command| Ok(command.place())).await
 }
 
 #[derive(Deserialize)]
@@ -302,6 +285,7 @@ fn npm_version(program: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::kit_programs::host_pins;
     use axum::body::Body;
     use axum::http::{Method, Request, StatusCode};
     use http_body_util::BodyExt;
@@ -315,9 +299,14 @@ mod tests {
         result.unwrap_or_else(|error| panic!("{error}"))
     }
 
-    /// A command whose attempts go as the test says: it is put in place as a file.
+    /// A command whose attempts go as the test says: it is put in place as files, with what the
+    /// command line is told (`command.rs` does both; its tests are there).
     struct Stand {
         command: DesktopCommand,
+        /// `kits/host.json`.
+        told: PathBuf,
+        /// The Kition that is running.
+        own: PathBuf,
         state: Mutex<CommandState>,
         /// How the next attempt goes.
         next: Mutex<CommandState>,
@@ -341,16 +330,17 @@ mod tests {
             let next = self.next.lock().unwrap_or_else(|error| panic!("{error}"));
             if *next == CommandState::Placed {
                 put(&self.command, "1.2.0");
+                tell(&self.told, &self.own);
             }
             self.set(next.clone())
         }
 
-        fn set_enabled(&self, enabled: bool) -> CommandState {
+        fn set_enabled(&self, enabled: bool) -> Result<CommandState, PlaceError> {
             if enabled {
-                return self.place();
+                return Ok(self.place());
             }
-            good(self.command.remove());
-            self.set(CommandState::Off(Off::Person))
+            self.command.remove()?;
+            Ok(self.set(CommandState::Off(Off::Person)))
         }
     }
 
@@ -373,6 +363,14 @@ mod tests {
         #[cfg(windows)]
         good(fs::write(&entry, "the entry"));
         good(fs::write(entry.with_file_name("current"), version));
+    }
+
+    /// What the Kition `app` tells the command line in the file `told`, as it writes it.
+    fn tell(told: &Path, app: &Path) {
+        good(fs::create_dir_all(told.parent().unwrap_or(told)));
+        let kits = host_pins(&[], "1.2.0", app);
+        assert!(kits["host"].is_string() && kits["version"] == "1.2.0");
+        good(fs::write(told, kits.to_string()));
     }
 
     struct Desk {
@@ -399,6 +397,8 @@ mod tests {
             good(fs::write(&own, "Kition"));
             let stand = Arc::new(Stand {
                 command: DesktopCommand::in_home(&home),
+                told: host_pins_file(&home),
+                own: own.clone(),
                 state: Mutex::new(state),
                 next: Mutex::new(CommandState::Placed),
             });
@@ -414,9 +414,7 @@ mod tests {
                 person: Some(person),
                 command: Some(stand.clone()),
                 find: Arc::new(move |name| programs.get(name).cloned()),
-                pins: Some(Arc::new(
-                    json!({ "format": 1, "executable": text(&own), "kits": {} }),
-                )),
+                own: Some(own),
             };
             Self {
                 folder,
@@ -588,8 +586,7 @@ mod tests {
     #[tokio::test]
     async fn the_command_is_turned_off_and_on() {
         let desk = Desk::new(CommandState::Placed, &[]);
-        put(&desk.stand.command, "1.2.0");
-        desk.state.tell_command_line();
+        desk.stand.place();
         let told = host_pins_file(&desk.state.home);
         assert!(told.is_file());
 
@@ -600,9 +597,6 @@ mod tests {
         assert_eq!(state["command"]["state"], "off");
         assert_eq!(state["command"]["offBy"], "person");
         assert_eq!(state["command"]["path"], Value::Null);
-        assert!(!told.exists());
-        // The next start leaves it that way.
-        desk.state.tell_command_line();
         assert!(!told.exists());
 
         let state = set(true).await;
@@ -633,16 +627,40 @@ mod tests {
     #[tokio::test]
     async fn another_kition_that_provides_the_command_is_named() {
         let desk = Desk::new(CommandState::Placed, &[]);
-        desk.state.tell_command_line();
+        desk.stand.place();
         assert_eq!(desk.look().await["command"]["other"], Value::Null);
 
         let other = desk.folder.path().join("Kition Beta");
-        let told = json!({ "format": 1, "executable": text(&other), "kits": {} });
-        good(write_host_pins(&desk.state.home, &told));
+        tell(&desk.stand.told, &other);
         // Uninstalled since.
         assert_eq!(desk.look().await["command"]["other"], Value::Null);
         good(fs::write(&other, "Kition"));
         assert_eq!(desk.look().await["command"]["other"], text(&other));
+    }
+
+    /// Turning the command off that the system does not let go is an error, and the state stays.
+    #[tokio::test]
+    async fn a_command_that_cannot_be_taken_away_says_why() {
+        let desk = Desk::new(CommandState::Placed, &[]);
+        put(&desk.stand.command, "1.2.0");
+        // What makes it start is a folder with something in it, which is no file to delete.
+        let starts = if cfg!(windows) {
+            desk.stand.command.entry().with_file_name("current")
+        } else {
+            desk.stand.command.entry()
+        };
+        good(fs::remove_file(&starts));
+        good(fs::create_dir_all(starts.join("a folder")));
+        let (status, _) = desk
+            .ask(
+                Some(Access::Token),
+                Method::PUT,
+                "/apps/command",
+                &json!({ "enabled": false }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(desk.stand.state(), CommandState::Placed);
     }
 
     /// npm's `kition` as npm installs it, at `version`: what a terminal finds.

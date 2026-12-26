@@ -14,8 +14,8 @@
 //!
 //! Only Kition's own window, with this launch's token, may ask: not an agent with a scoped token.
 //!
-//! The `kition` command line is told the same pins ([`write_host_pins`]), so it installs the programs this
-//! page would.
+//! The `kition` command line Kition brings is told the same pins ([`host_pins`], `command.rs`), so it
+//! installs the programs this page would.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
@@ -182,11 +182,6 @@ fn host_pins_of(kits: &[&KitDefinition], pins: &str, version: &str, app: &Path) 
         .collect();
     let app = app.to_string_lossy();
     json!({ "format": 1, "host": "Kition Desktop", "version": version, "executable": app, "kits": kits })
-}
-
-/// Leaves `pins` in `home` (`~/.kition`) for the `kition` command line, whole or not at all.
-pub(crate) fn write_host_pins(home: &Path, pins: &Value) -> AppResult<()> {
-    kition_workspace::fsutil::write_json_atomic(&host_pins_file(home), pins)
 }
 
 /// The file a person starts this Kition from, which is there while Kition is installed.
@@ -483,19 +478,6 @@ mod tests {
         });
         let told = host_pins_of(&kits, &pins.to_string(), "0.2.2026122611", &app);
         assert_eq!(told, expected);
-
-        let file = home.path().join("kits/host.json");
-        let read = || -> Value {
-            let text = std::fs::read_to_string(&file).unwrap_or_else(|error| panic!("{error}"));
-            serde_json::from_str(&text).unwrap_or_else(|error| panic!("{error}"))
-        };
-        for pins in [json!({ "format": 1 }), told] {
-            write_host_pins(home.path(), &pins).unwrap_or_else(|error| panic!("{error}"));
-            assert_eq!(read(), pins);
-        }
-        let left = std::fs::read_dir(home.path().join("kits")).map(Iterator::count);
-        assert_eq!(left.ok(), Some(1), "no half-written file stays");
-        assert!(write_host_pins(&file, &json!({})).is_err(), "no such home");
     }
 
     #[test]

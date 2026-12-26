@@ -347,13 +347,14 @@ features:
       - kition.settings.kits/programs
     since: "2026-12-25"
   - id: kition.command.one-install
-    title: "Kition brings its own kition command line for other AI apps: the command installs the same version of a kit as Kition, which leaves the versions it wants in the Kition home when it starts (kits/host.json), and it is put at a path in the Kition home that stays the same over updates"
+    title: "Kition brings its own kition command line for other AI apps: every installer carries it, and Kition puts it at a path in the Kition home that stays the same over updates, with the versions of the kits Kition wants (kits/host.json), which are the ones it installs"
     dimension: [platform, function]
     priority: P1
     status: partial
     gap: Off until the installers carry the command; KITION_ONE_INSTALL=1 turns on what is there
     paths:
       - crates/kition-core/src/config.rs
+      - crates/kition-api/src/command.rs
       - crates/kition-api/src/kit_programs.rs
       - crates/kition-api/tests/fixtures/host-pins/**
       - crates/kition-command/**
@@ -365,6 +366,7 @@ features:
     cases:
       - kition.command.one-install/host-pins
       - kition.command.one-install/in-place
+      - kition.command.one-install/with-the-kits
     since: "2026-12-26"
   - id: kition.settings.apps
     title: "Settings › AI apps shows where the kition command line Kition brings is, the AI apps on this computer with the line that connects each, and which have used it; it says why the command could not be put in place, and turns it off and on"

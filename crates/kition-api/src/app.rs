@@ -189,10 +189,7 @@ fn router_in(deps: &Deps, home: Option<PathBuf>) -> Router {
     let api = match &home {
         Some(home) => {
             let api = if deps.config.one_install {
-                let pins = crate::kit_programs::this_app()
-                    .map(|app| crate::kit_programs::host_pins(&kits, &deps.config.version, &app));
-                let apps = crate::apps::AppsState::new(deps.auth(), home, pins);
-                apps.tell_command_line();
+                let apps = crate::apps::AppsState::new(deps.auth(), home);
                 api.merge(crate::apps::router(apps))
             } else {
                 api
@@ -538,10 +535,12 @@ mod tests {
         }
     }
 
-    /// The kits this Kition uses are left for the `kition` command line when the runtime starts, only while
-    /// that is turned on; a home that cannot be written keeps nothing from starting.
+    /// The runtime answers for the AI apps only while Kition brings the `kition` command, and to this
+    /// launch's token. It tells the command line nothing itself: that goes with the command
+    /// (`command.rs`), so a second window or a build for development changes nothing for the apps. A
+    /// home that cannot be written keeps nothing from starting.
     #[tokio::test]
-    async fn the_command_line_is_told_the_kits_when_the_runtime_starts() {
+    async fn the_apps_are_answered_only_while_kition_brings_the_command() {
         use axum::body::Body;
         use axum::http::{Request, StatusCode};
         use tower::ServiceExt;
@@ -549,12 +548,6 @@ mod tests {
         let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
         let root = dir.path();
         let text = |name: &str| root.join(name).to_string_lossy().into_owned();
-        let note = serde_json::json!({
-            "khp": "1.0", "id": "kit.note", "name": "Note", "version": "0.1.0", "license": "Apache-2.0",
-            "formats": [{ "id": "note", "extensions": ["md"], "role": "edit" }],
-            "agent": { "prefix": "note" },
-            "headless": { "executable": "kition-note", "protocol": "kition-kit/1" },
-        });
         let start = |home: &str, one_install: bool| {
             let deps = build_deps(AppConfig {
                 name: "test".into(),
@@ -563,44 +556,46 @@ mod tests {
                 portal_base_url: "https://kition.ai".into(),
                 sqlite_path: text("data/test.db"),
                 upload_dir: text("uploads"),
-                kit_manifests: vec![note.to_string()],
                 one_install,
                 ..AppConfig::default()
             })
             .unwrap_or_else(|err| panic!("{err}"));
-            router_in(&deps, Some(root.join(home)))
+            let token = deps.config.api_token.clone();
+            (router_in(&deps, Some(root.join(home))), token)
+        };
+        let status = |(routes, token): (Router, String), method: &'static str, path: &str| {
+            let request = Request::builder()
+                .method(method)
+                .uri(path)
+                .header("host", "127.0.0.1:18101")
+                .header("kition-token", token)
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"enabled":false}"#))
+                .unwrap_or_else(|err| panic!("{err}"));
+            async move {
+                let answer = routes.oneshot(request).await;
+                answer.unwrap_or_else(|err| match err {}).status()
+            }
         };
 
-        let _ = start("off", false);
-        assert!(!root.join("off/kits").exists());
-
-        let _ = start("on", true);
-        let told = std::fs::read_to_string(root.join("on/kits/host.json"))
-            .unwrap_or_else(|err| panic!("{err}"));
-        let told: serde_json::Value =
-            serde_json::from_str(&told).unwrap_or_else(|err| panic!("{err}"));
-        assert_eq!(told["version"], "1.2.3");
-        assert_eq!(
-            told["executable"].as_str().map(PathBuf::from),
-            std::env::current_exe().ok()
-        );
-        let pinned: serde_json::Value =
-            serde_json::from_str(include_str!("../../../kits/kits.lock.json"))
-                .unwrap_or_else(|err| panic!("{err}"));
-        assert_eq!(told["kits"]["note"]["version"], pinned["note"]["version"]);
-        assert_eq!(
-            told["kits"]["note"]["extensions"],
-            serde_json::json!(["md"])
-        );
+        // This process registered no command, which is what the changes say.
+        for (method, path, on) in [
+            ("GET", "/api/v1/apps", StatusCode::OK),
+            ("POST", "/api/v1/apps/command/retry", StatusCode::CONFLICT),
+            ("PUT", "/api/v1/apps/command", StatusCode::CONFLICT),
+        ] {
+            let off = status(start("off", false), method, path).await;
+            assert_eq!(off, StatusCode::NOT_FOUND, "{method} {path}");
+            let answered = status(start("on", true), method, path).await;
+            assert_eq!(answered, on, "{method} {path}");
+        }
+        for home in ["off", "on"] {
+            assert!(!root.join(home).join("kits").exists(), "{home}");
+        }
 
         std::fs::write(root.join("a-file"), "").unwrap_or_else(|err| panic!("{err}"));
-        let request = Request::get("/health")
-            .header("host", "127.0.0.1:18101")
-            .body(Body::empty())
-            .unwrap_or_else(|err| panic!("{err}"));
-        let answer = start("a-file", true).oneshot(request).await;
-        let answer = answer.unwrap_or_else(|err| match err {});
-        assert_eq!(answer.status(), StatusCode::OK);
+        let health = status(start("a-file", true), "GET", "/health").await;
+        assert_eq!(health, StatusCode::OK);
     }
 
     /// Attack tests for the API token gate (W1-30 phase 1, design tests A10 and A11): whoever

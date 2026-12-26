@@ -2,12 +2,10 @@ format: 1
 id: kition.command.one-install/host-pins
 feature: kition.command.one-install
 intent: >-
-  When the runtime starts, Kition leaves in the Kition home which version of each kit it wants and
-  the npm package that has it (kits/host.json), so the kition command line, which other AI apps use,
-  installs that version and not another. The file is the one kition-sdk's own tests read, written
-  whole or not at all; a kit without a program for this machine is not in it. Nothing is written
-  while the command line of Kition's own is turned off, and Kition starts when it cannot be
-  written.
+  Kition tells the kition command line, which other AI apps use, which version of each kit it wants
+  and the npm package that has it (kits/host.json), so the command installs that version and not
+  another. The file is the one kition-sdk's own tests read; a kit without a program for this machine
+  is not in it. All of it is off until it is turned on.
 layer: gate
 source:
   kind: issue

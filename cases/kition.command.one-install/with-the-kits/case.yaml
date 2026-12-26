@@ -1,0 +1,27 @@
+format: 1
+id: kition.command.one-install/with-the-kits
+feature: kition.command.one-install
+intent: >-
+  The kition command line and what it is told of the kits (kits/host.json) come and go together:
+  Kition puts both in the Kition home once it has started, and takes both away when the person turns
+  the command off, after which the next start, Try again and another window leave it off. A Kition
+  started to have no command takes away what an earlier start put there; one for development leaves
+  what an installed Kition put there, and the runtime tells nothing by itself. A program that is
+  missing from the installation, or a home that cannot be written, is a reason to show and keeps
+  nothing from starting. The runtime answers for the AI apps only while Kition brings the command.
+layer: gate
+source:
+  kind: issue
+  from: KitionAI/kition#110
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-api, filter: "command::tests" }
+  - cargo-test: { package: kition-api, filter: "the_apps_are_answered_only_while_kition_brings_the_command" }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+tags: [headless]
+since: "2026-12-26"
+timeout_s: 120
