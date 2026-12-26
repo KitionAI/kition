@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-outside-file-beside
+feature: kition.kits.common-host
+intent: >-
+  A kit whose document is outside the workspace asks whether a file is there that the workspace
+  has not: Kition refuses the question (not-allowed), since it does not look beside such a
+  document, and no longer answers that the file is gone.
+layer: gate
+dimension: function
+source:
+  kind: probe
+  from: review before the launch 2026-12-26
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/KitFrame.spec.tsx]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-26"
+timeout_s: 900
