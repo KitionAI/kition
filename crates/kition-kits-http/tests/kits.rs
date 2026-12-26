@@ -635,18 +635,15 @@ async fn a_save_does_not_replace_a_file_that_changed_since_its_editor_read_it() 
         "another program's work"
     );
     let now = version().await;
-    // An answer without its length leaves the time alone.
-    let time = now.split('|').next().unwrap_or_default().to_owned();
     assert_eq!(save(now).await, StatusCode::OK);
+    // The save may have come in another second than the version before it.
+    let saved = version().await;
+    let time = saved.split('|').next().unwrap_or_default().to_owned();
     assert_eq!(
-        save(
-            version()
-                .await
-                .replace(&time, "Thu, 01 Jan 1970 00:00:00 GMT")
-        )
-        .await,
+        save(saved.replace(&time, "Thu, 01 Jan 1970 00:00:00 GMT")).await,
         StatusCode::CONFLICT
     );
+    // An answer without its length leaves the time alone.
     let time = version()
         .await
         .split('|')
