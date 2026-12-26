@@ -360,8 +360,6 @@
     "uiDensityDescription": "侧边栏、标签页和 AI 对话中每一项占用的空间。",
     "reduceMotion": "减弱动效",
     "reduceMotionDescription": "关闭所有过渡与动画；适合对动效敏感或低性能场景。",
-    "showDocumentToolbar": "显示文档工具栏",
-    "showDocumentToolbarDescription": "在文档编辑器上方显示格式工具栏。默认关闭。",
     "typographySection": "排版",
     "codeFont": "代码字体",
     "codeFontSystem": "系统等宽字体（system-ui）",

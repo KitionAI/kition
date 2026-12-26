@@ -360,8 +360,6 @@
     "uiDensityDescription": "Cuánto espacio dan a cada elemento la barra lateral, las pestañas y el chat de IA.",
     "reduceMotion": "Reducir el movimiento",
     "reduceMotionDescription": "Desactiva todas las transiciones y animaciones; adecuado para sensibilidad al movimiento o escenarios de bajo rendimiento.",
-    "showDocumentToolbar": "Mostrar barra de herramientas del documento",
-    "showDocumentToolbarDescription": "Muestra la barra de formato encima del editor de documentos. Desactivada por defecto.",
     "typographySection": "Tipografía",
     "codeFont": "Fuente de código",
     "codeFontSystem": "Monoespaciada del sistema (system-ui)",

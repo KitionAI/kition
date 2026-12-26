@@ -103,15 +103,6 @@ export function DisplaySettings() {
           defaultChecked={displayDefaults.reduceMotion}
           error={store.errorOf('display.reduceMotion')}
         />
-        <SwitchRow
-          settingKey="display.showDocumentToolbar"
-          title={t('display.showDocumentToolbar')}
-          description={t('display.showDocumentToolbarDescription')}
-          checked={display.showDocumentToolbar}
-          onCheckedChange={(checked) => setDisplay('showDocumentToolbar', checked)}
-          defaultChecked={displayDefaults.showDocumentToolbar}
-          error={store.errorOf('display.showDocumentToolbar')}
-        />
       </SettingsGroup>
       <SettingsGroup title={t('display.typographySection')}>
         <SelectRow<DesktopDisplaySettings['codeFontFamily']>

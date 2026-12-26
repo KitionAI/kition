@@ -360,8 +360,6 @@
     "uiDensityDescription": "La place que la barre latérale, les onglets et la discussion IA donnent à chaque élément.",
     "reduceMotion": "Réduire les animations",
     "reduceMotionDescription": "Désactive toutes les transitions et animations ; adapté à la sensibilité au mouvement ou aux scénarios peu performants.",
-    "showDocumentToolbar": "Afficher la barre d'outils du document",
-    "showDocumentToolbarDescription": "Affiche la barre de mise en forme au-dessus de l'éditeur de document. Désactivée par défaut.",
     "typographySection": "Typographie",
     "codeFont": "Police de code",
     "codeFontSystem": "Monospace du système (system-ui)",

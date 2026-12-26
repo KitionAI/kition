@@ -39,8 +39,6 @@ export interface DesktopDisplaySettings {
   codeFontFamily: DesktopCodeFontFamily
   codeFontSize: number
   reduceMotion: boolean
-  /** Show the document formatting toolbar above the editor. Off by default. */
-  showDocumentToolbar: boolean
 }
 
 export interface DesktopAgentSettings {

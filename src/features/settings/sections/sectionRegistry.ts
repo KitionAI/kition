@@ -39,7 +39,6 @@ export const settingsSections = [
       'display.zoomLevel',
       'display.density',
       'display.reduceMotion',
-      'display.showDocumentToolbar',
       'display.codeFontFamily',
       'display.codeFontSize',
     ],

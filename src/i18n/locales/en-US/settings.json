@@ -360,8 +360,6 @@
     "uiDensityDescription": "How much room the sidebar, the tabs and AI Chat give each item.",
     "reduceMotion": "Reduce motion",
     "reduceMotionDescription": "Disables all transitions and animations; suitable for motion sensitivity or low-performance scenarios.",
-    "showDocumentToolbar": "Show document toolbar",
-    "showDocumentToolbarDescription": "Shows the formatting toolbar above the document editor. Off by default.",
     "typographySection": "Typography",
     "codeFont": "Code font",
     "codeFontSystem": "System monospace (system-ui)",

@@ -199,7 +199,6 @@ describe('desktopSettings display / notifications / hooks normalization', () => 
       codeFontFamily: 'JetBrains Mono',
       codeFontSize: 13,
       reduceMotion: false,
-      showDocumentToolbar: false,
     })
     expect(result.notifications).toEqual({
       systemNotifications: true,

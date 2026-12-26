@@ -111,7 +111,6 @@ export function createDefaultDesktopDisplaySettings(): DesktopDisplaySettings {
     codeFontFamily: 'JetBrains Mono',
     codeFontSize: 13,
     reduceMotion: false,
-    showDocumentToolbar: false,
   }
 }
 
@@ -379,7 +378,6 @@ function normalizeDesktopDisplay(input?: Partial<DesktopDisplaySettings>): Deskt
       : fallback.codeFontFamily,
     codeFontSize: codeSize,
     reduceMotion: Boolean(input?.reduceMotion ?? fallback.reduceMotion),
-    showDocumentToolbar: Boolean(input?.showDocumentToolbar ?? fallback.showDocumentToolbar),
   }
 }
 
