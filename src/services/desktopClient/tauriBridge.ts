@@ -69,6 +69,7 @@ export function createTauriBridge(
     ShowNotification: (title: string, message: string) =>
       command<void>('show_notification', { title: String(title ?? ''), message: String(message ?? '') }),
     WindowAction: (action: string) => command<void>('window_action', { action: String(action ?? '') }),
+    AnswerQuit: (answer: 'asking' | 'stay') => command<void>('answer_quit', { answer }),
     OpenRuntimePath: (kind: string) => command<void>('open_runtime_path', { kind: String(kind ?? '') }),
     BootstrapInitialize: () => command('bootstrap_initialize'),
     BootstrapCreateAttestation: () => command('bootstrap_create_attestation'),
@@ -247,7 +248,9 @@ function installDevtoolsShortcut(bridge: ReturnType<typeof createTauriBridge>) {
 /**
  * Asks before the window leaves (`@/services/desktopLeave`): its close button, and the menu's Quit
  * and Reload, which the shell sends here instead of acting on them. The window closes, quits, or
- * reloads only once the guard lets it.
+ * reloads only once the guard lets it. A Quit may come from macOS itself (the Dock, logging out),
+ * which waits for the answer (`src-tauri/src/quit.rs`): it hears at once that the page asks, and
+ * hears it when Kition stays open.
  */
 function installLeaveGuard(bridge: ReturnType<typeof createTauriBridge>) {
   void getCurrentWindow()
@@ -262,7 +265,12 @@ function installLeaveGuard(bridge: ReturnType<typeof createTauriBridge>) {
     }
     const leave = LEAVE_MENU_ACTIONS[payload?.action ?? '']
     if (!leave) return
-    void mayLeaveDesktop(leave).then((may) => (may ? bridge.WindowAction(leave) : undefined))
+    const answerQuit = (answer: 'asking' | 'stay') =>
+      leave === 'quit' ? bridge.AnswerQuit(answer).catch((error: unknown) => console.warn('[desktop] could not answer Quit', error)) : undefined
+    void answerQuit('asking')
+    void mayLeaveDesktop(leave)
+      .catch(() => false)
+      .then((may) => (may ? bridge.WindowAction(leave) : answerQuit('stay')))
   })
 }
 

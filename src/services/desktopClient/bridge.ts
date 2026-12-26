@@ -33,6 +33,8 @@ type KitionDesktopBridge = {
   OpenExternalURL?: (url: string) => Promise<void>
   ShowNotification?: (title: string, message: string) => Promise<void>
   WindowAction?: (action: string) => Promise<void>
+  /** The page's word on a Quit the shell sent it: it asks (sent at once), or Kition stays open. */
+  AnswerQuit?: (answer: 'asking' | 'stay') => Promise<void>
   OpenRuntimePath?: (kind: string) => Promise<void>
   BootstrapInitialize?: () => Promise<BootstrapInitializeResult>
   BootstrapCreateAttestation?: (request: BootstrapAttestationRequest) => Promise<BootstrapAttestationResult>

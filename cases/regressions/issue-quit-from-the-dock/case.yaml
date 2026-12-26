@@ -1,0 +1,28 @@
+format: 1
+id: regressions/issue-quit-from-the-dock
+feature: kition.kits.host-before-close
+intent: >-
+  Quit in the Dock of macOS, logging out, restarting and shutting down ended Kition without a word
+  about documents that are not saved. The system asks the application first, and Kition answers as
+  for its menu's Quit: the page asks the person, with the window in front, and Kition ends once
+  its runtime has stopped, or stays open. A page that does not run cannot hold the computer up.
+layer: gate
+dimension: data-safety
+source:
+  kind: probe
+  from: review before the launch 2026-12-26
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-app, filter: "quit::" }
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/services/desktopClient/tauriBridge.spec.ts, src/features/workspace/hooks/useUnsavedLeaveGuard.spec.tsx]
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-26"
+timeout_s: 900
