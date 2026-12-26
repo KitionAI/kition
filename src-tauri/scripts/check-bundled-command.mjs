@@ -1,7 +1,15 @@
 /**
- * Checks the kition command line in the app this machine just packaged (bundled-command.mjs): it is the
- * version kits/cli.lock.json pins, and `Kition --kition-place-command` puts it in the Kition home within
- * ten seconds while a Kition is open, and does nothing while Kition brings no command.
+ * Checks the kition command line in the app this machine just packaged (bundled-command.mjs), as the
+ * people who install it get it: on Windows that is what the installer leaves, without its window, in a
+ * folder that goes again.
+ *
+ * - it is the version kits/cli.lock.json pins;
+ * - a Kition that is opened puts it in the Kition home, and so does `Kition --kition-place-command` within
+ *   ten seconds while that Kition is open, which the Windows installer has done by itself;
+ * - the line of Settings, AI apps connects Cursor with it;
+ * - the Windows uninstaller takes it away;
+ * - nothing of it happens while Kition brings no command (`one_install`). Until it does, a line that
+ *   the pinned command does not know yet is only told.
  *
  * Usage: node src-tauri/scripts/check-bundled-command.mjs --target <rust-triple>
  */
@@ -13,31 +21,54 @@ import path from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { COMMAND_LOCK, readCommandLock } from '../../scripts/lib/kitionCommand.mjs'
+import { lineProblem, otherProcessor } from './bundled-command.mjs'
 import { describeTarget } from './release-artifacts.mjs'
 
 const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const triple = process.argv[process.argv.indexOf('--target') + 1]
 const target = describeTarget(triple)
-const release = path.join(appDir, 'target', triple, 'release')
+const windows = target.os === 'windows'
 const { version } = readCommandLock(path.join(appDir, COMMAND_LOCK))
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'kition command '))
+const home = path.join(work, 'home')
+
+/** The installer in dist-desktop whose name ends in `end`. */
+function installer(end) {
+  const name = fs.readdirSync(path.join(appDir, 'dist-desktop')).find((file) => file.endsWith(end))
+  assert.ok(name, `dist-desktop has no ${end}`)
+  return path.join(appDir, 'dist-desktop', name)
+}
+
+const environment = (home, on) => ({ ...process.env, APPIMAGE_EXTRACT_AND_RUN: '1', KITION_HOME: home, KITION_ONE_INSTALL: on ? '1' : '' })
+
+/** Runs the Windows installer or uninstaller without its window. Its last word is a folder, never in quotes. */
+function silently(program, folder) {
+  const ran = spawnSync(program, ['/S', folder], { argv0: `"${program}"`, windowsVerbatimArguments: true, env: environment(home, true), timeout: 180_000 })
+  assert.equal(ran.error, undefined, `${program}: ${ran.error}`)
+  assert.equal(ran.status, 0, `${program} ended with ${ran.status}`)
+}
 
 /** The packaged app's program, and the command in it when it can be reached without starting the app. */
 function packaged() {
   if (target.os === 'macos') {
-    const programs = path.join(release, 'bundle', 'macos', 'Kition.app', 'Contents', 'MacOS')
+    const programs = path.join(appDir, 'target', triple, 'release', 'bundle', 'macos', 'Kition.app', 'Contents', 'MacOS')
     return { app: path.join(programs, 'Kition'), command: path.join(programs, 'kition-cli') }
   }
-  if (target.os === 'windows') {
-    return { app: path.join(release, 'Kition.exe'), command: path.join(release, 'resources', 'bin', 'kition.exe') }
+  if (windows) {
+    const folder = path.join(work, 'Kition')
+    silently(installer('-setup.exe'), `/D=${folder}`)
+    return { app: path.join(folder, 'Kition.exe'), command: path.join(folder, 'resources', 'bin', 'kition.exe') }
   }
-  const image = fs.readdirSync(path.join(appDir, 'dist-desktop')).find((name) => name.endsWith('.AppImage'))
-  return { app: path.join(appDir, 'dist-desktop', image) }
+  return { app: installer('.AppImage') }
 }
 
-const { app, command } = packaged()
-const environment = (home, on) => ({ ...process.env, APPIMAGE_EXTRACT_AND_RUN: '1', KITION_HOME: home, KITION_ONE_INSTALL: on ? '1' : '' })
-const states = (program) => assert.ok(spawnSync(program, ['--version'], { encoding: 'utf8' }).stdout.startsWith(`kition ${version} `), `${program} is not kition ${version}`)
+const entryIn = (home) => path.join(home, 'desktop', 'bin', windows ? 'kition.exe' : 'kition')
+const toldIn = (home) => path.join(home, 'kits', 'host.json')
+
+function states(program) {
+  const ran = spawnSync(program, ['--version'], { encoding: 'utf8' })
+  assert.ok(ran.stdout?.startsWith(`kition ${version} `), `${program} is not kition ${version}: ${ran.error ?? ran.stdout + ran.stderr}`)
+}
 
 /** `Kition --kition-place-command` in `home`: it ends well, and in time. */
 function place(home, on) {
@@ -48,31 +79,58 @@ function place(home, on) {
   return ran.stdout.trim()
 }
 
+const { app, command } = packaged()
 if (command && target.os === 'macos') {
   // A Mac with an Intel processor builds for Apple's, and cannot run what it built.
-  const here = spawnSync(command, ['--version'])
-  if (here.error) {
-    console.log(`kition-cli is in the app; this machine cannot run it (${here.error.code})`)
+  const { error } = spawnSync(command, ['--version'])
+  if (otherProcessor(error)) {
+    console.log('kition-cli is in the app, for another processor than this machine has')
     process.exit(0)
   }
 }
 if (command) states(command)
 
-const home = path.join(work, 'home')
 let open
 try {
-  assert.equal(place(path.join(work, 'off'), false), 'this Kition brings no kition command')
-  assert.ok(!fs.existsSync(path.join(work, 'off')))
+  if (windows) states(entryIn(home))
 
-  open = spawn(app, [`--user-data-dir=${path.join(work, 'open')}`], { env: environment(path.join(work, 'other'), true), stdio: 'ignore' })
-  await wait(5000)
-  assert.equal(open.exitCode, null, 'Kition did not stay open')
+  const unasked = path.join(work, 'off')
+  const answered = place(unasked, false)
+  const brings = answered === 'the kition command is in place'
+  if (!brings) {
+    assert.equal(answered, 'this Kition brings no kition command')
+    assert.ok(!fs.existsSync(unasked))
+  }
+
+  const other = path.join(work, 'other')
+  open = spawn(app, [`--user-data-dir=${path.join(work, 'open')}`], { env: environment(other, true), stdio: 'ignore' })
+  for (const start = Date.now(); !fs.existsSync(toldIn(other)); await wait(500)) {
+    assert.equal(open.exitCode, null, 'Kition did not stay open')
+    assert.ok(Date.now() - start < 60_000, 'the Kition that is open did not put its command in place in a minute')
+  }
+  states(entryIn(other))
+
   const answer = place(home, true)
   assert.equal(answer, 'the kition command is in place')
-  states(path.join(home, 'desktop', 'bin', target.os === 'windows' ? 'kition.exe' : 'kition'))
-  const told = JSON.parse(fs.readFileSync(path.join(home, 'kits', 'host.json'), 'utf8'))
+  assert.equal(open.exitCode, null, 'Kition did not stay open')
+  states(entryIn(home))
+  const told = JSON.parse(fs.readFileSync(toldIn(home), 'utf8'))
   assert.ok(Object.keys(told.kits).length > 10, `it is told ${Object.keys(told.kits).length} kits`)
   assert.ok(fs.existsSync(told.executable), told.executable)
+
+  const person = path.join(work, 'person')
+  fs.mkdirSync(path.join(person, '.cursor'), { recursive: true })
+  const problem = lineProblem(entryIn(home), person)
+  if (problem) {
+    assert.ok(!brings, problem)
+    console.log(`::warning::kits/cli.lock.json pins a kition command that Kition cannot bring yet: ${problem}`)
+  }
+
+  if (windows) {
+    open.kill()
+    silently(path.join(work, 'Kition', 'uninstall.exe'), `_?=${path.join(work, 'Kition')}`)
+    for (const file of [entryIn(home), path.join(home, 'desktop', 'bin', 'current'), toldIn(home)]) assert.ok(!fs.existsSync(file), `the uninstaller left ${file}`)
+  }
   console.log(`${answer}: kition ${version}, ${Object.keys(told.kits).length} kits`)
 } finally {
   open?.kill()

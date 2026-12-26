@@ -1,9 +1,10 @@
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { integrityOf } from '../../scripts/lib/kitNpm.mjs'
-import { bringCommand, commandBundle, commandPlatform, PLACE_COMMAND_HOOK, REMOVE_COMMAND_HOOK } from './bundled-command.mjs'
+import { bringCommand, commandBundle, commandPlatform, lineProblem, lineWords, otherProcessor, PLACE_COMMAND_HOOK, REMOVE_COMMAND_HOOK } from './bundled-command.mjs'
 import { describeTarget } from './release-artifacts.mjs'
 
 let work: string
@@ -57,6 +58,35 @@ describe('the kition command in the installers', () => {
     expect(lines).toContain(`nsExec::ExecToLog /TIMEOUT=10000 '"$INSTDIR\\\${MAINBINARYNAME}.exe" ${flag}'`)
     const count = (word: string) => lines.filter((line) => line === `${word} $0`).length
     expect([count('Push'), count('Pop')]).toEqual([1, 2])
+  })
+
+  // The check of a packaged app (check-bundled-command.mjs), which only the desktop build runs.
+  it('is not taken for one of another processor when it fails to start for any other reason', () => {
+    expect(otherProcessor({ errno: -86 })).toBe(true)
+    const { error } = spawnSync(path.join(work, 'nothing'))
+    expect(error).toBeDefined()
+    expect(otherProcessor(error)).toBe(false)
+    expect(otherProcessor(undefined)).toBe(false)
+  })
+
+  it.skipIf(process.platform === 'win32')('is connected by the line of Settings, or the check says what is wrong', () => {
+    expect(fs.readFileSync('crates/kition-command/src/lib.rs', 'utf8')).toContain(`format!("${lineWords('{id}').join(' ')}")`)
+    const [bin, person] = ['bin', 'person'].map((name) => path.join(work, name))
+    fs.mkdirSync(path.join(bin, '1.2.0'), { recursive: true })
+    fs.mkdirSync(path.join(person, '.cursor'), { recursive: true })
+    const program = path.join(bin, 'kition')
+    fs.symlinkSync(path.join('1.2.0', 'kition'), program)
+    /** The line's outcome when the command writes `server` for Cursor, and then runs `after`. */
+    const outcome = (server: object, after = 'exit 0') => {
+      const text = JSON.stringify({ mcpServers: { kition: server } })
+      fs.writeFileSync(path.join(bin, '1.2.0', 'kition'), `#!/bin/sh\n[ "$*" = '${lineWords('cursor').join(' ')}' ] || exit 2\necho '${text}' > "$HOME/.cursor/mcp.json"\n${after}\n`, { mode: 0o755 })
+      return lineProblem(program, person)
+    }
+    const args = ['mcp', '--app', 'cursor']
+    expect(outcome({ command: program, args })).toBeNull()
+    expect(outcome({ command: program, args: ['mcp'] })).toContain('Cursor is told to start')
+    expect(outcome({ command: path.join(bin, '1.2.0', 'kition'), args })).toContain('Cursor is told to start')
+    expect(outcome({ command: program, args }, 'echo "unknown flag --app" >&2; exit 1')).toBe('the line does not run: unknown flag --app')
   })
 
   it('is not downloaded again while it is the program that was downloaded', async () => {
