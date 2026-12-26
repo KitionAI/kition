@@ -689,6 +689,7 @@ features:
     cases:
       - kition.agent.long-chats/read-in-parts
       - regressions/issue-long-chat-first-message
+      - regressions/issue-deepseek-long-answer
     since: "2026-12-25"
   - id: kition.workspace.opening
     title: A workspace opens although a file Kition keeps in it is damaged

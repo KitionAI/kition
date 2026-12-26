@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-deepseek-long-answer
+feature: kition.agent.long-chats
+intent: >-
+  A DeepSeek model that thinks is given the room DeepSeek takes by itself when told no limit, 64K
+  tokens and 128K at the highest effort, so that its reasoning does not cut a long answer off. A
+  limit set on the model stays.
+layer: gate
+dimension: ai
+source:
+  kind: probe
+  from: review before the launch 2026-12-26
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-ai, filter: deepseek_is_given_the_room_it_takes_by_itself }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+since: "2026-12-26"

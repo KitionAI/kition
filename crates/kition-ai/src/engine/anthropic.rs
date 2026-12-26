@@ -29,8 +29,12 @@ const DEFAULT_MAX_TOKENS: i64 = 8192;
 const CLAUDE_MAX_TOKENS: i64 = 16_000;
 const CLAUDE_STREAM_MAX_TOKENS: i64 = 64_000;
 /// `max_tokens` on DeepSeek, whose models give up to 384K: reasoning and
-/// the answer share it.
-const DEEPSEEK_MAX_TOKENS: i64 = 32_768;
+/// the answer share it. What DeepSeek itself takes when it thinks and is told
+/// no limit, at effort `max` and otherwise.
+const DEEPSEEK_DEEP_MAX_TOKENS: i64 = 131_072;
+const DEEPSEEK_MAX_TOKENS: i64 = 65_536;
+/// The least a DeepSeek model that thinks is given, whatever limit is set.
+const DEEPSEEK_MIN_THINKING_TOKENS: i64 = 32_768;
 /// Tokens for the answer on top of a thinking budget.
 const ANSWER_HEADROOM: i64 = 4096;
 /// The budget for `xhigh`/`max` on models that still take `budget_tokens`.
@@ -376,12 +380,15 @@ fn resolve_max_tokens(
         .map(|(_, value)| value);
     let kind = thinking.map(|value| value["type"].as_str().unwrap_or_default());
     if model.provider_type.trim() == "deepseek" {
-        return if kind == Some("enabled") {
-            explicit.unwrap_or_default().max(DEEPSEEK_MAX_TOKENS)
-        } else if kind == Some("disabled") && !streaming {
-            explicit.unwrap_or(DEFAULT_MAX_TOKENS)
-        } else {
-            explicit.unwrap_or(DEEPSEEK_MAX_TOKENS)
+        let deepest = reasoning
+            .iter()
+            .any(|(key, value)| *key == "output_config" && value["effort"] == "max");
+        return match explicit {
+            Some(limit) if kind == Some("enabled") => limit.max(DEEPSEEK_MIN_THINKING_TOKENS),
+            Some(limit) => limit,
+            None if deepest => DEEPSEEK_DEEP_MAX_TOKENS,
+            None if kind == Some("disabled") && !streaming => DEFAULT_MAX_TOKENS,
+            None => DEEPSEEK_MAX_TOKENS,
         };
     }
     let caps = claude(&model.model_name);
@@ -1791,6 +1798,28 @@ mod tests {
         }
         assert_eq!(resolved("deepseek", "deepseek-v4-pro", "", true), 32_768);
         assert_eq!(resolved("deepseek", "deepseek-v4-pro", "off", true), 32_768);
+    }
+
+    /// DeepSeek counts its reasoning against `max_tokens`: less than it takes by itself cuts a long
+    /// answer off.
+    #[test]
+    fn deepseek_is_given_the_room_it_takes_by_itself() {
+        let resolved = |effort: &str, explicit: i64| {
+            let model = RuntimeModel {
+                provider_type: "deepseek".into(),
+                model_name: "deepseek-v4-pro".into(),
+                reasoning_effort: effort.into(),
+                max_output_tokens: explicit,
+                ..RuntimeModel::default()
+            };
+            resolve_max_tokens(&model, &reasoning_fields(&model), true)
+        };
+        assert_eq!(resolved("", 0), 65_536);
+        assert_eq!(resolved("high", 0), 65_536);
+        assert_eq!(resolved("max", 0), 131_072);
+        // A limit set on the model stays.
+        assert_eq!(resolved("max", 40_000), 40_000);
+        assert_eq!(resolved("off", 2_000), 2_000);
     }
 
     #[test]
