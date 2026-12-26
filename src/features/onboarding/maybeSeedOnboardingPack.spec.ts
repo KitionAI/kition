@@ -30,6 +30,13 @@ describe('maybeSeedOnboardingPack', () => {
     expect(welcomePath).toBe('')
   })
 
+  it('adds nothing to a folder of files the tree does not show', async () => {
+    const deps = makeDeps({ listDocuments: vi.fn(async () => ({ items: [], unlisted: true })) })
+    expect(await maybeSeedOnboardingPack('/workspace/code', deps)).toBe('')
+    expect(deps.seed).not.toHaveBeenCalled()
+    expect(deps.markSeeded).toHaveBeenCalledWith('/workspace/code')
+  })
+
   it('does nothing and returns empty when already marked seeded', async () => {
     const deps = makeDeps({ isSeeded: vi.fn(() => true) })
     const welcomePath = await maybeSeedOnboardingPack('/workspace/c', deps)

@@ -235,6 +235,8 @@ export type WorkspaceDocumentTreeItem = {
 export type WorkspaceDocumentListResponse = {
   root_path: string
   items: WorkspaceDocumentTreeItem[]
+  /** No item is listed, but the folder holds something the tree does not show (source code, an archive). */
+  unlisted?: boolean
 }
 
 export type WorkspaceDocument = {

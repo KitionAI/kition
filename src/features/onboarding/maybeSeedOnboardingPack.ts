@@ -3,7 +3,7 @@ import { seedOnboardingPack } from './seedOnboardingPack'
 import { isWorkspaceSeeded, markWorkspaceSeeded } from './seedMarker'
 
 export type FirstRunDeps = {
-  listDocuments: () => Promise<{ items: unknown[] }>
+  listDocuments: () => Promise<{ items: unknown[]; unlisted?: boolean }>
   seed: () => Promise<string>
   isSeeded: (vaultPath: string) => boolean
   markSeeded: (vaultPath: string) => void
@@ -34,8 +34,9 @@ export async function maybeSeedOnboardingPack(
     return ''
   }
 
-  const { items } = await deps.listDocuments()
-  if (items.length > 0) {
+  const { items, unlisted } = await deps.listDocuments()
+  // A folder of files the tree does not show (a program's source, archives) is the person's too.
+  if (items.length > 0 || unlisted) {
     deps.markSeeded(workspacePath)
     return ''
   }

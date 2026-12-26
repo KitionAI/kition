@@ -13,6 +13,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::formats;
+use super::guarded::SAVE_CONFLICT;
 use super::safety::{
     assert_safe, create_atomically, invalid, join_relative, normalize_relative, write_atomically,
 };
@@ -165,11 +166,31 @@ fn read_entries(entries: fs::ReadDir, parent: &str) -> Vec<Value> {
         .collect()
 }
 
+/// Whether the folder holds something [`read_tree`] does not show (source code, an archive, a
+/// repository), so that it is not an empty one: what Kition and the systems leave in a folder does
+/// not count.
+fn holds_more(root: &Path) -> io::Result<bool> {
+    const LEFT: [&str; 5] = [
+        ".kition",
+        ".DS_Store",
+        ".localized",
+        "desktop.ini",
+        "Thumbs.db",
+    ];
+    Ok(fs::read_dir(root)?.flatten().any(|entry| {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        !LEFT.contains(&name.as_str()) && !name.starts_with("._")
+    }))
+}
+
 pub fn list(root: &Path) -> io::Result<Value> {
     ensure_initialized(root)?;
+    let items = read_tree(root, "")?;
+    let unlisted = items.is_empty() && holds_more(root)?;
     Ok(json!({
         "root_path": root.to_string_lossy(),
-        "items": read_tree(root, "")?,
+        "items": items,
+        "unlisted": unlisted,
     }))
 }
 
@@ -228,6 +249,18 @@ pub fn writable_document(root: &Path, request: &Request) -> io::Result<Resolved>
 
 pub fn write_document(resolved: &Resolved, content: &str) -> io::Result<DocumentResponse> {
     write_atomically(&resolved.absolute, content.as_bytes())?;
+    document_response(&resolved.relative, &resolved.absolute)
+}
+
+/// [`write_document`] of a file that is not there: one made meanwhile is left as it is
+/// ([`SAVE_CONFLICT`]).
+pub fn write_missing_document(resolved: &Resolved, content: &str) -> io::Result<DocumentResponse> {
+    create_atomically(&resolved.absolute, &mut content.as_bytes()).map_err(|error| match error
+        .kind()
+    {
+        io::ErrorKind::AlreadyExists => io::Error::other(SAVE_CONFLICT),
+        _ => error,
+    })?;
     document_response(&resolved.relative, &resolved.absolute)
 }
 
@@ -775,6 +808,45 @@ mod tests {
 
     fn import_file_path(root: &Path, request: &Request) -> io::Result<String> {
         super::import_file_path(root, request, Access::Writer)
+    }
+
+    /// A document written where none was does not replace one made meanwhile.
+    #[test]
+    fn a_missing_document_is_written_only_where_none_is() {
+        let (_dir, root) = workspace();
+        let resolved = Resolved {
+            relative: "Plan.md".to_owned(),
+            absolute: root.join("Plan.md"),
+        };
+        write_missing_document(&resolved, "mine").unwrap_or_else(|err| panic!("{err}"));
+        let refused = write_missing_document(&resolved, "mine again");
+        assert_eq!(
+            refused.err().map(|error| error.to_string()).as_deref(),
+            Some(SAVE_CONFLICT)
+        );
+        assert_eq!(
+            fs::read_to_string(&resolved.absolute).ok().as_deref(),
+            Some("mine")
+        );
+    }
+
+    /// A folder of files Kition does not show is not an empty one: no sample files go into it.
+    #[test]
+    fn a_folder_of_files_that_are_not_shown_says_so() {
+        for (name, unlisted) in [
+            (".DS_Store", false),
+            ("._photo", false),
+            ("main.go", true),
+            (".git", true),
+        ] {
+            let (_dir, root) = workspace();
+            let listed = |root: &Path| list(root).unwrap_or_else(|err| panic!("{err}"));
+            assert_eq!(listed(&root)["unlisted"], json!(false));
+            fs::write(root.join(name), "").unwrap_or_else(|err| panic!("{err}"));
+            let answer = listed(&root);
+            assert_eq!(answer["items"], json!([]), "{name}");
+            assert_eq!(answer["unlisted"], json!(unlisted), "{name}");
+        }
     }
 
     /// One folder that does not open hides itself, not the workspace.

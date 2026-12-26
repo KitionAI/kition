@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-samples-in-own-folder
+feature: kition.onboarding.sample-project
+intent: >-
+  A person who opened a folder of files Kition does not show (a program's source, archives, a
+  repository) found Kition's sample files in it: only the files the tree shows were counted. Such a
+  folder is not an empty one, and nothing is added to it.
+layer: gate
+dimension: function
+source:
+  kind: probe
+  from: review before the launch 2026-12-25
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-app, filter: a_folder_of_files_that_are_not_shown_says_so }
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/onboarding/maybeSeedOnboardingPack.spec.ts]
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-25"
+timeout_s: 900
