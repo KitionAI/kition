@@ -22,6 +22,8 @@ pub struct AgentState {
     pub auth: AuthConfig,
     pub agent: Agent,
     pub ai_gate: AiGate,
+    /// The identity of the workspace the runtime serves.
+    pub workspace_id: String,
 }
 
 impl FromRef<AgentState> for AuthConfig {
@@ -174,6 +176,8 @@ async fn create_session(
         request.active_document_path.trim(),
         agent,
     );
+    // With the session, not at the next look: a workspace moved before it brings the chat along.
+    session.workspace_id = state.workspace_id.clone();
     let row = session.clone();
     session.id = state
         .agent
@@ -221,17 +225,40 @@ async fn update_session(
     .await?))
 }
 
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct DeleteQuery {
+    /// Only when nothing was done with the chat: nobody asked for it to go.
+    unused: bool,
+}
+
 async fn delete_session(
     State(state): State<AgentState>,
     user: CurrentUser,
     Path(id): Path<String>,
+    Query(query): Query<DeleteQuery>,
 ) -> AppResult<Response> {
     let session = session::owned_session(&state.agent, parse_id(&id)?, user.id).await?;
-    state
-        .agent
-        .with_db(move |conn| store::delete_session(conn, session.id))
-        .await
-        .map_err(|_| AppError::internal("Failed to delete agent session"))?;
+    if query.unused {
+        let root = state.agent.workspace().root().to_path_buf();
+        let row = session.clone();
+        let turn = state.agent.hold_turn(session.id);
+        let gone = turn.is_some()
+            && state
+                .agent
+                .with_db(move |conn| store::discard_session(conn, &row, &root))
+                .await
+                .map_err(|_| AppError::internal("Failed to delete agent session"))?;
+        if !gone {
+            return Ok(ok(json!({ "deleted": false })));
+        }
+    } else {
+        state
+            .agent
+            .with_db(move |conn| store::delete_session(conn, session.id))
+            .await
+            .map_err(|_| AppError::internal("Failed to delete agent session"))?;
+    }
     // Its turn ends with it, also one whose agent is still starting.
     state.agent.cancel_turn(session.id);
     state.agent.forget_session(session.id);

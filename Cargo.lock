@@ -2871,6 +2871,8 @@ dependencies = [
  "kition-http",
  "kition-kits",
  "kition-store",
+ "kition-workspace",
+ "kition-workspacestorage",
  "lol_html",
  "pdf-extract",
  "portable-pty",

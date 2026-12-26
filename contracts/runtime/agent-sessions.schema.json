@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://kition.ai/contracts/runtime/agent-sessions.schema.json",
   "title": "Kition Agent Sessions",
-  "description": "The caller's agent sessions in the workspace the runtime serves, in the runtime envelope. GET /agent/sessions answers a `page`: the latest 100 sessions of the workspace by updated_at, newest first (sessions that predate workspace scoping, with no workspace, among them), then the pinned sessions of the workspace that are not among those, however old. PATCH /agent/sessions/{id} takes an `update` and answers the session as it is then. A session's names and pin are the chat's: they go with it in the workspace folder, and of two computers' changes the later one counts. DELETE /agent/sessions/{id} deletes the caller's session, stops its agent and answers `deleted`: its row keeps no title and its log no event, and what its turn still writes is refused. Another user's, a deleted or an unknown session answers 404. POST /agent/sessions creates one (agent-agents.schema.json).",
+  "description": "The caller's agent sessions in the workspace the runtime serves, in the runtime envelope. GET /agent/sessions answers a `page`: the latest 100 sessions of the workspace by updated_at, newest first (sessions that predate workspace scoping, with no workspace, among them), then the pinned sessions of the workspace that are not among those, however old. PATCH /agent/sessions/{id} takes an `update` and answers the session as it is then. A session's names and pin are the chat's: they go with it in the workspace folder, and of two computers' changes the later one counts. DELETE /agent/sessions/{id} deletes the caller's session, stops its agent and answers `deleted`: its row keeps no title and its log no event, and what its turn still writes is refused; the other computers that have the workspace delete it too. DELETE /agent/sessions/{id}?unused=true takes a session away only when nothing was done with it (no event, no name, no pin, no turn, and nothing of the chat in the workspace folder), tells no other computer, and answers `deleted: false` when it stays. Another user's, a deleted or an unknown session answers 404. POST /agent/sessions creates one (agent-agents.schema.json).",
   "$ref": "#/$defs/page",
   "$defs": {
     "session": {
@@ -15,6 +15,7 @@
         "title": { "type": "string", "description": "The title taken from what was said: `New chat` until then." },
         "own_title": { "type": "string", "description": "The title the person gave the chat, shown in place of `title`; empty when they gave none." },
         "pinned": { "type": "boolean", "description": "Whether the person pinned the chat in the history." },
+        "workspace_id": { "type": "string", "description": "The identity of the workspace the chat belongs to (`.kition/workspace.json`), the same wherever its folder is; empty for a session that predates it." },
         "workspace_root": { "type": "string", "description": "The workspace the session belongs to; empty for a session that predates workspace scoping." },
         "active_document_path": { "type": "string" },
         "model_id": { "type": "string" },
@@ -49,7 +50,7 @@
       "additionalProperties": false,
       "required": ["deleted"],
       "properties": {
-        "deleted": { "const": true }
+        "deleted": { "type": "boolean", "description": "False only for `?unused=true`: the session is not unused, and stays." }
       }
     }
   }

@@ -185,7 +185,7 @@ impl Agent {
 
     /// The session's turn guard, or `None` while another turn of it runs. From here on
     /// `cancel_turn` stops the turn, also before its agent has started.
-    pub(crate) fn hold_turn(&self, session_id: i64) -> Option<TurnGuard> {
+    pub fn hold_turn(&self, session_id: i64) -> Option<TurnGuard> {
         let lock = hold(&self.inner.turns, session_id)?;
         let cancel = Cancel::default();
         Some(TurnGuard {
@@ -370,9 +370,9 @@ fn is_busy(locks: &SessionLocks, session_id: i64) -> bool {
 
 /// Held by one turn (or image request) of a session from the
 /// request's busy check to its last frame.
-pub(crate) struct TurnGuard {
+pub struct TurnGuard {
     /// Set when the person stops the turn.
-    pub cancel: Cancel,
+    pub(crate) cancel: Cancel,
     // Before the lock: dropped after it, it would take the next turn's flag away.
     _tracked: CancelGuard,
     _lock: SessionLock,

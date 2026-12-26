@@ -59,6 +59,7 @@ fn app() -> Live {
         auth: AuthConfig { db: db.clone() },
         agent,
         ai_gate: Arc::new(|| true),
+        workspace_id: "0123456789abcdef".into(),
     });
     Live {
         app,

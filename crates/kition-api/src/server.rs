@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use kition_core::config::AppConfig;
+use kition_workspacestorage::{StateMirror, last_look};
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 
@@ -14,11 +15,19 @@ use crate::app;
 
 /// Serves until Ctrl-C or SIGTERM. Used by the standalone binary.
 pub async fn run(config: AppConfig) -> Result<()> {
-    let (router, listener) = prepare(config).await?;
+    let (router, listener, chats) = prepare(config).await?;
     tracing::info!(addr = %listener.local_addr()?, "http server listening");
-    serve(listener, router, shutdown_signal())
-        .await
-        .context("http server")
+    let served = serve(listener, router, shutdown_signal()).await;
+    leave(chats).await;
+    served.context("http server")
+}
+
+/// What was done with the chats a moment ago goes into the workspace before the runtime stops,
+/// which is also how a workspace is left for another.
+async fn leave(chats: Option<StateMirror>) {
+    if let Some(chats) = chats {
+        last_look(chats).await;
+    }
 }
 
 /// How long in-flight requests get to finish once shutdown starts. Streams
@@ -53,7 +62,7 @@ async fn serve(
     }
 }
 
-async fn prepare(config: AppConfig) -> Result<(axum::Router, TcpListener)> {
+async fn prepare(config: AppConfig) -> Result<(axum::Router, TcpListener, Option<StateMirror>)> {
     let port = u16::try_from(config.http_port).context("http port out of range")?;
     let deps = tokio::task::spawn_blocking(move || app::build_deps(config))
         .await
@@ -64,7 +73,7 @@ async fn prepare(config: AppConfig) -> Result<(axum::Router, TcpListener)> {
     let listener = TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))
         .await
         .with_context(|| format!("listen on 127.0.0.1:{port}"))?;
-    Ok((router, listener))
+    Ok((router, listener, deps.chats))
 }
 
 /// A runtime serving on its own thread and tokio runtime. Stopping it also
@@ -117,7 +126,7 @@ pub fn start(config: AppConfig) -> Result<RunningServer> {
                 }
             };
             runtime.block_on(async move {
-                let (router, listener) = match prepare(config).await {
+                let (router, listener, chats) = match prepare(config).await {
                     Ok(prepared) => prepared,
                     Err(err) => {
                         let _ = ready_tx.send(Err(err));
@@ -136,6 +145,7 @@ pub fn start(config: AppConfig) -> Result<RunningServer> {
                     let _ = stop_rx.await;
                 })
                 .await;
+                leave(chats).await;
                 if let Err(err) = served {
                     tracing::error!(error = %err, "http server stopped");
                 }
@@ -180,6 +190,45 @@ mod tests {
     use std::io::{Read, Write};
 
     use super::*;
+
+    /// Nobody tells the runtime what another connection does to the database, so only the look
+    /// before it stops can have brought the chat into the workspace.
+    #[test]
+    fn stopping_brings_what_was_just_done_into_the_workspace() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
+        let server = start(AppConfig {
+            name: "test".into(),
+            api_prefix: "/api/v1".into(),
+            portal_base_url: "https://kition.ai".into(),
+            sqlite_path: path("data/test.db"),
+            upload_dir: path("uploads"),
+            workspace_dir: path("workspace"),
+            ..AppConfig::default()
+        })?;
+        // The look at start is over by then.
+        std::thread::sleep(Duration::from_secs(1));
+        let workspace = dir.path().join("workspace");
+        let chat = kition_store::rows::AgentSession {
+            user_id: 1,
+            title: "Plan".into(),
+            chat_id: "0123456789abcdef0123456789abcdef".into(),
+            workspace_id: kition_workspace::workspace_id_in(&workspace).unwrap_or_default(),
+            pinned: true,
+            pinned_at: 5,
+            ..Default::default()
+        };
+        let folder = workspace.join(".kition/agents").join(&chat.chat_id);
+        {
+            let db = kition_store::Db::open(&path("data/test.db"))?;
+            let conn = db.conn()?;
+            kition_store::rows::insert(&conn, &chat)?;
+        }
+        assert!(!folder.exists(), "no look came to it");
+        server.stop();
+        assert!(folder.is_dir());
+        Ok(())
+    }
 
     #[tokio::test(flavor = "multi_thread")]
     async fn stopping_does_not_wait_for_streams_that_never_end() -> Result<()> {

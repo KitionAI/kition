@@ -163,6 +163,7 @@ fn fixture() -> Option<Fixture> {
         auth: AuthConfig { db },
         agent,
         ai_gate: Arc::new(|| true),
+        workspace_id: "0123456789abcdef".into(),
     });
     Some(Fixture {
         app,

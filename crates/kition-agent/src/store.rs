@@ -2,8 +2,11 @@
 //! the session event log (`agent_session_events`). `agent` names who answers
 //! (`kition`, or an external agent such as `grok`) for the session's whole
 //! life; `agent_session_id` is that agent's own session id, to resume it.
-//! `chat_id` is the chat's identity in the workspace folder, `own_title` and
-//! `pinned` what the person gave it (`kition_store::chats`).
+//! `chat_id` is the chat's identity in the workspace folder, `workspace_id` that
+//! workspace's, `own_title` and `pinned` what the person gave the chat
+//! (`kition_store::chats`).
+
+use std::path::Path;
 
 use kition_core::{AppError, AppResult, now_millis};
 use kition_store::rows::{self, TableRow};
@@ -23,6 +26,7 @@ row_type!(AgentSession, "agent_sessions", {
     created_at: time,
     updated_at: time,
     chat_id: text,
+    workspace_id: text,
     own_title: text,
     pinned: flag,
 });
@@ -133,6 +137,17 @@ pub fn update_session(conn: &Connection, id: i64, change: &SessionChange) -> App
 
 pub fn delete_session(conn: &Connection, id: i64) -> AppResult<()> {
     chats::delete(conn, id, now_millis())
+}
+
+/// Removes a session that nothing was done with, without a mark; whether it
+/// did. One the workspace in `root` has a folder of came from another computer,
+/// or is on its way from there: its words may only not be here yet.
+pub fn discard_session(conn: &Connection, session: &AgentSession, root: &Path) -> AppResult<bool> {
+    let folder = root.join(".kition/agents").join(&session.chat_id);
+    if session.chat_id.is_empty() || folder.symlink_metadata().is_ok() {
+        return Ok(false);
+    }
+    chats::discard(conn, session.id)
 }
 
 /// Saves the mutable session columns and bumps `updated_at`. A title given

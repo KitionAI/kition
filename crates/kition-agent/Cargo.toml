@@ -46,6 +46,8 @@ zip = { workspace = true }
 [dev-dependencies]
 http-body-util = { workspace = true }
 kition-kits = { workspace = true, features = ["test-kits"] }
+kition-workspace = { workspace = true }
+kition-workspacestorage = { workspace = true }
 jsonschema = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }

@@ -11,7 +11,8 @@
 //!
 //! [`computer_name`] is another name of this computer, for the files a synced
 //! workspace keeps apart by computer; it is made the same way under a key of
-//! its own, is not sent anywhere, and says nothing of the id above.
+//! its own (at random when the machine has no id), is not sent anywhere, and
+//! says nothing of the id above.
 
 use std::path::Path;
 use std::sync::OnceLock;
@@ -57,7 +58,27 @@ fn machine() -> Option<&'static str> {
 /// the database is lost, and a copy of the database on another machine, or
 /// another account's database on this one, has another.
 pub fn computer_name(database: &Path) -> String {
-    name_of(machine().unwrap_or_default(), database)
+    computer_name_of(machine(), database)
+}
+
+/// Two computers that do not say which they are would have one name, and each would take the
+/// other's files for its own: their names are drawn, and kept beside the database.
+fn computer_name_of(machine: Option<&str>, database: &Path) -> String {
+    if let Some(machine) = machine {
+        return name_of(machine, database);
+    }
+    let kept = database.with_extension("computer");
+    let name = std::fs::read_to_string(&kept).unwrap_or_default();
+    let mut digits = name.bytes();
+    if name.len() == 16 && digits.all(|digit| matches!(digit, b'0'..=b'9' | b'a'..=b'f')) {
+        return name;
+    }
+    let name = hex::encode(rand::random::<[u8; 8]>());
+    if let Err(error) = std::fs::write(&kept, &name) {
+        // The next start has another name; the files under this one stay readable.
+        tracing::warn!(%error, "the name of this computer could not be kept");
+    }
+    name
 }
 
 fn name_of(machine: &str, database: &Path) -> String {
@@ -187,7 +208,24 @@ mod tests {
             name_of("a1b2c3d4-0000", Path::new("/Users/eve/desktop.db"))
         );
         assert!(!derive("a1b2c3d4-0000").starts_with(&name));
-        assert_eq!(computer_name(database), computer_name(database));
+    }
+
+    #[test]
+    fn a_computer_without_an_id_draws_a_name_and_keeps_it() {
+        let folder = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+        let database = folder.path().join("desktop.db");
+        let name = computer_name_of(None, &database);
+        assert!(name.len() == 16 && name.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_eq!(computer_name_of(None, &database), name);
+        // Another computer whose database is at the same path.
+        std::fs::remove_file(folder.path().join("desktop.computer"))
+            .unwrap_or_else(|err| panic!("{err}"));
+        assert_ne!(computer_name_of(None, &database), name);
+        let known = Some("a1b2c3d4-0000");
+        assert_eq!(
+            computer_name_of(known, &database),
+            name_of("a1b2c3d4-0000", &database)
+        );
     }
 
     #[test]

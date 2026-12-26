@@ -175,11 +175,17 @@ fn router_in(deps: &Deps, home: Option<PathBuf>) -> Router {
     ));
     let api = api.merge(kition_agent::router(kition_agent::AgentState {
         auth: deps.auth(),
-        agent,
+        agent: agent.clone(),
         ai_gate: deps.ai_gate(),
+        workspace_id: deps
+            .chats
+            .as_ref()
+            .map(|chats| chats.workspace_id().to_owned())
+            .unwrap_or_default(),
     }));
     // Chats are kept in the workspace directory, when there is one.
     if let Some(chats) = &deps.chats {
+        chats.set_turns(move |session_id| Some(Box::new(agent.hold_turn(session_id)?)));
         kition_workspacestorage::start_mirroring(chats.clone());
     }
 

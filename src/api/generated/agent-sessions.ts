@@ -27,6 +27,10 @@ export type AgentSessionsSession = {
    */
   pinned?: boolean
   /**
+   * The identity of the workspace the chat belongs to (`.kition/workspace.json`), the same wherever its folder is; empty for a session that predates it.
+   */
+  workspace_id?: string
+  /**
    * The workspace the session belongs to; empty for a session that predates workspace scoping.
    */
   workspace_root?: string
@@ -54,10 +58,13 @@ export type AgentSessionsUpdate = {
 }
 
 export type AgentSessionsDeleted = {
-  deleted: true
+  /**
+   * False only for `?unused=true`: the session is not unused, and stays.
+   */
+  deleted: boolean
 }
 
 /**
- * The caller's agent sessions in the workspace the runtime serves, in the runtime envelope. GET /agent/sessions answers a `page`: the latest 100 sessions of the workspace by updated_at, newest first (sessions that predate workspace scoping, with no workspace, among them), then the pinned sessions of the workspace that are not among those, however old. PATCH /agent/sessions/{id} takes an `update` and answers the session as it is then. A session's names and pin are the chat's: they go with it in the workspace folder, and of two computers' changes the later one counts. DELETE /agent/sessions/{id} deletes the caller's session, stops its agent and answers `deleted`: its row keeps no title and its log no event, and what its turn still writes is refused. Another user's, a deleted or an unknown session answers 404. POST /agent/sessions creates one (agent-agents.schema.json).
+ * The caller's agent sessions in the workspace the runtime serves, in the runtime envelope. GET /agent/sessions answers a `page`: the latest 100 sessions of the workspace by updated_at, newest first (sessions that predate workspace scoping, with no workspace, among them), then the pinned sessions of the workspace that are not among those, however old. PATCH /agent/sessions/{id} takes an `update` and answers the session as it is then. A session's names and pin are the chat's: they go with it in the workspace folder, and of two computers' changes the later one counts. DELETE /agent/sessions/{id} deletes the caller's session, stops its agent and answers `deleted`: its row keeps no title and its log no event, and what its turn still writes is refused; the other computers that have the workspace delete it too. DELETE /agent/sessions/{id}?unused=true takes a session away only when nothing was done with it (no event, no name, no pin, no turn, and nothing of the chat in the workspace folder), tells no other computer, and answers `deleted: false` when it stays. Another user's, a deleted or an unknown session answers 404. POST /agent/sessions creates one (agent-agents.schema.json).
  */
 export type AgentSessionsContract = AgentSessionsPage

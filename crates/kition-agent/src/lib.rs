@@ -29,5 +29,5 @@ mod turn;
 mod workspace;
 
 pub use routes::{AgentState, router};
-pub use run::{Agent, AgentConfig, HookDispatch, KitionMcp};
+pub use run::{Agent, AgentConfig, HookDispatch, KitionMcp, TurnGuard};
 pub use tools::web::{ImageAsset, ImageFetchError, MAX_IMAGE_BYTES, fetch_image};

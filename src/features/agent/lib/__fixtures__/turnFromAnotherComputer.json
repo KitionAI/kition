@@ -1,0 +1,99 @@
+[
+  {
+    "seq": 0,
+    "at": 1791732515436,
+    "type": "agent/inbox/spliced",
+    "target": "next-turn",
+    "start": 0,
+    "inserted": [
+      {
+        "id": "m-1",
+        "content": [
+          {
+            "type": "text",
+            "text": "What is this?"
+          },
+          {
+            "type": "text",
+            "text": "[image omitted]"
+          }
+        ],
+        "source": {
+          "kind": "user"
+        }
+      }
+    ]
+  },
+  {
+    "seq": 1,
+    "at": 1791732515437,
+    "type": "turn/start",
+    "turn": 1
+  },
+  {
+    "seq": 2,
+    "at": 1791732515438,
+    "type": "agent/inbox/spliced",
+    "target": "next-turn",
+    "start": 0,
+    "inserted": [],
+    "removedCount": 1
+  },
+  {
+    "seq": 3,
+    "at": 1791732515439,
+    "type": "step/start",
+    "turn": 1,
+    "step": 1
+  },
+  {
+    "seq": 4,
+    "at": 1791732515440,
+    "type": "permission/preset",
+    "preset": "apply"
+  },
+  {
+    "seq": 5,
+    "at": 1791732515441,
+    "type": "user/message",
+    "id": "m-1",
+    "content": [
+      {
+        "type": "text",
+        "text": "What is this?"
+      },
+      {
+        "type": "text",
+        "text": "[image omitted]"
+      }
+    ],
+    "source": {
+      "kind": "user"
+    }
+  },
+  {
+    "seq": 6,
+    "at": 1791732515442,
+    "type": "assistant/message",
+    "turn": 1,
+    "step": 1,
+    "content": "A dot.",
+    "stopReason": "completed",
+    "provider": "test",
+    "model": "test-model"
+  },
+  {
+    "seq": 7,
+    "at": 1791732515443,
+    "type": "step/end",
+    "turn": 1,
+    "step": 1
+  },
+  {
+    "seq": 8,
+    "at": 1791732515444,
+    "type": "turn/end",
+    "turn": 1,
+    "reason": "completed"
+  }
+]

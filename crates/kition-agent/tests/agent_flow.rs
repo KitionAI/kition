@@ -15,6 +15,7 @@ use kition_agent::{Agent, AgentConfig, AgentState, router};
 use kition_ai::engine::Engine;
 use kition_http::AuthConfig;
 use kition_store::Db;
+use kition_workspacestorage::StateMirror;
 use serde_json::{Value, json};
 use tokio::sync::Notify;
 use tower::ServiceExt;
@@ -266,6 +267,7 @@ fn app_with(kits: impl FnOnce(&std::path::Path) -> Option<kition_kits::KitManage
         auth: AuthConfig { db },
         agent,
         ai_gate: Arc::new(|| true),
+        workspace_id: "0123456789abcdef".into(),
     });
     Fixture {
         app,
@@ -2061,6 +2063,45 @@ async fn the_session_list_includes_pinned_sessions_past_the_latest_hundred() {
 }
 
 #[tokio::test]
+async fn the_session_list_has_every_old_pinned_session_once() {
+    let Fixture { app, db, .. } = app();
+    let ids = |items: Vec<Value>| -> Vec<i64> {
+        let ids = items.iter().filter_map(|item| item["id"].as_i64());
+        ids.collect()
+    };
+    let mut latest = Vec::new();
+    for _ in 0..100 {
+        latest.push(new_session(&app).await);
+    }
+    let mut listed = ids(listed_sessions(&app).await);
+    listed.sort_unstable();
+    assert_eq!(listed, latest, "a hundred, and none is pinned");
+
+    let mut old = Vec::new();
+    for updated_at in 1..=150 {
+        let session = new_session(&app).await;
+        db.conn()
+            .unwrap_or_else(|err| panic!("{err}"))
+            .execute(
+                "UPDATE agent_sessions SET pinned = 1, pinned_at = 1, updated_at = ?2 WHERE id = ?1",
+                [session, updated_at],
+            )
+            .unwrap_or_else(|err| panic!("{err}"));
+        old.push(session);
+    }
+    // One of the latest is pinned too.
+    let uri = format!("/agent/sessions/{}", latest[50]);
+    let (status, _) = call(&app, "PATCH", &uri, json!({ "pinned": true })).await;
+    assert_eq!(status, 200);
+    let mut listed = ids(listed_sessions(&app).await);
+    let mut after = listed.split_off(100);
+    listed.sort_unstable();
+    assert_eq!(listed, latest);
+    after.reverse();
+    assert_eq!(after, old, "each once, the oldest last");
+}
+
+#[tokio::test]
 async fn a_chat_is_named_and_pinned_through_its_session() {
     let Fixture { app, .. } = app();
     let session_id = new_session(&app).await;
@@ -2150,6 +2191,166 @@ async fn a_chat_deleted_while_it_answers_stays_empty() {
         })
         .unwrap_or(-1);
     assert_eq!(events, 0, "no event of any kind");
+}
+
+/// Gives the fixture's workspace the identity the app was told.
+fn write_manifest(workspace: &std::path::Path) {
+    let folder = workspace.join(".kition");
+    std::fs::create_dir_all(&folder).unwrap_or_else(|err| panic!("{err}"));
+    let manifest =
+        json!({ "schema_version": 1, "storage_version": 1, "workspace_id": "0123456789abcdef" });
+    std::fs::write(folder.join("workspace.json"), manifest.to_string())
+        .unwrap_or_else(|err| panic!("{err}"));
+}
+
+/// Keeps the chats of the workspace in its folder, as the computer of that name.
+fn mirror(workspace: &std::path::Path, db: &Db, computer: &str) -> StateMirror {
+    let assets =
+        kition_workspace::AssetStore::new(workspace, None).unwrap_or_else(|err| panic!("{err}"));
+    StateMirror::open(db.clone(), &assets, computer).unwrap_or_else(|err| panic!("{err}"))
+}
+
+fn count(db: &Db, sql: &str) -> i64 {
+    let conn = db.conn().unwrap_or_else(|err| panic!("{err}"));
+    conn.query_row(sql, [], |row| row.get(0))
+        .unwrap_or_else(|err| panic!("{err}"))
+}
+
+/// The page waits for a number that is missing, so a log that came from another computer has none.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_from_another_computer_is_numbered_without_a_hole_and_brings_no_image() {
+    let Fixture {
+        app, db, workspace, ..
+    } = app();
+    write_manifest(workspace.path());
+    let image: &[u8] = &[
+        0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, b'I', b'H', b'D', b'R',
+    ];
+    std::fs::write(workspace.path().join("dot.png"), image).unwrap_or_else(|err| panic!("{err}"));
+    let session_id = new_session(&app).await;
+    let base_url = fake_provider(vec![answer(&["A dot."])]).await;
+    let attached = json!({ "attachment_paths": ["dot.png"] });
+    let lines = stream(&app, session_id, &base_url, attached).await;
+    assert_eq!(turn_end(&lines)["reason"], "completed", "{lines:?}");
+    let images = "SELECT COUNT(*) FROM agent_session_events WHERE instr(body, 'data:image/png')";
+    assert_eq!(count(&db, images), 2, "in the queue and in the message");
+    let prompts = "SELECT COUNT(*) FROM agent_session_events WHERE event_type = 'system/message'";
+    assert_eq!(count(&db, prompts), 1, "which is not kept in the workspace");
+    let look = |computer: &str| {
+        let mirror = mirror(workspace.path(), &db, computer);
+        mirror.look().unwrap_or_else(|err| panic!("{err}"));
+    };
+    look("aaaaaaaaaaaaaaaa");
+    let chat_id = listed_sessions(&app).await[0]["chat_id"].clone();
+    let log = format!(
+        ".kition/agents/{}/aaaaaaaaaaaaaaaa.jsonl",
+        chat_id.as_str().unwrap_or_default()
+    );
+    let log =
+        std::fs::read_to_string(workspace.path().join(log)).unwrap_or_else(|err| panic!("{err}"));
+    assert!(!log.contains("data:image"), "{log}");
+    assert_eq!(log.matches("[image omitted]").count(), 2, "{log}");
+
+    // The other computer has a database of its own.
+    db.conn()
+        .unwrap_or_else(|err| panic!("{err}"))
+        .execute_batch("DELETE FROM agent_session_events; DELETE FROM agent_sessions;")
+        .unwrap_or_else(|err| panic!("{err}"));
+    look("bbbbbbbbbbbbbbbb");
+    let listed = listed_sessions(&app).await;
+    assert_eq!(listed[0]["chat_id"], chat_id);
+    let events = session_events(&app, listed[0]["id"].as_i64().unwrap_or_default()).await;
+    // The page's own test reads this file (agentSessionView.workspace.spec.ts).
+    let fixture: Vec<Value> = serde_json::from_str(include_str!(
+        "../../../src/features/agent/lib/__fixtures__/turnFromAnotherComputer.json"
+    ))
+    .unwrap_or_else(|err| panic!("{err}"));
+    let numbered = |events: &[Value]| -> Vec<String> {
+        let events = events.iter();
+        events
+            .map(|event| format!("{} {}", event["seq"], event["type"]))
+            .collect()
+    };
+    assert_eq!(numbered(&events), numbered(&fixture));
+}
+
+/// Asks for an unused chat to go; whether it went.
+async fn take_away(app: &Router, session_id: i64) -> bool {
+    let uri = format!("/agent/sessions/{session_id}?unused=true");
+    let (status, bytes) = call(app, "DELETE", &uri, Value::Null).await;
+    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&bytes));
+    let answer = data(&bytes);
+    check_sessions_contract("deleted", &answer);
+    answer["deleted"] == true
+}
+
+/// The page makes a chat before a word is said, and takes it away when the person chooses another
+/// agent. Nobody asked for a chat to be deleted.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unused_chat_goes_without_a_deletion_and_any_other_stays() {
+    let Fixture {
+        app, db, workspace, ..
+    } = app();
+    write_manifest(workspace.path());
+    let mirror = mirror(workspace.path(), &db, "aaaaaaaaaaaaaaaa");
+    let look = || mirror.look().unwrap_or_else(|err| panic!("{err}"));
+    let agents = workspace.path().join(".kition/agents");
+    let unused = new_session(&app).await;
+    look();
+    assert!(take_away(&app, unused).await);
+    look();
+    assert_eq!(count(&db, "SELECT COUNT(*) FROM agent_sessions"), 0);
+    assert!(!agents.exists(), "nobody is told of it");
+
+    // Named; answered; and one another computer has words of, which have not come yet.
+    let named = new_session(&app).await;
+    let uri = format!("/agent/sessions/{named}");
+    let (status, _) = call(&app, "PATCH", &uri, json!({ "own_title": "Plan" })).await;
+    assert_eq!(status, 200);
+    let answered = new_session(&app).await;
+    let base_url = fake_provider(vec![answer(&["Yes."])]).await;
+    stream(&app, answered, &base_url, json!({})).await;
+    let shared = new_session(&app).await;
+    let listed = listed_sessions(&app).await;
+    let chat_id = listed
+        .iter()
+        .find(|item| item["id"] == shared)
+        .and_then(|item| item["chat_id"].as_str())
+        .unwrap_or_default();
+    let folder = agents.join(chat_id);
+    std::fs::create_dir_all(&folder).unwrap_or_else(|err| panic!("{err}"));
+    std::fs::write(folder.join("bbbbbbbbbbbbbbbb.jsonl"), "{\"format\":4,")
+        .unwrap_or_else(|err| panic!("{err}"));
+    for session in [named, answered, shared] {
+        assert!(!take_away(&app, session).await, "{listed:?}");
+    }
+    look();
+    assert_eq!(listed_sessions(&app).await.len(), 3);
+    let marks = "SELECT COUNT(*) FROM agent_sessions WHERE deleted_at IS NOT NULL";
+    assert_eq!(count(&db, marks), 0);
+}
+
+#[tokio::test]
+async fn a_chat_made_just_before_its_workspace_moved_comes_along() {
+    let Fixture {
+        app, db, workspace, ..
+    } = app();
+    write_manifest(workspace.path());
+    new_session(&app).await;
+    // Kition was closed before it looked at the workspace.
+    let elsewhere = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+    let moved = elsewhere.path().join("Moved");
+    std::fs::rename(workspace.path(), &moved).unwrap_or_else(|err| panic!("{err}"));
+    let mirror = mirror(&moved, &db, "aaaaaaaaaaaaaaaa");
+    mirror.look().unwrap_or_else(|err| panic!("{err}"));
+    let root: String = db
+        .conn()
+        .unwrap_or_else(|err| panic!("{err}"))
+        .query_row("SELECT workspace_root FROM agent_sessions", [], |row| {
+            row.get(0)
+        })
+        .unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(root, moved.to_string_lossy());
 }
 
 #[tokio::test]
