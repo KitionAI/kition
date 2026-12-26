@@ -290,6 +290,7 @@ fn problem(error: &PlaceError) -> Value {
         PlaceError::NotRun { program, why } => told("run", Some(program), Some(why)),
         PlaceError::Silent { program } => told("silent", Some(program), None),
         PlaceError::Wrong { program, why } => told("wrong", Some(program), Some(why)),
+        PlaceError::NotOurs { path } => told("theirs", Some(path), None),
         // A command that was turned off meanwhile is there again at the next try.
         PlaceError::Busy | PlaceError::TurnedOff => told("busy", None, None),
     }
@@ -389,7 +390,7 @@ mod tests {
         }
     }
 
-    /// A command of `version` in place, as files.
+    /// A command of `version` in place, as files that Kition put there.
     fn put(command: &DesktopCommand, version: &str) {
         let (program, entry) = (command.program(version), command.entry());
         good(fs::create_dir_all(program.parent().unwrap_or(&program)));
@@ -408,6 +409,19 @@ mod tests {
         #[cfg(windows)]
         good(fs::write(&entry, "the entry"));
         good(fs::write(entry.with_file_name("current"), version));
+        let home = entry.ancestors().nth(3).unwrap_or(&entry);
+        let placed = [&program, &entry, &entry.with_file_name("current")].map(|path| {
+            let path = path.strip_prefix(home).unwrap_or(path).to_string_lossy();
+            path.replace('\\', "/")
+        });
+        let mut files: serde_json::Map<String, Value> =
+            placed.into_iter().map(|path| (path, Value::Null)).collect();
+        files.insert("kits/host.json".into(), Value::Null);
+        let list = json!({ "format": 1, "files": files });
+        good(fs::write(
+            home.join("desktop").join("placed.json"),
+            list.to_string(),
+        ));
     }
 
     /// What the Kition `app` tells the command line in the file `told`, as it writes it.
@@ -911,6 +925,12 @@ mod tests {
                     why: why(),
                 },
                 "wrong",
+            ),
+            (
+                PlaceError::NotOurs {
+                    path: program.clone(),
+                },
+                "theirs",
             ),
             (PlaceError::Busy, "busy"),
         ] {

@@ -673,6 +673,7 @@
       "run": "Este computador não deixou que ele fosse executado: {{why}}. Permita a execução de {{path}} e tente de novo.",
       "silent": "Ele não respondeu a tempo; um programa de segurança talvez ainda o esteja verificando. Tente de novo daqui a pouco.",
       "wrong": "O que veio com este Kition não é o comando que ele espera: {{why}}. Instale o Kition de novo.",
+      "theirs": "{{path}} já estava lá e não é do Kition, por isso o Kition o deixou como está. Se você não precisa dele ali, mova-o ou renomeie-o e tente de novo.",
       "gone": "{{path}} não está mais lá; um programa de segurança pode tê-lo removido. Permita-o nesse programa e tente de novo.",
       "busy": "Outro Kition estava fazendo o mesmo naquele momento. Tente de novo."
     },

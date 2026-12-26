@@ -50,9 +50,9 @@ export type AppsCommand = {
 
 export type AppsProblem = {
   /**
-   * write: the system did not let Kition write the path. run: the program at the path does not run. silent: it did not answer in time. wrong: it runs and is not the command this Kition brings. gone: it was in place and something deleted it. busy: another Kition is putting its own in place.
+   * write: the system did not let Kition write the path. run: the program at the path does not run. silent: it did not answer in time. wrong: it runs and is not the command this Kition brings. theirs: a file or folder that Kition did not put there is at the path. gone: it was in place and something deleted it. busy: another Kition is putting its own in place.
    */
-  kind: "write" | "run" | "silent" | "wrong" | "gone" | "busy"
+  kind: "write" | "run" | "silent" | "wrong" | "theirs" | "gone" | "busy"
   path: string | null
   /**
    * The system's reason, in its words.

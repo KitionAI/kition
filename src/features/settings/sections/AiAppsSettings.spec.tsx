@@ -232,7 +232,7 @@ describe('Settings, AI apps', () => {
     expect(find('ai-apps-none')).not.toBeNull()
   })
 
-  it.each([['silent', 'did not answer in time'], ['wrong', 'it is version 1.1.0'], ['busy', 'Another Kition']] as const)(
+  it.each([['silent', 'did not answer in time'], ['wrong', 'it is version 1.1.0'], ['theirs', `${PATH} was there before`], ['busy', 'Another Kition']] as const)(
     'does not ask to allow a command that was not refused (%s)',
     async (kind, said) => {
       await mount(answer({ state: 'failed', path: null, version: null, problem: { kind, path: kind === 'busy' ? null : PATH, why: 'it is version 1.1.0' } }))

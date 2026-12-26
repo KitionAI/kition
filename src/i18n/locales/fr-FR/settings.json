@@ -673,6 +673,7 @@
       "run": "Cet ordinateur ne l’a pas laissée s’exécuter : {{why}}. Autorisez {{path}} à s’exécuter, puis réessayez.",
       "silent": "Elle n’a pas répondu à temps ; un logiciel de sécurité est peut-être encore en train de la vérifier. Réessayez dans un instant.",
       "wrong": "Ce qui accompagne ce Kition n’est pas la commande attendue : {{why}}. Réinstallez Kition.",
+      "theirs": "{{path}} était déjà là et ne vient pas de Kition, qui l’a laissé tel quel. Si vous n’en avez pas besoin à cet endroit, déplacez-le ou renommez-le, puis réessayez.",
       "gone": "{{path}} n’est plus là ; un logiciel de sécurité l’a peut-être supprimé. Autorisez-le dans ce logiciel, puis réessayez.",
       "busy": "Un autre Kition faisait la même chose à ce moment-là. Réessayez."
     },

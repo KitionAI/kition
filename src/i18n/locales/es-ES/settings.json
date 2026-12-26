@@ -673,6 +673,7 @@
       "run": "Este equipo no permitió ejecutarlo: {{why}}. Permite que se ejecute {{path}} y vuelve a intentarlo.",
       "silent": "No respondió a tiempo; puede que un programa de seguridad aún lo esté revisando. Vuelve a intentarlo dentro de un momento.",
       "wrong": "Lo que venía con este Kition no es el comando que espera: {{why}}. Instala Kition de nuevo.",
+      "theirs": "{{path}} ya estaba ahí y no es de Kition, así que Kition lo ha dejado como está. Si no lo necesitas ahí, muévelo o cámbiale el nombre y vuelve a intentarlo.",
       "gone": "{{path}} ya no está; puede que lo haya eliminado un programa de seguridad. Permítelo allí y vuelve a intentarlo.",
       "busy": "Otro Kition estaba haciendo lo mismo en ese momento. Vuelve a intentarlo."
     },
