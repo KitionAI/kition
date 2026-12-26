@@ -11,33 +11,45 @@
   <text x="60" y="80" font-size="15" fill="#5b6472">Like a car: the rules of the road, the cockpit, the engine bay. The agent drives; a person rides along and can take over.</text>
 
   <!-- Actors -->
-  <rect x="300" y="106" width="240" height="52" rx="26" fill="#1d2430"/>
-  <text x="420" y="138" font-size="17" font-weight="600" fill="#ffffff" text-anchor="middle">Agent (driver)</text>
-  <rect x="660" y="106" width="240" height="52" rx="26" fill="#ffffff" stroke="#1d2430" stroke-width="2"/>
-  <text x="780" y="138" font-size="17" font-weight="600" fill="#1d2430" text-anchor="middle">Person (can take over)</text>
-  <line x1="420" y1="160" x2="420" y2="192" stroke="#5b6472" stroke-width="2" marker-end="url(#arrow)"/>
-  <line x1="780" y1="160" x2="780" y2="192" stroke="#5b6472" stroke-width="2" marker-end="url(#arrow)"/>
+  <rect x="330" y="106" width="240" height="52" rx="26" fill="#1d2430"/>
+  <text x="450" y="138" font-size="17" font-weight="600" fill="#ffffff" text-anchor="middle">Agent (driver)</text>
+  <rect x="885" y="106" width="240" height="52" rx="26" fill="#ffffff" stroke="#1d2430" stroke-width="2"/>
+  <text x="1005" y="138" font-size="17" font-weight="600" fill="#1d2430" text-anchor="middle">Person (can take over)</text>
+  <line x1="450" y1="160" x2="450" y2="192" stroke="#5b6472" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="1005" y1="160" x2="1005" y2="192" stroke="#5b6472" stroke-width="2" marker-end="url(#arrow)"/>
 
-  <!-- KHP -->
-  <rect x="60" y="198" width="1080" height="150" rx="14" fill="#eef3fb" stroke="#4a76c2" stroke-width="2"/>
-  <text x="86" y="236" font-size="22" font-weight="700" fill="#1f4a94">KHP · Kit Harness Protocol</text>
-  <text x="86" y="262" font-size="14" fill="#3b4656">How agents talk to editors: any agent, any editor that speaks KHP. Every call names its target, never "the current selection".</text>
-  <rect x="970" y="214" width="150" height="32" rx="16" fill="#4a76c2"/>
-  <text x="1045" y="236" font-size="14" fill="#ffffff" text-anchor="middle">Rules of the road</text>
-  <g font-size="14" fill="#1f4a94" text-anchor="middle">
-    <rect x="86" y="282" width="190" height="44" rx="8" fill="#ffffff" stroke="#9db5e0"/>
-    <text x="181" y="309">Observe · inspect, query</text>
-    <rect x="290" y="282" width="190" height="44" rx="8" fill="#ffffff" stroke="#9db5e0"/>
-    <text x="385" y="309">Act · run, batch</text>
-    <rect x="494" y="282" width="190" height="44" rx="8" fill="#ffffff" stroke="#9db5e0"/>
-    <text x="589" y="309">Execute · the kit's engine</text>
-    <rect x="698" y="282" width="190" height="44" rx="8" fill="#ffffff" stroke="#9db5e0"/>
-    <text x="793" y="309">Verify · check</text>
-    <rect x="902" y="282" width="218" height="44" rx="8" fill="#ffffff" stroke="#9db5e0"/>
-    <text x="1011" y="309">Recover · drafts a person merges</text>
+  <!-- KHP: the agent's way in -->
+  <rect x="60" y="198" width="780" height="150" rx="14" fill="#eef3fb" stroke="#4a76c2" stroke-width="2"/>
+  <text x="86" y="232" font-size="22" font-weight="700" fill="#1f4a94">KHP · Kit Harness Protocol</text>
+  <text x="86" y="256" font-size="14" fill="#3b4656">How agents talk to editors: any agent, any editor that speaks KHP.</text>
+  <text x="86" y="276" font-size="14" fill="#3b4656">Every call names its target, never "the current selection".</text>
+  <rect x="664" y="210" width="150" height="32" rx="16" fill="#4a76c2"/>
+  <text x="739" y="232" font-size="14" fill="#ffffff" text-anchor="middle">Rules of the road</text>
+  <g fill="#1f4a94" text-anchor="middle">
+    <rect x="86" y="290" width="137" height="46" rx="8" fill="#ffffff" stroke="#9db5e0"/>
+    <text x="154.5" y="309" font-size="14" font-weight="700">Observe</text>
+    <text x="154.5" y="327" font-size="12.5">inspect, query</text>
+    <rect x="233" y="290" width="137" height="46" rx="8" fill="#ffffff" stroke="#9db5e0"/>
+    <text x="301.5" y="309" font-size="14" font-weight="700">Act</text>
+    <text x="301.5" y="327" font-size="12.5">run, batch</text>
+    <rect x="380" y="290" width="137" height="46" rx="8" fill="#ffffff" stroke="#9db5e0"/>
+    <text x="448.5" y="309" font-size="14" font-weight="700">Execute</text>
+    <text x="448.5" y="327" font-size="12.5">the kit's engine</text>
+    <rect x="527" y="290" width="137" height="46" rx="8" fill="#ffffff" stroke="#9db5e0"/>
+    <text x="595.5" y="309" font-size="14" font-weight="700">Verify</text>
+    <text x="595.5" y="327" font-size="12.5">check</text>
+    <rect x="674" y="290" width="137" height="46" rx="8" fill="#ffffff" stroke="#9db5e0"/>
+    <text x="742.5" y="309" font-size="14" font-weight="700">Recover</text>
+    <text x="742.5" y="327" font-size="12.5">drafts to merge</text>
   </g>
 
-  <line x1="600" y1="350" x2="600" y2="378" stroke="#5b6472" stroke-width="2" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+  <!-- The editor: a person's way in -->
+  <rect x="870" y="198" width="270" height="150" rx="14" fill="#ffffff" stroke="#5b6472" stroke-width="2"/>
+  <text x="1005" y="256" font-size="22" font-weight="700" fill="#1d2430" text-anchor="middle">The editor</text>
+  <text x="1005" y="284" font-size="14" fill="#3b4656" text-anchor="middle">Canvas, menus, buttons, shortcuts</text>
+
+  <line x1="450" y1="350" x2="450" y2="378" stroke="#5b6472" stroke-width="2" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+  <line x1="1005" y1="350" x2="1005" y2="378" stroke="#5b6472" stroke-width="2" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
 
   <!-- KCA -->
   <rect x="60" y="384" width="1080" height="276" rx="14" fill="#fff6e8" stroke="#d98b1f" stroke-width="3"/>

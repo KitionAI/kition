@@ -241,7 +241,7 @@ agent drives; a person rides along and can take over.
   API above it stays the same.
 
 <p align="center">
-  <img src="docs/readme/architecture.svg" alt="Kition in three layers. At the top, the agent (the driver) and a person (who can take over) both reach the kits through KHP, the Kit Harness Protocol: observe, act, execute, verify, recover. In the middle, KCA, the Kit Control API: objects, properties, commands and gauges, with one path per value. At the bottom, KDM, the Kit Data Model: objects, changes, file format, under the sixteen kits." width="100%" />
+  <img src="docs/readme/architecture.svg" alt="Kition in three layers. At the top, the agent (the driver) reaches the kits through KHP, the Kit Harness Protocol: observe, act, execute, verify, recover; a person (who can take over) works in the editor. Both act on the middle layer, KCA, the Kit Control API: objects, properties, commands and gauges, with one path per value. At the bottom, KDM, the Kit Data Model: objects, changes, file format, under the sixteen kits." width="100%" />
 </p>
 
 ## Get Kition
