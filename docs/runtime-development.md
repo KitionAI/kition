@@ -23,7 +23,7 @@ runtime crates.
 | Crate | Responsibility |
 | --- | --- |
 | `kition-api` | Dependency setup, route assembly, and the standalone `kition-api` binary used by inspection scripts. |
-| `kition-core` | Configuration, errors, events, time, and runtime info. |
+| `kition-core` | Configuration, errors, events, time, runtime info, and a new file on a disk without an exclusive rename. |
 | `kition-http` | Auth, CORS and loopback `Host` checks, extractors. |
 | `kition-store` | The SQLite database, schema, and migrations. |
 | `kition-ai` | Model providers (OpenAI Responses, OpenAI Chat Completions and Anthropic Messages), streaming, retries, and image generation. |

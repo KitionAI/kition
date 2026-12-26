@@ -172,7 +172,7 @@ impl<'a> Staged<'a> {
         let mut written = Vec::new();
         for (file, _) in &changed {
             if let Err(error) = write(file, &mut written) {
-                let kept: Vec<String> = written
+                let mut kept: Vec<String> = written
                     .iter()
                     .rev()
                     .filter(|step| undo(step).is_err())
@@ -184,6 +184,10 @@ impl<'a> Staged<'a> {
                     })
                     .collect();
                 let name = self.workspace.relative(&file.path).unwrap_or_default();
+                let own = format!("`{name}`");
+                if left_there(file, &error) && !kept.contains(&own) {
+                    kept.push(own);
+                }
                 let outcome = if kept.is_empty() {
                     "Nothing was changed.".to_owned()
                 } else {
@@ -288,6 +292,15 @@ fn write<'a>(file: &'a File, written: &mut Vec<Step<'a>>) -> std::io::Result<()>
     Ok(())
 }
 
+/// Whether something is at the name of a new file that failed with `error`: a part of it that could
+/// not be removed, or what another program put there meanwhile.
+fn left_there(file: &File, error: &Error) -> bool {
+    file.original.is_none()
+        && file.staged.is_some()
+        && error.kind() != ErrorKind::AlreadyExists
+        && std::fs::symlink_metadata(&file.path).is_ok()
+}
+
 /// Puts back what was there before `step`, unless another program has saved the file since.
 fn undo(step: &Step<'_>) -> std::io::Result<()> {
     let result = match step {
@@ -379,6 +392,20 @@ mod tests {
         ok(std::fs::write(dir.path().join("new.txt"), "a person's"));
         assert!(files.commit(&mut Reads::default().of(1)).is_err());
         assert_eq!(text(&dir, "new.txt"), "a person's");
+    }
+
+    /// "Nothing was changed" is not said while a part of a new file, or another program's, is there.
+    #[test]
+    fn a_new_file_that_failed_and_is_there_is_named() {
+        let (dir, workspace) = folder(&[]);
+        let mut files = Staged::new(&workspace);
+        ok(files.create("new.txt", b"new".to_vec()));
+        let file = &files.files[0];
+        let failed = Error::other("the disk is full");
+        assert!(!left_there(file, &failed));
+        ok(std::fs::write(dir.path().join("new.txt"), "ne"));
+        assert!(left_there(file, &failed));
+        assert!(!left_there(file, &Error::from(ErrorKind::AlreadyExists)));
     }
 
     #[test]

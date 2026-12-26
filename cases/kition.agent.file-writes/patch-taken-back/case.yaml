@@ -5,7 +5,8 @@ intent: >-
   A patch whose files change while it is written keeps what the other program wrote: each file is read
   again just before its own write, a patch that names a file twice through a link is refused, a file the
   patch removes is set aside until the last one is written, and what a failed patch takes back is only
-  its own; what could not be taken back is named. document_write refuses a file too large to read before
+  its own; what could not be taken back is named, also a new file that failed and is there. A new file is
+  written whole before it gets its name. document_write refuses a file too large to read before
   it reads it.
 layer: gate
 dimension: data-safety
@@ -16,6 +17,7 @@ input: []
 steps:
   - cargo-test: { package: kition-agent, filter: "tools::staged::tests" }
   - cargo-test: { package: kition-agent, filter: "tools::documents::tests" }
+  - cargo-test: { package: kition-agent, filter: a_new_file_is_never_put_over_another_and_leaves_nothing_beside_it }
 expected:
   - actual: out:exit
     compare: exit

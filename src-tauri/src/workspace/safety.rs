@@ -5,6 +5,8 @@ use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
 
+use kition_core::claimed::write_claimed;
+
 pub fn invalid(message: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message.into())
 }
@@ -167,7 +169,7 @@ pub fn create_atomically(path: &Path, content: &mut impl Read) -> io::Result<()>
 }
 
 /// Moves `temporary` to `path` unless a file is there (`AlreadyExists`). A disk without a rename
-/// that refuses, and without hard links (ExFAT), takes the name first, then replaces its own file.
+/// that refuses, and without hard links (ExFAT), takes the name first and copies into its own file.
 fn move_new(temporary: &Path, path: &Path) -> io::Result<()> {
     let refused = match tempfile::TempPath::try_from_path(temporary)?.persist_noclobber(path) {
         Ok(()) => return Ok(()),
@@ -178,17 +180,16 @@ fn move_new(temporary: &Path, path: &Path) -> io::Result<()> {
     if refused.error.kind() == io::ErrorKind::AlreadyExists {
         return Err(refused.error);
     }
-    claim_and_move(temporary, path)
+    claim_and_copy(temporary, path)
 }
 
-fn claim_and_move(temporary: &Path, path: &Path) -> io::Result<()> {
-    fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)?;
-    fs::rename(temporary, path).inspect_err(|_| {
-        let _ = fs::remove_file(path);
-    })
+/// Copies, where a move would replace what another program put under the name since it was taken.
+fn claim_and_copy(temporary: &Path, path: &Path) -> io::Result<()> {
+    write_claimed(path, |file| {
+        io::copy(&mut fs::File::open(temporary)?, file).map(|_| ())
+    })?;
+    let _ = fs::remove_file(temporary);
+    Ok(())
 }
 
 fn write_through(
@@ -374,10 +375,11 @@ mod tests {
         let temporary = dir.path().join(".Movie.tmp");
         let file = dir.path().join("Movie.mp4");
         fs::write(&temporary, "mine").unwrap_or_else(|err| panic!("{err}"));
-        claim_and_move(&temporary, &file).unwrap_or_else(|err| panic!("{err}"));
+        claim_and_copy(&temporary, &file).unwrap_or_else(|err| panic!("{err}"));
+        assert!(!temporary.exists());
         assert_eq!(fs::read_to_string(&file).ok().as_deref(), Some("mine"));
         fs::write(&temporary, "again").unwrap_or_else(|err| panic!("{err}"));
-        let refused = claim_and_move(&temporary, &file).err();
+        let refused = claim_and_copy(&temporary, &file).err();
         assert_eq!(
             refused.map(|error| error.kind()),
             Some(io::ErrorKind::AlreadyExists)

@@ -8,6 +8,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use kition_core::claimed::write_claimed;
 use serde::Serialize;
 
 use crate::reads::{self, Version};
@@ -228,18 +229,7 @@ pub fn write_atomically(path: &Path, data: &[u8]) -> std::io::Result<()> {
     let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     std::fs::create_dir_all(target.parent().unwrap_or(Path::new(".")))?;
     let existing = std::fs::metadata(&target).ok();
-    let (temporary, mut file) = loop {
-        let candidate = hidden_sibling(&target);
-        match std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&candidate)
-        {
-            Ok(file) => break (candidate, file),
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-            Err(error) => return Err(error),
-        }
-    };
+    let (temporary, mut file) = scratch(&target)?;
     let result = (|| {
         if let Some(existing) = &existing {
             file.set_permissions(existing.permissions())?;
@@ -253,6 +243,22 @@ pub fn write_atomically(path: &Path, data: &[u8]) -> std::io::Result<()> {
         let _ = std::fs::remove_file(&temporary);
     }
     result
+}
+
+/// A new file under a `hidden_sibling` of `target`, to be written before it goes there.
+fn scratch(target: &Path) -> std::io::Result<(PathBuf, std::fs::File)> {
+    loop {
+        let candidate = hidden_sibling(target);
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
+            Ok(file) => return Ok((candidate, file)),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+    }
 }
 
 /// A name beside `path` that no other call of this process gives: a dot file the workspace walk skips,
@@ -272,19 +278,24 @@ pub fn hidden_sibling(path: &Path) -> PathBuf {
     }
 }
 
-/// Makes the new file `path`; one that is there, also one made just now, is never replaced
-/// (`AlreadyExists`).
+/// Makes the new file `path`, written whole under a hidden name first; one that is there, also one
+/// made just now, is never replaced (`AlreadyExists`).
 pub fn create_file(path: &Path, data: &[u8]) -> std::io::Result<()> {
     std::fs::create_dir_all(path.parent().unwrap_or(Path::new(".")))?;
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)?;
-    let result = file.write_all(data).and_then(|()| file.sync_all());
-    drop(file);
-    if result.is_err() {
-        let _ = std::fs::remove_file(path);
-    }
+    let (temporary, mut file) = scratch(path)?;
+    let result = (|| {
+        file.write_all(data)?;
+        file.sync_all()?;
+        drop(file);
+        // A link refuses a name that is taken, where a rename replaces the file.
+        match std::fs::hard_link(&temporary, path) {
+            Err(error) if error.kind() != std::io::ErrorKind::AlreadyExists => {
+                write_claimed(path, |file| file.write_all(data))
+            }
+            linked => linked,
+        }
+    })();
+    let _ = std::fs::remove_file(&temporary);
     result
 }
 
@@ -674,6 +685,21 @@ mod tests {
             .map(|entry| entry.file_name().to_string_lossy().into_owned())
             .collect();
         assert_eq!(leftovers, ["new.md"], "no temporary file is left behind");
+    }
+
+    #[test]
+    fn a_new_file_is_never_put_over_another_and_leaves_nothing_beside_it() {
+        let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+        let file = dir.path().join("a.md");
+        create_file(&file, b"mine").unwrap_or_else(|err| panic!("{err}"));
+        let refused = create_file(&file, b"again").err();
+        assert_eq!(
+            refused.map(|error| error.kind()),
+            Some(std::io::ErrorKind::AlreadyExists)
+        );
+        assert_eq!(std::fs::read_to_string(&file).unwrap_or_default(), "mine");
+        let there = std::fs::read_dir(dir.path()).map(Iterator::count);
+        assert_eq!(there.unwrap_or_default(), 1);
     }
 
     #[cfg(unix)]
