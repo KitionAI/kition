@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-queued-message-in-another-workspace
+feature: kition.agent.composer-queue
+intent: >-
+  A message waits in a chat's queue behind one that is still on its way, and the person opens
+  another workspace: the queue sends nothing there, and both messages wait in the composer of the
+  chat they were written in.
+layer: gate
+dimension: data-safety
+source:
+  kind: probe
+  from: review of the chats kept in a workspace 2026-12-26
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/agent/hooks/useWorkspaceAgent.kept.spec.ts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-26"
+timeout_s: 900
