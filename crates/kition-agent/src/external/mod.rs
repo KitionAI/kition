@@ -388,7 +388,7 @@ impl External {
         locate::find(program)
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn stand_in(&self, program: &str, path: PathBuf) {
         self.stand_ins
             .lock()
