@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { keepKitChannels, noteGesture as gesture, requestFromNote as fromKit } from './helpers/kitChannel'
-import { openNote } from './helpers/noteKit'
+import { changeNoteFiles, openNote } from './helpers/noteKit'
 
 /**
  * Kition prints a PDF a kit hands over (KitFiles `files/print`, capability `print`): the Note
@@ -60,10 +60,7 @@ for (const platform of ['darwin', 'win32', 'linux'] as const) {
 test('a kit whose manifest does not ask to print is offered no printing', async ({ page, baseURL }) => {
   await keepKitChannels(page)
   await keepCapabilities(page)
-  await page.route('**/kits/note-ui/kit.json', async (route) => {
-    const manifest = await (await route.fetch()).json()
-    await route.fulfill({ json: { ...manifest, files: { ...manifest.files, print: false } } })
-  })
+  await changeNoteFiles(page, baseURL!, (files) => ({ ...files, print: false }))
   const { kit, host } = await openNote(page, baseURL!, 'Plan.md', '# Plan\n\nGoals.\n')
 
   expect(await offered(page)).toContain('files')

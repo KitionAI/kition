@@ -36,6 +36,15 @@ export async function openNote(page: Page, baseURL: string, name: string, text: 
   return opened
 }
 
+/**
+ * Gives the page the Note kit's manifest with `files` as `change` makes it. It is read once, here:
+ * the page may ask for it again as a test ends, when an answer still on its way would fail the test.
+ */
+export async function changeNoteFiles(page: Page, baseURL: string, change: (files: object) => object | undefined) {
+  const manifest = await (await page.request.get(new URL('/kits/note-ui/kit.json', baseURL).href)).json()
+  await page.route('**/kits/note-ui/kit.json', (route) => route.fulfill({ json: { ...manifest, files: change(manifest.files) } }))
+}
+
 /** The Note kit's page in the active kit tab (for `evaluate`). */
 export async function noteFrame(page: Page): Promise<Frame> {
   let found: Frame | null = null

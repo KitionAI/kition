@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { expect, test } from '@playwright/test'
 import { keepKitChannels, noteGesture as gesture, requestFromNote as fromKit } from './helpers/kitChannel'
-import { openNote } from './helpers/noteKit'
+import { changeNoteFiles, openNote } from './helpers/noteKit'
 
 /**
  * Kition serves a kit's `files/*` requests (KitFiles 1.0) over the workspace: the Note kit, whose
@@ -90,10 +90,7 @@ test('files/pick opens the workspace picker: save into a chosen folder, a replac
 test('files/pick opens a workspace file or lists a folder for a kit whose manifest reads them', async ({ page, baseURL }) => {
   await keepKitChannels(page)
   // The note's manifest as a kit that reads text files and folders would declare it (K15).
-  await page.route('**/kits/note-ui/kit.json', async (route) => {
-    const manifest = await (await route.fetch()).json()
-    await route.fulfill({ json: { ...manifest, files: { ...manifest.files, read: ['txt'], folders: true } } })
-  })
+  await changeNoteFiles(page, baseURL!, (files) => ({ ...files, read: ['txt'], folders: true }))
   const others = { 'Data/a.txt': Buffer.from('alpha'), 'Data/b.txt': Buffer.from('beta'), 'Data/c.md': Buffer.from('# c'), '.kition/hidden.txt': Buffer.from('x') }
   const { kit } = await openNote(page, baseURL!, 'Plan.md', '# Plan\n\nGoals.\n', others)
   const picker = page.getByTestId('kit-file-picker')
