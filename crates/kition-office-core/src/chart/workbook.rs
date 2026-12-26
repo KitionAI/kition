@@ -71,9 +71,15 @@ fn text_cell(r: &str, s: &str) -> String {
     format!(r#"<c r="{r}" t="inlineStr"><is><t xml:space="preserve">{}</t></is></c>"#, esc(s))
 }
 
+/// Whether every category is a number that reads back as the same text (a year, a date's day number),
+/// so its cell holds the number.
+pub(super) fn numbers(categories: &[String]) -> bool {
+    !categories.is_empty() && categories.iter().all(|c| c.parse::<f64>().is_ok_and(|v| v.is_finite() && v.to_string() == *c))
+}
+
 /// The worksheet holding `spec`'s data.
 fn sheet_xml(spec: &ChartSpec) -> String {
-    let scatter = spec.kind == ChartKind::Scatter;
+    let numeric = spec.kind == ChartKind::Scatter || numbers(&spec.categories);
     let mut rows = String::new();
     // Row 1: the series' names.
     rows.push_str(r#"<row r="1">"#);
@@ -84,8 +90,8 @@ fn sheet_xml(spec: &ChartSpec) -> String {
     for (k, cat) in spec.categories.iter().enumerate() {
         let r = k + 2;
         rows.push_str(&format!(r#"<row r="{r}">"#));
-        // A scatter chart's X values are numbers when they read as numbers.
-        match cat.trim().parse::<f64>().ok().filter(|v| scatter && v.is_finite()) {
+        // A scatter chart's X values, and categories that are all numbers, are numbers.
+        match cat.trim().parse::<f64>().ok().filter(|v| numeric && v.is_finite()) {
             Some(v) => rows.push_str(&format!(r#"<c r="A{r}"><v>{v}</v></c>"#)),
             None => rows.push_str(&text_cell(&format!("A{r}"), cat)),
         }

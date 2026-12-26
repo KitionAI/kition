@@ -5,7 +5,7 @@
   "common": "1.0",
   "id": "kit.note",
   "name": "Note",
-  "version": "0.2.9",
+  "version": "0.2.2026122601",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {

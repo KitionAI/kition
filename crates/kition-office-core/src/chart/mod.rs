@@ -7,6 +7,8 @@
 //! range-bound charts (their data are the sheet's cells, edited there).
 
 pub mod codec;
+#[cfg(test)]
+mod kept_data_tests;
 pub mod trend;
 pub mod workbook;
 

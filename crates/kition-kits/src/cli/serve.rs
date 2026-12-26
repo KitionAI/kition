@@ -15,7 +15,7 @@ use crate::{KitManager, definitions};
 const USAGE: &str = "\
 usage:
   kition-kits serve --workspace <folder> [--kit <path>]... [--kits-dir <folder>] [--sandbox]
-                    [--no-system-fonts]
+                    [--fonts <folder>]... [--no-system-fonts]
       serve the Kits Service API on stdin and stdout (newline-delimited JSON-RPC 2.0) until
       stdin closes; see docs/sdk/hosts.md and contracts/kit/kits-service.schema.json
 
@@ -24,9 +24,12 @@ usage:
                          no other file and no network (macOS: sandbox-exec; Linux: Landlock and
                          seccomp). Elsewhere, or on a Linux kernel without Landlock, it refuses to
                          start. Off by default for now; meant to become the default
+  --fonts <folder>       lend the kits the fonts in this folder and the folders inside it too (TTF,
+                         OTF, TTC, OTC), before those installed on this machine; repeatable. One that
+                         comes into it later is lent as well
   --no-system-fonts      do not lend the kits the fonts installed on this machine: a document that
-                         names one is drawn with the kits' own. For a server, whose fonts are not
-                         the reader's
+                         names one is drawn with the kits' own, or with those of --fonts. For a
+                         server, whose fonts are not the reader's
   --call-timeout-secs <n> maximum time per kit request (default 120; shorter protocol limits apply)
   --idle-timeout-secs <n> save and stop a process with no calls for this long (default 600)
   --memory-limit-mib <n>  optional per-process memory ceiling (Linux/macOS); unsupported platforms
@@ -49,7 +52,7 @@ struct Options {
     kits: Vec<PathBuf>,
     kits_dir: Option<PathBuf>,
     sandbox: bool,
-    system_fonts: bool,
+    fonts: super::Fonts,
     limits: crate::control::Limits,
 }
 
@@ -59,8 +62,14 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
         Some("--help" | "-h") | None => return Err(String::new()),
         Some(other) => return Err(format!("unknown command {other}")),
     }
-    let mut options =
-        Options { workspace: None, kits: Vec::new(), kits_dir: None, sandbox: false, system_fonts: true, limits: crate::control::Limits::default() };
+    let mut options = Options {
+        workspace: None,
+        kits: Vec::new(),
+        kits_dir: None,
+        sandbox: false,
+        fonts: super::Fonts::default(),
+        limits: crate::control::Limits::default(),
+    };
     while let Some(arg) = args.next() {
         let mut value = |name: &str| args.next().ok_or_else(|| format!("{name} needs a value"));
         match arg.as_str() {
@@ -68,7 +77,8 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
             "--kit" => options.kits.push(PathBuf::from(value("--kit")?)),
             "--kits-dir" => options.kits_dir = Some(PathBuf::from(value("--kits-dir")?)),
             "--sandbox" => options.sandbox = true,
-            "--no-system-fonts" => options.system_fonts = false,
+            "--fonts" => options.fonts.add_folder(&value("--fonts")?)?,
+            "--no-system-fonts" => options.fonts.no_system = true,
             "--help" | "-h" => return Err(String::new()),
             "--call-timeout-secs" | "--idle-timeout-secs" | "--memory-limit-mib" => options.limits.set_flag(&arg, &value(&arg)?)?,
             other => return Err(format!("unknown argument {other}")),
@@ -146,7 +156,7 @@ pub fn main(program: &str, args: impl Iterator<Item = String>, store: Option<Sto
         }
     };
     let kits = if options.sandbox { kits.with_sandbox() } else { kits };
-    let kits = match super::system_fonts(options.system_fonts) {
+    let kits = match options.fonts.source() {
         Some(fonts) => kits.with_fonts(fonts),
         None => kits,
     };

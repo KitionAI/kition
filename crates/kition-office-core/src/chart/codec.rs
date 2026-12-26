@@ -103,11 +103,23 @@ fn rich_text(e: &Element) -> String {
     paras.join("\n")
 }
 
+/// The element of a cache that holds its points: the cache, or the innermost level of categories in
+/// several levels (`c:multiLvlStrCache`), the one that names each point.
+fn level_of(cache: &Element) -> &Element {
+    if cache.local() == "multiLvlStrCache" { cache.child("lvl").unwrap_or(cache) } else { cache }
+}
+
+/// Whether categories are in more than one level (a quarter under its year), of which the description
+/// holds the innermost.
+fn in_levels(cache: &Element) -> bool {
+    cache.elements().filter(|e| e.local() == "lvl").count() > 1
+}
+
 /// Points of a cache or literal (`c:strCache`, `c:numCache`, `c:strLit`, `c:numLit`) by index.
 fn points(cache: &Element) -> Vec<Option<String>> {
     let n = cache.val("ptCount").and_then(|v| v.parse::<usize>().ok()).unwrap_or(0).min(MAX_POINTS);
     let mut out = vec![None; n];
-    for pt in cache.elements().filter(|e| e.local() == "pt") {
+    for pt in level_of(cache).elements().filter(|e| e.local() == "pt") {
         let Some(i) = pt.attr("idx").and_then(|v| v.parse::<usize>().ok()).filter(|i| *i < MAX_POINTS) else { continue };
         if out.len() <= i {
             out.resize(i + 1, None);
@@ -127,6 +139,85 @@ fn cache_of(src: &Element) -> Option<&Element> {
         }
     }
     None
+}
+
+/// The categories (or X values) and the values of series `ser`, by what it holds: a scatter or bubble
+/// series has `c:xVal` and `c:yVal`, any other `c:cat` and `c:val`, whatever the chart's main type is.
+fn sources_of(ser: &Element) -> (&'static str, &'static str) {
+    if ser.child("xVal").is_some() || ser.child("yVal").is_some() { ("xVal", "yVal") } else { ("cat", "val") }
+}
+
+/// The data sources of every series under `space` whose points the description reads.
+fn caches_of(space: &Element) -> Vec<&Element> {
+    let mut sers = Vec::new();
+    space.descendants("ser", &mut sers);
+    sers.into_iter()
+        .flat_map(|ser| {
+            let (cat, val) = sources_of(ser);
+            [cat, val].into_iter().filter_map(|source| ser.child(source).and_then(cache_of)).collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// Refuses to write the points of `space` anew where a series holds more than the description
+/// ([`MAX_POINTS`]): the rest would be gone.
+fn check_all_read(space: &Element) -> Result<(), ChartError> {
+    let beyond = |cache: &Element| {
+        let count = cache.val("ptCount").and_then(|v| v.parse::<usize>().ok()).unwrap_or(0);
+        let last = level_of(cache).elements().filter(|e| e.local() == "pt").filter_map(|p| p.attr("idx")?.parse::<usize>().ok()).max();
+        count > MAX_POINTS || last.is_some_and(|i| i >= MAX_POINTS)
+    };
+    if caches_of(space).into_iter().any(beyond) {
+        return Err(ChartError(format!("a series holds more than {MAX_POINTS} points: its data stay as written")));
+    }
+    Ok(())
+}
+
+/// Refuses to write the one list of categories `spec` describes to every series of `space` where one
+/// has others: X values of its own (two measured runs) would be gone.
+fn check_shared_categories(space: &Element, spec: &ChartSpec) -> Result<(), ChartError> {
+    let same = |own: &Option<String>, shared: &String| {
+        let own = own.as_deref().unwrap_or_default();
+        own == shared || own.trim().parse::<f64>().is_ok_and(|a| shared.trim().parse::<f64>().is_ok_and(|b| a == b))
+    };
+    let mut sers = Vec::new();
+    space.descendants("ser", &mut sers);
+    for ser in sers {
+        let Some(cache) = ser.child(sources_of(ser).0).and_then(cache_of) else { continue };
+        if in_levels(cache) {
+            return Err(ChartError("the categories are in several levels: these stay as written".into()));
+        }
+        let own = points(cache);
+        if !own.iter().zip(&spec.categories).all(|(own, shared)| same(own, shared)) {
+            return Err(ChartError("the series have categories (or X values) of their own: these stay as written".into()));
+        }
+    }
+    Ok(())
+}
+
+/// Gives series `new`, made for another chart type, the sources `kept` has for what did not change:
+/// the cells they come from and their number formats.
+fn carry_sources(new: &mut Element, kept: &Element, name: bool, categories: bool, values: bool) {
+    if name && let (Some(to), Some(from)) = (new.child_mut("tx"), kept.child("tx")) {
+        to.children = from.children.clone();
+    }
+    let (from_cat, from_val) = sources_of(kept);
+    let (to_cat, to_val) = sources_of(new);
+    if values && let (Some(to), Some(from)) = (new.child_mut(to_val), kept.child(from_val)) {
+        to.children = from.children.clone();
+    }
+    if categories
+        && let (Some(to), Some(from)) = (new.child_mut(to_cat), kept.child(from_cat))
+        && let Some(cache) = cache_of(from)
+    {
+        // Texts that read as numbers become X values, from the same cells.
+        let made = cache_of(to).filter(|c| to_cat == "xVal" && c.local() == "numLit" && !matches!(cache.local(), "numCache" | "numLit")).cloned();
+        to.children = from.children.clone();
+        if let Some(mut numbers) = made {
+            numbers.name = "c:numCache".into();
+            set_cache(to, numbers);
+        }
+    }
 }
 
 fn color_of(sppr: Option<&Element>) -> Option<Color> {
@@ -499,6 +590,39 @@ fn num_cache(values: &[Option<f64>]) -> Element {
     c
 }
 
+/// [`num_cache`] with the number formats of `old`, the cache it replaces: an axis or labels that follow
+/// their source are written with them (25%, a date).
+fn num_cache_as(values: &[Option<f64>], old: Option<&Element>) -> Element {
+    let mut cache = num_cache(values);
+    let Some(old) = old.filter(|c| matches!(c.local(), "numCache" | "numLit")) else { return cache };
+    if let Some(code) = old.child("formatCode").map(Element::text).filter(|c| !c.is_empty()) {
+        cache.put(Element::new("c:formatCode").with_text(&code), &[]);
+    }
+    let own: Vec<(&str, &str)> = old.elements().filter(|e| e.local() == "pt").filter_map(|p| Some((p.attr("idx")?, p.attr("formatCode")?))).collect();
+    if !own.is_empty() {
+        for pt in cache.elements_mut().filter(|e| e.local() == "pt") {
+            if let Some((_, code)) = own.iter().find(|(i, _)| pt.attr("idx") == Some(*i)) {
+                pt.set_attr("formatCode", code);
+            }
+        }
+    }
+    cache
+}
+
+/// Categories as the cache that replaces `old`: numbers for a scatter chart's X values, and where
+/// they were numbers (dates, years) and still are; else texts.
+fn category_cache(categories: &[String], scatter: bool, old: Option<&Element>) -> Element {
+    let numeric = old.is_some_and(|c| matches!(c.local(), "numCache" | "numLit"));
+    if !scatter && !(numeric && super::workbook::numbers(categories)) {
+        return str_cache(categories);
+    }
+    let cache = x_cache(categories);
+    if cache.local() != "numCache" {
+        return cache;
+    }
+    num_cache_as(&categories.iter().map(|t| t.trim().parse::<f64>().ok()).collect::<Vec<_>>(), old)
+}
+
 /// A scatter chart's X values (its categories) as a cache: numbers (`c:numCache`) when every one is
 /// a number, so they stand on the horizontal value axis; else texts.
 fn x_cache(categories: &[String]) -> Element {
@@ -516,7 +640,8 @@ fn literal(mut cache: Element) -> Element {
 }
 
 /// Data a part no longer takes from its workbook: each series' name, categories and values become
-/// literals of what they show, and the workbook reference goes, so no reader shows stale cells.
+/// literals of what they show (categories in several levels stay a cache), and the workbook reference
+/// goes, so no reader shows stale cells.
 fn detach(space: &mut Element) {
     space.remove_children("externalData");
     let mut sers = Vec::new();
@@ -532,11 +657,12 @@ fn detach(space: &mut Element) {
                 }
                 "cat" | "val" | "xVal" | "yVal" | "bubbleSize" => {
                     let cache = ["strRef/strCache", "numRef/numCache", "multiLvlStrRef/multiLvlStrCache"].iter().find_map(|p| src.path(p).cloned());
-                    if let Some(cache) = cache {
+                    // Categories in several levels have no literal form: they keep their cache.
+                    if let Some(cache) = cache.filter(|c| !in_levels(c)) {
                         let cache = if cache.local() == "multiLvlStrCache" {
                             // The innermost level is what the categories read as.
                             let mut flat = Element::new("c:strCache");
-                            flat.children = cache.child("lvl").map(|l| l.children.clone()).unwrap_or_default();
+                            flat.children = level_of(&cache).children.clone();
                             flat.children.insert(0, Node::Element(val("c:ptCount", cache.val("ptCount").unwrap_or("0"))));
                             flat
                         } else {
@@ -1041,6 +1167,17 @@ pub fn patch(src: &str, spec: &ChartSpec) -> Result<String, ChartError> {
     if before == *spec {
         return Ok(src.to_string());
     }
+    let categories_changed = spec.categories != before.categories;
+    let data_changed = categories_changed
+        || spec.series.len() != before.series.len()
+        || spec.series.iter().zip(&before.series).any(|(a, b)| a.name != b.name || a.values != b.values);
+    let more_series = spec.series.len() > before.series.len();
+    if categories_changed || more_series || spec.series.iter().zip(&before.series).any(|(a, b)| a.values != b.values) {
+        check_all_read(&doc.root)?;
+    }
+    if categories_changed || more_series {
+        check_shared_categories(&doc.root, &before)?;
+    }
     let space = &mut doc.root;
     let chart = space.child_mut("chart").ok_or_else(|| ChartError("no c:chart".into()))?;
     // Title.
@@ -1130,7 +1267,12 @@ pub fn patch(src: &str, spec: &ChartSpec) -> Result<String, ChartError> {
             }
         });
         for (n, (k, g, sec, list)) in groups.iter().enumerate() {
-            plot.children.insert(first_at + n, Node::Element(type_el(k, *g, spec, list, if *sec { &sec_ids } else { &ax_ids }, &kept)));
+            let mut made = type_el(k, *g, spec, list, if *sec { &sec_ids } else { &ax_ids }, &kept);
+            for (ser, (i, s)) in made.elements_mut().filter(|e| e.local() == "ser").zip(list) {
+                let (Some(from), Some(b)) = (kept.get(*i), before.series.get(*i)) else { continue };
+                carry_sources(ser, from, s.name == b.name, !categories_changed, s.values == b.values);
+            }
+            plot.children.insert(first_at + n, Node::Element(made));
         }
         // Secondary axes: made for the first secondary series, removed after the last.
         match (wants_sec, &old_sec) {
@@ -1177,7 +1319,6 @@ pub fn patch(src: &str, spec: &ChartSpec) -> Result<String, ChartError> {
         }
     } else {
         // Same types: edit the series in place.
-        let scatter = spec.kind == ChartKind::Scatter;
         let rank = ranks(plot);
         let mut sers: Vec<&mut Element> = Vec::new();
         for n in plot.children.iter_mut() {
@@ -1191,32 +1332,40 @@ pub fn patch(src: &str, spec: &ChartSpec) -> Result<String, ChartError> {
         }
         let have = sers.len();
         for (k, ser) in sers.iter_mut().enumerate() {
-            let Some(s) = spec.series.get(rank.get(k).copied().unwrap_or(k)) else { continue };
-            if let Some(tx) = ser.child_mut("tx") {
-                if tx.child("strRef").is_some() {
-                    set_cache(tx, str_cache(std::slice::from_ref(&s.name)));
-                } else {
-                    tx.children.clear();
-                    tx.children.push(Node::Element(Element::new("c:v").with_text(&s.name)));
-                }
-            } else {
-                ser.put(Element::new("c:tx").with_child(Element::new("c:v").with_text(&s.name)), &["idx", "order"]);
-            }
-            let cache = || if scatter { x_cache(&spec.categories) } else { str_cache(&spec.categories) };
-            if let Some(src) = ser.child_mut(if scatter { "xVal" } else { "cat" }) {
-                set_cache(src, cache());
-            } else {
-                let lit = if cache().local() == "numCache" { "c:numLit" } else { "c:strLit" };
-                ser.put(
-                    Element::new(if scatter { "c:xVal" } else { "c:cat" }).with_child(Element::new(lit)),
-                    &["idx", "order", "tx", "spPr", "invertIfNegative", "pictureOptions", "dPt", "dLbls", "trendline", "errBars", "marker"],
-                );
-                if let Some(src) = ser.child_mut(if scatter { "xVal" } else { "cat" }) {
-                    set_cache(src, cache());
+            let i = rank.get(k).copied().unwrap_or(k);
+            let Some(s) = spec.series.get(i) else { continue };
+            // Only what changed is written: a series keeps its cells, its number formats and, where
+            // the description has less than the part, its own X values.
+            let was = before.series.get(i);
+            if was.is_none_or(|b| b.name != s.name) {
+                match ser.child_mut("tx") {
+                    Some(tx) if tx.child("strRef").is_some() => set_cache(tx, str_cache(std::slice::from_ref(&s.name))),
+                    Some(tx) => {
+                        tx.children.clear();
+                        tx.children.push(Node::Element(Element::new("c:v").with_text(&s.name)));
+                    }
+                    None => ser.put(Element::new("c:tx").with_child(Element::new("c:v").with_text(&s.name)), &["idx", "order"]),
                 }
             }
-            if let Some(src) = ser.child_mut(if scatter { "yVal" } else { "val" }) {
-                set_cache(src, num_cache(&s.values));
+            let (cat, val) = sources_of(ser);
+            if categories_changed {
+                let old = ser.child(cat).and_then(cache_of).cloned();
+                let cache = category_cache(&spec.categories, cat == "xVal", old.as_ref());
+                if ser.child(cat).is_none() {
+                    ser.put(
+                        Element::new(&format!("c:{cat}")),
+                        &["idx", "order", "tx", "spPr", "invertIfNegative", "pictureOptions", "dPt", "dLbls", "trendline", "errBars", "marker"],
+                    );
+                }
+                if let Some(src) = ser.child_mut(cat) {
+                    set_cache(src, cache);
+                }
+            }
+            if was.is_none_or(|b| b.values != s.values)
+                && let Some(src) = ser.child_mut(val)
+            {
+                let cache = num_cache_as(&s.values, cache_of(src));
+                set_cache(src, cache);
             }
         }
         if let Some(Node::Element(t)) = plot.children.get_mut(first_at) {
@@ -1474,9 +1623,6 @@ pub fn patch(src: &str, spec: &ChartSpec) -> Result<String, ChartError> {
             }
         }
     }
-    let data_changed = spec.categories != before.categories
-        || spec.series.len() != before.series.len()
-        || spec.series.iter().zip(&before.series).any(|(a, b)| a.name != b.name || a.values != b.values);
     if data_changed {
         detach(&mut doc.root);
     }
@@ -1532,7 +1678,9 @@ fn patch_axis(ax: &mut Element, want: &AxisSpec, had: &AxisSpec) {
 /// of them: each series' name, categories (a scatter chart's X values) and values become
 /// references into it ([`super::workbook::layout`]), with caches of what they hold, and the part
 /// names the workbook by relationship `rid` (`c:externalData`), which the kit relates to the
-/// workbook's part. The description reads the same before and after.
+/// workbook's part. The description reads the same before and after. Refused for a part whose data the
+/// description does not hold whole (series with X values of their own, more than [`MAX_POINTS`]
+/// points): it keeps its data as written, in no workbook.
 pub fn bind_workbook(src: &str, rid: &str) -> Result<String, ChartError> {
     let mut doc = xml::parse(src)?;
     let spec = from_space(&doc.root)?;
@@ -1540,9 +1688,9 @@ pub fn bind_workbook(src: &str, rid: &str) -> Result<String, ChartError> {
     if let ChartKind::Other(name) = &spec.kind {
         return Err(ChartError(format!("a {name} chart keeps its data as written")));
     }
+    check_all_read(&doc.root)?;
+    check_shared_categories(&doc.root, &spec)?;
     let layout = super::workbook::layout(&spec);
-    let scatter = spec.kind == ChartKind::Scatter;
-    let numeric_x = scatter && spec.categories.iter().all(|c| c.trim().parse::<f64>().is_ok_and(f64::is_finite));
     let r = |name: &str, f: &str, cache: Element| Element::new(&format!("c:{name}")).with_child(Element::new("c:f").with_text(f)).with_child(cache);
     // Each series bound to its own column: by its order, as the description numbers it.
     let rank = doc.root.child("chart").and_then(|c| c.child("plotArea")).map(ranks).unwrap_or_default();
@@ -1553,18 +1701,15 @@ pub fn bind_workbook(src: &str, rid: &str) -> Result<String, ChartError> {
         let (Some(s), Some((name_ref, values_ref))) = (spec.series.get(i), layout.series.get(i)) else { continue };
         let tx = Element::new("c:tx").with_child(r("strRef", name_ref, str_cache(std::slice::from_ref(&s.name))));
         ser.put(tx, &["idx", "order"]);
-        let (cat_name, val_name) = if ser.child("xVal").is_some() || ser.child("yVal").is_some() { ("xVal", "yVal") } else { ("cat", "val") };
-        let cats = if numeric_x && cat_name == "xVal" {
-            let xs: Vec<Option<f64>> = spec.categories.iter().map(|c| c.trim().parse::<f64>().ok()).collect();
-            r("numRef", &layout.categories, num_cache(&xs))
-        } else {
-            r("strRef", &layout.categories, str_cache(&spec.categories))
-        };
+        let (cat_name, val_name) = sources_of(ser);
+        let cache = category_cache(&spec.categories, cat_name == "xVal", ser.child(cat_name).and_then(cache_of));
+        let cats = r(if cache.local() == "numCache" { "numRef" } else { "strRef" }, &layout.categories, cache);
+        let values = num_cache_as(&s.values, ser.child(val_name).and_then(cache_of));
         let mut cat = Element::new(&format!("c:{cat_name}"));
         cat.children.push(Node::Element(cats));
         ser.put(cat, &["idx", "order", "tx", "spPr", "invertIfNegative", "pictureOptions", "dPt", "dLbls", "trendline", "errBars", "marker"]);
         let mut val = Element::new(&format!("c:{val_name}"));
-        val.children.push(Node::Element(r("numRef", values_ref, num_cache(&s.values))));
+        val.children.push(Node::Element(r("numRef", values_ref, values)));
         ser.put(
             val,
             &["idx", "order", "tx", "spPr", "invertIfNegative", "pictureOptions", "dPt", "dLbls", "trendline", "errBars", "marker", "cat", "xVal"],

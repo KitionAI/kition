@@ -338,3 +338,18 @@ async fn a_kit_without_the_template_feature_is_not_asked() {
     assert!(refused["data"]["detail"].as_str().is_some_and(|detail| detail.contains("template.instantiate")), "{refused}");
     assert!(!workspace.join("new.example").exists());
 }
+
+#[test]
+fn a_fonts_folder_that_is_not_there_is_refused_at_the_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let serve = |fonts: &Path| {
+        let mut command = std::process::Command::new(SERVE);
+        command.args(["serve", "--workspace"]).arg(dir.path()).arg("--kits-dir").arg(dir.path()).arg("--fonts").arg(fonts);
+        command.stdin(Stdio::null()).output().unwrap()
+    };
+    let refused = serve(&dir.path().join("nowhere"));
+    assert_eq!(refused.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("--fonts must name a folder"), "{refused:?}");
+    let served = serve(dir.path());
+    assert_eq!(served.status.code(), Some(0), "{served:?}");
+}

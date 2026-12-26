@@ -2,16 +2,27 @@
 //! The npm packages the kits' files come in (`@kition/resource-fonts-inter`), from the registries the
 //! kits come from. Only the files the lock lists are taken out of one, each checked.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use semver::Version;
 
-use crate::registry::{Registries, download_unchecked};
-use crate::{LockedFile, Source};
+use crate::registry::{self, Registries, download_unchecked};
+use crate::{Fetches, Folder, LockedFile, Source};
 
 /// The npm registries as a source of resource packages.
 #[derive(Clone, Debug)]
 pub struct Npm(pub Registries);
+
+impl Fetches {
+    /// Gets files from npm into `home`: whole ones in `resources/` there, what is on its way in `tmp/`.
+    /// All a program that runs kits has to say to have their fonts and other files
+    /// (`KitManager::with_resources`). The registries are those this process is set to use
+    /// ([`registry::configured`]).
+    pub fn from_npm(home: impl Into<PathBuf>) -> Self {
+        let home = home.into();
+        Self::new(Folder::new(home.join("resources")), home.join("tmp"), Npm(registry::configured()))
+    }
+}
 
 /// What a package may have besides the files the lock lists: its licences and its package.json.
 const EXTRAS: u64 = 1 << 20;
@@ -122,6 +133,14 @@ mod tests {
         assert!(missing.contains("fonts/b/B.ttf"), "{missing}");
         std::fs::write(&archive, "not an archive").unwrap();
         assert!(take(&archive, &[wanted], &into).unwrap_err().contains("not a .tar.gz archive"));
+    }
+
+    #[test]
+    fn a_program_says_only_where_its_files_are_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let fetches = Fetches::from_npm(dir.path());
+        assert_eq!(fetches.folder().root(), dir.path().join("resources"));
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0, "nothing is written before a kit asks");
     }
 
     #[test]

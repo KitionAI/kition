@@ -912,13 +912,16 @@ impl GrantStore {
                 return Err(FileError::Quota);
             }
             let expected = if chunk.last && !creating {
-                let Some(expected) = chunk.expected else {
-                    return Err(FileError::Conflict("the final chunk carries the version it replaces".into()));
+                let expected = match chunk.expected {
+                    None => Err(FileError::Conflict("the final chunk carries the version it replaces".into())),
+                    Some(_) if unsaved => Err(FileError::UnsavedEdits),
+                    Some(expected) => Ok(expected.to_owned()),
                 };
-                if unsaved {
-                    return Err(FileError::UnsavedEdits);
-                }
-                Some(expected.to_owned())
+                // A commit that is refused drops the staged bytes, as one that fails: the next write starts at 0.
+                Some(expected.inspect_err(|_| {
+                    grant.staging = None;
+                    grant.staged = 0;
+                })?)
             } else {
                 None
             };
@@ -1562,6 +1565,34 @@ mod tests {
         assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1, "nothing staged is left");
         assert!(matches!(write(b"two", 3, true), Err(FileError::BadParams(_))), "the bytes before it are gone");
         write(b"whole", 0, true).unwrap();
+        assert_eq!(std::fs::read(root.join("a.grid")).unwrap(), b"whole");
+    }
+
+    /// regressions/issue-refused-save-starts-again: the chunks of a save that was refused for unsaved
+    /// edits stayed staged, so the same save sent again from its beginning was refused for good.
+    #[test]
+    fn a_refused_save_can_be_sent_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        std::fs::write(root.join("a.grid"), b"before").unwrap();
+        let store = GrantStore::new(Some(root.clone()));
+        let request =
+            SessionRequest { kit: "kit.grid", principal: "person:local", document: None, manifest: FilesManifest::default(), read_only: false };
+        let session = store.open_session(request).unwrap();
+        let stat = store.grant_document(&session, "person:local", "a.grid", &[Right::Read, Right::Write], false).unwrap();
+        let version = stat.version.unwrap();
+        let write = |bytes: &[u8], offset, expected: Option<&str>, unsaved| {
+            let chunk = WriteChunk { bytes, offset, last: offset > 0, expected };
+            store.write(&session, "person:local", &stat.handle, chunk, unsaved)
+        };
+        for (expected, unsaved) in [(Some(version.as_str()), true), (None, false)] {
+            write(b"wh", 0, None, false).unwrap();
+            assert!(matches!(write(b"ole", 2, expected, unsaved), Err(FileError::UnsavedEdits | FileError::Conflict(_))));
+            assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1, "nothing staged is left");
+        }
+        assert_eq!(std::fs::read(root.join("a.grid")).unwrap(), b"before");
+        write(b"wh", 0, None, false).unwrap();
+        write(b"ole", 2, Some(&version), false).unwrap();
         assert_eq!(std::fs::read(root.join("a.grid")).unwrap(), b"whole");
     }
 

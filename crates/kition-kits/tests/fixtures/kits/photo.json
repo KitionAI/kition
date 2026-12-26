@@ -4,7 +4,7 @@
   "level": "agent-ready",
   "id": "kit.photo",
   "name": "Photo",
-  "version": "0.2.8",
+  "version": "0.2.2026122601",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "common": "1.0",
