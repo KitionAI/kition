@@ -700,7 +700,13 @@ mod tests {
         assert_eq!(shell(&policy, "echo \"`id`\""), Decision::Prompt);
         assert_eq!(shell(&policy, "cat a > b"), Decision::Prompt);
         assert_eq!(shell(&policy, "ls & rm -r x"), Decision::Prompt);
-        assert_eq!(shell(&policy, "echo 'a; b | c'"), Decision::Allow);
+        // cmd.exe sees no quote in `'`.
+        let quoted = if cfg!(windows) {
+            Decision::Prompt
+        } else {
+            Decision::Allow
+        };
+        assert_eq!(shell(&policy, "echo 'a; b | c'"), quoted);
     }
 
     #[test]
