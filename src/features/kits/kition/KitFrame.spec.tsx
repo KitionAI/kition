@@ -878,6 +878,19 @@ describe('KitCommon host', () => {
     }
   })
 
+  it('refuses to say whether a file is beside a document outside the workspace, where it does not look', async () => {
+    const { forgetUntitledDocument, openExternalDocument } = await import('./untitledDocuments')
+    const { id } = openExternalDocument({ token: 'outside', name: 'Room.ktest', bytes: encode('as first read') })
+    try {
+      await mount({ path: 'Room.ktest', untitled: { id } })
+      await expect(lastHandlers().describe!({ path: 'Shared/Gone.ktest' })).rejects.toMatchObject({ data: { reason: 'not-allowed' } })
+      // One the person chose in the workspace is there.
+      await expect(lastHandlers().describe!({ path: 'Clips/Intro.ktest' })).resolves.toMatchObject({ exists: true })
+    } finally {
+      forgetUntitledDocument(id)
+    }
+  })
+
   it("stores an untitled document's data over the data the file it replaces had, not over data stored since", async () => {
     const { openUntitledDocument, UNTITLED_OPEN_EVENT } = await import('./untitledDocuments')
     let id = ''
