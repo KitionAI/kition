@@ -1,0 +1,23 @@
+format: 1
+id: kition.agent.file-writes/patch-taken-back
+feature: kition.agent.file-writes
+intent: >-
+  A patch whose files change while it is written keeps what the other program wrote: each file is read
+  again just before its own write, a patch that names a file twice through a link is refused, a file the
+  patch removes is set aside until the last one is written, and what a failed patch takes back is only
+  its own; what could not be taken back is named. document_write refuses a file too large to read before
+  it reads it.
+layer: gate
+dimension: data-safety
+source:
+  kind: synthetic
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-agent, filter: "tools::staged::tests" }
+  - cargo-test: { package: kition-agent, filter: "tools::documents::tests" }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"

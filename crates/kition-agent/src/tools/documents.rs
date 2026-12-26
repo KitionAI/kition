@@ -137,6 +137,16 @@ pub async fn write(run: &Run, input: &Value) -> ToolResult {
     }
     // Held from the check to the write, so another chat does not write between them.
     let mut reads = run.reads();
+    let size = std::fs::metadata(&absolute)
+        .map_err(|_| "failed to read document".to_owned())?
+        .len();
+    if size > workspace::MAX_SEARCHED_BYTES {
+        return Err(format!(
+            "`{path}` has {size} bytes, and document_write replaces files up to {} bytes. Nothing was written. Write the text to a new file instead.",
+            workspace::MAX_SEARCHED_BYTES
+        )
+        .into());
+    }
     let current = std::fs::read(&absolute).map_err(|_| "failed to read document".to_owned())?;
     reads.check(
         &path,
@@ -438,6 +448,21 @@ mod tests {
             assert!(message.contains("Nothing was written"), "{path}: {message}");
             assert_eq!(bytes(&fixture.run, path), before, "{path}");
         }
+    }
+
+    #[tokio::test]
+    async fn document_write_does_not_read_a_file_of_any_size() {
+        let fixture = setup(&[("huge.csv", b"")]);
+        let size = workspace::MAX_SEARCHED_BYTES + 1;
+        std::fs::File::options()
+            .write(true)
+            .open(fixture.run.workspace().root().join("huge.csv"))
+            .and_then(|file| file.set_len(size))
+            .unwrap_or_else(|error| panic!("{error}"));
+        let message = refusal(&fixture.run, json!({ "path": "huge.csv", "content": "a" })).await;
+        assert!(message.contains("Nothing was written"), "{message}");
+        let kept = std::fs::metadata(fixture.run.workspace().root().join("huge.csv"));
+        assert_eq!(kept.map(|meta| meta.len()).ok(), Some(size));
     }
 
     #[tokio::test]

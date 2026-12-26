@@ -18,8 +18,8 @@ pub type Result<T> = std::result::Result<T, String>;
 const SEARCHABLE_EXTENSIONS: &[&str] =
     &["md", "markdown", "txt", "csv", "tsv", "json", "html", "htm"];
 
-/// The largest file a search reads.
-const MAX_SEARCHED_BYTES: u64 = 16 * 1024 * 1024;
+/// The largest text file a search, or the check before `document_write` replaces one, reads.
+pub const MAX_SEARCHED_BYTES: u64 = 16 * 1024 * 1024;
 
 #[derive(Debug, Clone)]
 pub struct Workspace {
@@ -225,21 +225,11 @@ pub fn read_start(path: &Path, max: usize) -> std::io::Result<Vec<u8>> {
 /// Keeps an existing file's permissions; a symlink's target is replaced, not
 /// the link.
 pub fn write_atomically(path: &Path, data: &[u8]) -> std::io::Result<()> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
     let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let directory = target.parent().unwrap_or(Path::new("."));
-    std::fs::create_dir_all(directory)?;
-    let filename = target
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    std::fs::create_dir_all(target.parent().unwrap_or(Path::new(".")))?;
     let existing = std::fs::metadata(&target).ok();
     let (temporary, mut file) = loop {
-        let candidate = directory.join(format!(
-            ".{filename}.{}.{}.tmp",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
+        let candidate = hidden_sibling(&target);
         match std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -261,6 +251,39 @@ pub fn write_atomically(path: &Path, data: &[u8]) -> std::io::Result<()> {
     })();
     if result.is_err() {
         let _ = std::fs::remove_file(&temporary);
+    }
+    result
+}
+
+/// A name beside `path` that no other call of this process gives: a dot file the workspace walk skips,
+/// and never longer than a disk takes.
+pub fn hidden_sibling(path: &Path) -> PathBuf {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    loop {
+        let sibling = path.with_file_name(format!(
+            ".kition-{}-{}.tmp",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        // One a process of this number left behind may be the only copy of a file.
+        if sibling.symlink_metadata().is_err() {
+            return sibling;
+        }
+    }
+}
+
+/// Makes the new file `path`; one that is there, also one made just now, is never replaced
+/// (`AlreadyExists`).
+pub fn create_file(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    std::fs::create_dir_all(path.parent().unwrap_or(Path::new(".")))?;
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?;
+    let result = file.write_all(data).and_then(|()| file.sync_all());
+    drop(file);
+    if result.is_err() {
+        let _ = std::fs::remove_file(path);
     }
     result
 }
@@ -408,16 +431,8 @@ impl Workspace {
     pub fn write_new(&self, folder: &str, filename: &str, data: &[u8]) -> Result<String> {
         loop {
             let name = self.free_name(folder, filename)?;
-            match std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(self.root.join(&*name))
-            {
-                Ok(mut file) => {
-                    file.write_all(data)
-                        .map_err(|_| "failed to write file".to_owned())?;
-                    return Ok(name.to_owned());
-                }
+            match create_file(&self.root.join(&*name), data) {
+                Ok(()) => return Ok(name.to_owned()),
                 // Made by another program since: the next name.
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
                 Err(_) => return Err("failed to write file".into()),
