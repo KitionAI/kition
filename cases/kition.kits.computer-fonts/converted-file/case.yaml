@@ -1,0 +1,22 @@
+format: 1
+id: kition.kits.computer-fonts/converted-file
+feature: kition.kits.computer-fonts
+intent: >-
+  A PDF Kition makes of a document has the fonts its editor shows: the engine that converts the
+  file is lent the computer's fonts and the files beside the document, as the editor is.
+layer: gate
+dimension: fidelity
+source:
+  kind: synthetic
+  from: src/features/kits/kition/convertToPdf.spec.ts
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/convertToPdf.spec.ts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-25"

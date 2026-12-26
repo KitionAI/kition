@@ -48,7 +48,9 @@ export async function convertToPdf(path: string, bytes: ArrayBuffer, except?: st
   if (!converter || !exporting) throw new Error(`no kit of this Kition makes PDFs of .${extension || '(none)'} files`)
   const name = path.split('/').pop() ?? path
   shareResources(resolveKitResourcesURL())
-  const engine = await KitEngine.open(converter.kit.engine, name, bytes, KITION_KIT_HOST.lend?.(path) ?? null)
+  const { lend, fonts } = KITION_KIT_HOST
+  // Opened as its editor opens it: the files beside it, and the computer's fonts it names.
+  const engine = await KitEngine.open(converter.kit.engine, name, bytes, lend?.(path) ?? null, null, false, false, fonts ?? null)
   try {
     const answer = JSON.parse(await engine.execute(exporting.command, { ...exporting.params, format: 'pdf' })) as Record<string, unknown>
     const data = answer[exporting.data]

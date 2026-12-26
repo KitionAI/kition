@@ -682,11 +682,14 @@ features:
       - crates/kition-kit-host/src/fonts.rs
       - contracts/runtime/kits.schema.json
       - src/features/kits/kition/computerFonts.ts
+      - src/features/kits/kition/convertToPdf.ts
+      - src/features/kits/kition/convertToPdf.spec.ts
       - src/features/kits/kition/kitionHost.ts
       - src/features/kits/kition/KitFrame.tsx
       - docs/kits.md
     cases:
       - kition.kits.computer-fonts/runtime
+      - kition.kits.computer-fonts/converted-file
     since: "2026-12-24"
   - id: kition.kits.checkpoints
     title: A kit's saved versions and the person's view state of a document survive closing it (Kit UI protocol checkpoints, view-state)
