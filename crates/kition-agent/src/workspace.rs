@@ -2,9 +2,11 @@
 //! relative, normalized, and checked to stay inside the workspace, also
 //! through symlinks.
 
+use std::collections::HashSet;
 use std::io::{Read as _, Write as _};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use serde::Serialize;
 
@@ -22,6 +24,35 @@ const MAX_SEARCHED_BYTES: u64 = 16 * 1024 * 1024;
 #[derive(Debug, Clone)]
 pub struct Workspace {
     root: PathBuf,
+    given: GivenNames,
+}
+
+/// The names given to files nobody has made yet, in lower case: many file systems take names that
+/// differ only in case for one.
+type GivenNames = Arc<Mutex<HashSet<String>>>;
+
+/// A relative path that is kept free for its holder until this is dropped.
+#[derive(Debug)]
+pub struct FreeName {
+    path: String,
+    given: GivenNames,
+}
+
+impl std::ops::Deref for FreeName {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        &self.path
+    }
+}
+
+impl Drop for FreeName {
+    fn drop(&mut self) {
+        self.given
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&self.path.to_lowercase());
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -224,7 +255,10 @@ fn is_git_folder(name: &str) -> bool {
 
 impl Workspace {
     pub fn new(root: impl Into<PathBuf>) -> Self {
-        Self { root: root.into() }
+        Self {
+            root: root.into(),
+            given: GivenNames::default(),
+        }
     }
 
     pub fn root(&self) -> &Path {
@@ -352,45 +386,29 @@ impl Workspace {
     /// Writes a new file into `folder`, adding ` 2`, ` 3`, ... to the name
     /// when it exists. Returns the relative path.
     pub fn write_new(&self, folder: &str, filename: &str, data: &[u8]) -> Result<String> {
-        let (folder, dir) = self.locate_write(folder, true)?;
-        std::fs::create_dir_all(&dir)
-            .map_err(|_| "failed to create document directory".to_owned())?;
-        let filename = sanitize_filename(filename, "Agent output");
-        let (stem, ext) = match filename.rfind('.') {
-            Some(dot) if dot > 0 => (&filename[..dot], &filename[dot..]),
-            _ => (filename.as_str(), ""),
-        };
-        let mut name = filename.clone();
-        let mut counter = 2;
         loop {
-            let target = dir.join(&name);
+            let name = self.free_name(folder, filename)?;
             match std::fs::OpenOptions::new()
                 .write(true)
                 .create_new(true)
-                .open(&target)
+                .open(self.root.join(&*name))
             {
                 Ok(mut file) => {
-                    use std::io::Write;
                     file.write_all(data)
                         .map_err(|_| "failed to write file".to_owned())?;
-                    return Ok(if folder.is_empty() {
-                        name
-                    } else {
-                        format!("{folder}/{name}")
-                    });
+                    return Ok(name.to_owned());
                 }
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-                    name = format!("{stem} {counter}{ext}");
-                    counter += 1;
-                }
+                // Made by another program since: the next name.
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
                 Err(_) => return Err("failed to write file".into()),
             }
         }
     }
 
     /// The relative path of a file of `filename` that does not exist yet in `folder` (created
-    /// if missing), named as `write_new` names it, for another writer to make there.
-    pub fn free_name(&self, folder: &str, filename: &str) -> Result<String> {
+    /// if missing), named as `write_new` names it, for another writer to make there. Nobody else
+    /// gets the name while the answer is held.
+    pub fn free_name(&self, folder: &str, filename: &str) -> Result<FreeName> {
         let (folder, dir) = self.locate_write(folder, true)?;
         std::fs::create_dir_all(&dir)
             .map_err(|_| "failed to create document directory".to_owned())?;
@@ -399,17 +417,26 @@ impl Workspace {
             Some(dot) if dot > 0 => (&filename[..dot], &filename[dot..]),
             _ => (filename.as_str(), ""),
         };
+        let mut given = self.given.lock().unwrap_or_else(PoisonError::into_inner);
         let mut name = filename.clone();
         let mut counter = 2;
-        while std::fs::symlink_metadata(dir.join(&name)).is_ok() {
+        loop {
+            let path = if folder.is_empty() {
+                name.clone()
+            } else {
+                format!("{folder}/{name}")
+            };
+            if std::fs::symlink_metadata(dir.join(&name)).is_err()
+                && given.insert(path.to_lowercase())
+            {
+                return Ok(FreeName {
+                    path,
+                    given: self.given.clone(),
+                });
+            }
             name = format!("{stem} {counter}{ext}");
             counter += 1;
         }
-        Ok(if folder.is_empty() {
-            name
-        } else {
-            format!("{folder}/{name}")
-        })
     }
 
     /// Writes a file at an exact relative path, creating folders.

@@ -308,7 +308,7 @@ impl Images {
             .to_owned();
         let data = read_limited(response, 12 * MIB)
             .await
-            .map_err(|_| AiError::msg("failed to read image response"))?;
+            .map_err(|error| AiError::msg(format!("failed to read image response: {error}")))?;
         let mut mime = content_type
             .split(';')
             .next()
@@ -418,9 +418,11 @@ impl Images {
             )
         })?;
         let status = response.status().as_u16();
-        let body = read_limited(response, 12 * MIB)
-            .await
-            .map_err(|_| AiError::msg("failed to read runtime image generation response"))?;
+        let body = read_limited(response, 12 * MIB).await.map_err(|error| {
+            AiError::msg(format!(
+                "failed to read runtime image generation response: {error}"
+            ))
+        })?;
         if status == 402 {
             return Err(credits_exhausted(&body));
         }
@@ -561,9 +563,9 @@ impl Images {
                 .and_then(|value| value.to_str().ok())
                 .unwrap_or_default()
                 .to_owned();
-            let data = read_limited(response, 20 * MIB)
-                .await
-                .map_err(|_| AiError::msg(format!("failed to read reference image {number}")))?;
+            let data = read_limited(response, 20 * MIB).await.map_err(|error| {
+                AiError::msg(format!("failed to read reference image {number}: {error}"))
+            })?;
             (
                 data,
                 content_type
@@ -657,9 +659,11 @@ impl Images {
                     )
                 })?;
                 let status = response.status().as_u16();
-                let body = read_limited(response, 12 * MIB)
-                    .await
-                    .map_err(|_| AiError::msg("failed to read runtime image editing response"))?;
+                let body = read_limited(response, 12 * MIB).await.map_err(|error| {
+                    AiError::msg(format!(
+                        "failed to read runtime image editing response: {error}"
+                    ))
+                })?;
                 if status == 402 {
                     return Err(credits_exhausted(&body));
                 }
@@ -810,6 +814,56 @@ mod tests {
         assert_eq!(image.mime_type, "image/png");
         assert!(image.url.starts_with("/uploads/generated/images/img_0_"));
         assert!(images(dir.path()).decode_base64("x", "%%%").is_err());
+    }
+
+    #[tokio::test]
+    async fn a_picture_over_the_limit_is_refused_and_not_cut() {
+        use axum::routing::{get, post};
+        const LIMIT: usize = 12 * MIB;
+        async fn picture(size: usize) -> ([(&'static str, &'static str); 1], Vec<u8>) {
+            let mut data = vec![0; size];
+            data[..8].copy_from_slice(b"\x89PNG\r\n\x1a\n");
+            ([("content-type", "image/png")], data)
+        }
+        let app = axum::Router::new()
+            .route("/fits", get(|| picture(LIMIT)))
+            .route("/over", get(|| picture(LIMIT + 1)))
+            .route("/generate", post(|| picture(LIMIT + 1)));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .unwrap_or_else(|error| panic!("{error}"));
+        let address = listener
+            .local_addr()
+            .unwrap_or_else(|error| panic!("{error}"));
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let images = Images {
+            http: reqwest::Client::builder()
+                .no_proxy()
+                .build()
+                .unwrap_or_else(|error| panic!("{error}")),
+            ..images(dir.path())
+        };
+        let load = async |path: &str| images.load(&format!("http://{address}/{path}")).await;
+        let whole = load("fits").await.map(|image| image.data.len());
+        assert_eq!(whole.unwrap_or_else(|error| panic!("{error}")), LIMIT);
+        let error = load("over").await.err().map(|error| error.to_string());
+        assert!(
+            error
+                .as_ref()
+                .is_some_and(|error| error.contains("larger than 12 MB")),
+            "{error:?}"
+        );
+        let answer = images
+            .post_json(&format!("http://{address}/generate"), &[], &Value::Null)
+            .await;
+        let error = answer.err().map(|error| error.to_string());
+        assert!(
+            error
+                .as_ref()
+                .is_some_and(|error| error.contains("larger than 12 MB")),
+            "{error:?}"
+        );
     }
 
     #[test]

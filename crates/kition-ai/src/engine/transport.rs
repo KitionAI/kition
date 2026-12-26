@@ -380,17 +380,19 @@ pub(crate) fn credits_exhausted(body: &[u8]) -> AiError {
     }
 }
 
-/// Reads at most `limit` bytes of a response body.
+/// Reads a response body. One of more than `limit` bytes is an error, never a part of it.
 pub(crate) async fn read_limited(response: reqwest::Response, limit: usize) -> AiResult<Vec<u8>> {
     let mut body = Vec::new();
     let mut stream = response.bytes_stream();
     while let Some(chunk) = stream.next().await {
         let chunk = chunk.map_err(|error| AiError::msg(error.to_string()))?;
-        let room = limit.saturating_sub(body.len());
-        body.extend_from_slice(&chunk[..chunk.len().min(room)]);
-        if body.len() >= limit {
-            break;
+        if body.len() + chunk.len() > limit {
+            return Err(AiError::msg(format!(
+                "the answer is larger than {} MB",
+                limit / MIB
+            )));
         }
+        body.extend_from_slice(&chunk);
     }
     Ok(body)
 }

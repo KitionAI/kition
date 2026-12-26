@@ -293,9 +293,10 @@ async fn new_document(agent: &Agent, arguments: &Value) -> Value {
         argument(arguments, "folder"),
         &format!("{name}.{extension}"),
     ) {
-        Ok(path) => {
-            let answer = ask_window(agent, &path, "workspace/newDocument").await;
-            if answer["isError"] == true && !agent.workspace().root().join(&path).exists() {
+        Ok(name) => {
+            let path = &*name;
+            let answer = ask_window(agent, path, "workspace/newDocument").await;
+            if answer["isError"] == true && !agent.workspace().root().join(path).exists() {
                 return text_result(
                     format!(
                         "Kition could not make `{path}`: its window did not make the document. Ask the person to make it with Kition's New menu, then call show_document."

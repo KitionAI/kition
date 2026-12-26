@@ -2414,3 +2414,65 @@ async fn an_agent_makes_a_new_document_that_kition_opens_in_its_editor() {
     let answer: Value = serde_json::from_slice(&bytes).unwrap_or_default();
     assert_eq!(answer["result"]["isError"], true);
 }
+
+/// Two agents ask for a document of the same name at once: each gets its own, in the window's
+/// order, and none is told that the other's document is its own.
+#[tokio::test]
+async fn documents_asked_for_at_once_get_names_of_their_own() {
+    let slide = kition_kits::definitions::fixture_kit("kit.slide");
+    let bridge = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let kept = bridge.clone();
+    let Fixture { app, workspace, .. } = app_with(move |root| {
+        let kits = kition_kits::KitManager::new(Some(root.to_path_buf()), vec![(slide, None)])
+            .with_editors();
+        *kept
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(kits.bridge().clone());
+        Some(kits)
+    });
+    let bridge = bridge
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+        .unwrap_or_else(|| panic!("no bridge"));
+    // A window that makes new files only, and has them open once they are made.
+    let (window, mut messages) = bridge.connect();
+    let root = workspace.path().to_path_buf();
+    tokio::spawn(async move {
+        let mut open = Vec::new();
+        while let Some(message) = messages.recv().await {
+            match message["method"].as_str() {
+                Some("workspace/newDocument") => {
+                    let path = message["params"]["path"].as_str().unwrap_or_default();
+                    if std::fs::File::create_new(root.join(path)).is_ok() {
+                        open.push(json!({ "path": path, "kit": "kit.slide", "dirty": false, "revision": 1 }));
+                    }
+                }
+                Some("kit/documents") => {
+                    let _ = bridge.receive(
+                        window,
+                        &json!({ "jsonrpc": "2.0", "id": message["id"], "result": { "documents": open } }),
+                    );
+                }
+                _ => {}
+            }
+        }
+    });
+    let ask = async |name: &str| {
+        let (_, bytes) = call(&app, "POST", "/agent/sessions", json!({ "agent": "codex" })).await;
+        let session = data(&bytes)["id"].as_i64().unwrap_or_default();
+        let request = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+            "name": "new_document", "arguments": { "extension": "pptx", "name": name },
+        }});
+        let mcp = format!("/agent/sessions/{session}/mcp");
+        let (_, bytes) = call(&app, "POST", &mcp, request).await;
+        let answer: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+        let made = &answer["result"]["structuredContent"];
+        assert_eq!(made["open"], true, "{answer}");
+        made["path"].as_str().unwrap_or_default().to_owned()
+    };
+    let (one, two, three) = tokio::join!(ask("Report"), ask("Report"), ask("Report"));
+    let mut names = [one, two, three];
+    names.sort();
+    assert_eq!(names, ["Report 2.pptx", "Report 3.pptx", "Report.pptx"]);
+}

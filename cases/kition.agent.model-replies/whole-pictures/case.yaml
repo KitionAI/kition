@@ -1,0 +1,19 @@
+format: 1
+id: kition.agent.model-replies/whole-pictures
+feature: kition.agent.model-replies
+intent: >-
+  A generated picture, or the answer that holds one, over the size limit is refused with the limit named; it
+  is never cut and answered as whole.
+layer: gate
+dimension: data-safety
+source:
+  kind: synthetic
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-ai, filter: a_picture_over_the_limit_is_refused_and_not_cut }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-25"

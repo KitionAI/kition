@@ -1,0 +1,19 @@
+format: 1
+id: kition.agent.local-agents/names-of-their-own
+feature: kition.agent.local-agents
+intent: >-
+  Agents that ask for a new document of the same name at the same time each get a document of their own:
+  a name given to one is given to nobody else while Kition's window makes the file.
+layer: gate
+dimension: data-safety
+source:
+  kind: synthetic
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-agent, test: agent_flow, filter: documents_asked_for_at_once_get_names_of_their_own }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-25"
