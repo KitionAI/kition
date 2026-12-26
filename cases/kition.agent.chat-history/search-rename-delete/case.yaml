@@ -26,8 +26,8 @@ input: []
 steps:
   - exec:
       cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/agent/lib/agentChatIndex.spec.ts, src/features/agent/hooks/useAgentChatIndex.spec.ts, src/features/agent/hooks/useAgentChatIndex.workspace.spec.ts, src/features/workspace/components/WorkspaceAgentHistory.spec.tsx, src/features/workspace/components/WorkspaceAgentTabBar.spec.tsx, src/services/desktopLeave.spec.ts]
-  - cargo-test: { package: kition-agent, filter: "store::tests::sessions_by_id_reach_past_the_latest_hundred_in_the_workspace_only" }
-  - cargo-test: { package: kition-agent, test: agent_flow, filter: "the_session_list_includes_named_sessions_past_the_latest_hundred" }
+  - cargo-test: { package: kition-agent, filter: "store::tests::pinned_sessions_reach_past_the_latest_hundred_in_the_workspace_only" }
+  - cargo-test: { package: kition-agent, test: agent_flow, filter: "the_session_list_includes_pinned_sessions_past_the_latest_hundred" }
 expected:
   - actual: out:exec
     compare: exit

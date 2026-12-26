@@ -1,4 +1,4 @@
-import { act, createElement } from 'react'
+import { act, createElement, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -17,9 +17,8 @@ vi.mock('@/api/agent', () => ({
 }))
 vi.mock('@/lib/notify', () => ({ notify: { info: mocks.info, dismiss: mocks.dismiss } }))
 
-import type { AgentSession } from '@/api/agent'
+import type { AgentSession, AgentSessionChange } from '@/api/agent'
 import type { AgentSessionView, AgentTurnView } from '@/features/agent/lib/agentSessionView'
-import { readAgentChatIndexForWorkspace, writeAgentChatIndexEntry } from '@/features/agent/lib/agentChatIndex'
 import { readAgentDraftsForWorkspace, writeAgentDraftForSession } from '@/features/agent/lib/agentComposerStore'
 import { mayLeaveDesktop } from '@/services/desktopLeave'
 import { AGENT_CHAT_UNDO_MS, useAgentChatIndex, type AgentChatIndex } from './useAgentChatIndex'
@@ -78,11 +77,25 @@ let container: HTMLDivElement
 let root: Root
 let index: AgentChatIndex
 let current: Options
+const updateChat = vi.fn<Options['updateChat']>()
 
+/** The hook beside a list that keeps what `updateChat` changes, as `useAgentChats` does. */
 function Probe(props: Options) {
-  index = useAgentChatIndex(props)
+  const [changes, setChanges] = useState<Record<string, AgentSessionChange>>({})
+  const key = (id: number) => `${props.rootPath}#${id}`
+  index = useAgentChatIndex({
+    ...props,
+    sessions: props.sessions.map((each) => ({ ...each, ...changes[key(each.id)] })),
+    updateChat: (chat, change) => {
+      setChanges((current) => ({ ...current, [key(chat.id)]: { ...current[key(chat.id)], ...change } }))
+      return props.updateChat(chat, change)
+    },
+  })
   return null
 }
+
+/** What the runtime was asked to keep, in order. */
+const kept = () => updateChat.mock.calls.map(([chat, change]) => [chat.id, change])
 
 function render(props: Partial<Options> = {}) {
   current = {
@@ -91,6 +104,7 @@ function render(props: Partial<Options> = {}) {
     views: {},
     histories: {},
     pendingUserText: {},
+    updateChat,
     deleteChat: vi.fn(async () => true),
     suspendChat: vi.fn(),
     ...props,
@@ -102,6 +116,8 @@ function render(props: Partial<Options> = {}) {
 beforeEach(() => {
   window.localStorage.clear()
   for (const mock of Object.values(mocks)) mock.mockReset()
+  updateChat.mockReset()
+  updateChat.mockResolvedValue(undefined)
   mocks.deleteAgentSession.mockResolvedValue({ deleted: true })
   container = document.createElement('div')
   document.body.appendChild(container)
@@ -123,14 +139,15 @@ describe('useAgentChatIndex titles', () => {
     render({ sessions: [chat], pendingUserText: { 5: 'Summarize @{Docs/Q3 plan.kdoc} for the board' } })
     expect(index.titleOf(chat)).toBe('Summarize Q3 plan.kdoc for the board')
     // Shown only: the send has not been taken yet.
-    expect(readAgentChatIndexForWorkspace('/ws')).toEqual({})
+    expect(kept()).toEqual([])
 
     render({ sessions: [chat], views: { 5: viewWith('Summarize @{Docs/Q3 plan.kdoc} for the board') } })
-    expect(readAgentChatIndexForWorkspace('/ws')).toEqual({ 5: { title: 'Summarize Q3 plan.kdoc for the board' } })
+    expect(kept()).toEqual([[5, { title: 'Summarize Q3 plan.kdoc for the board' }]])
 
-    // Later messages and the runtime's own title after the reply do not replace it.
+    // Later messages and the runtime's own title after the reply do not replace it, and it is told once.
     render({ sessions: [session(5, 'Board summary')], views: { 5: viewWith('Summarize @{Docs/Q3 plan.kdoc} for the board') }, pendingUserText: { 5: 'And shorter' } })
-    expect(index.titleOf(chat)).toBe('Summarize Q3 plan.kdoc for the board')
+    expect(index.titleOf(index.sessions[0])).toBe('Summarize Q3 plan.kdoc for the board')
+    expect(kept()).toHaveLength(1)
   })
 
   it('titles a chat of an agent on this computer from the message, not the context Kition logged before it', () => {
@@ -138,15 +155,16 @@ describe('useAgentChatIndex titles', () => {
     render({ sessions: [chat], pendingUserText: { 4: 'Summarize this' } })
     expect(index.titleOf(chat)).toBe('Summarize this')
     render({ sessions: [chat], views: { 4: viewWith('<kition-context>\nOpen document: Docs/Plan.md\n</kition-context>\n\nSummarize this') } })
-    expect(index.titleOf(chat)).toBe('Summarize this')
-    expect(readAgentChatIndexForWorkspace('/ws')).toEqual({ 4: { title: 'Summarize this' } })
+    expect(index.titleOf(index.sessions[0])).toBe('Summarize this')
+    expect(kept()).toEqual([[4, { title: 'Summarize this' }]])
   })
 
   it('keeps the title shown before the runtime named the chat', () => {
     const chat = session(9)
     render({ sessions: [chat], pendingUserText: { 9: 'Draft the launch email' } })
     render({ sessions: [session(9, 'Launch email')], views: { 9: viewWith('Draft the launch email') } })
-    expect(index.titleOf(chat)).toBe('Draft the launch email')
+    expect(index.titleOf(index.sessions[0])).toBe('Draft the launch email')
+    expect(kept()).toEqual([[9, { title: 'Draft the launch email' }]])
   })
 
   it('leaves a chat untitled when its send never started (a cancelled sign-in)', () => {
@@ -155,31 +173,44 @@ describe('useAgentChatIndex titles', () => {
     expect(index.titleOf(chat)).toBe('Plan the offsite')
     render({ sessions: [chat], pendingUserText: {} })
     expect(index.titleOf(chat)).toBe('')
-    expect(readAgentChatIndexForWorkspace('/ws')).toEqual({})
+    expect(kept()).toEqual([])
   })
 
   it('leaves a chat the runtime named before alone', () => {
     const chat = session(6, 'Older chat')
     render({ sessions: [chat], views: { 6: viewWith('Something else entirely') } })
     expect(index.titleOf(chat)).toBe('Older chat')
-    expect(readAgentChatIndexForWorkspace('/ws')).toEqual({})
+    expect(kept()).toEqual([])
   })
 
-  it('renames and pins a chat on this computer, per workspace', () => {
+  it('renames and pins a chat through the runtime, and keeps nothing of it on this computer', () => {
     const chat = session(7, 'Plan')
     render({ sessions: [chat] })
     act(() => index.rename(7, '  Launch   plan '))
     act(() => index.togglePin(7))
-    expect(index.titleOf(chat)).toBe('Launch plan')
+    expect(index.titleOf(index.sessions[0])).toBe('Launch plan')
     expect(index.isPinned(7)).toBe(true)
-    // An empty name keeps the title it had.
+    // An empty name keeps the title it had, and a chat that is not listed is not changed.
     act(() => index.rename(7, '   '))
-    expect(index.titleOf(chat)).toBe('Launch plan')
-    expect(readAgentChatIndexForWorkspace('/ws')).toEqual({ 7: { title: 'Launch plan', pinned: true } })
-
-    render({ rootPath: '/other', sessions: [chat] })
-    expect(index.titleOf(chat)).toBe('Plan')
+    act(() => index.rename(70, 'Nobody'))
+    expect(index.titleOf(index.sessions[0])).toBe('Launch plan')
+    act(() => index.togglePin(7))
     expect(index.isPinned(7)).toBe(false)
+    expect(kept()).toEqual([[7, { own_title: 'Launch plan' }], [7, { pinned: true }], [7, { pinned: false }]])
+    expect(window.localStorage.length).toBe(0)
+
+    // The chat with that number in another workspace is another chat.
+    render({ rootPath: '/other', sessions: [chat] })
+    expect(index.titleOf(index.sessions[0])).toBe('Plan')
+    expect(index.isPinned(7)).toBe(false)
+  })
+
+  it('shows the names and pins the chats came with, and leaves a chat the person named alone', () => {
+    const named = { ...session(3), own_title: 'Our trip', pinned: true }
+    render({ sessions: [named, session(4, 'Plan')], views: { 3: viewWith('Where do we go?') } })
+    expect(index.titleOf(named)).toBe('Our trip')
+    expect([3, 4].map((id) => index.isPinned(id))).toEqual([true, false])
+    expect(kept()).toEqual([])
   })
 })
 
@@ -190,7 +221,7 @@ describe('useAgentChatIndex delete with undo', () => {
     const options = render({ sessions: chats })
     act(() => index.rename(2, 'Drop me'))
 
-    act(() => index.remove(chats[1]))
+    act(() => index.remove(index.sessions[1]))
     expect(index.sessions.map((each) => each.id)).toEqual([1])
     expect(index.deletingCount).toBe(1)
     expect(options.suspendChat).toHaveBeenCalledWith(2, true)
@@ -207,7 +238,6 @@ describe('useAgentChatIndex delete with undo', () => {
     })
     expect(options.deleteChat).toHaveBeenCalledWith(2)
     expect(index.deletingCount).toBe(0)
-    expect(index.titleOf(chats[1])).toBe('Drop')
   })
 
   it('brings a deleted chat back with Undo, lets its queue go again, and never deletes it', () => {
@@ -246,7 +276,6 @@ describe('useAgentChatIndex delete with undo', () => {
   it('deletes a chat still waiting for its Undo in its own workspace when another workspace opens', async () => {
     vi.useFakeTimers()
     writeAgentDraftForSession('/a', 4, 'half a message')
-    writeAgentChatIndexEntry('/a', 4, { title: 'Gone' })
     writeAgentDraftForSession('/b', 40, 'a draft of B')
     const inA = render({ rootPath: '/a', sessions: [session(4, 'Gone')] })
     act(() => index.remove(inA.sessions[0]))
@@ -261,7 +290,6 @@ describe('useAgentChatIndex delete with undo', () => {
     expect(mocks.deleteAgentSession).toHaveBeenCalledWith(4)
     expect(mocks.dismiss).toHaveBeenCalledWith('agent-chat-delete-4')
     expect(readAgentDraftsForWorkspace('/a')).toEqual({})
-    expect(readAgentChatIndexForWorkspace('/a')).toEqual({})
     expect(readAgentDraftsForWorkspace('/b')).toEqual({ 40: 'a draft of B' })
     expect(index.sessions.map((each) => each.id)).toEqual([40])
 

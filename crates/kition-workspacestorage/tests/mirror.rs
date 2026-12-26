@@ -1,490 +1,531 @@
-//! Workspace state survives a database loss: export, wipe, import.
+//! The chats of a workspace survive the loss of the database, and what is in the folder that this
+//! computer did not write stays as it is.
 
-use kition_store::Db;
+mod support;
+
 use kition_store::rows::{self, AgentSession};
-use kition_workspace::AssetStore;
-use kition_workspacestorage::StateMirror;
 use serde_json::{Value, json};
+use support::{ANN, BEN, CAT, Computer, EMPTY, copy, files, id, lines, ok, put, shown};
 
-fn mirror(workspace: &std::path::Path, db: Db) -> StateMirror {
-    let assets = AssetStore::new(workspace, None).unwrap_or_else(|err| panic!("{err}"));
-    StateMirror { db, assets }
+fn log_of(computer: &str, number: u64) -> String {
+    format!("{}/{computer}.jsonl", id(number))
 }
 
-fn append(conn: &rusqlite::Connection, key: &str, seq: i64, body: &Value) {
-    conn.execute(
-        "INSERT INTO agent_session_events (session_key, seq, event_type, body, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
-        rusqlite::params![key, seq, body["type"].as_str().unwrap_or_default(), body.to_string(), 100 + seq],
-    )
-    .unwrap_or_else(|err| panic!("{err}"));
+fn mark_of(computer: &str, number: u64) -> String {
+    format!("{}/{computer}.deleted", id(number))
 }
 
-fn logged(conn: &rusqlite::Connection, key: &str) -> Vec<(i64, i64, Value)> {
-    let mut statement = conn
-        .prepare("SELECT seq, created_at, body FROM agent_session_events WHERE session_key = ?1 ORDER BY seq")
-        .unwrap_or_else(|err| panic!("{err}"));
-    statement
-        .query_map([key], |row| {
-            Ok((
-                row.get::<_, i64>(0)?,
-                row.get::<_, i64>(1)?,
-                serde_json::from_str(&row.get::<_, String>(2)?).unwrap_or_default(),
-            ))
-        })
-        .unwrap_or_else(|err| panic!("{err}"))
-        .collect::<Result<Vec<_>, _>>()
-        .unwrap_or_else(|err| panic!("{err}"))
+fn folder() -> tempfile::TempDir {
+    ok(tempfile::tempdir())
 }
 
 #[test]
 fn restores_agent_sessions_with_their_log() {
-    let workspace = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
-    let root = workspace.path().to_string_lossy().into_owned();
-    let source = Db::open_in_memory().unwrap_or_else(|err| panic!("{err}"));
-    let user = json!({ "type": "user/message", "content": [{ "type": "text", "text": "hi" }], "source": { "kind": "user" } });
-    let reply = json!({ "type": "assistant/message", "content": "Hello", "stopReason": "stop", "model": "m",
-        "rawItems": [{ "type": "provider_note", "note": "fake-raw-secret" }] });
-    {
-        let conn = source.conn().unwrap_or_else(|err| panic!("{err}"));
-        let session = AgentSession {
-            user_id: 1,
-            title: "Plan".into(),
-            workspace_root: root.clone(),
-            created_at: 7,
-            ..Default::default()
-        };
-        let id = rows::insert(&conn, &session).unwrap_or_else(|err| panic!("{err}"));
-        append(
-            &conn,
-            &format!("agent:{id}"),
-            0,
-            &json!({ "type": "turn/start", "turn": 1 }),
-        );
-        append(&conn, &format!("agent:{id}"), 1, &user);
-        append(&conn, &format!("agent:{id}"), 2, &reply);
-        let elsewhere = AgentSession {
-            user_id: 1,
-            title: "Other".into(),
-            workspace_root: "/elsewhere".into(),
-            ..Default::default()
-        };
-        rows::insert(&conn, &elsewhere).unwrap_or_else(|err| panic!("{err}"));
-    }
-    mirror(workspace.path(), source)
-        .export()
-        .unwrap_or_else(|err| panic!("{err}"));
+    let workspace = folder();
+    let ann = Computer::start(ANN, workspace.path());
+    let user = support::message("hi");
+    let reply = json!({ "type": "assistant/message", "turn": 1, "step": 1, "content": "Hello", "stopReason": "stop",
+        "provider": "p", "model": "m", "rawItems": [{ "type": "provider_note", "note": "fake-raw-secret" }] });
+    let chat = ann.chat(7, "Plan");
+    ann.log(
+        chat,
+        &[
+            json!({ "type": "turn/start", "turn": 1 }),
+            user.clone(),
+            reply.clone(),
+        ],
+    );
+    ann.rename(chat, "Our plan", 50);
+    ann.pin(chat, true, 60);
+    let elsewhere = AgentSession {
+        user_id: 1,
+        title: "Other".into(),
+        workspace_root: "/elsewhere".into(),
+        ..Default::default()
+    };
+    ok(rows::insert(&ann.conn(), &elsewhere));
+    ann.look();
 
-    let dir = workspace.path().join(".kition/agents/1");
-    let snapshot: Value =
-        serde_json::from_slice(&std::fs::read(dir.join("session.json")).unwrap_or_default())
-            .unwrap_or_default();
-    assert_eq!(snapshot["schema_version"], json!(3));
-    assert_eq!(snapshot["events_count"], json!(3));
-    assert_eq!(snapshot["session"]["workspace_root"], json!("."));
-    let lines: Vec<Value> = std::fs::read_to_string(dir.join("session-events.jsonl"))
-        .unwrap_or_default()
-        .lines()
-        .map(|line| serde_json::from_str(line).unwrap_or_default())
-        .collect();
-    assert_eq!(lines.len(), 3);
+    let files = ann.files();
+    assert_eq!(files.keys().collect::<Vec<_>>(), [&log_of(ANN, 7)]);
+    let log = lines(&files[&log_of(ANN, 7)]);
+    assert_eq!(log.len(), 4);
     assert_eq!(
-        lines[0],
+        (&log[0]["format"], &log[0]["chat"], &log[0]["origin"]),
+        (&json!(4), &json!(id(7)), &json!(id(7)))
+    );
+    assert_eq!(log[0]["session"]["title"], "Plan");
+    assert_eq!(log[0]["own_title"], json!({ "at": 50, "text": "Our plan" }));
+    assert_eq!(log[0]["pinned"], json!({ "at": 60, "on": true }));
+    assert_eq!(
+        log[1],
         json!({ "seq": 0, "at": 100, "type": "turn/start", "turn": 1 })
     );
-    assert_eq!(lines[2]["content"], "Hello");
-    assert!(lines[2].get("rawItems").is_none(), "{}", lines[2]);
-    assert!(!dir.join("messages.jsonl").exists());
-    assert!(!workspace.path().join(".kition/agents/2").exists());
+    assert_eq!(log[3]["content"], "Hello");
+    assert!(log[3].get("rawItems").is_none(), "{}", log[3]);
+    let head = log[0].to_string();
+    assert!(
+        !head.contains("workspace") && !head.contains("user_id"),
+        "nothing of this computer: {head}"
+    );
 
-    let restored = Db::open_in_memory().unwrap_or_else(|err| panic!("{err}"));
-    let target = mirror(workspace.path(), restored.clone());
-    for _ in 0..2 {
-        target
-            .import_agent_state()
-            .unwrap_or_else(|err| panic!("{err}"));
+    // The same computer with an empty database, and another one.
+    let mut stripped = reply;
+    if let Some(reply) = stripped.as_object_mut() {
+        reply.remove("rawItems");
     }
-    let conn = restored.conn().unwrap_or_else(|err| panic!("{err}"));
-    let session = rows::find::<AgentSession>(&conn, 1)
-        .ok()
-        .flatten()
-        .unwrap_or_default();
-    assert_eq!(
-        (
-            session.title.as_str(),
-            session.workspace_root.as_str(),
-            session.created_at
-        ),
-        ("Plan", root.as_str(), 7)
-    );
-    let mut stripped = reply.clone();
-    stripped
-        .as_object_mut()
-        .map(|reply| reply.remove("rawItems"));
-    assert_eq!(
-        logged(&conn, "agent:1"),
-        [
-            (0, 100, json!({ "type": "turn/start", "turn": 1 })),
-            (1, 101, user),
-            (2, 102, stripped),
-        ],
-        "imported once, without provider-native items"
-    );
+    for name in [ANN, BEN] {
+        let empty = Computer::start(name, workspace.path());
+        for _ in 0..2 {
+            empty.look();
+        }
+        let rows = empty.rows();
+        assert_eq!(rows.len(), 1);
+        let row = &rows[0];
+        assert_eq!(
+            (row.title.as_str(), row.own_title.as_str(), row.pinned),
+            ("Plan", "Our plan", true)
+        );
+        assert_eq!((row.created_at, row.updated_at), (1_007, 1_000));
+        assert_eq!(row.chat_id, id(7));
+        assert_eq!(
+            empty.logged(row.id),
+            [
+                (0, 100, json!({ "type": "turn/start", "turn": 1 })),
+                (1, 101, user.clone()),
+                (2, 102, stripped.clone()),
+            ],
+            "once, without provider-native items"
+        );
+        assert_eq!(
+            empty.files(),
+            files,
+            "a computer that only reads writes nothing"
+        );
+    }
 }
 
 #[test]
 fn older_snapshots_are_not_imported() {
-    let workspace = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
-    let dir = workspace.path().join(".kition/agents/5");
-    std::fs::create_dir_all(&dir).unwrap_or_else(|err| panic!("{err}"));
-    let old = json!({"schema_version": 2, "session": {"id": 5, "user_id": 1, "title": "Old", "workspace_root": ".",
-        "created_at": 1, "updated_at": 1}});
-    std::fs::write(dir.join("session.json"), old.to_string()).unwrap_or_else(|err| panic!("{err}"));
-    std::fs::write(workspace.path().join(".kition/agents/broken.json"), "x")
-        .unwrap_or_else(|err| panic!("{err}"));
-    std::fs::create_dir_all(workspace.path().join(".kition/agents/bad"))
-        .unwrap_or_else(|err| panic!("{err}"));
-    std::fs::write(
-        workspace.path().join(".kition/agents/bad/session.json"),
-        "{",
-    )
-    .unwrap_or_else(|err| panic!("{err}"));
-
-    let db = Db::open_in_memory().unwrap_or_else(|err| panic!("{err}"));
-    mirror(workspace.path(), db.clone())
-        .import_agent_state()
-        .unwrap_or_else(|err| panic!("{err}"));
-    let conn = db.conn().unwrap_or_else(|err| panic!("{err}"));
-    assert!(
-        rows::find::<AgentSession>(&conn, 5)
-            .ok()
-            .flatten()
-            .is_none()
-    );
-}
-
-fn session_in(conn: &rusqlite::Connection, root: &str) -> i64 {
-    let session = AgentSession {
-        user_id: 1,
-        title: "Plan".into(),
-        workspace_root: root.into(),
-        ..Default::default()
-    };
-    rows::insert(conn, &session).unwrap_or_else(|err| panic!("{err}"))
-}
-
-fn exported_lines(path: &std::path::Path) -> Vec<Value> {
-    std::fs::read_to_string(path)
-        .unwrap_or_default()
-        .lines()
-        .map(|line| serde_json::from_str(line).unwrap_or_default())
-        .collect()
+    let workspace = folder();
+    let old = json!({ "schema_version": 2, "session": { "id": 5, "user_id": 1, "title": "Old", "workspace_root": ".",
+        "created_at": 1, "updated_at": 1 } });
+    put(workspace.path(), "5/session.json", &old.to_string());
+    put(workspace.path(), "bad/session.json", "{");
+    ok(std::fs::write(
+        support::agents(workspace.path()).join("broken.json"),
+        "x",
+    ));
+    let ann = Computer::start(ANN, workspace.path());
+    ann.look();
+    assert_eq!(ann.history(), EMPTY);
+    assert_eq!(files(workspace.path()).len(), 2, "they stay");
 }
 
 #[test]
 fn exports_the_log_without_inline_images_or_system_prompts() {
-    let workspace = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
-    let root = workspace.path().to_string_lossy().into_owned();
-    let db = Db::open_in_memory().unwrap_or_else(|err| panic!("{err}"));
-    {
-        let conn = db.conn().unwrap_or_else(|err| panic!("{err}"));
-        let key = format!("agent:{}", session_in(&conn, &root));
-        append(&conn, &key, 0, &json!({ "type": "turn/start", "turn": 1 }));
-        append(
-            &conn,
-            &key,
-            1,
-            &json!({ "type": "system/message", "content": "You are Kition." }),
-        );
-        append(
-            &conn,
-            &key,
-            2,
-            &json!({ "type": "user/message", "source": { "kind": "user" }, "content": [
-            { "type": "text", "text": "What is this?" },
-            { "type": "image", "url": "data:image/png;base64,AAAA" },
-            { "type": "image", "url": "/uploads/a.png" },
-        ] }),
-        );
-        append(
-            &conn,
-            &key,
-            3,
-            &json!({ "type": "tool/result", "callId": "c1", "name": "image_read", "isError": false,
-            "content": [{ "type": "image", "url": "data:image/jpeg;base64,BBBB" }] }),
-        );
-    }
-    mirror(workspace.path(), db)
-        .export()
-        .unwrap_or_else(|err| panic!("{err}"));
-
-    let path = workspace
-        .path()
-        .join(".kition/agents/1/session-events.jsonl");
-    let text = std::fs::read_to_string(&path).unwrap_or_default();
-    assert!(!text.contains("data:"), "{text}");
-    let lines = exported_lines(&path);
-    let seqs: Vec<_> = lines.iter().map(|line| line["seq"].clone()).collect();
-    assert_eq!(
-        seqs,
-        [json!(0), json!(2), json!(3)],
-        "system/message is not exported"
+    let workspace = folder();
+    let ann = Computer::start(ANN, workspace.path());
+    let chat = ann.chat(1, "Images");
+    ann.log(
+        chat,
+        &[
+            json!({ "type": "turn/start", "turn": 1 }),
+            json!({ "type": "system/message", "turn": 1, "step": 1, "content": "You are Kition." }),
+            json!({ "type": "user/message", "id": "m1", "source": { "kind": "user" }, "content": [
+                { "type": "text", "text": "What is this?" },
+                { "type": "image", "url": "data:image/png;base64,AAAA" },
+                { "type": "image", "url": "/uploads/a.png" },
+            ] }),
+            json!({ "type": "tool/result", "turn": 1, "step": 1, "callId": "c1", "name": "image_read", "value": null,
+                "isError": false, "hosted": false, "content": [{ "type": "image", "url": "data:image/jpeg;base64,BBBB" }] }),
+        ],
     );
+    ann.look();
+    let text = ann.files()[&log_of(ANN, 1)].clone();
+    assert!(!text.contains("data:"), "{text}");
+    let log = lines(&text);
+    let seqs: Vec<&Value> = log[1..].iter().map(|line| &line["seq"]).collect();
+    assert_eq!(seqs, [0, 2, 3], "system/message is not exported");
     let omitted = json!({ "type": "text", "text": "[image omitted]" });
     assert_eq!(
-        lines[1]["content"],
+        log[2]["content"],
         json!([{ "type": "text", "text": "What is this?" }, omitted, { "type": "image", "url": "/uploads/a.png" }])
     );
-    assert_eq!(lines[2]["content"], json!([omitted]));
+    assert_eq!(log[3]["content"], json!([omitted]));
+
+    // The row keeps its images and its prompts, and goes on after another computer did.
+    let ben = Computer::start(BEN, workspace.path());
+    ben.look();
+    ben.say(1, &["A cat"]);
+    ben.look();
+    ann.look();
+    let logged = ann.logged(chat);
+    assert_eq!(logged.len(), 5);
+    assert!(logged[2].2.to_string().contains("data:image/png"));
+    assert_eq!((logged[4].0, &logged[4].2), (4, &support::message("A cat")));
 }
 
 #[test]
 fn an_unchanged_session_is_not_rewritten() {
-    let workspace = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
-    let root = workspace.path().to_string_lossy().into_owned();
-    let db = Db::open_in_memory().unwrap_or_else(|err| panic!("{err}"));
-    let key = {
-        let conn = db.conn().unwrap_or_else(|err| panic!("{err}"));
-        let key = format!("agent:{}", session_in(&conn, &root));
-        append(&conn, &key, 0, &json!({ "type": "turn/start", "turn": 1 }));
-        key
+    let workspace = folder();
+    let ann = Computer::start(ANN, workspace.path());
+    let chat = ann.chat_with(1, "Plan", &["one"]);
+    let written = || {
+        std::fs::metadata(ann.path(&log_of(ANN, 1)))
+            .and_then(|file| file.modified())
+            .unwrap_or_else(|error| panic!("{error}"))
     };
-    let target = mirror(workspace.path(), db.clone());
-    target.export().unwrap_or_else(|err| panic!("{err}"));
-    let dir = workspace.path().join(".kition/agents/1");
-    // Marks the files so a rewrite shows; an unchanged log keeps them.
-    std::fs::write(dir.join("session-events.jsonl"), "marker\n")
-        .unwrap_or_else(|err| panic!("{err}"));
-    let modified = |name: &str| {
-        std::fs::metadata(dir.join(name))
-            .and_then(|meta| meta.modified())
-            .unwrap_or_else(|err| panic!("{err}"))
-    };
-    let session_written = modified("session.json");
-    target.export().unwrap_or_else(|err| panic!("{err}"));
-    assert_eq!(
-        std::fs::read_to_string(dir.join("session-events.jsonl")).unwrap_or_default(),
-        "marker\n"
-    );
-    assert_eq!(modified("session.json"), session_written);
-
-    {
-        let conn = db.conn().unwrap_or_else(|err| panic!("{err}"));
-        append(
-            &conn,
-            &key,
-            1,
-            &json!({ "type": "turn/end", "turn": 1, "reason": "completed" }),
-        );
-    }
-    target.export().unwrap_or_else(|err| panic!("{err}"));
-    let seqs: Vec<_> = exported_lines(&dir.join("session-events.jsonl"))
-        .iter()
-        .map(|line| line["seq"].clone())
-        .collect();
-    assert_eq!(seqs, [json!(0), json!(1)], "a grown log is written again");
+    let first = written();
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    ann.look();
+    ann.restart_on(workspace.path()).look();
+    assert_eq!(written(), first);
+    ann.say(chat, &["two"]);
+    ann.look();
+    let log = lines(&ann.files()[&log_of(ANN, 1)]);
+    assert_eq!(support::said(log.iter()), ["one", "two"]);
+    assert!(written() > first, "a grown log is written again");
 }
 
 #[test]
-fn a_damaged_session_is_skipped_and_the_rest_imported() {
-    let workspace = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
-    let agents = workspace.path().join(".kition/agents");
-    let session = |id: i64| {
-        json!({ "schema_version": 3, "session": { "id": id, "user_id": 1, "title": format!("S{id}"),
-            "workspace_root": ".", "created_at": 1, "updated_at": 1 } })
+fn a_damaged_session_is_read_as_far_as_it_can_be_and_the_rest_whole() {
+    let workspace = folder();
+    let ann = Computer::start(ANN, workspace.path());
+    for number in 1..=6 {
+        ann.chat_with(number, &format!("S{number}"), &["one", "two", "three"]);
+    }
+    let whole = ann.files();
+    let cut = |number: u64, change: &dyn Fn(&str) -> String| {
+        let name = log_of(ANN, number);
+        put(workspace.path(), &name, &change(&whole[&name]));
     };
-    let write = |dir: &str, name: &str, text: String| {
-        std::fs::create_dir_all(agents.join(dir)).unwrap_or_else(|err| panic!("{err}"));
-        std::fs::write(agents.join(dir).join(name), text).unwrap_or_else(|err| panic!("{err}"));
-    };
-    let start = json!({ "seq": 0, "at": 1, "type": "turn/start", "turn": 1 }).to_string();
-    // Session 1: a malformed log line. Session 2: an event without seq.
-    // Session 3: a malformed session.json. Session 4: intact.
-    write("1", "session.json", session(1).to_string());
-    write("1", "session-events.jsonl", format!("{start}\n{{\n"));
-    write("2", "session.json", session(2).to_string());
-    write(
-        "2",
-        "session-events.jsonl",
-        format!("{start}\n{}\n", json!({ "type": "turn/end" })),
+    let upto = |text: &str, line: usize| text.split_inclusive('\n').take(line).collect::<String>();
+    // Cut in the third event; an event without a number; one this version does not know; line 1
+    // cut; an empty file; a file of another program.
+    cut(1, &|text| text[..text.len() - 9].to_owned());
+    cut(2, &|text| {
+        upto(text, 2) + "{\"type\":\"turn/start\",\"turn\":1}\n" + &upto(text, 1)
+    });
+    cut(3, &|text| {
+        upto(text, 3) + "{\"seq\":2,\"at\":1,\"type\":\"future/event\",\"text\":\"three\"}\n"
+    });
+    cut(4, &|text| text[10..].to_owned());
+    cut(5, &|_| String::new());
+    cut(6, &|_| "\u{0}\u{0}\u{0}\n\u{0}".to_owned());
+    let broken = files(workspace.path());
+
+    let ben = Computer::start(BEN, workspace.path());
+    for _ in 0..2 {
+        ben.look();
+    }
+    assert_eq!(
+        ben.history(),
+        [
+            shown("S1", &["one", "two"]),
+            shown("S2", &["one"]),
+            shown("S3", &["one", "two"]),
+        ]
     );
-    write("3", "session.json", "{".into());
-    write("4", "session.json", session(4).to_string());
-    write("4", "session-events.jsonl", format!("{start}\n"));
-
-    let db = Db::open_in_memory().unwrap_or_else(|err| panic!("{err}"));
-    mirror(workspace.path(), db.clone())
-        .import_agent_state()
-        .unwrap_or_else(|err| panic!("{err}"));
-    let conn = db.conn().unwrap_or_else(|err| panic!("{err}"));
-    let imported: Vec<i64> = (1..=4)
-        .filter(|id| {
-            rows::find::<AgentSession>(&conn, *id)
-                .ok()
-                .flatten()
-                .is_some()
-        })
-        .collect();
-    assert_eq!(imported, [4], "a damaged session is skipped whole");
-    assert_eq!(logged(&conn, "agent:4").len(), 1);
-    assert!(logged(&conn, "agent:1").is_empty() && logged(&conn, "agent:2").is_empty());
-}
-
-fn write_session(workspace: &std::path::Path, folder: &str, snapshot: &str) {
-    let dir = workspace.join(".kition/agents").join(folder);
-    std::fs::create_dir_all(&dir).unwrap_or_else(|err| panic!("{err}"));
-    std::fs::write(dir.join("session.json"), snapshot).unwrap_or_else(|err| panic!("{err}"));
-}
-
-fn snapshot(version: u32, id: i64, created_at: i64) -> String {
-    json!({ "schema_version": version, "events_count": 0, "session": { "id": id, "user_id": 1, "title": "Kept",
-        "workspace_root": ".", "created_at": created_at, "updated_at": created_at } })
-    .to_string()
+    for (name, text) in &broken {
+        assert_eq!(&ben.files()[name], text, "{name}");
+    }
+    // Ann's computer has all of it: her next look puts her logs right, and nobody parted.
+    ann.look();
+    assert_eq!(ann.history().len(), 6);
+    for (name, text) in &whole {
+        assert_eq!(&ann.files()[name], text, "{name}");
+    }
+    ben.look();
+    assert_eq!(ben.history(), ann.history());
 }
 
 #[test]
 fn an_export_keeps_the_chats_it_could_not_import() {
-    let workspace = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
-    let db = Db::open_in_memory().unwrap_or_else(|err| panic!("{err}"));
-    {
-        // Chat 1 of this database belongs to another workspace, or to this one before it moved.
-        let conn = db.conn().unwrap_or_else(|err| panic!("{err}"));
-        assert_eq!(session_in(&conn, "/elsewhere"), 1);
+    let workspace = folder();
+    let ann = Computer::start(ANN, workspace.path());
+    let kept = [
+        (
+            "1/session.json".to_owned(),
+            r#"{"schema_version":3,"session":{"id":1,"created_at":7}}"#,
+        ),
+        ("9/session-events.jsonl".to_owned(), "{\"seq\":0}\n"),
+        (log_of(BEN, 21), "{\"format\":4,\"chat\":"),
+        (log_of(BEN, 22), ""),
+        (log_of(BEN, 23), "{\"format\":5,\"new\":true}\nwhatever\n"),
+    ];
+    for (name, text) in &kept {
+        put(workspace.path(), name, text);
     }
-    write_session(workspace.path(), "1", &snapshot(3, 1, 7));
-    write_session(workspace.path(), "5", &snapshot(2, 5, 7));
-    write_session(workspace.path(), "6", "{");
-    let mirror = mirror(workspace.path(), db);
-    mirror
-        .import_agent_state()
-        .unwrap_or_else(|err| panic!("{err}"));
+    ann.chat_with(2, "Mine", &["hello"]);
     // A chat folder that a sync client brings while Kition runs.
-    write_session(workspace.path(), "9", &snapshot(3, 9, 7));
-    mirror.export().unwrap_or_else(|err| panic!("{err}"));
-    for id in ["1", "5", "6", "9"] {
-        let kept = workspace
-            .path()
-            .join(".kition/agents")
-            .join(id)
-            .join("session.json");
-        assert!(kept.exists(), "chat {id} is gone");
+    put(workspace.path(), &log_of(BEN, 24), "{");
+    ann.look();
+    for (name, text) in &kept {
+        assert_eq!(&ann.files()[name], text, "{name}");
     }
+    assert_eq!(ann.files()[&log_of(BEN, 24)], "{");
+    assert_eq!(ann.history(), [shown("Mine", &["hello"])]);
 }
 
 #[test]
 fn an_export_removes_only_the_folder_of_a_deleted_chat() {
-    let workspace = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
-    let root = workspace.path().to_string_lossy().into_owned();
-    let db = Db::open_in_memory().unwrap_or_else(|err| panic!("{err}"));
-    let (deleted, reused) = {
-        let conn = db.conn().unwrap_or_else(|err| panic!("{err}"));
-        (session_in(&conn, &root), session_in(&conn, &root))
-    };
-    let mirror = mirror(workspace.path(), db.clone());
-    mirror.export().unwrap_or_else(|err| panic!("{err}"));
-    let folder = |id: i64| workspace.path().join(".kition/agents").join(id.to_string());
-    assert!(folder(deleted).exists() && folder(reused).exists());
-    // Another computer's chat with the same id came in place of the second one.
-    write_session(
-        workspace.path(),
-        &reused.to_string(),
-        &snapshot(3, reused, 4242),
+    let workspace = folder();
+    let (ann, ben) = (
+        Computer::start(ANN, workspace.path()),
+        Computer::start(BEN, workspace.path()),
     );
-    db.conn()
-        .unwrap_or_else(|err| panic!("{err}"))
-        .execute("UPDATE agent_sessions SET deleted_at = 9", [])
-        .unwrap_or_else(|err| panic!("{err}"));
-    mirror.export().unwrap_or_else(|err| panic!("{err}"));
-    assert!(!folder(deleted).exists());
-    assert!(folder(reused).join("session.json").exists());
+    let gone = ann.chat_with(1, "Quiet harbour", &["Quiet boats"]);
+    ann.chat_with(2, "Kept lantern", &["Kept light"]);
+    ben.look();
+    ben.say(ben.number(&id(1)), &["Quiet water"]);
+    ben.look();
+    ann.delete(gone);
+    ann.look();
+    let files = ann.files();
+    let names: Vec<&String> = files.keys().collect();
+    assert_eq!(
+        names,
+        [&mark_of(ANN, 1), &log_of(ANN, 2)],
+        "ben's log of it goes with ann's"
+    );
+    assert_eq!(
+        lines(&files[&mark_of(ANN, 1)]),
+        [json!({ "format": 4, "chat": id(1), "origin": id(1), "kept": [] })]
+    );
+    assert_eq!(ann.history(), [shown("Kept lantern", &["Kept light"])]);
 }
 
 #[test]
 fn a_chat_never_replaces_or_joins_another_chat_of_the_same_id() {
-    let workspace = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
-    let root = workspace.path().to_string_lossy().into_owned();
-    // Folder 1 holds a chat of another computer; folder 2 one this version cannot read.
-    let theirs = snapshot(3, 1, 4242);
-    write_session(workspace.path(), "1", &theirs);
-    write_session(workspace.path(), "2", "{");
-    let agents = workspace.path().join(".kition/agents");
-    let line = json!({ "seq": 0, "at": 1, "type": "turn/start", "turn": 1 }).to_string();
-    std::fs::write(agents.join("1/session-events.jsonl"), &line)
-        .unwrap_or_else(|err| panic!("{err}"));
-    let db = Db::open_in_memory().unwrap_or_else(|err| panic!("{err}"));
-    {
-        let conn = db.conn().unwrap_or_else(|err| panic!("{err}"));
-        for id in 1..=3 {
-            assert_eq!(session_in(&conn, &root), id);
-        }
-    }
-    let mirror = mirror(workspace.path(), db.clone());
-    mirror
-        .import_agent_state()
-        .unwrap_or_else(|err| panic!("{err}"));
-    mirror.export().unwrap_or_else(|err| panic!("{err}"));
-    let text = |file: &str| std::fs::read_to_string(agents.join(file)).unwrap_or_default();
-    assert_eq!(text("1/session.json"), theirs);
-    assert_eq!(text("1/session-events.jsonl"), line);
-    assert_eq!(text("2/session.json"), "{");
-    assert!(
-        agents.join("3/session.json").exists(),
-        "the others are mirrored"
+    let workspace = folder();
+    let (ann, ben) = (
+        Computer::start(ANN, workspace.path()),
+        Computer::start(BEN, workspace.path()),
     );
-    let conn = db.conn().unwrap_or_else(|err| panic!("{err}"));
-    assert!(
-        logged(&conn, "agent:1").is_empty(),
-        "their log is not added to this chat"
+    // Both databases count from 1.
+    let (anns, bens) = (ann.chat(1, "Ann's"), ben.chat(2, "Ben's"));
+    assert_eq!((anns, bens), (1, 1));
+    ann.say(anns, &["ann speaks"]);
+    ben.say(bens, &["ben speaks"]);
+    for _ in 0..2 {
+        ann.look();
+        ben.look();
+    }
+    let both = [
+        shown("Ann's", &["ann speaks"]),
+        shown("Ben's", &["ben speaks"]),
+    ];
+    assert_eq!(ann.history(), both);
+    assert_eq!(ben.history(), both);
+    assert_eq!(
+        (ann.said(1), ben.said(1)),
+        (vec!["ann speaks".to_owned()], vec!["ben speaks".to_owned()]),
+        "an open chat stays the chat it was"
+    );
+    let files = ann.files();
+    assert_eq!(
+        files.keys().collect::<Vec<_>>(),
+        [&log_of(ANN, 1), &log_of(BEN, 2)]
     );
 }
 
 #[test]
 fn an_export_leaves_a_log_whose_chat_has_not_come() {
-    let workspace = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
-    let root = workspace.path().to_string_lossy().into_owned();
-    let agents = workspace.path().join(".kition/agents");
-    let db = Db::open_in_memory().unwrap_or_else(|err| panic!("{err}"));
-    let body = json!({ "type": "turn/start", "turn": 1 });
-    {
-        let conn = db.conn().unwrap_or_else(|err| panic!("{err}"));
-        for id in 1..=4 {
-            assert_eq!(session_in(&conn, &root), id);
-            append(&conn, &format!("agent:{id}"), 0, &body);
-        }
-    }
-    let mirror = mirror(workspace.path(), db);
-    mirror.export().unwrap_or_else(|err| panic!("{err}"));
-    let ours = std::fs::read_to_string(agents.join("3/session-events.jsonl"))
-        .unwrap_or_else(|err| panic!("{err}"));
-    // Folders 1 and 2 are another computer's chats of the same ids, half synced: the log is there,
-    // `session.json` is not, or is still empty. Folder 3 is this computer's, its export cut short.
-    // Folder 4 has a `session.json` that cannot be read.
-    let theirs = json!({ "seq": 0, "at": 1, "type": "turn/start", "turn": 1, "text": "theirs" });
-    for id in ["1", "2"] {
-        std::fs::write(
-            agents.join(id).join("session-events.jsonl"),
-            theirs.to_string(),
-        )
-        .unwrap_or_else(|err| panic!("{err}"));
-    }
-    for id in ["1", "3", "4"] {
-        std::fs::remove_file(agents.join(id).join("session.json"))
-            .unwrap_or_else(|err| panic!("{err}"));
-    }
-    std::fs::write(agents.join("2/session.json"), "").unwrap_or_else(|err| panic!("{err}"));
-    std::fs::create_dir(agents.join("4/session.json")).unwrap_or_else(|err| panic!("{err}"));
-    std::fs::write(agents.join("4/session-events.jsonl"), theirs.to_string())
-        .unwrap_or_else(|err| panic!("{err}"));
-    mirror.export().unwrap_or_else(|err| panic!("{err}"));
-    let text = |file: &str| std::fs::read_to_string(agents.join(file)).unwrap_or_default();
-    for id in ["1", "2", "4"] {
-        assert_eq!(
-            text(&format!("{id}/session-events.jsonl")),
-            theirs.to_string(),
-            "chat {id}'s log was written over"
+    let workspace = folder();
+    let ann = Computer::start(ANN, workspace.path());
+    let chat = ann.chat_with(1, "Plan", &["one"]);
+    // Ben's log of the same chat is on its way: its first line is there in part.
+    let cut = "{\"format\":4,\"chat\":\"0000";
+    put(workspace.path(), &log_of(BEN, 1), cut);
+    ann.say(chat, &["two"]);
+    ann.look();
+    assert_eq!(ann.files()[&log_of(BEN, 1)], cut);
+    let log = lines(&ann.files()[&log_of(ANN, 1)]);
+    assert_eq!(support::said(log.iter()), ["one", "two"]);
+}
+
+/// The database was lost, and this computer's own log is damaged: what cannot be read now may be
+/// read by somebody else, so it is not written over.
+#[test]
+fn a_damaged_log_of_this_computer_is_put_aside_not_written_over() {
+    let workspace = folder();
+    let ann = Computer::start(ANN, workspace.path());
+    ann.chat_with(1, "Plan", &["one", "two", "three"]);
+    let whole = ann.files()[&log_of(ANN, 1)].clone();
+    let damaged = whole.replace("\"two\"", "two");
+    put(workspace.path(), &log_of(ANN, 1), &damaged);
+    let again = Computer::start(ANN, workspace.path());
+    again.look();
+    assert_eq!(again.history(), [shown("Plan", &["one"])]);
+    let aside = format!("{}/{ANN}.damaged.jsonl", id(1));
+    assert_eq!(again.files()[&aside], damaged);
+    // It is this computer's: it goes with the chat.
+    again.delete(again.number(&id(1)));
+    again.look();
+    assert_eq!(again.files().keys().collect::<Vec<_>>(), [&mark_of(ANN, 1)]);
+}
+
+#[test]
+fn a_crash_between_any_two_steps_is_finished_by_the_next_look() {
+    let workspace = folder();
+    let ann = Computer::start(ANN, workspace.path());
+    let chat = ann.chat_with(1, "Quiet plan", &["quiet one"]);
+    let before = ann.files();
+    // Half a file beside the log, and the log of before.
+    let half = format!("{}/{ANN}.tmp", id(1));
+    ann.say(chat, &["quiet two"]);
+    put(workspace.path(), &half, "{\"format\":4,");
+    let again = ann.restart_on(workspace.path());
+    again.look();
+    let files = again.files();
+    assert_eq!(files.keys().collect::<Vec<_>>(), [&log_of(ANN, 1)]);
+    let log = lines(&files[&log_of(ANN, 1)]);
+    assert_eq!(support::said(log.iter()), ["quiet one", "quiet two"]);
+    // The row was emptied, and Kition stopped before the mark; then before the log went.
+    again.delete(chat);
+    again.restart_on(workspace.path()).look();
+    let mark = again.files()[&mark_of(ANN, 1)].clone();
+    assert_eq!(again.files().len(), 1);
+    put(workspace.path(), &log_of(ANN, 1), &before[&log_of(ANN, 1)]);
+    put(workspace.path(), &half, "quiet");
+    again.restart_on(workspace.path()).look();
+    assert_eq!(
+        again.files().into_iter().collect::<Vec<_>>(),
+        [(mark_of(ANN, 1), mark)]
+    );
+    assert!(!again.database_holds("uiet"));
+}
+
+#[test]
+fn a_folder_of_a_newer_version_is_neither_read_nor_written() {
+    let workspace = folder();
+    let ann = Computer::start(ANN, workspace.path());
+    let chat = ann.chat_with(1, "Plan", &["one"]);
+    ann.chat_with(2, "Other", &["else"]);
+    // Ben has a newer Kition: one of its files is enough.
+    for (number, name) in [(1, "jsonl"), (3, "deleted")] {
+        let newer = json!({ "format": 5, "chat": id(number), "origin": id(number), "kept": [] });
+        put(
+            workspace.path(),
+            &format!("{}/{BEN}.{name}", id(number)),
+            &format!("{newer}\nnew words\n"),
         );
     }
-    assert!(!agents.join("1/session.json").exists());
-    assert_eq!(text("2/session.json"), "");
-    assert_eq!(text("3/session-events.jsonl"), ours);
-    assert!(agents.join("3/session.json").is_file(), "it is completed");
+    let half = format!("{}/{ANN}.tmp", id(1));
+    put(workspace.path(), &half, "{");
+    let before = ann.files();
+    ann.say(chat, &["two"]);
+    ann.rename(chat, "Mine", 5);
+    ann.look();
+    assert_eq!(ann.files(), before, "not written");
+    assert_eq!(
+        ann.history(),
+        [shown("Mine", &["one", "two"]), shown("Other", &["else"])],
+        "the chat stays in the database"
+    );
+    ann.delete(chat);
+    ann.look();
+    assert_eq!(ann.files(), before, "not cleared either");
+    let cat = Computer::start(CAT, workspace.path());
+    cat.look();
+    assert_eq!(cat.history(), [shown("Other", &["else"])], "not read");
+}
+
+fn numbered(workspace: &std::path::Path, number: i64, created_at: i64, said: &[&str]) {
+    let session = json!({ "schema_version": 3, "events_count": said.len(), "session": { "id": number, "user_id": 1,
+        "title": "Old", "workspace_root": ".", "created_at": created_at, "updated_at": created_at } });
+    put(
+        workspace,
+        &format!("{number}/session.json"),
+        &session.to_string(),
+    );
+    let log: String = said
+        .iter()
+        .enumerate()
+        .map(|(seq, text)| {
+            let mut event = support::message(text);
+            event["seq"] = json!(seq);
+            event["at"] = json!(1);
+            format!("{event}\n")
+        })
+        .collect();
+    put(workspace, &format!("{number}/session-events.jsonl"), &log);
+}
+
+/// An earlier version kept a chat in a folder named by its number, one log for every computer.
+#[test]
+fn an_earlier_versions_folder_goes_once_the_database_holds_all_of_it() {
+    let workspace = folder();
+    let db = ok(kition_store::Db::open_in_memory());
+    let path = workspace.path().to_string_lossy().into_owned();
+    let old = |created_at: i64, deleted: bool| {
+        let session = AgentSession {
+            user_id: 1,
+            title: if deleted { "" } else { "Old" }.into(),
+            workspace_root: path.clone(),
+            created_at,
+            deleted_at: deleted.then_some(9),
+            ..Default::default()
+        };
+        let conn = ok(db.conn());
+        ok(rows::insert(&conn, &session))
+    };
+    let numbers = [
+        old(11, false),
+        old(12, false),
+        old(13, false),
+        old(14, true),
+        old(15, false),
+    ];
+    assert_eq!(numbers, [1, 2, 3, 4, 5]);
+    // Held whole; one event more than the database; another chat; deleted; with a file nobody knows.
+    numbered(workspace.path(), 1, 11, &["one", "two"]);
+    numbered(workspace.path(), 2, 12, &["one", "theirs"]);
+    numbered(workspace.path(), 3, 999, &["one"]);
+    numbered(workspace.path(), 4, 14, &["gone"]);
+    numbered(workspace.path(), 5, 15, &["one"]);
+    put(workspace.path(), "5/notes.txt", "mine");
+    let ann = Computer::start_with(ANN, workspace.path(), db.clone());
+    for number in [1, 2, 3, 5] {
+        ann.say(number, &["one"]);
+    }
+    ann.say(1, &["two", "three"]);
+    ann.look();
+
+    let row = ann.row(1);
+    assert_eq!(row.chat_id, format!("{:016x}{:016x}", 11, 1));
+    let files = ann.files();
+    let new = |number: i64| format!("{}/{ANN}.jsonl", ann.row(number).chat_id);
+    let mut expected: Vec<String> = [1, 2, 3, 5].map(new).to_vec();
+    for number in [2, 3, 5] {
+        expected.push(format!("{number}/session.json"));
+        expected.push(format!("{number}/session-events.jsonl"));
+    }
+    expected.push("5/notes.txt".into());
+    expected.sort();
+    assert_eq!(files.keys().cloned().collect::<Vec<_>>(), expected);
+    assert_eq!(
+        support::said(lines(&files[&new(1)]).iter()),
+        ["one", "two", "three"]
+    );
+
+    // The deleted chat is not told to others: this version cannot know that it still is one.
+    assert!(files.keys().all(|name| !name.ends_with(".deleted")));
+
+    // Two computers that had the same old chat agree on its id.
+    let other = folder();
+    copy(workspace.path(), other.path());
+    let ben = Computer::start(BEN, other.path());
+    let same = AgentSession {
+        user_id: 1,
+        title: "Old".into(),
+        workspace_root: other.path().to_string_lossy().into_owned(),
+        created_at: 11,
+        ..Default::default()
+    };
+    assert_eq!(ok(rows::insert(&ben.conn(), &same)), 1);
+    ben.say(1, &["one", "two"]);
+    ben.look();
+    assert_eq!(ben.history(), ann.history());
 }

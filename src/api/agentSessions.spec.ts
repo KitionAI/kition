@@ -1,52 +1,43 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { expectMatchesContract } from '@/test/contracts'
 
-const mocks = vi.hoisted(() => ({ get: vi.fn(), delete: vi.fn() }))
+const mocks = vi.hoisted(() => ({ get: vi.fn(), patch: vi.fn(), delete: vi.fn() }))
 
-vi.mock('./request', () => ({ default: { get: mocks.get, delete: mocks.delete } }))
+vi.mock('./request', () => ({ default: { get: mocks.get, patch: mocks.patch, delete: mocks.delete } }))
 
-import { deleteAgentSession, listAgentSessions } from './agent'
+import { deleteAgentSession, listAgentSessions, updateAgentSession } from './agent'
 
 function session(id: number) {
-  return { id, user_id: 1, title: `Chat ${id}`, workspace_root: '/ws', agent: 'kition', created_at: id, updated_at: id }
+  return {
+    id, user_id: 1, chat_id: id.toString(16).padStart(32, '0'), title: `Chat ${id}`, own_title: '', pinned: false,
+    workspace_root: '/ws', agent: 'kition', created_at: id, updated_at: id,
+  }
 }
-
-/** The runtime's sessions route: the latest 100 of `all` (newest first), then the older ones `include` names. */
-function runtimeListing(all: ReturnType<typeof session>[]) {
-  mocks.get.mockImplementation(async (_path: string, config?: { params?: { include?: string } }) => {
-    const include = (config?.params?.include || '').split(',').map(Number).slice(0, 100)
-    const page = { items: [...all.slice(0, 100), ...all.slice(100).filter((each) => include.includes(each.id))] }
-    expectMatchesContract(page, 'agent-sessions', 'page')
-    return page
-  })
-}
-
-const includes = () => mocks.get.mock.calls.map(([, config]) => config?.params?.include as string | undefined)
 
 afterEach(() => {
   mocks.get.mockReset()
+  mocks.patch.mockReset()
   mocks.delete.mockReset()
 })
 
 describe('listAgentSessions', () => {
-  it('asks for the latest chats alone when none is pinned', async () => {
-    runtimeListing([session(2), session(1)])
-    const page = await listAgentSessions()
-    expect(page.items.map((each) => each.id)).toEqual([2, 1])
+  it('answers the chats with the names and pins the runtime keeps', async () => {
+    const page = { items: [session(2), { ...session(1), own_title: 'Our trip', pinned: true }] }
+    expectMatchesContract(page, 'agent-sessions', 'page')
+    mocks.get.mockResolvedValue(page)
+    await expect(listAgentSessions()).resolves.toEqual(page)
     expect(mocks.get).toHaveBeenCalledOnce()
-    expect(mocks.get).toHaveBeenCalledWith('/v1/agent/sessions', { params: {} })
+    expect(mocks.get).toHaveBeenCalledWith('/v1/agent/sessions')
   })
+})
 
-  it('asks for more than 100 pinned chats in batches of 100 and lists each chat once', async () => {
-    // 250 chats, newest first: the latest 100 are 250..151; the 150 older ones are pinned.
-    const all = Array.from({ length: 250 }, (_, index) => session(250 - index))
-    runtimeListing(all)
-
-    const page = await listAgentSessions(all.slice(100).map((each) => each.id))
-    expect(includes().map((ids) => ids?.split(',').length)).toEqual([100, 50])
-    expect(page.items).toHaveLength(250)
-    expect(new Set(page.items.map((each) => each.id)).size).toBe(250)
-    expect(page.items.at(-1)?.id).toBe(1)
+describe('updateAgentSession', () => {
+  it('sends a name or a pin and answers the chat as it is then', async () => {
+    const change = { own_title: 'Our trip', pinned: true }
+    expectMatchesContract(change, 'agent-sessions', 'update')
+    mocks.patch.mockResolvedValue({ ...session(7), ...change })
+    await expect(updateAgentSession(7, change)).resolves.toMatchObject(change)
+    expect(mocks.patch).toHaveBeenCalledWith('/v1/agent/sessions/7', change)
   })
 })
 

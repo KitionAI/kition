@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   listAgentSessionEvents: vi.fn(),
   listAgentSessions: vi.fn(),
   streamAgentMessage: vi.fn(),
+  updateAgentSession: vi.fn(),
   info: vi.fn(),
   dismiss: vi.fn(),
 }))
@@ -25,6 +26,7 @@ vi.mock('@/api/agent', () => ({
   listAgentSessionEvents: mocks.listAgentSessionEvents,
   listAgentSessions: mocks.listAgentSessions,
   streamAgentMessage: mocks.streamAgentMessage,
+  updateAgentSession: mocks.updateAgentSession,
 }))
 
 vi.mock('@/lib/notify', () => ({ notify: { info: mocks.info, dismiss: mocks.dismiss, error: vi.fn(), success: vi.fn() } }))
@@ -44,7 +46,6 @@ vi.mock('@/i18n', () => ({
 }))
 
 import type { AgentSession } from '@/api/agent'
-import { writeAgentChatIndexEntry, readAgentChatIndexForWorkspace } from '@/features/agent/lib/agentChatIndex'
 import { readAgentDraftsForWorkspace, writeAgentDraftForSession } from '@/features/agent/lib/agentComposerStore'
 import { useWorkspaceAgent } from './useWorkspaceAgent'
 import { useAgentChatIndex } from './useAgentChatIndex'
@@ -114,7 +115,7 @@ let container: HTMLDivElement
 let root: Root
 const latest: { current: Mounted | null } = { current: null }
 
-type HarnessOptions = { settings?: unknown; ensureHostedAccountReady?: () => Promise<boolean> }
+type HarnessOptions = { settings?: unknown; onError?: (message: string) => void; ensureHostedAccountReady?: () => Promise<boolean> }
 
 /** The agent and its chats' history of one workspace, as the workspace screen puts them together. */
 function Harness({ rootPath, options }: { rootPath: string; options: HarnessOptions }) {
@@ -125,6 +126,7 @@ function Harness({ rootPath, options }: { rootPath: string; options: HarnessOpti
     views: agent.agentSessionViews,
     histories: agent.agentChatHistories,
     pendingUserText: agent.agentPendingUserText,
+    updateChat: agent.updateAgentChat,
     deleteChat: agent.deleteAgentChat,
     suspendChat: agent.suspendAgentChat,
   })
@@ -146,6 +148,7 @@ beforeEach(() => {
   mocks.listAgentSessionEvents.mockResolvedValue({ items: [] })
   mocks.cancelAgentTurn.mockResolvedValue({ cancelled: true })
   mocks.deleteAgentSession.mockResolvedValue({ deleted: true })
+  mocks.updateAgentSession.mockResolvedValue({})
   window.localStorage.clear()
   container = document.createElement('div')
   document.body.appendChild(container)
@@ -164,7 +167,6 @@ describe('AI Chat history across workspaces', () => {
       ? Promise.resolve({ items: [chat(1, 'A chat')] })
       : listOfB.promise))
     writeAgentDraftForSession('/a', 1, 'draft of A')
-    writeAgentChatIndexEntry('/a', 1, { title: 'Renamed in A' })
     writeAgentDraftForSession('/b', 2, 'draft of B')
     const a = await show('/a')
     expect(a.current.agent.agentSessions.map((each) => each.id)).toEqual([1])
@@ -182,7 +184,6 @@ describe('AI Chat history across workspaces', () => {
     expect(b.current.agent.agentDrafts).toEqual({ 2: 'draft of B' })
     expect(readAgentDraftsForWorkspace('/b')).toEqual({ 2: 'draft of B' })
     expect(readAgentDraftsForWorkspace('/a')).toEqual({})
-    expect(readAgentChatIndexForWorkspace('/a')).toEqual({})
   })
 
   it('leaves workspace B as it is when a delete of A is answered after B opened', async () => {
@@ -339,5 +340,37 @@ describe('AI Chat history across workspaces', () => {
       await flushAsyncWork()
     })
     expect(ws.current.agent.agentChatHistories[9]?.branch?.title).toBe('Budget review')
+  })
+})
+
+describe('AI Chat names and pins', () => {
+  it('shows a new name and a pin at once and keeps them in the runtime', async () => {
+    mocks.listAgentSessions.mockResolvedValue({ items: [{ ...chat(1, 'Plan'), own_title: 'Our plan', pinned: true }, chat(2, 'Trip')] })
+    const { current } = await show('/a')
+    const seen = () => latest.current!.chats
+    expect(seen().sessions.map((each) => [seen().titleOf(each), seen().isPinned(each.id)])).toEqual([['Our plan', true], ['Trip', false]])
+
+    act(() => {
+      current.chats.rename(2, 'Lyon')
+    })
+    act(() => {
+      seen().togglePin(2)
+    })
+    expect(seen().sessions.map((each) => [seen().titleOf(each), seen().isPinned(each.id)])).toEqual([['Our plan', true], ['Lyon', true]])
+    expect(mocks.updateAgentSession.mock.calls).toEqual([[2, { own_title: 'Lyon' }], [2, { pinned: true }]])
+    expect(Object.keys(window.localStorage).filter((key) => key.includes('chat-index'))).toEqual([])
+  })
+
+  it('takes a name back, and says so, when the runtime could not keep it', async () => {
+    mocks.listAgentSessions.mockResolvedValue({ items: [chat(2, 'Trip')] })
+    mocks.updateAgentSession.mockRejectedValue(new Error('disk full'))
+    const onError = vi.fn()
+    const { current } = await show('/a', { onError })
+    await act(async () => {
+      current.chats.rename(2, 'Lyon')
+      await flushAsyncWork()
+    })
+    expect(latest.current!.chats.titleOf(latest.current!.chats.sessions[0])).toBe('Trip')
+    expect(onError).toHaveBeenCalledWith('disk full')
   })
 })

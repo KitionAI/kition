@@ -1795,7 +1795,7 @@ describe('useWorkspaceAgent with external agents', () => {
       await state.latest.switchAgent(50, 'grok')
     })
     expect(mocks.createAgentSession).toHaveBeenCalledWith({ agent: 'grok' })
-    expect(mocks.deleteAgentSession).toHaveBeenCalledWith(50)
+    expect(mocks.deleteAgentSession).toHaveBeenCalledWith(50, { unused: true })
     expect(state.latest.agentDrafts[51]).toBe('half a thought')
     expect(mocks.saveDesktopSettings).toHaveBeenLastCalledWith(expect.objectContaining({ agents: { defaultAgent: 'grok' } }))
     await unmount()

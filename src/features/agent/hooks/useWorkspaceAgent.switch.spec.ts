@@ -149,7 +149,7 @@ describe('useWorkspaceAgent switching agents', () => {
     expect(latest.current.agentPastedTexts[2]).toEqual([expect.objectContaining({ text: 'x'.repeat(3000) })])
     expect(latest.current.agentLocalSources[2]).toEqual([source])
     expect(latest.current.resolveAgentDocumentContexts(2, 'Open.md')).toEqual(['Open.md', 'Brief.md'])
-    expect(mocks.deleteAgentSession).toHaveBeenCalledWith(1)
+    expect(mocks.deleteAgentSession).toHaveBeenCalledWith(1, { unused: true })
     expect(latest.current.agentDrafts[1]).toBeUndefined()
     expect(latest.current.agentPastedTexts[1]).toBeUndefined()
     expect(latest.current.agentLocalSources[1]).toBeUndefined()
@@ -203,7 +203,7 @@ describe('useWorkspaceAgent switching agents', () => {
     // A chat whose log was never read is read first.
     await switchToCodex(latest, 9, 10)
     expect(mocks.listAgentSessionEvents).toHaveBeenLastCalledWith(9, -1)
-    expect(mocks.deleteAgentSession).toHaveBeenCalledWith(9)
+    expect(mocks.deleteAgentSession).toHaveBeenCalledWith(9, { unused: true })
     await unmount()
   })
 
@@ -232,7 +232,7 @@ describe('useWorkspaceAgent switching agents', () => {
     expect(latest.current.agentDrafts[2]).toBe('Summarize the brief in three lines')
     expect(latest.current.agentLocalSources[2]).toEqual([source])
     expect(latest.current.resolveAgentDocumentContexts(2, '')).toEqual(['Brief.md'])
-    expect(mocks.deleteAgentSession).toHaveBeenCalledWith(1)
+    expect(mocks.deleteAgentSession).toHaveBeenCalledWith(1, { unused: true })
     await unmount()
   })
 
@@ -294,7 +294,7 @@ describe('useWorkspaceAgent switching agents', () => {
       await latest.current.switchAgent(3, 'claude')
       await flushAsyncWork()
     })
-    expect(mocks.deleteAgentSession).toHaveBeenCalledWith(3)
+    expect(mocks.deleteAgentSession).toHaveBeenCalledWith(3, { unused: true })
     await unmount()
   })
 

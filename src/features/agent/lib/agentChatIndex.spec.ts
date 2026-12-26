@@ -1,13 +1,10 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import {
   agentChatFirstMessage,
   agentChatText,
   agentChatTitle,
   agentChatTitleFromMessage,
   matchAgentChat,
-  pinnedAgentChatIds,
-  readAgentChatIndexForWorkspace,
-  writeAgentChatIndexEntry,
 } from './agentChatIndex'
 import type { AgentSessionView, AgentTurnView } from './agentSessionView'
 
@@ -20,10 +17,6 @@ function turn(number: number, userText: string, reply = '', source = 'user'): Ag
 function view(...turns: AgentTurnView[]): AgentSessionView {
   return { cursor: turns.length, turns, live: null, running: false }
 }
-
-afterEach(() => {
-  window.localStorage.clear()
-})
 
 describe('agentChatTitleFromMessage', () => {
   it('takes the first line of the first message, without Markdown marks', () => {
@@ -60,33 +53,12 @@ describe('agentChatTitleFromMessage', () => {
 })
 
 describe('agentChatTitle', () => {
-  it('prefers the title kept here, then the runtime title, and leaves an unnamed chat untitled', () => {
-    expect(agentChatTitle({ title: 'Runtime title' }, { title: 'Renamed' })).toBe('Renamed')
-    expect(agentChatTitle({ title: 'Runtime title' }, undefined)).toBe('Runtime title')
-    expect(agentChatTitle({ title: 'New chat' }, undefined)).toBe('')
-    expect(agentChatTitle({ title: '' }, { pinned: true })).toBe('')
-  })
-})
-
-describe('chat index storage', () => {
-  it('keeps titles and pins by workspace and forgets an empty entry', () => {
-    writeAgentChatIndexEntry('/ws/a', 3, { title: '  Budget  ', pinned: true })
-    writeAgentChatIndexEntry('/ws/a', 4, { title: 'Notes' })
-    writeAgentChatIndexEntry('/ws/b', 3, { title: 'Other workspace' })
-    expect(readAgentChatIndexForWorkspace('/ws/a')).toEqual({ 3: { title: 'Budget', pinned: true }, 4: { title: 'Notes' } })
-
-    writeAgentChatIndexEntry('/ws/a', 4, undefined)
-    writeAgentChatIndexEntry('/ws/a', 3, { pinned: false })
-    expect(readAgentChatIndexForWorkspace('/ws/a')).toEqual({})
-    expect(readAgentChatIndexForWorkspace('/ws/b')).toEqual({ 3: { title: 'Other workspace' } })
-  })
-
-  it('lists the chats pinned in a workspace', () => {
-    writeAgentChatIndexEntry('/ws/a', 3, { title: 'Budget', pinned: true })
-    writeAgentChatIndexEntry('/ws/a', 4, { title: 'Notes' })
-    writeAgentChatIndexEntry('/ws/a', 9, { pinned: true })
-    writeAgentChatIndexEntry('/ws/b', 5, { pinned: true })
-    expect(pinnedAgentChatIds('/ws/a')).toEqual([3, 9])
+  it('prefers the title the person gave, then the one from what was said, and leaves an unnamed chat untitled', () => {
+    expect(agentChatTitle({ title: 'From the words', own_title: 'Renamed' })).toBe('Renamed')
+    expect(agentChatTitle({ title: 'From the words', own_title: ' ' })).toBe('From the words')
+    expect(agentChatTitle({ title: 'From the words' })).toBe('From the words')
+    expect(agentChatTitle({ title: 'New chat' })).toBe('')
+    expect(agentChatTitle({ title: '', own_title: '' })).toBe('')
   })
 })
 

@@ -201,50 +201,41 @@ mod tests {
     }
 
     #[test]
-    fn sessions_by_id_reach_past_the_latest_hundred_in_the_workspace_only() {
+    fn pinned_sessions_reach_past_the_latest_hundred_in_the_workspace_only() {
         let db = Db::open_in_memory().unwrap_or_else(|err| panic!("{err}"));
         let conn = db.conn().unwrap_or_else(|err| panic!("{err}"));
-        let add = |root: &str, updated_at: i64| {
+        let add = |root: &str, updated_at: i64, pinned: bool| {
             let mut session = new_session(1, "Chat", root, "", "kition");
             session.updated_at = updated_at;
+            session.pinned = pinned;
             create(&conn, &session).unwrap_or_else(|err| panic!("{err}"))
         };
-        let oldest = add("/ws", 1);
-        let ids: Vec<i64> = (0..100).map(|step| add("/ws", 10 + step)).collect();
-        let elsewhere = add("/other", 5);
-        let unscoped = add("", 4);
-        let gone = add("/ws", 2);
+        let oldest = add("/ws", 1, true);
+        let ids: Vec<i64> = (0..100)
+            .map(|step| add("/ws", 10 + step, step == 0))
+            .collect();
+        add("/other", 5, true);
+        add("", 4, true);
+        let gone = add("/ws", 2, true);
         delete_session(&conn, gone).unwrap_or_else(|err| panic!("{err}"));
 
         let latest = list_sessions(&conn, 1, "/ws").unwrap_or_default();
         assert_eq!(latest.len(), 100);
         assert!(latest.iter().all(|session| session.id != oldest));
 
-        let found: Vec<i64> = sessions_by_id(
-            &conn,
-            1,
-            "/ws",
-            &[oldest, elsewhere, unscoped, gone, ids[0]],
-        )
-        .unwrap_or_default()
-        .into_iter()
-        .map(|session| session.id)
-        .collect();
+        let pinned = |user_id: i64| -> Vec<i64> {
+            pinned_sessions(&conn, user_id, "/ws")
+                .unwrap_or_default()
+                .into_iter()
+                .map(|session| session.id)
+                .collect()
+        };
         assert_eq!(
-            found,
+            pinned(1),
             vec![ids[0], oldest],
             "newest first; no other workspace, no session of none, no deleted session"
         );
-        assert!(
-            sessions_by_id(&conn, 2, "/ws", &[oldest])
-                .unwrap_or_default()
-                .is_empty()
-        );
-        assert!(
-            sessions_by_id(&conn, 1, "/ws", &[])
-                .unwrap_or_default()
-                .is_empty()
-        );
+        assert!(pinned(2).is_empty());
     }
 
     #[test]
