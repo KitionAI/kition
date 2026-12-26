@@ -25,6 +25,23 @@ pub fn value_to_json_schema(spec: &Value) -> Result<Value, String> {
     compile(spec, "schema", false)
 }
 
+/// What a call must meet of a raw JSON Schema whose values the tool's body reads itself: an
+/// object with every argument the schema requires, except those the body `fills_in`.
+pub fn required_arguments(schema: &Value, fills_in: &[&str]) -> Value {
+    let required: Vec<&str> = schema
+        .get("required")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(|name| !fills_in.contains(name))
+        .collect();
+    if required.is_empty() {
+        return json!({});
+    }
+    json!({ "type": "object", "required": required })
+}
+
 /// Compiles `schema` into a reusable validator.
 pub fn validator(schema: &Value) -> Result<jsonschema::Validator, String> {
     jsonschema::validator_for(schema).map_err(|error| format!("invalid schema: {error}"))

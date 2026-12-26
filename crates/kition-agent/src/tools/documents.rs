@@ -3,7 +3,9 @@
 use serde_json::{Value, json};
 
 use crate::attachments::Kind;
+use crate::reads;
 use crate::run::{Run, ToolOutput, ToolResult, delivered, text_field};
+use crate::text::{self, Encoding};
 use crate::workspace::{self, parent_folder, sanitize_filename};
 
 const READ_BUDGET: usize = 96 * 1024;
@@ -52,6 +54,21 @@ pub fn note_refusal(path: &str) -> String {
     )
 }
 
+/// Why a text tool does not change the file at `path`: its bytes are no text it can write back.
+pub fn encoding_refusal(path: &str) -> String {
+    format!(
+        "`{path}` is not text in an encoding Kition can write back (UTF-8, UTF-16 or GBK), so changing it here would damage it. Nothing was written. Ask the person to save it as UTF-8 first."
+    )
+}
+
+/// Notes in the session's reads what a read of `path` gave the model.
+pub fn note_read(run: &Run, path: &std::path::Path, version: Option<reads::Version>) {
+    match version {
+        Some(version) => run.reads().whole(path, version),
+        None => run.reads().start(path),
+    }
+}
+
 pub async fn read(run: &Run, input: &Value) -> ToolResult {
     let path = text_field(input, "path");
     if path.is_empty() {
@@ -68,6 +85,7 @@ pub async fn read(run: &Run, input: &Value) -> ToolResult {
         ));
     }
     let read = run.workspace().read_text(&path, READ_BUDGET)?;
+    note_read(run, &run.workspace().locate(&path, false)?.1, read.version);
     let chars = read.text.chars().count();
     let complete = !read.truncated;
     let output = json!({
@@ -82,9 +100,14 @@ pub async fn read(run: &Run, input: &Value) -> ToolResult {
     } else {
         "Truncated leading contents"
     };
+    let saved_as = match read.encoding {
+        Some(Encoding::Utf8 | Encoding::Utf8Marked) => String::new(),
+        Some(encoding) => format!(", saved as {}", encoding.name()),
+        None => ", in an unknown encoding, so it cannot be changed here".to_owned(),
+    };
     Ok(ToolOutput {
         summary: format!(
-            "{prefix} of `{path}` ({chars} visible characters, {} total bytes, complete={complete}):\n\n{}",
+            "{prefix} of `{path}` ({chars} visible characters, {} total bytes{saved_as}, complete={complete}):\n\n{}",
             read.total_bytes, read.text
         ),
         output,
@@ -92,24 +115,39 @@ pub async fn read(run: &Run, input: &Value) -> ToolResult {
     })
 }
 
+/// Replaces the text of a text file, over the version the session last read of it.
 pub async fn write(run: &Run, input: &Value) -> ToolResult {
-    let mut path = text_field(input, "path");
-    if path.is_empty() {
-        path = run.active_document_path.trim().to_owned();
-    }
+    let path = text_field(input, "path");
     if path.is_empty() {
         return Err("missing document path".into());
     }
-    let content = input
-        .get("content")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
+    let Some(content) = input.get("content").and_then(Value::as_str) else {
+        return Err("missing document content: pass the whole new text as `content`".into());
+    };
     let workspace = run.workspace();
-    let (path, _) = workspace.locate_existing(&path)?;
+    let (path, absolute) = workspace.locate_existing(&path)?;
     if is_note(&path) {
         return Err(note_refusal(&path).into());
     }
-    workspace.write_existing(&path, content)?;
+    if !workspace::is_searchable(&path) {
+        return Err(format!(
+            "document_write replaces the text of a text file (.txt, .csv, .json, .html); `{path}` is not one. Nothing was written. Change a document through the tools of the kit that opens it."
+        )
+        .into());
+    }
+    // Held from the check to the write, so another chat does not write between them.
+    let mut reads = run.reads();
+    let current = std::fs::read(&absolute).map_err(|_| "failed to read document".to_owned())?;
+    reads.check(
+        &path,
+        &absolute,
+        reads::version(&current),
+        run.earlier_turns,
+    )?;
+    let (_, encoding) = text::decode(&current).ok_or_else(|| encoding_refusal(&path))?;
+    let bytes = text::encode(content, encoding)?;
+    workspace.write_existing(&path, &bytes)?;
+    reads.whole(&absolute, reads::version(&bytes));
     let output = json!({ "path": path, "operation": "updated", "chars": content.chars().count(), "at": true });
     Ok(ToolOutput {
         deliverables: vec![delivered(&path, &format!("Updated: {path}"))],
@@ -210,6 +248,10 @@ pub async fn artifact_write(run: &Run, input: &Value) -> ToolResult {
     let stored = run
         .workspace()
         .write_new(&folder, &filename, content.as_bytes())?;
+    run.reads().whole(
+        &run.workspace().locate(&stored, false)?.1,
+        reads::version(content.as_bytes()),
+    );
     Ok(ToolOutput {
         deliverables: vec![delivered(&stored, &filename)],
         ..ToolOutput::new(
@@ -336,5 +378,154 @@ mod tests {
             .is_err(),
             "document_write only updates existing documents"
         );
+    }
+
+    /// A run of a test agent with `files` in its workspace.
+    fn setup(files: &[(&str, &[u8])]) -> crate::providers::testing::Fixture {
+        let fixture = crate::providers::testing::fixture("document");
+        for (path, bytes) in files {
+            std::fs::write(fixture.run.workspace().root().join(path), bytes)
+                .unwrap_or_else(|error| panic!("{error}"));
+        }
+        fixture
+    }
+
+    fn bytes(run: &Run, path: &str) -> Vec<u8> {
+        std::fs::read(run.workspace().root().join(path)).unwrap_or_default()
+    }
+
+    async fn refusal(run: &Run, input: Value) -> String {
+        write(run, &input)
+            .await
+            .err()
+            .map(|error| error.message)
+            .unwrap_or_default()
+    }
+
+    #[tokio::test]
+    async fn document_write_needs_a_path_and_a_content() {
+        let mut fixture = setup(&[("plan.txt", b"old")]);
+        fixture.run.active_document_path = "plan.txt".into();
+        for input in [
+            json!({}),
+            json!({ "path": "plan.txt" }),
+            json!({ "path": "plan.txt", "content": null }),
+            json!({ "content": "new" }),
+        ] {
+            let message = refusal(&fixture.run, input.clone()).await;
+            assert!(message.contains("missing document"), "{input}: {message}");
+        }
+        assert_eq!(bytes(&fixture.run, "plan.txt"), b"old");
+        let emptied = json!({ "path": "plan.txt", "content": "" });
+        assert_eq!(refusal(&fixture.run, emptied).await, "");
+        assert_eq!(bytes(&fixture.run, "plan.txt"), b"");
+    }
+
+    #[tokio::test]
+    async fn document_write_leaves_a_file_that_is_no_text_alone() {
+        let zip = b"PK\x03\x04\x14\x00\x06\x00";
+        let fixture = setup(&[
+            ("report.docx", zip),
+            ("deck.kslide", b"{}"),
+            ("renamed.txt", zip),
+        ]);
+        for (path, before) in [
+            ("report.docx", zip.as_slice()),
+            ("deck.kslide", b"{}"),
+            ("renamed.txt", zip),
+        ] {
+            let message = refusal(&fixture.run, json!({ "path": path, "content": "text" })).await;
+            assert!(message.contains("Nothing was written"), "{path}: {message}");
+            assert_eq!(bytes(&fixture.run, path), before, "{path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn document_write_does_not_replace_what_was_saved_after_the_read() {
+        let mut fixture = setup(&[("notes.txt", b"one")]);
+        let path = json!({ "path": "notes.txt" });
+        read(&fixture.run, &path)
+            .await
+            .unwrap_or_else(|error| panic!("{}", error.message));
+        std::fs::write(
+            fixture.run.workspace().root().join("notes.txt"),
+            "one, and the person's paragraph",
+        )
+        .unwrap_or_else(|error| panic!("{error}"));
+        let revised = json!({ "path": "./notes.txt", "content": "ONE" });
+        let message = refusal(&fixture.run, revised.clone()).await;
+        assert!(
+            message.contains("has changed since you read it"),
+            "{message}"
+        );
+        assert_eq!(
+            bytes(&fixture.run, "notes.txt"),
+            b"one, and the person's paragraph"
+        );
+
+        // Read again, it is written; and again, over the agent's own text.
+        read(&fixture.run, &path)
+            .await
+            .unwrap_or_else(|error| panic!("{}", error.message));
+        assert_eq!(refusal(&fixture.run, revised.clone()).await, "");
+        assert_eq!(refusal(&fixture.run, revised.clone()).await, "");
+
+        // A later turn that has not read the file in this process reads it first.
+        fixture.run.session_id += 1;
+        fixture.run.earlier_turns = true;
+        let message = refusal(&fixture.run, revised).await;
+        assert!(message.contains("document_read before"), "{message}");
+    }
+
+    #[tokio::test]
+    async fn document_write_does_not_drop_the_rest_of_a_file_read_in_part() {
+        let long = "line\n".repeat(READ_BUDGET / 5 + 10);
+        let fixture = setup(&[("long.txt", long.as_bytes())]);
+        let seen = read(&fixture.run, &json!({ "path": "long.txt" }))
+            .await
+            .unwrap_or_else(|error| panic!("{}", error.message));
+        assert_eq!(seen.output["complete"], false);
+        let message = refusal(
+            &fixture.run,
+            json!({ "path": "long.txt", "content": "LINE\n" }),
+        )
+        .await;
+        assert!(message.contains("only the first part"), "{message}");
+        assert_eq!(bytes(&fixture.run, "long.txt"), long.as_bytes());
+    }
+
+    #[tokio::test]
+    async fn a_text_file_keeps_its_encoding() {
+        let (gbk, _, _) = encoding_rs::GBK.encode("\u{4f60}\u{597d}\u{4e16}\u{754c}\r\n");
+        let fixture = setup(&[("gbk.txt", &gbk), ("western.txt", b"caf\xe9\r\n")]);
+        let seen = read(&fixture.run, &json!({ "path": "gbk.txt" }))
+            .await
+            .unwrap_or_else(|error| panic!("{}", error.message));
+        assert!(
+            seen.summary.contains("\u{4f60}\u{597d}\u{4e16}\u{754c}"),
+            "{}",
+            seen.summary
+        );
+        let revised = "\u{4f60}\u{597d}\r\n";
+        assert_eq!(
+            refusal(
+                &fixture.run,
+                json!({ "path": "gbk.txt", "content": revised })
+            )
+            .await,
+            ""
+        );
+        assert_eq!(
+            bytes(&fixture.run, "gbk.txt"),
+            encoding_rs::GBK.encode(revised).0.as_ref()
+        );
+
+        let message = refusal(
+            &fixture.run,
+            json!({ "path": "western.txt", "content": "caf\u{e9} noir" }),
+        )
+        .await;
+        assert!(message.contains("encoding"), "{message}");
+        assert_eq!(bytes(&fixture.run, "western.txt"), b"caf\xe9\r\n");
     }
 }

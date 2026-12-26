@@ -6,7 +6,8 @@ use kition_ai::engine::MessagePart;
 use serde_json::{Value, json};
 
 use crate::attachments::image_data_url;
-use crate::fuzzy;
+use crate::tools::documents::note_read;
+use crate::{fuzzy, reads, text, workspace};
 use kition_harness::events::{TodoItem, TodoStatus};
 
 use crate::run::{
@@ -34,10 +35,12 @@ pub fn read(run: &Run, input: &Value) -> ToolResult {
     if meta.is_dir() {
         return Err("cannot read a directory".into());
     }
-    let mut data = std::fs::read(&path).map_err(|error| format!("failed to read file: {error}"))?;
+    let mut data = workspace::read_start(&path, max + 1)
+        .map_err(|error| format!("failed to read file: {error}"))?;
     let truncated = data.len() > max;
     data.truncate(max);
-    let text = String::from_utf8_lossy(&data).into_owned();
+    let text = text::show(&data, !truncated);
+    note_read(run, &path, (!truncated).then(|| reads::version(&data)));
     let suffix = if truncated { ", truncated" } else { "" };
     Ok(ToolOutput::new(
         format!(

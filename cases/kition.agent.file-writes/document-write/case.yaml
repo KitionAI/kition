@@ -1,0 +1,25 @@
+format: 1
+id: kition.agent.file-writes/document-write
+feature: kition.agent.file-writes
+intent: >-
+  The agent never replaces a file it was not asked to or does not know: a tool call without an argument
+  its schema requires does not run (so a call without `content` or `path` cannot empty the open document),
+  document_write writes text formats only and never text over a Word, Excel or other binary file, and it
+  refuses to replace a file that changed since the agent last read it or that it read only in part.
+layer: gate
+dimension: data-safety
+source:
+  kind: synthetic
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-harness, filter: unchecked_parameters }
+  - cargo-test: { package: kition-harness, filter: an_argument_the_body_fills_in }
+  - cargo-test: { package: kition-agent, filter: "tools::documents::tests" }
+  - cargo-test: { package: kition-agent, filter: "reads::tests" }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+tags: [security]
+since: "2026-12-25"

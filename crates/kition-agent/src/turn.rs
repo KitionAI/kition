@@ -116,7 +116,9 @@ fn tool(spec: &ToolSpec, shape: &ToolShape, body: &Body) -> Result<ToolDef, Stri
         .unwrap_or_else(|| json!({ "type": "object" }));
     let generic_log: providers::LogArguments =
         Arc::new(move |args: &Value| logged_arguments(&logged_name, args));
-    let builder = define(&spec.name, &spec.description).unchecked_parameters(schema);
+    let builder = define(&spec.name, &spec.description)
+        .unchecked_parameters(schema)
+        .fills_in(tools::fills_in(&spec.name));
     let mut builder = shape
         .apply(builder, Some(generic_log))
         .execute(move |args: Value, cx: ToolContext| body(name.clone(), args, cx))

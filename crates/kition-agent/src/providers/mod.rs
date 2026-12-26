@@ -187,6 +187,7 @@ pub(crate) mod testing {
             language: String::new(),
             source: "user",
             message_id: "m".into(),
+            earlier_turns: false,
         };
         Fixture { run, _dirs: dirs }
     }

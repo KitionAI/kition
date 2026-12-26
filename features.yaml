@@ -1,6 +1,6 @@
 format: 1
 kit: kition
-updated: "2026-12-21"
+updated: "2026-12-25"
 gate_budget_s: 600
 features:
   - id: kition.platform.open-with
@@ -557,6 +557,24 @@ features:
       - regressions/issue-security-web-fetch
       - regressions/issue-security-url-tools
     since: "2026-11-06"
+  - id: kition.agent.file-writes
+    title: The agent's file tools never lose what a person's file holds (missing arguments, a stale or partial read, an encoding, a file that is no text)
+    dimension: [data-safety, ai]
+    priority: P0
+    status: has
+    paths:
+      - crates/kition-agent/src/tools/documents.rs
+      - crates/kition-agent/src/tools/files.rs
+      - crates/kition-agent/src/tools/apply_patch.rs
+      - crates/kition-agent/src/workspace.rs
+      - crates/kition-agent/src/reads.rs
+      - crates/kition-agent/src/text.rs
+      - crates/kition-harness/src/tool.rs
+      - crates/kition-harness/src/schema.rs
+    cases:
+      - kition.agent.file-writes/document-write
+      - kition.agent.file-writes/text-encodings
+    since: "2026-12-25"
   - id: kition.kits.file-writes
     title: Kit editors write files only inside the workspace
     dimension: [security, data-safety]

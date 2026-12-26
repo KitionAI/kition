@@ -151,6 +151,15 @@ pub fn writes(name: &str) -> bool {
     required_permission(name) != READ_ONLY
 }
 
+/// Arguments `name`'s schema asks for that the tool finds itself when a call leaves them out: an
+/// image without a title is named for its file name.
+pub fn fills_in(name: &str) -> &'static [&'static str] {
+    match name {
+        "save_image_asset" => &["title"],
+        _ => &[],
+    }
+}
+
 /// Runs a model tool call.
 pub async fn execute(run: &Arc<Run>, name: &str, raw_input: &str) -> Executed {
     let failed = |message: String| Executed {

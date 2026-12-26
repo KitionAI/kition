@@ -2,16 +2,22 @@
 //! relative, normalized, and checked to stay inside the workspace, also
 //! through symlinks.
 
-use std::io::Write as _;
+use std::io::{Read as _, Write as _};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::Serialize;
 
+use crate::reads::{self, Version};
+use crate::text::{self, Encoding};
+
 pub type Result<T> = std::result::Result<T, String>;
 
 const SEARCHABLE_EXTENSIONS: &[&str] =
     &["md", "markdown", "txt", "csv", "tsv", "json", "html", "htm"];
+
+/// The largest file a search reads.
+const MAX_SEARCHED_BYTES: u64 = 16 * 1024 * 1024;
 
 #[derive(Debug, Clone)]
 pub struct Workspace {
@@ -23,6 +29,11 @@ pub struct TextRead {
     pub text: String,
     pub total_bytes: u64,
     pub truncated: bool,
+    /// `None` when the bytes are no text the agent can write back; `text` then shows what can be
+    /// read of them.
+    pub encoding: Option<Encoding>,
+    /// The version of a file read whole.
+    pub version: Option<Version>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -149,6 +160,15 @@ pub fn snippet(text: &str, index: Option<usize>) -> String {
     out
 }
 
+/// At most the first `max` bytes of a file, however large it is.
+pub fn read_start(path: &Path, max: usize) -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)?
+        .take(max as u64)
+        .read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
 /// Writes through a temporary sibling (a dot file the workspace walk skips)
 /// and renames it into place, so a reader never sees a half-written file.
 /// Keeps an existing file's permissions; a symlink's target is replaced, not
@@ -263,19 +283,22 @@ impl Workspace {
         if meta.is_dir() {
             return Err("cannot read a directory".into());
         }
-        let mut raw = std::fs::read(&path).map_err(|_| "failed to read document".to_owned())?;
-        let total_bytes = raw.len() as u64;
+        let raw =
+            read_start(&path, max_bytes + 1).map_err(|_| "failed to read document".to_owned())?;
         let truncated = raw.len() > max_bytes;
-        if truncated {
-            raw.truncate(max_bytes);
-            while !raw.is_empty() && std::str::from_utf8(&raw).is_err() {
-                raw.pop();
-            }
-        }
+        let raw = &raw[..raw.len().min(max_bytes)];
+        let decoded = if truncated {
+            text::decode_start(raw)
+        } else {
+            text::decode(raw)
+        };
+        let encoding = decoded.as_ref().map(|(_, encoding)| *encoding);
         Ok(TextRead {
-            text: String::from_utf8_lossy(&raw).into_owned(),
-            total_bytes,
+            text: decoded.map_or_else(|| text::show(raw, !truncated), |(text, _)| text),
+            total_bytes: meta.len().max(raw.len() as u64),
             truncated,
+            encoding,
+            version: (!truncated).then(|| reads::version(raw)),
         })
     }
 
@@ -290,9 +313,9 @@ impl Workspace {
     }
 
     /// Overwrites an existing file.
-    pub fn write_existing(&self, raw: &str, content: &str) -> Result<String> {
+    pub fn write_existing(&self, raw: &str, content: impl AsRef<[u8]>) -> Result<String> {
         let (relative, path) = self.locate_existing(raw)?;
-        write_atomically(&path, content.as_bytes())
+        write_atomically(&path, content.as_ref())
             .map_err(|_| "failed to write document".to_owned())?;
         Ok(relative)
     }
@@ -419,12 +442,15 @@ impl Workspace {
         }
         let mut hits = Vec::new();
         let root = self.root.clone();
-        self.walk(&root, &mut |path, _| {
+        self.walk(&root, &mut |path, meta| {
             let relative = self.relative(path).unwrap_or_default();
-            if !is_searchable(&relative) {
+            if !is_searchable(&relative) || meta.len() > MAX_SEARCHED_BYTES {
                 return true;
             }
-            let Ok(text) = std::fs::read_to_string(path) else {
+            let Some((text, _)) = std::fs::read(path)
+                .ok()
+                .and_then(|bytes| text::decode(&bytes))
+            else {
                 return true;
             };
             let name = path

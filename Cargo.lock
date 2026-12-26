@@ -2859,6 +2859,7 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "dom_smoothie",
+ "encoding_rs",
  "futures",
  "htmd",
  "http",

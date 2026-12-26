@@ -1,0 +1,22 @@
+format: 1
+id: kition.agent.file-writes/text-encodings
+feature: kition.agent.file-writes
+intent: >-
+  A text file that is not UTF-8 (a Chinese file in GBK or GB 18030, a UTF-16 file, a UTF-8 file with a
+  byte order mark) is read in its own encoding and written back in it, so an edit changes only what it
+  says it changes; a file that is no text, or text its encoding cannot hold, is refused and stays as it is.
+layer: gate
+dimension: data-safety
+source:
+  kind: synthetic
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-agent, filter: "text::tests" }
+  - cargo-test: { package: kition-agent, filter: a_text_file_keeps_its_encoding }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+tags: [cjk]
+since: "2026-12-25"

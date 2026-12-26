@@ -174,6 +174,7 @@ pub fn define(name: &str, description: &str) -> ToolBuilder {
         description: description.to_owned(),
         parameters: json!({}),
         unchecked: None,
+        fills_in: &[],
         output: json!({ "type": "json" }),
         writes: false,
         execute: None,
@@ -188,6 +189,7 @@ pub struct ToolBuilder {
     description: String,
     parameters: Value,
     unchecked: Option<Value>,
+    fills_in: &'static [&'static str],
     output: Value,
     writes: bool,
     execute: Option<Execute>,
@@ -203,11 +205,18 @@ impl ToolBuilder {
         self
     }
 
-    /// A raw JSON Schema sent to the model as is. Arguments are not validated
-    /// against it; the body validates its own input. For existing tools whose
-    /// schemas predate `ParameterSchemaSpec`.
+    /// A raw JSON Schema sent to the model as is. A call must have the arguments it requires;
+    /// the body validates their values. For existing tools whose schemas predate
+    /// `ParameterSchemaSpec`.
     pub fn unchecked_parameters(mut self, schema: Value) -> Self {
         self.unchecked = Some(schema);
+        self
+    }
+
+    /// Arguments an unchecked schema requires that the body fills in itself when a call leaves
+    /// them out.
+    pub fn fills_in(mut self, arguments: &'static [&'static str]) -> Self {
+        self.fills_in = arguments;
         self
     }
 
@@ -271,7 +280,11 @@ impl ToolBuilder {
             ));
         }
         let (parameters, parameters_validator) = match self.unchecked {
-            Some(schema) => (schema, schema::validator(&json!({}))),
+            Some(schema) => {
+                let validator =
+                    schema::validator(&schema::required_arguments(&schema, self.fills_in));
+                (schema, validator)
+            }
             None => {
                 let parameters = schema::parameters_to_json_schema(&self.parameters)
                     .map_err(|error| format!("{}: {error}", self.name))?;
@@ -735,6 +748,55 @@ mod tests {
         assert_eq!(tool.spec().input_schema, Some(schema));
         let settled = tool.run(json!({ "n": "not a number" }), cx()).await;
         assert!(!settled.is_error, "{settled:?}");
+    }
+
+    /// A call without what the schema requires (a call cut short, say) never reaches a body
+    /// that would read the missing argument as an empty one.
+    #[tokio::test]
+    async fn unchecked_parameters_still_need_the_arguments_the_schema_requires() {
+        let ran = Arc::new(AtomicBool::new(false));
+        let body_ran = ran.clone();
+        let tool = define("overwrite", "Replaces a file")
+            .unchecked_parameters(json!({
+                "type": "object",
+                "properties": { "path": { "type": "string" }, "content": { "type": "string" } },
+                "required": ["path", "content"]
+            }))
+            .execute(move |_args, _cx| {
+                let body_ran = body_ran.clone();
+                async move {
+                    body_ran.store(true, Ordering::SeqCst);
+                    Ok(Value::Null)
+                }
+            })
+            .build()
+            .unwrap_or_else(|error| panic!("{error}"));
+        for args in [json!({}), json!({ "path": "plan.txt" }), json!([])] {
+            let settled = tool.run(args.clone(), cx()).await;
+            assert!(settled.is_error, "{args}");
+            assert!(
+                matches!(&settled.content[0], ContentBlock::Text { text } if text.starts_with("invalid arguments")),
+                "{args}: {:?}",
+                settled.content
+            );
+        }
+        assert!(!ran.load(Ordering::SeqCst));
+        let whole = json!({ "path": "plan.txt", "content": "" });
+        assert!(!tool.run(whole, cx()).await.is_error);
+        assert!(ran.load(Ordering::SeqCst), "empty content is an argument");
+    }
+
+    #[tokio::test]
+    async fn an_argument_the_body_fills_in_may_be_missing() {
+        let schema = json!({ "type": "object", "required": ["url", "title"] });
+        let tool = define("save", "Saves an image")
+            .unchecked_parameters(schema)
+            .fills_in(&["title"])
+            .execute(|_args, _cx| async { Ok(Value::Null) })
+            .build()
+            .unwrap_or_else(|error| panic!("{error}"));
+        assert!(!tool.run(json!({ "url": "u" }), cx()).await.is_error);
+        assert!(tool.run(json!({ "title": "t" }), cx()).await.is_error);
     }
 
     #[tokio::test]

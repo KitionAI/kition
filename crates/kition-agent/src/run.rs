@@ -112,6 +112,8 @@ struct Inner {
     kition_mcp: Option<KitionMcp>,
     /// The MCP token of each session with an external agent.
     mcp_tokens: Mutex<HashMap<i64, String>>,
+    /// What each session's tools last read of a file.
+    reads: crate::reads::Reads,
     web: reqwest::Client,
 }
 
@@ -140,6 +142,7 @@ impl Agent {
                 external: crate::external::External::new(config.agent_dir),
                 kition_mcp: config.kition_mcp,
                 mcp_tokens: Mutex::default(),
+                reads: crate::reads::Reads::default(),
                 web: reqwest::Client::builder()
                     .redirect(reqwest::redirect::Policy::none())
                     .connect_timeout(std::time::Duration::from_secs(10))
@@ -201,6 +204,10 @@ impl Agent {
             .policy
             .write()
             .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(crate) fn reads(&self) -> &crate::reads::Reads {
+        &self.inner.reads
     }
 
     pub(crate) fn external(&self) -> &crate::external::External {
@@ -273,9 +280,11 @@ impl Agent {
             .clone()
     }
 
-    /// Drops what this process keeps for a deleted session: its stream
-    /// revision counter and its turn lock, unless a turn still holds it.
+    /// Drops what this process keeps for a deleted session: what it read,
+    /// its stream revision counter and its turn lock, unless a turn still
+    /// holds it.
     pub(crate) fn forget_session(&self, session_id: i64) {
+        self.inner.reads.forget(session_id);
         let token = self
             .inner
             .mcp_tokens
@@ -398,6 +407,8 @@ pub struct Run {
     pub source: &'static str,
     /// The inbox id of the turn's message.
     pub message_id: String,
+    /// Whether the session had turns before this one.
+    pub earlier_turns: bool,
 }
 
 impl Run {
@@ -407,6 +418,11 @@ impl Run {
 
     pub fn permission(&self) -> &'static str {
         permission_for_execution_mode(&self.execution_mode)
+    }
+
+    /// What this session's tools last read of each file.
+    pub fn reads(&self) -> crate::reads::SessionReads<'_> {
+        self.agent.reads().of(self.session_id)
     }
 
     /// Takes the one-time approval when it covers `command`.
