@@ -40,7 +40,7 @@ on:
           - windows-x64
           - linux-x64
       sign_macos:
-        description: Sign and notarize the macOS app with the Developer ID
+        description: Sign and notarize the macOS app with the Developer ID (only a commit of main or a release tag)
         required: true
         default: true
         type: boolean
@@ -69,6 +69,7 @@ jobs:
     outputs:
       sha: ${{ steps.plan.outputs.sha }}
       tag: ${{ steps.plan.outputs.tag }}
+      sign_macos: ${{ steps.plan.outputs.sign_macos }}
     steps:
       - name: Reject conflicting visibility choices
         if: inputs.draft && inputs.prerelease
@@ -85,6 +86,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REF: ${{ inputs.ref }}
+          SIGN_MACOS: ${{ inputs.sign_macos }}
         run: |
           set -euo pipefail
           sha="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${REF}" --jq .sha)"
@@ -92,6 +94,23 @@ jobs:
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "Test build $tag of $REF at $sha" >> "$GITHUB_STEP_SUMMARY"
+          # The Developer ID says an app is Kition's: it signs what is on main or was released, never
+          # a proposal (a pull request's branch or commit), whose scripts run in the same job.
+          sign_macos=false
+          if [[ "$SIGN_MACOS" == "true" ]]; then
+            place="$(gh api "repos/${GITHUB_REPOSITORY}/compare/main...${sha}" --jq .status || true)"
+            tagged=""
+            if [[ "$REF" =~ ^v[0-9] ]]; then
+              tagged="$(gh api "repos/${GITHUB_REPOSITORY}/commits/refs%2Ftags%2F${REF}" --jq .sha || true)"
+            fi
+            if [[ "$place" == "behind" || "$place" == "identical" || "$tagged" == "$sha" ]]; then
+              sign_macos=true
+            else
+              echo "::warning::$REF is not on main and no release tag, so its macOS app is not signed"
+              echo "The macOS app is not signed: $REF is not on main and no release tag" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+          echo "sign_macos=$sign_macos" >> "$GITHUB_OUTPUT"
 
   build:
     needs: plan
@@ -101,7 +120,7 @@ jobs:
       targets: ${{ inputs.targets }}
       build_identity: dev
       updater: false
-      sign_macos: ${{ inputs.sign_macos }}
+      sign_macos: ${{ needs.plan.outputs.sign_macos == 'true' }}
       kits_lock: ${{ inputs.kits_lock }}
       artifact_prefix: kition-test-
     secrets: inherit
@@ -131,7 +150,7 @@ jobs:
           SHA: ${{ needs.plan.outputs.sha }}
           REF: ${{ inputs.ref }}
           KITS_LOCK: ${{ inputs.kits_lock }}
-          SIGNED_MACOS: ${{ inputs.sign_macos }}
+          SIGNED_MACOS: ${{ needs.plan.outputs.sign_macos }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail

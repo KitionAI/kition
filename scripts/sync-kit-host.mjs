@@ -17,8 +17,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 
-const repo = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: path.dirname(new URL(import.meta.url).pathname) }).toString().trim()
+const repo = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: path.dirname(fileURLToPath(import.meta.url)) }).toString().trim()
 const checkout = process.env.KITION_SDK || path.join(repo, '..', 'kition-sdk')
 // kition-sdk after the 0.2.2026122601 release (a host with its own editors manages the kits' programs
 // in the kition command line's store: crates/kition-cli, `shelf`), on what came after the 0.2.12

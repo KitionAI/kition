@@ -9,6 +9,7 @@
 //   ... --headless <dir>                          also fetch each pin's platform packages into <dir>/<kit>-<platform>
 //   ... --platform <platform>                     with --headless, only that platform's packages (linux-x64, ...)
 //   node scripts/fetch-kits.mjs --resources       only bring the fonts and other files the packages there list
+//                                                 (with --check: only compare them)
 //
 // A pin's editor package (`<scope>/<kit>`: the pin's `scope`, scripts/lib/kitNpm.mjs) is downloaded
 // from the first registry that serves it with the pinned integrity and size
@@ -52,6 +53,13 @@ async function bringResources(kitsDir, list) {
   if (brought.length || removed.length) console.log(`the kits' shared files: ${brought.length} brought, ${removed.length} removed`)
 }
 
+/** Says what is wrong with those files, and how many problems there are. */
+function checkResources(kitsDir) {
+  const problems = kitResourceProblems(kitsDir)
+  for (const problem of problems) console.error(problem)
+  return problems.length
+}
+
 async function main() {
   const lock = readKitLockFile(option('--lock', path.join(repoRoot, 'kits', 'kits.lock.json')))
   const kitsDir = option('--kits-dir', path.join(repoRoot, 'public', 'kits'))
@@ -63,6 +71,7 @@ async function main() {
   const keepLocal = process.env.KITION_KEEP_LOCAL_KITS === '1'
   let problems = 0
   if (args.includes('--resources')) {
+    if (checkOnly) return checkResources(kitsDir)
     await bringResources(kitsDir, list)
     return 0
   }
@@ -92,12 +101,8 @@ async function main() {
     }
   }
   if (!Object.keys(lock).length) console.log('the lock pins no kits')
-  if (checkOnly) {
-    for (const problem of kitResourceProblems(kitsDir)) {
-      console.error(problem)
-      problems += 1
-    }
-  } else await bringResources(kitsDir, list)
+  if (checkOnly) problems += checkResources(kitsDir)
+  else await bringResources(kitsDir, list)
   return problems
 }
 

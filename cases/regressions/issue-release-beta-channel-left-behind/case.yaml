@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-release-beta-channel-left-behind
+feature: kition.platform.release-checks
+intent: >-
+  When a release was published and pointing the beta channel at it failed, the release script said
+  it was published and `--resume` did nothing. The script compares the version the beta channel
+  offers, says when it is older, and `--resume` points it at the release. A version with build
+  metadata has its update manifest.
+layer: gate
+dimension: function
+source:
+  kind: probe
+  from: review before the launch 2026-12-25
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, scripts/release-github.spec.ts, src-tauri/scripts/release-artifacts.spec.ts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-25"
+timeout_s: 900

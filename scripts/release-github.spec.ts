@@ -3,6 +3,7 @@ import {
   alignReleaseVersion,
   assertReleaseGitHubLogin,
   desktopAssetNames,
+  isOlderVersion,
   parseReleaseArguments,
   parseStatusPaths,
   selectWorkflowRun,
@@ -84,6 +85,13 @@ describe('release-github CLI', () => {
     })
 
     expect(run?.databaseId).toBe(2)
+  })
+
+  it('tells which of two versions the updater takes for the older one', () => {
+    const inOrder = ['0.2.9', '0.2.10-beta.2', '0.2.10-beta.10', '0.2.10-rc', '0.2.10', '0.2.2026122601', '0.3.0-1', '0.3.0-a', '0.3.0-a.1', '0.3.0']
+    for (const [index, version] of inOrder.entries()) {
+      for (const [other, against] of inOrder.entries()) expect([version, against, isOlderVersion(version, against)]).toEqual([version, against, index < other])
+    }
   })
 
   it('classifies workflow completion without treating pending runs as failures', () => {

@@ -1,8 +1,9 @@
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { tarballUrl } from './kitNpm.mjs'
 import { installKitResources, kitResourceProblems } from './kitResources.mjs'
@@ -46,6 +47,16 @@ const nothing = async () => {
 }
 
 describe('the files the kits share, in the app', () => {
+  it('is only compared by --check --resources: nothing there is removed', () => {
+    fs.mkdirSync(path.join(kits, 'resources/fonts'), { recursive: true })
+    const own = path.join(kits, 'resources/fonts/own.ttf')
+    fs.writeFileSync(own, 'a file of the person')
+    const script = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'fetch-kits.mjs')
+    const { status } = spawnSync(process.execPath, [script, '--check', '--resources', '--kits-dir', kits])
+    expect(status).toBe(kitResourceProblems(kits).length ? 1 : 0)
+    expect(fs.readFileSync(own, 'utf8')).toBe('a file of the person')
+  })
+
   it('ships what the kits are installed with once, from the first registry that has it as listed', async () => {
     kit('note', [
       { path: 'fonts/face/a.ttf', text: 'face a' },

@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-check-removes-resources
+feature: kition.kits.shared-resources
+intent: >-
+  `fetch-kits.mjs --check --resources` removed the files in a kits folder that its packages do not
+  list: the check ran as an installation. A check only compares.
+layer: gate
+dimension: data-safety
+source:
+  kind: probe
+  from: review before the launch 2026-12-25
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, scripts/lib/kitResources.spec.ts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-25"
+timeout_s: 900

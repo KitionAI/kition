@@ -192,6 +192,7 @@ features:
       - regressions/issue-first-run-create-menu
       - regressions/issue-scene-click-before-ready
       - regressions/issue-sign-in-returns-to-app
+      - regressions/issue-release-beta-channel-left-behind
     since: "2026-10-31"
   - id: kition.platform.test-packages
     title: Test Package builds Kition Desktop's installers from a chosen ref, as workflow artifacts and on request a pre-release tagged test-<yyyymmdd>-<sha7>, with the shared desktop build and the updater off, so no installed Kition is ever offered a test build as an update and no version changes
@@ -794,6 +795,7 @@ features:
       - kition.kits.shared-resources/runtime
       - kition.kits.shared-resources/page
       - kition.kits.shared-resources/page-font-then-engine
+      - regressions/issue-check-removes-resources
     since: "2026-12-24"
   - id: kition.kits.computer-fonts
     title: A document that names a font installed on the computer is drawn with it, in its editor and in a file Kition makes of it; a kit is lent only the faces the document names, and never a path

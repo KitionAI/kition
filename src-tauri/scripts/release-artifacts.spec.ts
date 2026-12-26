@@ -76,6 +76,16 @@ describe('release artifacts', () => {
     })
   })
 
+  it('names the archives of a version with build metadata', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'kition-release-metadata-'))
+    cleanupPaths.push(root)
+    const archive = 'Kition-1.2.3+build.4-linux-x64.AppImage'
+    await fs.writeFile(path.join(root, archive), 'app')
+    await fs.writeFile(path.join(root, `${archive}.sig`), 'sig')
+    const { platforms } = await buildUpdaterManifest({ artifactDir: root, version: '1.2.3+build.4', repository: 'a/b', tag: 'v1.2.3+build.4' })
+    expect(Object.keys(platforms)).toEqual(['linux-x86_64'])
+  })
+
   it('refuses a manifest without signed artifacts', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'kition-release-empty-'))
     cleanupPaths.push(root)

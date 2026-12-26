@@ -88,7 +88,7 @@ export function expectedReleaseAssets(version, targets = releaseTargets) {
 export async function buildUpdaterManifest({ artifactDir, version, repository, tag, notes = '', pubDate = new Date().toISOString() }) {
   const entries = await fs.readdir(artifactDir)
   const platforms = {}
-  const pattern = new RegExp(`^Kition-${version.replaceAll('.', '\\.')}-(macos|windows|linux)-(arm64|x64)(\\.app\\.tar\\.gz|-setup\\.exe|\\.AppImage)\\.sig$`)
+  const pattern = new RegExp(`^Kition-${version.replace(/[.+]/g, '\\$&')}-(macos|windows|linux)-(arm64|x64)(\\.app\\.tar\\.gz|-setup\\.exe|\\.AppImage)\\.sig$`)
   for (const entry of entries.sort()) {
     const match = entry.match(pattern)
     if (!match) continue

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import readline from 'node:readline/promises'
@@ -11,6 +12,8 @@ import { expectedReleaseAssets } from '../src-tauri/scripts/release-artifacts.mj
 const PUBLIC_REPOSITORY = 'KitionAI/kition'
 const PUBLISH_WORKFLOW = 'publish-release.yml'
 const CI_WORKFLOW = 'ci.yml'
+/** The rolling release the beta channel's update manifest is on. */
+const BETA_CHANNEL_TAG = 'updater-beta'
 const DEFAULT_SOURCE_REF = 'main'
 const DEFAULT_TIMEOUT_MINUTES = 90
 const POLL_INTERVAL_MS = 15_000
@@ -124,6 +127,27 @@ export function alignReleaseVersion(packagePayload, version) {
 
 export function desktopAssetNames(version) {
   return [...expectedReleaseAssets(version), 'latest.json']
+}
+
+/** Whether version `left` comes before `right`, in the order the updater compares them (SemVer). */
+export function isOlderVersion(left, right) {
+  const parts = (version) => {
+    const [numbers, ...prerelease] = String(version).split('+')[0].split('-')
+    return { numbers: numbers.split('.').map(Number), prerelease: prerelease.length ? prerelease.join('-').split('.') : null }
+  }
+  const [a, b] = [parts(left), parts(right)]
+  const at = a.numbers.findIndex((number, index) => number !== b.numbers[index])
+  if (at >= 0) return a.numbers[at] < b.numbers[at]
+  if (!a.prerelease || !b.prerelease) return Boolean(a.prerelease && !b.prerelease)
+  for (let index = 0; index < Math.max(a.prerelease.length, b.prerelease.length); index += 1) {
+    const [x, y] = [a.prerelease[index], b.prerelease[index]]
+    if (x === y) continue
+    if (x === undefined || y === undefined) return x === undefined
+    const [xNumber, yNumber] = [/^\d+$/.test(x), /^\d+$/.test(y)]
+    if (xNumber && yNumber) return Number(x) < Number(y)
+    return xNumber === yNumber ? x < y : xNumber
+  }
+  return false
 }
 
 export function selectWorkflowRun(runs, { headSha, dispatchedAfter }) {
@@ -380,6 +404,36 @@ function verifyPublishedRelease(version) {
   return release
 }
 
+/** The version installs on the beta channel are offered (`updater-beta`, publish-release.yml); empty when it names none. */
+function betaChannelVersion() {
+  const result = run('gh', [
+    'release', 'download', BETA_CHANNEL_TAG,
+    '--repo', PUBLIC_REPOSITORY,
+    '--pattern', 'latest.json',
+    '--output', '-',
+  ], { capture: true, allowFailure: true })
+  return result.status === 0 ? String(JSON.parse(String(result.stdout || '{}')).version || '') : ''
+}
+
+/**
+ * A release can be published and the step after it, which points the beta channel at it, fail:
+ * `--resume` does that step again. A newer version the channel already offers stays.
+ */
+function ensureBetaChannel(options) {
+  const offered = betaChannelVersion()
+  if (offered && !isOlderVersion(offered, options.version)) return
+  const stale = `The beta channel offers ${offered || 'no version'} instead of ${options.version}`
+  if (!options.resume || options.dryRun) throw new Error(`${stale}. Run: pnpm release:github ${options.version} --resume`)
+  console.log(`[release] ${stale}; pointing it at this release`)
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'kition-beta-channel-'))
+  try {
+    run('gh', ['release', 'download', `v${options.version}`, '--repo', PUBLIC_REPOSITORY, '--pattern', 'latest.json', '--dir', folder])
+    run('gh', ['release', 'upload', BETA_CHANNEL_TAG, path.join(folder, 'latest.json'), '--repo', PUBLIC_REPOSITORY, '--clobber'])
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true })
+  }
+}
+
 async function executeRelease(options) {
   const rootDir = getRepositoryRoot()
   process.chdir(rootDir)
@@ -398,6 +452,7 @@ async function executeRelease(options) {
   const alreadyPublished = viewRelease(PUBLIC_REPOSITORY, `v${options.version}`)
   if (alreadyPublished && !alreadyPublished.isDraft) {
     const release = verifyPublishedRelease(options.version)
+    ensureBetaChannel(options)
     console.log(`[release] already published: ${release.url}`)
     return release
   }
