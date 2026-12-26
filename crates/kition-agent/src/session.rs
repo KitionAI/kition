@@ -891,7 +891,8 @@ done
             let chats = Chats::new(
                 r#"
             session/load) say '"error":{"code":-32603,"message":"no such session"}' ;;
-            session/prompt) [ -e asked ] && say '"result":{"stopReason":"end_turn"}' || say '"error":{"code":-32603,"message":"no model"}'; touch asked ;;"#,
+            session/prompt) if [ -e asked ]; then say '"result":{"stopReason":"end_turn"}'
+                else touch asked; say '"error":{"code":-32603,"message":"no model"}'; fi ;;"#,
             );
             let chat = chats.chat().await;
             let _response = chats.send(chat).await;
