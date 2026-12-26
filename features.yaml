@@ -566,6 +566,7 @@ features:
       - crates/kition-agent/src/tools/documents.rs
       - crates/kition-agent/src/tools/files.rs
       - crates/kition-agent/src/tools/apply_patch.rs
+      - crates/kition-agent/src/tools/staged.rs
       - crates/kition-agent/src/workspace.rs
       - crates/kition-agent/src/reads.rs
       - crates/kition-agent/src/text.rs
@@ -573,6 +574,7 @@ features:
       - crates/kition-harness/src/schema.rs
     cases:
       - kition.agent.file-writes/document-write
+      - kition.agent.file-writes/patch
       - kition.agent.file-writes/text-encodings
     since: "2026-12-25"
   - id: kition.agent.model-replies

@@ -8,6 +8,7 @@ pub mod fetch_policy;
 pub mod files;
 pub mod images;
 pub mod kits;
+mod staged;
 pub mod web;
 
 use std::sync::Arc;

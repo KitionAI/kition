@@ -10,8 +10,10 @@
 
 use serde_json::{Value, json};
 
-use super::documents::{is_note, note_refusal};
+use super::documents::{encoding_refusal, is_note, note_refusal};
+use super::staged::Staged;
 use crate::run::{Run, ToolOutput, ToolResult, bool_field, text_field};
+use crate::text;
 
 #[derive(Debug, Clone, PartialEq)]
 enum Hunk {
@@ -34,6 +36,8 @@ struct Chunk {
     context: String,
     old: Vec<String>,
     new: Vec<String>,
+    /// The context lines, by their place in `old` and in `new`.
+    kept: Vec<(usize, usize)>,
     end_of_file: bool,
 }
 
@@ -208,10 +212,8 @@ fn parse_chunk(lines: &[&str], line_number: usize, first: bool) -> Result<(Chunk
             parsed += 1;
             break;
         }
-        if line.is_empty() {
-            chunk.old.push(String::new());
-            chunk.new.push(String::new());
-        } else if let Some(rest) = line.strip_prefix(' ') {
+        if let Some(rest) = line.strip_prefix(' ').or(line.is_empty().then_some("")) {
+            chunk.kept.push((chunk.old.len(), chunk.new.len()));
             chunk.old.push(rest.to_owned());
             chunk.new.push(rest.to_owned());
         } else if let Some(rest) = line.strip_prefix('+') {
@@ -284,11 +286,16 @@ fn seek(lines: &[String], pattern: &[String], start: usize, eof: bool) -> Option
     None
 }
 
+/// The text of `path` after `chunks`. Only the lines they add or remove change: a context line,
+/// which may match loosely, stays as the file has it, and an added line ends as the file's do.
 fn derive(original: &str, path: &str, chunks: &[Chunk]) -> Result<String, String> {
     let mut lines: Vec<String> = original.split('\n').map(str::to_owned).collect();
     if lines.last().is_some_and(String::is_empty) {
         lines.pop();
     }
+    let returns = lines.iter().filter(|line| line.ends_with('\r')).count();
+    let line_end = if returns * 2 > lines.len() { "\r" } else { "" };
+    let ended = |line: &str| format!("{}{line_end}", line.trim_end_matches('\r'));
     let mut replacements: Vec<(usize, usize, Vec<String>)> = Vec::new();
     let mut cursor = 0;
     for chunk in chunks {
@@ -298,7 +305,8 @@ fn derive(original: &str, path: &str, chunks: &[Chunk]) -> Result<String, String
             cursor = found + 1;
         }
         if chunk.old.is_empty() {
-            replacements.push((lines.len(), 0, chunk.new.clone()));
+            let new = chunk.new.iter().map(|line| ended(line)).collect();
+            replacements.push((lines.len(), 0, new));
             continue;
         }
         let mut pattern = chunk.old.as_slice();
@@ -317,13 +325,25 @@ fn derive(original: &str, path: &str, chunks: &[Chunk]) -> Result<String, String
                 chunk.old.join("\n")
             )
         })?;
-        replacements.push((found, pattern.len(), new.to_vec()));
+        let mut new: Vec<String> = new.iter().map(|line| ended(line)).collect();
+        for (from, to) in &chunk.kept {
+            if let (true, Some(line)) = (*from < pattern.len(), new.get_mut(*to)) {
+                line.clone_from(&lines[found + from]);
+            }
+        }
+        replacements.push((found, pattern.len(), new));
         cursor = found + pattern.len();
     }
     replacements.sort_by_key(|replacement| replacement.0);
     for (start, length, new) in replacements.into_iter().rev() {
         let end = (start + length).min(lines.len());
         lines.splice(start..end, new);
+    }
+    if let Some(last) = lines.last_mut()
+        && !last.is_empty()
+        && !last.ends_with('\r')
+    {
+        last.push_str(line_end);
     }
     if lines.last().is_none_or(|last| !last.is_empty()) {
         lines.push(String::new());
@@ -372,8 +392,9 @@ fn count_diff(old: &str, new: &str) -> (usize, usize) {
     (b.len() - common, a.len() - common)
 }
 
-/// Applies a patch. A note (Markdown) is the Note kit's document: a hunk that would change an
-/// existing note is refused, pointing at `note_run`; a new note may be added.
+/// Applies a patch, all of it or nothing. A new file and a move never replace a file. A note
+/// (Markdown) is the Note kit's document: a hunk that would change an existing note is refused,
+/// pointing at `note_run`; a new note may be added.
 pub async fn apply(run: &Run, input: &Value) -> ToolResult {
     let patch = text_field(input, "patch");
     if patch.is_empty() {
@@ -382,20 +403,9 @@ pub async fn apply(run: &Run, input: &Value) -> ToolResult {
     let dry_run = bool_field(input, "dry_run") || run.execution_mode == "preview";
     let hunks = parse(&patch)?;
     let workspace = run.workspace();
-    let read = |path: &str| -> Result<String, String> {
-        let (_, absolute) = workspace.locate(path, false)?;
-        std::fs::read_to_string(absolute).map_err(|error| format!("read {path}: {error}"))
-    };
-    let write = |path: &str, contents: &str| -> Result<(), String> {
-        workspace
-            .write_at(path, contents.as_bytes())
-            .map(|_| ())
-            .map_err(|error| format!("write {path}: {error}"))
-    };
-    let remove = |path: &str| -> Result<(), String> {
-        let (_, absolute) = workspace.locate(path, false)?;
-        std::fs::remove_file(absolute).map_err(|error| format!("remove {path}: {error}"))
-    };
+    // Held to the end, so no other write of the agent comes between the plan and its writes.
+    let mut reads = run.reads();
+    let mut files = Staged::new(workspace);
     let mut ops = Vec::new();
     let mut parts = Vec::new();
     let (mut total_added, mut total_removed) = (0, 0);
@@ -406,27 +416,21 @@ pub async fn apply(run: &Run, input: &Value) -> ToolResult {
                 if absolute.is_dir() {
                     return Err(format!("cannot add file '{path}': path is a directory").into());
                 }
-                if is_note(&path) && absolute.exists() {
+                if is_note(&path) && files.content(&path)?.is_some() {
                     return Err(note_refusal(&path).into());
                 }
-                let existing = std::fs::read_to_string(&absolute).unwrap_or_default();
-                if !dry_run {
-                    write(&path, &contents)?;
-                }
-                (
-                    path,
-                    "add",
-                    String::new(),
-                    count_lines(&contents),
-                    count_lines(&existing),
-                )
+                let added = count_lines(&contents);
+                files.create(&path, contents.into_bytes())?;
+                (path, "add", String::new(), added, 0)
             }
             Hunk::Delete { path } => {
-                let existing =
-                    read(&path).map_err(|_| format!("cannot delete '{path}': file not found"))?;
-                if !dry_run {
-                    remove(&path)?;
-                }
+                let existing = files
+                    .content(&path)?
+                    .ok_or_else(|| format!("cannot delete '{path}': file not found"))?;
+                let (existing, _) = text::decode(existing).ok_or_else(|| {
+                    format!("cannot delete '{path}': a patch deletes text files only")
+                })?;
+                files.remove(&path)?;
                 (path, "delete", String::new(), 0, count_lines(&existing))
             }
             Hunk::Update {
@@ -445,13 +449,18 @@ pub async fn apply(run: &Run, input: &Value) -> ToolResult {
                         note_refusal(if is_note(&path) { &path } else { &destination }).into(),
                     );
                 }
-                let original = read(&path)?;
+                let original = files
+                    .content(&path)?
+                    .ok_or_else(|| format!("read {path}: file not found"))?;
+                let (original, encoding) =
+                    text::decode(original).ok_or_else(|| encoding_refusal(&path))?;
                 let updated = derive(&original, &path, &chunks)?;
-                if !dry_run {
-                    write(&destination, &updated)?;
-                    if destination != path {
-                        remove(&path)?;
-                    }
+                let content = text::encode(&updated, encoding)
+                    .map_err(|error| format!("cannot change '{path}': {error}"))?;
+                if destination == path {
+                    files.replace(&path, content)?;
+                } else {
+                    files.rename(&path, &destination, content)?;
                 }
                 let (added, removed) = count_diff(&original, &updated);
                 (path, "update", move_to, added, removed)
@@ -474,6 +483,9 @@ pub async fn apply(run: &Run, input: &Value) -> ToolResult {
             op["move_path"] = json!(move_to);
         }
         ops.push(op);
+    }
+    if !dry_run {
+        files.commit(&mut reads)?;
     }
     let summary = if ops.is_empty() {
         "apply_patch: no changes".to_owned()
@@ -601,6 +613,183 @@ mod tests {
                 .unwrap_or_else(|err| panic!("{}", err.message));
             assert_eq!(read(&fixture, "Notes/new.md"), "# New\n");
             assert_eq!(read(&fixture, "Notes/b.txt"), "a\nC\n");
+        }
+    }
+
+    mod files {
+        use super::*;
+        use crate::providers::testing::{Fixture, fixture};
+
+        fn setup(files: &[(&str, &[u8])]) -> Fixture {
+            let fixture = fixture("document");
+            for (path, bytes) in files {
+                std::fs::write(fixture.run.workspace().root().join(path), bytes)
+                    .unwrap_or_else(|err| panic!("{err}"));
+            }
+            fixture
+        }
+
+        fn bytes(fixture: &Fixture, path: &str) -> Vec<u8> {
+            std::fs::read(fixture.run.workspace().root().join(path)).unwrap_or_default()
+        }
+
+        fn names(fixture: &Fixture) -> Vec<String> {
+            let mut names: Vec<String> = std::fs::read_dir(fixture.run.workspace().root())
+                .unwrap_or_else(|err| panic!("{err}"))
+                .flatten()
+                .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                .collect();
+            names.sort();
+            names
+        }
+
+        async fn patch(fixture: &Fixture, body: &str) -> Result<ToolOutput, String> {
+            let patch = format!("*** Begin Patch\n{body}\n*** End Patch");
+            apply(&fixture.run, &json!({ "patch": patch }))
+                .await
+                .map_err(|error| error.message)
+        }
+
+        #[tokio::test]
+        async fn a_new_file_or_a_move_never_replaces_a_file() {
+            let fixture = setup(&[("a.txt", b"mine\n"), ("b.txt", b"yours\n")]);
+            for body in [
+                "*** Add File: a.txt\n+new",
+                "*** Update File: b.txt\n*** Move to: a.txt\n@@\n-yours\n+theirs",
+            ] {
+                let error = patch(&fixture, body).await.err().unwrap_or_default();
+                assert!(error.contains("exists already"), "{body}: {error}");
+            }
+            assert_eq!(bytes(&fixture, "a.txt"), b"mine\n");
+            assert_eq!(bytes(&fixture, "b.txt"), b"yours\n");
+        }
+
+        #[tokio::test]
+        async fn a_rename_that_changes_only_the_case_keeps_the_file() {
+            let fixture = setup(&[("Budget.txt", b"one\n")]);
+            patch(
+                &fixture,
+                "*** Update File: Budget.txt\n*** Move to: budget.txt\n@@\n-one\n+two",
+            )
+            .await
+            .unwrap_or_else(|error| panic!("{error}"));
+            assert_eq!(names(&fixture), ["budget.txt"]);
+            assert_eq!(bytes(&fixture, "budget.txt"), b"two\n");
+        }
+
+        #[tokio::test]
+        async fn a_patch_that_fails_leaves_every_file_as_it_was() {
+            let fixture = setup(&[("a.txt", b"a\n"), ("b.txt", b"b\n"), ("c.txt", b"c\n")]);
+            let error = patch(
+                &fixture,
+                "*** Add File: new.txt\n+new\n*** Delete File: a.txt\n*** Update File: b.txt\n@@\n-b\n+B\n*** Update File: c.txt\n@@\n-not there\n+C",
+            )
+            .await
+            .err()
+            .unwrap_or_default();
+            assert!(error.contains("c.txt"), "{error}");
+            assert_eq!(names(&fixture), ["a.txt", "b.txt", "c.txt"]);
+            assert_eq!(bytes(&fixture, "a.txt"), b"a\n");
+            assert_eq!(bytes(&fixture, "b.txt"), b"b\n");
+        }
+
+        /// A failure while writing puts back what was already written.
+        #[cfg(unix)]
+        #[tokio::test]
+        async fn a_write_that_fails_puts_the_files_back() {
+            use std::os::unix::fs::PermissionsExt;
+            let fixture = setup(&[("a.txt", b"a\n")]);
+            let locked = fixture.run.workspace().root().join("locked");
+            std::fs::create_dir(&locked).unwrap_or_else(|err| panic!("{err}"));
+            let mode = |mode| {
+                std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(mode))
+                    .unwrap_or_else(|err| panic!("{err}"));
+            };
+            mode(0o555);
+            let result = patch(
+                &fixture,
+                "*** Add File: new.txt\n+new\n*** Update File: a.txt\n@@\n-a\n+A\n*** Add File: locked/b.txt\n+b",
+            )
+            .await;
+            mode(0o755);
+            assert!(result.is_err());
+            assert_eq!(names(&fixture), ["a.txt", "locked"]);
+            assert_eq!(bytes(&fixture, "a.txt"), b"a\n");
+        }
+
+        #[tokio::test]
+        async fn a_later_hunk_sees_what_an_earlier_one_did() {
+            let fixture = setup(&[("a.txt", b"old\n")]);
+            patch(
+                &fixture,
+                "*** Delete File: a.txt\n*** Add File: a.txt\n+one\n+two\n*** Update File: a.txt\n@@\n-two\n+three",
+            )
+            .await
+            .unwrap_or_else(|error| panic!("{error}"));
+            assert_eq!(bytes(&fixture, "a.txt"), b"one\nthree\n");
+        }
+
+        /// "预算表 / 合计" in GBK: the changed line is written in GBK too, the rest untouched.
+        #[tokio::test]
+        async fn a_gbk_file_is_changed_in_gbk() {
+            let gbk = |text: &str| encoding_rs::GBK.encode(text).0.into_owned();
+            let before = "预算表：第一季度\n合计：一百元\n";
+            let fixture = setup(&[("budget.txt", &gbk(before))]);
+            patch(
+                &fixture,
+                "*** Update File: budget.txt\n@@\n-合计：一百元\n+合计：两百元",
+            )
+            .await
+            .unwrap_or_else(|error| panic!("{error}"));
+            assert_eq!(
+                bytes(&fixture, "budget.txt"),
+                gbk("预算表：第一季度\n合计：两百元\n")
+            );
+        }
+
+        /// Context lines are found loosely but stay as the file has them, and an added line ends
+        /// as the file's lines do.
+        #[tokio::test]
+        async fn context_lines_stay_as_the_file_has_them() {
+            let before = "\u{201c}Hello\u{201d}  \r\nold\r\nlast\r\n";
+            let fixture = setup(&[("a.txt", before.as_bytes())]);
+            patch(
+                &fixture,
+                "*** Update File: a.txt\n@@\n \"Hello\"\n-old\n+new\n last",
+            )
+            .await
+            .unwrap_or_else(|error| panic!("{error}"));
+            assert_eq!(
+                String::from_utf8_lossy(&bytes(&fixture, "a.txt")),
+                "\u{201c}Hello\u{201d}  \r\nnew\r\nlast\r\n"
+            );
+        }
+
+        /// After its own patch the agent may rewrite a file it had read whole, and only such a one.
+        #[tokio::test]
+        async fn a_patch_keeps_what_the_agent_knows_of_a_file() {
+            use crate::tools::documents;
+            let fixture = setup(&[("read.txt", b"one\n"), ("part.txt", b"one\n")]);
+            documents::read(&fixture.run, &json!({ "path": "read.txt" }))
+                .await
+                .unwrap_or_else(|error| panic!("{}", error.message));
+            let part = fixture.run.workspace().root().join("part.txt");
+            documents::note_read(&fixture.run, &part, None);
+            patch(
+                &fixture,
+                "*** Update File: read.txt\n@@\n-one\n+two\n*** Update File: part.txt\n*** Move to: moved.txt\n@@\n-one\n+two",
+            )
+            .await
+            .unwrap_or_else(|error| panic!("{error}"));
+            let known = |path: &str| {
+                let path = fixture.run.workspace().root().join(path);
+                fixture
+                    .run
+                    .reads()
+                    .is(&path, crate::reads::version(b"two\n"))
+            };
+            assert!(known("read.txt"));
+            assert!(!known("moved.txt"));
         }
     }
 }

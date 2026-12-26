@@ -190,6 +190,10 @@ pub fn copy(run: &Run, input: &Value) -> ToolResult {
     if dst_path.starts_with(&src_path) && meta.is_dir() {
         return Err("cannot copy a directory into itself".into());
     }
+    // Opening the destination empties it, which here is the source.
+    if dst_path.exists() && src_path.canonicalize().ok() == dst_path.canonicalize().ok() {
+        return Err(format!("`{src}` and `{dst}` are the same file").into());
+    }
     if let Some(parent) = dst_path.parent() {
         std::fs::create_dir_all(parent)
             .map_err(|error| format!("failed to create destination directory: {error}"))?;
@@ -361,4 +365,26 @@ pub fn update_plan(input: &Value) -> ToolResult {
         todos: Some(todos),
         ..ToolOutput::new(rendered.trim_end().to_owned(), output)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::providers::testing::fixture;
+
+    #[test]
+    fn a_copy_onto_the_file_itself_leaves_it_alone() {
+        let fixture = fixture("document");
+        let path = fixture.run.workspace().root().join("Budget.txt");
+        std::fs::write(&path, "one").unwrap_or_else(|err| panic!("{err}"));
+        for dst in ["Budget.txt", "./Budget.txt"] {
+            let copied = copy(
+                &fixture.run,
+                &json!({ "src": "Budget.txt", "dst": dst, "overwrite": true }),
+            );
+            assert!(copied.is_err(), "{dst}");
+            let kept = std::fs::read_to_string(&path).unwrap_or_default();
+            assert_eq!(kept, "one", "{dst}");
+        }
+    }
 }

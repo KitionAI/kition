@@ -1,0 +1,21 @@
+format: 1
+id: kition.agent.file-writes/patch
+feature: kition.agent.file-writes
+intent: >-
+  A patch is made whole or not at all: a new file or a move never replaces a file, a rename that changes
+  only the case keeps the file, a hunk that does not fit or a write that fails leaves every file as it was,
+  the lines a patch does not change stay byte for byte, and a copy of a file onto itself is refused.
+layer: gate
+dimension: data-safety
+source:
+  kind: synthetic
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-agent, filter: "tools::apply_patch::tests" }
+  - cargo-test: { package: kition-agent, filter: a_copy_onto_the_file_itself }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-25"
