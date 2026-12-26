@@ -129,6 +129,26 @@ describe('a file Open With opened from outside the workspace', () => {
     forgetUntitledDocument(id)
   })
 
+  it('reads the file once when it opens, and again once it has changed', async () => {
+    const disk = { text: 'as opened', version: 'v1', reads: 0 }
+    window.kitionDesktop = {
+      StampExternalFile: async () => disk.version,
+      ReadExternalFile: async () => (disk.reads++, encode(disk.text).buffer as ArrayBuffer),
+    }
+    const { id } = openExternalDocument({ token: 't3', name: 'Room.kscene', bytes: encode('as opened').buffer as ArrayBuffer, version: 'v1' })
+    const document = untitledDocument(id)!
+    const read = async () => {
+      const { bytes, stamp } = await readExternalDocument(document)
+      return [new TextDecoder().decode(bytes), stamp, disk.reads]
+    }
+    expect(await read()).toEqual(['as opened', 'v1', 0])
+    // The editor has its own copy: it may take the buffer it was given.
+    expect(await read()).toEqual(['as opened', 'v1', 0])
+    Object.assign(disk, { text: 'theirs', version: 'v2' })
+    expect(await read()).toEqual(['theirs', 'v2', 1])
+    forgetUntitledDocument(id)
+  })
+
   it('a document a kit made always has something to lose', () => {
     const opened = listen(UNTITLED_OPEN_EVENT)
     stops.push(opened.stop)

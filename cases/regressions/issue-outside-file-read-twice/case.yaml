@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-outside-file-read-twice
+feature: kition.platform.open-with
+intent: >-
+  A file opened from outside the workspace was read from the disk once to open its tab and once more by
+  its editor, which on a slow disk doubled the wait for a large one. The editor takes the bytes the tab
+  has while the file still has the version it had before they were read, and reads a changed one again.
+layer: gate
+dimension: performance
+source:
+  kind: probe
+  from: code review 2026-12-25
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-app, filter: opens_workspace_files_in_place_and_outside_files_where_they_are }
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/untitledDocuments.spec.ts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-26"
+timeout_s: 900

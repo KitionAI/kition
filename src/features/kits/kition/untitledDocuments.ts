@@ -6,7 +6,7 @@ import { getDesktopBridge, type WorkspaceDocumentFormat } from '@/services/deskt
  * bytes): it lives only in this window's memory, in a tab of its own, until the person saves it.
  * Its first save asks where, as Save As does; then the tab becomes the saved file's tab.
  */
-export type UntitledKitDocument = { id: string; name: string; format: WorkspaceDocumentFormat; bytes: ArrayBuffer; external?: string }
+export type UntitledKitDocument = { id: string; name: string; format: WorkspaceDocumentFormat; bytes: ArrayBuffer; external?: string; version?: string | null }
 
 /** Asks the workspace to show an untitled document in a new tab: `detail` is the document's `{ id, name, format }`. */
 export const UNTITLED_OPEN_EVENT = 'kition:workspace:open-untitled'
@@ -86,14 +86,15 @@ export function openUntitledDocument({ bytes, name }: { bytes: Uint8Array; name:
 
 /**
  * Opens a file from outside the workspace where it is (Open With in Finder or Explorer), in a tab
- * of its own: `token` reads and saves it, `bytes` are the file as it was read. Nothing is copied
- * into the workspace, and the tab has no history, document store or agent. A file no kit of this
- * build opens shows in the read-only Viewer. A file whose tab is open already shows that tab.
+ * of its own: `token` reads and saves it, `bytes` are the file as it was read, and `version` is the
+ * one it had before that. Nothing is copied into the workspace, and the tab has no history, document
+ * store or agent. A file no kit of this build opens shows in the read-only Viewer. A file whose tab
+ * is open already shows that tab.
  * Answers the tab's untitled document id and the file's format.
  */
-export function openExternalDocument({ token, name, bytes }: { token: string; name: string; bytes: ArrayBuffer }) {
+export function openExternalDocument({ token, name, bytes, version }: { token: string; name: string; bytes: ArrayBuffer; version?: string | null }) {
   const id = `external-${token}`
-  if (!documents.has(id)) documents.set(id, { id, name, format: inferWorkspaceItemFormat(name), bytes, external: token })
+  if (!documents.has(id)) documents.set(id, { id, name, format: inferWorkspaceItemFormat(name), bytes, external: token, version })
   const { format } = documents.get(id)!
   window.dispatchEvent(new CustomEvent(UNTITLED_OPEN_EVENT, { detail: { id, name, format } }))
   return { id, format }
@@ -128,11 +129,15 @@ export async function stampExternalDocument(document: UntitledKitDocument): Prom
   return (await getDesktopBridge()?.StampExternalFile?.(document.external)) ?? null
 }
 
-/** That file as it is on disk now. Its version is taken first, so a change during the read shows as one. */
+/**
+ * That file as it is on disk now: the bytes it opened with while it has the version it had then, so a
+ * large file is not read twice. Its version is taken first, so a change during the read shows as one.
+ */
 export async function readExternalDocument(document: UntitledKitDocument): Promise<{ bytes: ArrayBuffer; stamp: string | null }> {
   const read = getDesktopBridge()?.ReadExternalFile
   if (!document.external || !read) return { bytes: document.bytes.slice(0), stamp: null }
   const stamp = await stampExternalDocument(document)
+  if (stamp && stamp === document.version) return { bytes: document.bytes.slice(0), stamp }
   return { bytes: await read(document.external), stamp }
 }
 

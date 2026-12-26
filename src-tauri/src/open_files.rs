@@ -98,10 +98,12 @@ pub enum OpenResult {
         aside: Vec<String>,
         incomplete: bool,
     },
-    /// A file outside the workspace, by the token its tab reads and saves it through.
+    /// A file outside the workspace, by the token its tab reads and saves it through, and the
+    /// version it has before the tab reads it.
     External {
         external: String,
         name: String,
+        version: Option<String>,
     },
     Failed {
         name: String,
@@ -274,9 +276,11 @@ fn open_file(root: &Path, source: &Path, name: &str) -> io::Result<OpenResult> {
             path: resolved.relative,
         });
     }
+    let version = version_of(&real_source)?;
     Ok(OpenResult::External {
         external: external_token(real_source),
         name: name.to_owned(),
+        version,
     })
 }
 
@@ -301,14 +305,23 @@ fn open_batch(root: &Path, paths: Vec<PathBuf>) -> Vec<OpenResult> {
 /// `result` as it is, unless it is an outside file that is a copy someone sent: that one is brought
 /// into the workspace (`files::receive_copy`).
 fn receive_copy(root: &Path, access: Access, result: OpenResult) -> OpenResult {
-    let OpenResult::External { external, name } = result else {
+    let OpenResult::External {
+        external,
+        name,
+        version,
+    } = result
+    else {
         return result;
     };
     let received = external_path(&external)
         .map_err(io::Error::other)
         .and_then(|source| files::receive_copy(root, &source, &name, access));
     match received {
-        Ok(None) => OpenResult::External { external, name },
+        Ok(None) => OpenResult::External {
+            external,
+            name,
+            version,
+        },
         Ok(Some(files::Imported {
             path,
             aside,
@@ -421,13 +434,19 @@ mod tests {
         assert!(matches!(&results[0], OpenResult::Opened { path } if path == "sub/Plan.DOCX"));
         assert!(matches!(&results[1], OpenResult::Failed { .. }));
         assert!(matches!(&results[2], OpenResult::Failed { .. }));
-        let OpenResult::External { external, name } = &results[3] else {
+        let OpenResult::External {
+            external,
+            name,
+            version,
+        } = &results[3]
+        else {
             panic!(
                 "expected the outside file to open where it is: {:?}",
                 results[3]
             );
         };
         assert_eq!(name, "Room.kscene");
+        assert_eq!(*version, version_of(&outside)?);
         assert!(matches!(&results[4], OpenResult::Failed { .. }));
         assert_eq!(results.len(), 5);
         // Nothing is copied into the workspace; the token reads and saves the file in its place.
