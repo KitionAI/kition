@@ -447,7 +447,7 @@ build menu tabs).
   host-capabilities proposal). `/workspace-files/` stays Kition's own.
 - The runtime answers only callers holding this launch's API token
   (kit frame isolation, phase 1; `contracts/runtime/transport.schema.json`),
-  because it can run commands as the person (desktop hooks). The desktop
+  because it can run commands as the person (the agent's). The desktop
   shell makes the token at launch and gives it to the main frame's bootstrap
   script only; `src/services/runtimeAuth.ts` takes it off `window` as the
   renderer loads and sends it as `Kition-Token` on every runtime request.

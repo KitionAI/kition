@@ -1,14 +1,12 @@
-//! `/desktop`: launch verification, Kition Cloud sign-in, provider model
-//! discovery, and user shell hooks.
+//! `/desktop`: launch verification, Kition Cloud sign-in, and provider model
+//! discovery.
 
 mod body;
 pub mod bootstrap;
 pub mod discover;
-pub mod hooks;
 pub mod instance;
 pub mod portal;
 
-use std::path::PathBuf;
 use std::sync::{Arc, PoisonError, RwLock};
 
 use axum::Router;
@@ -18,11 +16,10 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use kition_core::{AppError, AppResult, now_millis};
-use kition_http::{AuthConfig, CurrentUser, RequestContext, ok, ok_message};
+use kition_http::{AuthConfig, CurrentUser, RequestContext, ok};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-pub use hooks::{Event as HookEvent, HookRunner};
 pub use portal::PortalAuth;
 
 use crate::body::Body;
@@ -54,8 +51,6 @@ pub fn registered_app_focus() -> Option<Arc<dyn AppFocus>> {
 pub struct DesktopState {
     pub auth: AuthConfig,
     pub portal: PortalAuth,
-    pub hooks: HookRunner,
-    pub workspace_dir: Option<PathBuf>,
     /// Where the portal sends the browser after sign-in, e.g.
     /// `http://127.0.0.1:18101/api/v1/desktop/portal/callback`.
     pub callback_url: String,
@@ -85,8 +80,6 @@ pub fn router(state: DesktopState) -> Router {
         )
         .route("/desktop/portal/logout", post(portal_logout))
         .route("/desktop/providers/discover-models", post(discover_models))
-        .route("/desktop/hooks", get(list_hooks))
-        .route("/desktop/hooks/lifecycle", post(dispatch_lifecycle_hook))
         .with_state(state)
 }
 
@@ -418,41 +411,4 @@ async fn discover_models(
         "models": models,
         "fetched_at": now_millis(),
     })))
-}
-
-/// The user's hooks, read-only: what the runner would fire.
-async fn list_hooks(State(state): State<DesktopState>, user: CurrentUser) -> AppResult<Response> {
-    let user_id = user.user.id;
-    let items = blocking(&state, move |conn| hooks::list(conn, user_id)).await?;
-    Ok(ok(json!({"items": items})))
-}
-
-#[derive(Debug, Default, serde::Deserialize)]
-#[serde(default)]
-struct LifecycleRequest {
-    event: String,
-}
-
-/// Fires `session_started` / `on_quit` hooks; task events only come from
-/// the Agent.
-async fn dispatch_lifecycle_hook(
-    State(state): State<DesktopState>,
-    user: CurrentUser,
-    body: Bytes,
-) -> AppResult<Response> {
-    let req: LifecycleRequest = decode(&body, "Invalid request body format")?;
-    let event = req.event.trim();
-    if event != "session_started" && event != "on_quit" {
-        return Err(AppError::bad_request(
-            "Only session_started or on_quit is supported",
-        ));
-    }
-    state.hooks.dispatch(
-        user.user.id,
-        HookEvent {
-            name: event.to_owned(),
-            ..Default::default()
-        },
-    );
-    Ok(ok_message("Dispatched"))
 }

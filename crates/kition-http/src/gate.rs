@@ -1,6 +1,6 @@
 //! The per-launch API token (contracts/runtime/transport.schema.json).
 //!
-//! The runtime can run commands as the person (desktop hooks run in their login shell), so no
+//! The runtime can run commands as the person (the agent's tools, its terminals), so no
 //! caller may reach it on ambient authority: not another account on the machine, not a page in
 //! the person's browser, not a kit's editor frame. Every request carries the token the host made
 //! for this launch in the `Kition-Token` header, or is a signed URL (`/_signed/…`) made with it

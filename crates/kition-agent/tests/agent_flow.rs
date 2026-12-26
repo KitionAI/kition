@@ -256,7 +256,6 @@ fn app_with(kits: impl FnOnce(&std::path::Path) -> Option<kition_kits::KitManage
         workspace_dir: workspace.path().to_path_buf(),
         upload_dir: uploads.path().to_path_buf(),
         policy_path: Some(config.path().join("execpolicy.toml")),
-        hooks: None,
         mcp_path: None,
         kits: kits(workspace.path()),
         kition_mcp: None,

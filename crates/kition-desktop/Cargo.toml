@@ -1,6 +1,6 @@
 [package]
 name = "kition-desktop"
-description = "Desktop routes: launch verification, Kition Cloud sign-in, model discovery, notifications, and hooks."
+description = "Desktop routes: launch verification, Kition Cloud sign-in, and model discovery."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

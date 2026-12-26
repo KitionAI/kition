@@ -61,7 +61,3 @@ CREATE INDEX `idx_agent_sessions_user_id` ON `agent_sessions`(`user_id`);
 CREATE INDEX `idx_agent_sessions_workspace_origin` ON `agent_sessions`(`workspace_id`,COALESCE(NULLIF(`origin_id`,''),`chat_id`));
 CREATE TABLE `agent_session_events` (`id` integer PRIMARY KEY AUTOINCREMENT,`session_key` text NOT NULL,`seq` integer NOT NULL,`event_type` text NOT NULL,`body` JSON NOT NULL,`created_at` integer NOT NULL);
 CREATE UNIQUE INDEX `idx_agent_session_events_session_seq` ON `agent_session_events`(`session_key`,`seq`);
-CREATE TABLE `desktop_hooks` (`id` integer PRIMARY KEY AUTOINCREMENT,`user_id` integer NOT NULL,`name` text NOT NULL,`event` text NOT NULL,`matcher` text,`command` text NOT NULL,`workdir` text,`timeout_seconds` integer NOT NULL DEFAULT 5,`enabled` numeric NOT NULL DEFAULT true,`last_run_at` integer,`last_exit_code` integer,`created_at` integer,`updated_at` integer,`deleted_at` integer);
-CREATE INDEX `idx_desktop_hooks_deleted_at` ON `desktop_hooks`(`deleted_at`);
-CREATE INDEX `idx_desktop_hooks_enabled` ON `desktop_hooks`(`enabled`);
-CREATE INDEX `idx_desktop_hook_user_event` ON `desktop_hooks`(`user_id`,`event`);

@@ -37,14 +37,6 @@ pub struct Deps {
 }
 
 impl Deps {
-    pub fn hook_runner(&self) -> kition_desktop::HookRunner {
-        kition_desktop::HookRunner {
-            db: self.db.clone(),
-            logs_dir: Some(self.upload_dir.clone()),
-            workspace_dir: self.workspace_dir.clone(),
-        }
-    }
-
     /// Whether a signed-in cloud account allows AI features.
     pub fn ai_gate(&self) -> kition_ai::chat::AiGate {
         let portal = self.portal.clone();
@@ -158,8 +150,6 @@ fn router_in(deps: &Deps, home: Option<PathBuf>) -> Router {
     let api = api.merge(kition_desktop::router(kition_desktop::DesktopState {
         auth: deps.auth(),
         portal: deps.portal.clone(),
-        hooks: deps.hook_runner(),
-        workspace_dir: deps.workspace_dir.clone(),
         callback_url: format!(
             "http://127.0.0.1:{}{}/desktop/portal/callback",
             deps.config.http_port, deps.config.api_prefix

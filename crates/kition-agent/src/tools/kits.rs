@@ -12,7 +12,7 @@ use serde_json::Value;
 use crate::catalog::{READ_ONLY, ToolDef, WORKSPACE_WRITE};
 use crate::run::{Run, ToolError, ToolOutput, ToolResult};
 
-pub use kit_tools::{Action, label, linked_file_prompt, parse};
+pub use kit_tools::{label, linked_file_prompt, parse};
 
 /// The tool that opens a workspace file in its kit's editor, where the kit tools reach it
 /// (`context::show_document`; the kits' refusal of a closed file names it).

@@ -605,7 +605,6 @@ mod tests {
             workspace_dir: dir.to_path_buf(),
             upload_dir: dir.to_path_buf(),
             policy_path: None,
-            hooks: None,
             mcp_path: None,
             kits: None,
             kition_mcp: None,

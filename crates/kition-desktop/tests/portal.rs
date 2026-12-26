@@ -9,7 +9,7 @@ use axum::http::{HeaderMap, Request, StatusCode};
 use axum::routing::{get, post};
 use http_body_util::BodyExt;
 use kition_desktop::discover::{DiscoverRequest, discover};
-use kition_desktop::{AppFocus, DesktopState, HookRunner, PortalAuth};
+use kition_desktop::{AppFocus, DesktopState, PortalAuth};
 use kition_http::AuthConfig;
 use kition_store::Db;
 use serde_json::{Value, json};
@@ -142,14 +142,8 @@ async fn signs_in_restores_and_signs_out() {
     let portal = PortalAuth::new(&base);
     let raised = Arc::new(Raised::default());
     let app = kition_desktop::router(DesktopState {
-        auth: AuthConfig { db: db.clone() },
+        auth: AuthConfig { db },
         portal: portal.clone(),
-        hooks: HookRunner {
-            db,
-            logs_dir: None,
-            workspace_dir: None,
-        },
-        workspace_dir: None,
         callback_url: "http://127.0.0.1:9999/api/v1/desktop/portal/callback".into(),
         focus: Some(raised.clone()),
     });

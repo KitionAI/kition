@@ -69,7 +69,7 @@ async fn prepare(config: AppConfig) -> Result<(axum::Router, TcpListener, Option
         .context("startup task failed")?
         .map_err(|err| anyhow::anyhow!("bootstrap app error: {err}"))?;
     let router = app::router(&deps);
-    // Loopback only: the API has no authentication in the desktop app.
+    // Loopback only: the API is for the programs of this computer, and only with the launch's token.
     let listener = TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))
         .await
         .with_context(|| format!("listen on 127.0.0.1:{port}"))?;
