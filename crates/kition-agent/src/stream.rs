@@ -150,8 +150,6 @@ impl TurnStream {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Mutex;
-
     use http_body_util::BodyExt;
     use kition_harness::events::{SessionEvent, TurnEndReason};
 
@@ -175,7 +173,7 @@ mod tests {
         let (emitter, response) = Emitter::channel();
         let stream = TurnStream::new(emitter.clone(), 42);
         stream.status(true);
-        let sink = stream.live_sink(None, 1);
+        let sink = stream.live_sink();
         sink(Live::Status { running: true });
         sink(Live::Event(Box::new(SessionEvent {
             seq: 1,
@@ -213,7 +211,7 @@ mod tests {
     async fn a_logged_turn_end_closes_with_idle() {
         let (emitter, response) = Emitter::channel();
         let stream = TurnStream::new(emitter, 7);
-        let sink = stream.live_sink(None, 1);
+        let sink = stream.live_sink();
         sink(Live::Event(Box::new(SessionEvent {
             seq: 2,
             at: 5,
@@ -227,57 +225,5 @@ mod tests {
         let lines = lines(response).await;
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[1]["params"]["status"], "idle");
-    }
-
-    #[test]
-    fn events_fire_the_desktop_hooks() {
-        let fired: Arc<Mutex<Vec<String>>> = Arc::default();
-        let seen = fired.clone();
-        let hooks: HookDispatch = Arc::new(move |user, name, tool, stage, _status| {
-            seen.lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .push(format!("{user}:{name}:{tool}:{stage}"));
-        });
-        let end = |reason| EventBody::TurnEnd {
-            turn: 1,
-            reason,
-            error: String::new(),
-        };
-        for body in [
-            EventBody::TurnStart { turn: 1 },
-            EventBody::ToolCall {
-                turn: 1,
-                step: 1,
-                hosted: false,
-                call_id: "c1".into(),
-                name: "exec_command".into(),
-                arguments: json!({}),
-            },
-            EventBody::ApprovalAsked {
-                id: "approval:c1".into(),
-                tool_name: "exec_command".into(),
-                call_id: "c1".into(),
-                reason: String::new(),
-                options: Vec::new(),
-            },
-            end(TurnEndReason::AwaitingApproval),
-            end(TurnEndReason::Completed),
-            end(TurnEndReason::StepLimit),
-            EventBody::StepStart { turn: 1, step: 1 },
-        ] {
-            fire_hook(&hooks, 3, &body);
-        }
-        assert_eq!(
-            *fired
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner),
-            [
-                "3:task_started::intent",
-                "3:tool_called:exec_command:execute",
-                "3:user_input_needed:exec_command:execute",
-                "3:task_completed::final",
-                "3:task_failed::final",
-            ]
-        );
     }
 }

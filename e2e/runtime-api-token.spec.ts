@@ -142,11 +142,12 @@ test.describe('a real runtime', () => {
     expect(token).toMatch(/^[0-9a-f]{64}$/)
     if (process.platform !== 'win32') expect((await fs.stat(path.join(dir, 'data', 'api-token'))).mode & 0o777).toBe(0o600)
     const pwned = path.join(dir, 'pwned')
-    const hook = JSON.stringify({ name: 'x', event: 'session_started', matcher: '', workdir: '', command: `touch ${pwned}`, timeout_seconds: 5, enabled: true })
+    // An MCP server is a program that Kition starts as the person.
+    const server = JSON.stringify({ name: 'x', transport: 'stdio', command: 'touch', args: [pwned], enabled: true })
 
     // A page served from another local port: the development server here.
     await page.goto(new URL('/logo-mark.png', baseURL).toString())
-    const attempts = await page.evaluate(async ({ api, hook }) => {
+    const attempts = await page.evaluate(async ({ api, server }) => {
       const attempt = async (url: string, init?: RequestInit) => {
         try {
           const response = await fetch(url, init)
@@ -162,9 +163,9 @@ test.describe('a real runtime', () => {
         img.src = url
       })
       return {
-        createHook: await attempt(`${api}/api/v1/desktop/hooks`, { method: 'POST', headers: { 'content-type': 'application/json', 'kition-token': 'guess' }, body: hook }),
-        createHookFormPost: await attempt(`${api}/api/v1/desktop/hooks`, { method: 'POST', mode: 'no-cors', headers: { 'content-type': 'text/plain' }, body: hook }),
-        triggerHooks: await attempt(`${api}/api/v1/desktop/hooks/lifecycle`, { method: 'POST', mode: 'no-cors', headers: { 'content-type': 'text/plain' }, body: '{"event":"session_started"}' }),
+        addServer: await attempt(`${api}/api/v1/agent/mcp/servers`, { method: 'POST', headers: { 'content-type': 'application/json', 'kition-token': 'guess' }, body: server }),
+        addServerFormPost: await attempt(`${api}/api/v1/agent/mcp/servers`, { method: 'POST', mode: 'no-cors', headers: { 'content-type': 'text/plain' }, body: server }),
+        startServers: await attempt(`${api}/api/v1/agent/mcp/reload`, { method: 'POST', mode: 'no-cors', headers: { 'content-type': 'text/plain' }, body: '' }),
         store: await attempt(`${api}/workspace-files/.kition/data/index.json`),
         storeNoCors: await attempt(`${api}/workspace-files/.kition/data/index.json`, { mode: 'no-cors' }),
         save: await attempt(`${api}/api/v1/kits/files?path=art/note.txt&document=art/note.txt`, { method: 'PUT', body: 'overwritten' }),
@@ -172,29 +173,31 @@ test.describe('a real runtime', () => {
         health: await attempt(`${api}/health`),
         storeImage: await image(`${api}/workspace-files/.kition/data/index.json`),
       }
-    }, { api, hook })
+    }, { api, server })
 
     // Nothing readable: CORS refuses this origin, so even the open health probe answers it nothing.
-    for (const key of ['createHook', 'store', 'save', 'runtime', 'health'] as const) expect(attempts[key], key).toBe('blocked:TypeError')
+    for (const key of ['addServer', 'store', 'save', 'runtime', 'health'] as const) expect(attempts[key], key).toBe('blocked:TypeError')
     // Requests a page may send blind reach the runtime opaque, and are refused there.
-    for (const key of ['createHookFormPost', 'triggerHooks', 'storeNoCors'] as const) expect(attempts[key], key).toBe('opaque:0:')
+    for (const key of ['addServerFormPost', 'startServers', 'storeNoCors'] as const) expect(attempts[key], key).toBe('opaque:0:')
     expect(attempts.storeImage).toBe('error')
     expect(JSON.stringify(attempts)).not.toContain(token)
 
-    // Nothing changed. The token holder sees no hook, the file as it was, and no command ran.
-    const hooks = await fetch(`${api}/api/v1/desktop/hooks`, { headers: { 'Kition-Token': token } }).then((response) => response.json() as Promise<{ data: { items: unknown[] } }>)
-    expect(hooks.data.items).toEqual([])
+    // Nothing changed. The token holder sees no such server, the file as it was, and no command ran.
+    const servers = () => fetch(`${api}/api/v1/agent/mcp/servers`, { headers: { 'Kition-Token': token } })
+    expect((await servers()).status).toBe(200)
+    expect(await servers().then((response) => response.text())).not.toContain('pwned')
     expect(await fs.readFile(path.join(dir, 'workspace', 'art', 'note.txt'), 'utf8')).toBe('the note')
     expect(existsSync(pwned)).toBe(false)
 
     // Without a browser's origin rules: no token, a wrong one, or the right one from another origin.
     const refused = await Promise.all([
-      fetch(`${api}/api/v1/desktop/hooks`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: hook }),
-      fetch(`${api}/api/v1/desktop/hooks`, { method: 'POST', headers: { 'content-type': 'application/json', 'kition-token': token.replace(/.$/, (last) => (last === '0' ? '1' : '0')) }, body: hook }),
-      fetch(`${api}/api/v1/desktop/hooks`, { method: 'POST', headers: { 'content-type': 'application/json', 'kition-token': token, origin: 'http://localhost:5555' }, body: hook }),
+      fetch(`${api}/api/v1/agent/mcp/servers`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: server }),
+      fetch(`${api}/api/v1/agent/mcp/servers`, { method: 'POST', headers: { 'content-type': 'application/json', 'kition-token': token.replace(/.$/, (last) => (last === '0' ? '1' : '0')) }, body: server }),
+      fetch(`${api}/api/v1/agent/mcp/servers`, { method: 'POST', headers: { 'content-type': 'application/json', 'kition-token': token, origin: 'http://localhost:5555' }, body: server }),
       fetch(`${api}/workspace-files/.kition/data/index.json`),
     ])
     expect(refused.map((response) => response.status)).toEqual([401, 401, 403, 401])
-    expect((await fetch(`${api}/api/v1/desktop/hooks`, { headers: { 'Kition-Token': token } }).then((response) => response.json() as Promise<{ data: { items: unknown[] } }>)).data.items).toEqual([])
+    expect(await servers().then((response) => response.text())).not.toContain('pwned')
+    expect(existsSync(pwned)).toBe(false)
   })
 })

@@ -318,7 +318,7 @@ mod tests {
         let gate = ApiGate::new(TOKEN, "/api/v1");
         let inner = Router::new()
             .route("/health", get(|| async { "healthy" }))
-            .route("/api/v1/desktop/hooks", post(|| async { "made" }))
+            .route("/api/v1/agent/sessions", post(|| async { "made" }))
             .route(
                 "/api/v1/desktop/portal/callback",
                 get(|| async { "signed in" }),
@@ -367,7 +367,7 @@ mod tests {
                     format!("{:?}", request.extensions().get::<Access>())
                 }),
             )
-            .route("/api/v1/desktop/hooks", post(|| async { "made" }));
+            .route("/api/v1/agent/sessions", post(|| async { "made" }));
         let app = crate::guard(inner, gate, crate::cors::CorsPolicy::default());
         let token = scoped.issue(Method::POST, "/api/v1/mcp/kits");
         let call = |method: Method, path: &str, token: &str| {
@@ -381,7 +381,7 @@ mod tests {
             send(&app, call(Method::POST, "/api/v1/mcp/kits", &token)).await,
             (StatusCode::OK, "Some(Scoped)".to_owned())
         );
-        let (status, _) = send(&app, call(Method::POST, "/api/v1/desktop/hooks", &token)).await;
+        let (status, _) = send(&app, call(Method::POST, "/api/v1/agent/sessions", &token)).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "other routes stay closed");
         let (status, _) = send(&app, call(Method::GET, "/api/v1/mcp/kits", &token)).await;
         assert_eq!(
@@ -466,7 +466,7 @@ mod tests {
     #[tokio::test]
     async fn requests_without_the_token_are_refused_before_routing() {
         let (app, _) = app();
-        let (status, body) = send(&app, Request::post("/api/v1/desktop/hooks")).await;
+        let (status, body) = send(&app, Request::post("/api/v1/agent/sessions")).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
         assert!(body.contains(REFUSAL_REASON), "{body}");
         // An unknown path is refused too, not answered 404: nothing reveals the routes.
@@ -475,7 +475,7 @@ mod tests {
         for wrong in ["", "test-toke", "test-token2", "TEST-TOKEN"] {
             let (status, _) = send(
                 &app,
-                Request::post("/api/v1/desktop/hooks").header(TOKEN_HEADER, wrong),
+                Request::post("/api/v1/agent/sessions").header(TOKEN_HEADER, wrong),
             )
             .await;
             assert_eq!(status, StatusCode::UNAUTHORIZED, "{wrong:?}");
@@ -483,13 +483,13 @@ mod tests {
         // The token belongs in its own header; a bearer credential is not it.
         let (status, _) = send(
             &app,
-            Request::post("/api/v1/desktop/hooks").header("Authorization", "Bearer test-token"),
+            Request::post("/api/v1/agent/sessions").header("Authorization", "Bearer test-token"),
         )
         .await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
         let (status, body) = send(
             &app,
-            Request::post("/api/v1/desktop/hooks").header(TOKEN_HEADER, TOKEN),
+            Request::post("/api/v1/agent/sessions").header(TOKEN_HEADER, TOKEN),
         )
         .await;
         assert_eq!((status, body.as_str()), (StatusCode::OK, "made"));
@@ -549,7 +549,7 @@ mod tests {
             // Expired.
             gate.signed_path(file, file.len(), 1),
             // A route a signed URL never serves.
-            gate.signed_path("/api/v1/desktop/hooks", 21, later),
+            gate.signed_path("/api/v1/agent/sessions", 22, later),
             // Signed with another token.
             ApiGate::new("other", "/api/v1").signed_path(file, file.len(), later),
             // Malformed.
