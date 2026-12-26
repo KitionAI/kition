@@ -101,8 +101,6 @@ describe('createTauriBridge', () => {
       DesktopInfo: 'desktop_info',
       BackendStatus: 'backend_status',
       RetryBackendStart: 'retry_backend_start',
-      BootstrapInitialize: 'bootstrap_initialize',
-      BootstrapCreateAttestation: 'bootstrap_create_attestation',
       BootstrapStatus: 'bootstrap_status',
       ReadDesktopState: 'read_desktop_state',
       ListWorkspaceDocuments: 'list_workspace_documents',

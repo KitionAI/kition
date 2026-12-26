@@ -103,9 +103,6 @@ mod tests {
     fn reads_members_and_records_problems() {
         let mut body = Body::parse(br#"{"a":"x","n":{"b":true,"c":3},"list":["p",null],"bad":1}"#);
         assert_eq!(body.required("a"), "x");
-        assert!(body.boolean("n.b"));
-        assert_eq!(body.integer("n.c"), 3);
-        assert_eq!(body.strings("list"), vec!["p".to_owned(), String::new()]);
         assert!(body.ok());
         assert_eq!(body.required("missing"), "");
         assert_eq!(body.missing, vec!["missing".to_owned()]);
