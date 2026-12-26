@@ -2767,6 +2767,28 @@
     @apply text-muted-foreground;
   }
 
+  /* Settings › Kits: a kit's icon, name and files, which open its page. */
+  .settings-kit-open {
+    @apply -mx-2 -my-1 flex min-w-0 items-center gap-3 rounded-md px-2 py-1 text-left transition-colors duration-fast ease-standard hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring;
+  }
+
+  .settings-kit-chevron {
+    @apply text-muted-foreground opacity-60 transition-transform;
+  }
+
+  .settings-kit-open:hover .settings-kit-chevron {
+    @apply translate-x-0.5 opacity-100;
+  }
+
+  /* A family of a kit's commands, and one command in it. */
+  .settings-kit-family {
+    @apply px-2 py-1;
+  }
+
+  .settings-kit-command {
+    @apply flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring;
+  }
+
   /* A Getting Started item done, on Settings › Help & feedback. */
   .settings-checklist-done {
     @apply flex h-9 items-center gap-1.5 text-[13px] font-medium;

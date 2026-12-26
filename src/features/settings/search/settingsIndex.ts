@@ -21,6 +21,7 @@ import { extensionsSearch } from './extensions.search'
 import { filesSearch } from './files.search'
 import { generalSearch } from './general.search'
 import { helpSearch } from './help.search'
+import { kitsSearch } from './kits.search'
 import { modelsSearch } from './models.search'
 import { networkSearch } from './network.search'
 import { notificationsSearch } from './notifications.search'
@@ -41,6 +42,7 @@ const pageSearches: Record<SettingsSectionKey, SettingsPageSearch> = {
   updates: updatesSearch,
   privacy: privacySearch,
   network: networkSearch,
+  kits: kitsSearch,
   extensions: extensionsSearch,
   developer: developerSearch,
   help: helpSearch,

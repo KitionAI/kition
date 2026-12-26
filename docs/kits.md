@@ -29,7 +29,7 @@ menus, panels, and canvas around it, and Kition shows that editor in an
 iframe over the Kit UI protocol (section 4). The kit's engine and editor form
 one **kit package**, which needs nothing from Kition, so other applications
 can embed the same package (section 4b). Kition ships every kit's
-package inside the app; there is no install step.
+package inside the app: a person opens and edits every kit's files with nothing to install.
 
 The kit's native executable still exists, but only `headless`: the runtime
 starts it for the agent and for conversions. It never shows a window. For a
@@ -56,6 +56,24 @@ a kit without its executable offers the tools its open editor runs (all but
 `<prefix>_create` and Motion's media tool), a call on a file no editor has open
 answers `not-open` and asks the person to open the file, and the agent's prompt
 names only the kit tools the turn offers.
+
+A person who uses other AI apps or scripts on files that are not open gets a kit's executable in
+Settings › Kits (`src/features/settings/sections/kits/`), where it is called the kit's background
+program. The page lists every kit of the build with its program (download, update, remove, how far a
+download is, why it failed), its formats and the commands an agent is offered, the room all of it
+takes, and the fonts and other files the kits share, with those no kit uses any more to remove. The
+runtime answers it (`crates/kition-api/src/kit_programs.rs`: `/v1/kits/programs` and
+`/v1/kits/shared-files`, for Kition's own window alone) with the store of the `kition` command line,
+`~/.kition` (`KITION_HOME`; `kition_cli::shelf`, copied from kition-sdk), so `kition mcp` runs what was
+downloaded there, and what `kition kit install` got is on the page.
+
+- A program is the package `kits/kits.lock.json` pins with the kit's editor, checked by its integrity
+  and size: the same version, so a file comes out the same whether its editor is open or not. After an
+  update of Kition the older programs are shown as outdated until the person updates them. One the
+  person pinned (`kition kit install <kit>@<version>`), or a newer one, stays.
+- The commands come from the kit's engine in the app (`kition/kitCommands.ts`), without those its
+  `agent.editorOnly` keeps from agents, so they are there before anything is downloaded.
+- Kition's own agent does not run these programs: it works on open files, as above.
 
 The same kit tools serve other harnesses as an MCP server: kition-sdk `crates/kition-kits`
 (`tools.rs`, `mcp.rs`, copied here by `scripts/sync-kit-host.mjs`) with `POST /v1/mcp/kits` on
@@ -597,7 +615,8 @@ build menu tabs).
   checks manifests against, the other schemas of `contracts/kit/`, the
   Rust crates (`crates/kition-kdm`, the Kit Process Protocol's host side,
   `kition-kits` with the `kition-document-store` and `kition-office-core` it
-  builds on, and `kition-kit`, which the mock kit is built on), and the
+  builds on, `kition-kit`, which the mock kit is built on, and of `kition-cli` the kit
+  store alone), and the
   example extension the end-to-end tests install
   (`e2e/fixtures/extensions/title-case/`).
 - Extensions and scripts (`KitExtensions 1.0`) work on open kit documents
@@ -1253,7 +1272,7 @@ is npm's `dist.integrity` (SHA-512 of the tarball).
   another lock, `--kits-dir <dir>` puts the editors elsewhere, and
   `--headless <dir>` also downloads every platform package a pin names,
   checked by integrity, size, name, platform and commit, into
-  `<dir>/<kit>-<platform>/` (the app ships no headless executable yet);
+  `<dir>/<kit>-<platform>/` (the app ships none: a person downloads one in Settings › Kits);
   `--platform <platform>` limits it to one platform, which every pin must name.
   A lock entry that is not such a pin is refused, naming what to pin.
 - **Testing the pins**: CI's job "Pinned kits through their headless

@@ -19,6 +19,7 @@ path = "src/main.rs"
 [dependencies]
 kition-agent = { workspace = true }
 kition-ai = { workspace = true }
+kition-cli = { workspace = true }
 kition-kit-host = { workspace = true }
 kition-kits = { workspace = true }
 kition-kits-http = { workspace = true }
@@ -37,6 +38,7 @@ hex = { workspace = true }
 http = { workspace = true }
 reqwest = { workspace = true }
 rusqlite = { workspace = true }
+semver = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }

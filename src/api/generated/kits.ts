@@ -720,6 +720,143 @@ export type KitsBridgeChanged = {
 }
 
 /**
- * GET /v1/kits, POST /v1/kits/documents, and /v1/kits/{kitId}/documents/{documentId}[/commands|/save|/preview]. JSON answers use the runtime envelope; /v1/kits/drafts[/compare|/merge|/discard] review the drafts an agent keeps beside files over kition-kits-mcp --drafts; /preview answers image/png. Errors carry data.reason: not_installed, stopped, or a Kit Protocol reason such as document_not_found. GET /v1/kits/fonts, POST /v1/kits/fonts/match and GET /v1/kits/fonts/{font} lend the fonts installed on this computer to the kit editors (Kit UI protocol lend-fonts, section 7o); the last answers a font file's bytes. /v1/kits/grants serves file grants to in-page kit editors (Kition platform KitFiles 1.0): sessions, handles, reads, staged writes, and releases; their refusals carry a KitFiles reason (fileErrorReason). POST /v1/kits/images/fetch downloads a picture a kit's person pasted by its web address (Kit UI protocol host/fetchImage, section 7l) and answers its bytes with its image Content-Type; its refusals carry fetchImageErrorReason.
+ * A kit of this build and its program, which edits files no editor has open.
+ */
+export type KitsProgram = {
+  /**
+   * Short name: note.
+   */
+  kit: string
+  /**
+   * The version of the kit's editor in this Kition, the one a download gets.
+   */
+  wanted: string
+  /**
+   * The version of the program on this computer.
+   */
+  inUse: string | null
+  /**
+   * A person chose the version in use (kition kit install <kit>@<version>): it is not updated here.
+   */
+  pinned: boolean
+  /**
+   * Bytes on the disk.
+   */
+  size: number
+  /**
+   * The bytes a download gets; null when there is no program for this computer.
+   */
+  downloadSize: number | null
+  /**
+   * outdated: older than the editor. waiting: its download waits for others.
+   */
+  state: "absent" | "ready" | "outdated" | "waiting" | "downloading" | "failed"
+  /**
+   * downloading: the bytes got so far.
+   */
+  done?: number
+  /**
+   * downloading: the bytes there are.
+   */
+  total?: number
+  /**
+   * failed: why the last download did not work, for a report.
+   */
+  why?: string
+}
+
+/**
+ * GET /v1/kits/programs, and the answer to a POST and a DELETE of one: every kit of this build, and what is on the disk.
+ */
+export type KitsPrograms = {
+  /**
+   * The Kition home.
+   */
+  folder: string
+  kits: KitsProgram[]
+  storage: {
+    /**
+     * The kits' programs.
+     */
+    kits: number
+    /**
+     * The files the kits share.
+     */
+    resources: number
+    /**
+     * Those of them no kit lists any more.
+     */
+    unused: number
+  }
+}
+
+/**
+ * GET /v1/kits/programs/{kit}/commands: which of the kit's commands its program keeps from agents.
+ */
+export type KitsProgramCommands = {
+  /**
+   * Command ids, and families of them (effect.*).
+   */
+  closed: string[]
+  /**
+   * Commands offered though their family is closed.
+   */
+  open: string[]
+}
+
+export type KitsSharedFile = {
+  /**
+   * What it is called (fonts/inter/Inter-Variable.ttf), its kind first; null when no kit lists it.
+   */
+  path: string | null
+  /**
+   * Its name in the folder: <kind>/<sha256>.<extension>.
+   */
+  file: string
+  /**
+   * Bytes.
+   */
+  size: number
+  /**
+   * It is in the folder.
+   */
+  here: boolean
+  /**
+   * It comes with this Kition.
+   */
+  included: boolean
+  /**
+   * The kits that list it.
+   */
+  kits: string[]
+  /**
+   * Its licence's SPDX identifier.
+   */
+  license: string | null
+}
+
+/**
+ * GET /v1/kits/shared-files: the fonts and other files the kits share, each kept once.
+ */
+export type KitsSharedFiles = {
+  files: KitsSharedFile[]
+}
+
+/**
+ * DELETE /v1/kits/shared-files: what was removed, the files no kit lists any more.
+ */
+export type KitsSharedFilesCleaned = {
+  /**
+   * How many.
+   */
+  files: number
+  /**
+   * Their bytes.
+   */
+  bytes: number
+}
+
+/**
+ * GET /v1/kits, POST /v1/kits/documents, and /v1/kits/{kitId}/documents/{documentId}[/commands|/save|/preview]. JSON answers use the runtime envelope; /v1/kits/drafts[/compare|/merge|/discard] review the drafts an agent keeps beside files over kition-kits-mcp --drafts; /preview answers image/png. Errors carry data.reason: not_installed, stopped, or a Kit Protocol reason such as document_not_found. GET /v1/kits/fonts, POST /v1/kits/fonts/match and GET /v1/kits/fonts/{font} lend the fonts installed on this computer to the kit editors (Kit UI protocol lend-fonts, section 7o); the last answers a font file's bytes. /v1/kits/grants serves file grants to in-page kit editors (Kition platform KitFiles 1.0): sessions, handles, reads, staged writes, and releases; their refusals carry a KitFiles reason (fileErrorReason). POST /v1/kits/images/fetch downloads a picture a kit's person pasted by its web address (Kit UI protocol host/fetchImage, section 7l) and answers its bytes with its image Content-Type; its refusals carry fetchImageErrorReason. GET /v1/kits/programs, POST and DELETE /v1/kits/programs/{kit}, GET /v1/kits/programs/{kit}/commands, and GET and DELETE /v1/kits/shared-files show and manage what the kits keep on this computer under the Kition home (~/.kition), which the kition command line uses too; Kition's own window alone may ask.
  */
 export type KitsContract = KitsKitList

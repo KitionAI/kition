@@ -50,6 +50,27 @@ fn packages_of(dir: &str) -> KitPackages {
     Arc::new(move |path| std::fs::read(dir.join(path)).ok())
 }
 
+/// The shared files each of `kits` (`note`) lists, in `dir` or in the registered packages when it is
+/// empty; a kit that lists none is left out.
+pub(crate) fn locks_in(kits: &[String], dir: &str) -> Vec<(String, Lock)> {
+    locks_of(kits, &packages_of(dir))
+}
+
+fn locks_of(kits: &[String], packages: &KitPackages) -> Vec<(String, Lock)> {
+    kits.iter()
+        .filter_map(|kit| {
+            let text = String::from_utf8(packages(&format!("{kit}-ui/{FILE_NAME}"))?).ok()?;
+            match Lock::parse(&text) {
+                Ok(lock) => Some((kit.clone(), lock)),
+                Err(why) => {
+                    tracing::warn!(%kit, %why, "a kit's resources.lock.json that cannot be read");
+                    None
+                }
+            }
+        })
+        .collect()
+}
+
 /// How long a request waits for a file on its way.
 const WAIT: Duration = Duration::from_secs(300);
 
@@ -71,17 +92,7 @@ impl KitResources {
     }
 
     fn over(kits: &[String], packages: &KitPackages, home: &Path, then: impl Source) -> Self {
-        let locks = kits.iter().filter_map(|kit| {
-            let text = String::from_utf8(packages(&format!("{kit}-ui/{FILE_NAME}"))?).ok()?;
-            match Lock::parse(&text) {
-                Ok(lock) => Some(lock),
-                Err(why) => {
-                    tracing::warn!(%kit, %why, "a kit's resources.lock.json that cannot be read");
-                    None
-                }
-            }
-        });
-        let lock = merged(locks);
+        let lock = merged(locks_of(kits, packages).into_iter().map(|(_, lock)| lock));
         let (packages, kits) = (Arc::clone(packages), kits.to_vec());
         // A package built here has its files in it; the published ones share a folder.
         let read = move |file: &LockedFile| {

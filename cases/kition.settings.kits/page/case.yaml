@@ -1,0 +1,26 @@
+format: 1
+id: kition.settings.kits/page
+feature: kition.settings.kits
+intent: >-
+  Settings, Kits lists every kit of the build with how its background program stands and the one
+  thing to do about it: download, update, try again, or remove after a confirmation. A download is
+  followed until it ends, and a failure says why on the row of its kit. A kit opens to its formats and
+  the commands an agent is offered, without those the kit keeps from agents; Back and Esc return to the
+  list. The files the kits share are listed with their size, licence and kits, and those no kit uses are
+  removed after a confirmation.
+layer: gate
+source:
+  kind: issue
+  from: KitionAI/kition#110
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/settings/sections/kits, src/features/kits/kition/kitCommands.spec.ts, src/api/kits.spec.ts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [headless]
+since: "2026-12-25"
+timeout_s: 60

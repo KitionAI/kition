@@ -1,0 +1,36 @@
+# Copied from kition-sdk crates/kition-cli/Cargo.toml by scripts/sync-kit-host.mjs; change it there, not here.
+[package]
+name = "kition-cli"
+description = "kition, the Kition command line: a kit store under ~/.kition filled from a kit index, and the kits' MCP server, Kits Service and loopback gateway on the store's kits."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[features]
+# Its own sources name it; what it adds is not carried here.
+program = []
+
+[dependencies]
+kition-kits = { path = "../kition-kits" }
+kition-resources = { path = "../kition-resources", features = ["npm"] }
+kition-kit-process-protocol = { path = "../kition-kit-process-protocol" }
+
+flate2 = "1"
+hex = "0.4"
+rand = "0.9"
+semver = "1"
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = "0.10"
+tar = { version = "0.4", default-features = false }
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+

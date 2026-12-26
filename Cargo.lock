@@ -2925,6 +2925,7 @@ dependencies = [
  "http-body-util",
  "kition-agent",
  "kition-ai",
+ "kition-cli",
  "kition-core",
  "kition-desktop",
  "kition-http",
@@ -2937,6 +2938,7 @@ dependencies = [
  "kition-workspacestorage",
  "reqwest 0.12.28",
  "rusqlite",
+ "semver",
  "serde",
  "serde_json",
  "sha2",
@@ -3000,6 +3002,24 @@ dependencies = [
  "windows",
  "windows-core",
  "zip 4.6.1",
+]
+
+[[package]]
+name = "kition-cli"
+version = "0.0.0"
+dependencies = [
+ "flate2",
+ "hex",
+ "kition-kit-process-protocol",
+ "kition-kits",
+ "kition-resources",
+ "rand 0.9.5",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tar",
+ "ureq",
 ]
 
 [[package]]

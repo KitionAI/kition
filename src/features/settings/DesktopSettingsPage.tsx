@@ -20,6 +20,7 @@ import { ExtensionsSettings } from '@/features/settings/sections/ExtensionsSetti
 import { FilesSettings } from '@/features/settings/sections/FilesSettings'
 import { GeneralSettings } from '@/features/settings/sections/GeneralSettings'
 import { HelpSettings } from '@/features/settings/sections/HelpSettings'
+import { KitsSettings } from '@/features/settings/sections/kits/KitsSettings'
 import { NotificationsSettings } from '@/features/settings/sections/NotificationsSettings'
 import { PrivacySettings } from '@/features/settings/sections/PrivacySettings'
 import { ShortcutsSettings } from '@/features/settings/sections/ShortcutsSettings'
@@ -44,6 +45,7 @@ const pages: Record<SettingsSectionKey, () => JSX.Element> = {
   updates: UpdatesSettings,
   privacy: PrivacySettings,
   network: NetworkSettings,
+  kits: KitsSettings,
   extensions: ExtensionsSettings,
   developer: DeveloperSettings,
   help: HelpSettings,
@@ -81,7 +83,8 @@ function targetOf(row: string | undefined, intent?: string): SettingsPageTarget 
  * page is a modal dialog for assistive technology and the keyboard (the window behind is inert).
  * Below 1024px its navigation is a drawer. Every change applies at once; only a typed secret waits,
  * and leaving with one asks first. A query in the search replaces the navigation with its results;
- * Enter (or a click) opens a result's page and shows its row. Esc clears the query before it closes.
+ * Enter (or a click) opens a result's page and shows its row. Esc clears the query, then goes back in a
+ * page that shows something over its first view (a kit), before it closes.
  */
 export function DesktopSettingsPage({ initialSection, initialRow, intent, request, onClose }: DesktopSettingsPageProps = {}) {
   const dialogRef = useDialogFocus<HTMLElement>()
@@ -94,6 +97,7 @@ export function DesktopSettingsPage({ initialSection, initialRow, intent, reques
   const [advancedOpen, setAdvancedOpen] = useState(() => Boolean(initialSection && isAdvancedSettingsSection(initialSection)))
   const unsavedSecrets = useRef(new Set<string>())
   const [leaving, setLeaving] = useState<null | (() => void)>(null)
+  const pageBack = useRef<(() => void) | null>(null)
   const search = useSettingsSearch(openResult)
 
   useRevealSettingsRow(contentRef, target)
@@ -102,6 +106,9 @@ export function DesktopSettingsPage({ initialSection, initialRow, intent, reques
     setUnsavedSecret: (settingKey, unsaved) => {
       if (unsaved) unsavedSecrets.current.add(settingKey)
       else unsavedSecrets.current.delete(settingKey)
+    },
+    setBack: (back) => {
+      pageBack.current = back
     },
     target,
   }), [target])
@@ -180,6 +187,7 @@ export function DesktopSettingsPage({ initialSection, initialRow, intent, reques
       if (leaving) setLeaving(null)
       else if (navOpen) setNavOpen(false)
       else if (query) setSearch('')
+      else if (pageBack.current) pageBack.current()
       else requestClose()
     }
     window.addEventListener('keydown', onKeyDown)

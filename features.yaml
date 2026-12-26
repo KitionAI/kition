@@ -319,6 +319,24 @@ features:
     cases:
       - kition.settings.search/reachable
     since: "2026-12-18"
+  - id: kition.settings.kits
+    title: "Settings › Kits shows every kit with its background program and commands and the files the kits share; a person downloads, updates and removes a program there, and the kition command line uses the same one"
+    dimension: [function, security]
+    priority: P1
+    status: has
+    paths:
+      - src/features/settings/sections/kits/**
+      - src/features/settings/search/kits.search.ts
+      - src/features/kits/kition/kitCommands.ts
+      - src/api/kits.ts
+      - contracts/runtime/kits.schema.json
+      - crates/kition-api/src/kit_programs.rs
+      - crates/kition-cli/**
+      - kits/kits.lock.json
+    cases:
+      - kition.settings.kits/page
+      - kition.settings.kits/programs
+    since: "2026-12-25"
   - id: kition.settings.shortcuts
     title: Settings lists every keyboard shortcut; a shortcut is changed by pressing its new keys, reset to its default, refused when another has it, and applies at once, also inside an open document unless its editor uses the key
     dimension: [function]

@@ -153,6 +153,11 @@ pub fn open_runtime_path(
         "cache" => env.cache_dir,
         "logs" => env.logs_dir,
         "exports" => env.exports_dir,
+        // Where the kits' programs and shared files are, for the `kition` command line too.
+        "kits" => match kition_api::kition_home() {
+            Some(home) => home,
+            None => return Ok(()),
+        },
         _ => return Ok(()),
     };
     app.opener()

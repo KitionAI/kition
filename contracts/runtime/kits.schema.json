@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://kition.ai/contracts/runtime/kits.schema.json",
   "title": "Kition Kits",
-  "description": "GET /v1/kits, POST /v1/kits/documents, and /v1/kits/{kitId}/documents/{documentId}[/commands|/save|/preview]. JSON answers use the runtime envelope; /v1/kits/drafts[/compare|/merge|/discard] review the drafts an agent keeps beside files over kition-kits-mcp --drafts; /preview answers image/png. Errors carry data.reason: not_installed, stopped, or a Kit Protocol reason such as document_not_found. GET /v1/kits/fonts, POST /v1/kits/fonts/match and GET /v1/kits/fonts/{font} lend the fonts installed on this computer to the kit editors (Kit UI protocol lend-fonts, section 7o); the last answers a font file's bytes. /v1/kits/grants serves file grants to in-page kit editors (Kition platform KitFiles 1.0): sessions, handles, reads, staged writes, and releases; their refusals carry a KitFiles reason (fileErrorReason). POST /v1/kits/images/fetch downloads a picture a kit's person pasted by its web address (Kit UI protocol host/fetchImage, section 7l) and answers its bytes with its image Content-Type; its refusals carry fetchImageErrorReason.",
+  "description": "GET /v1/kits, POST /v1/kits/documents, and /v1/kits/{kitId}/documents/{documentId}[/commands|/save|/preview]. JSON answers use the runtime envelope; /v1/kits/drafts[/compare|/merge|/discard] review the drafts an agent keeps beside files over kition-kits-mcp --drafts; /preview answers image/png. Errors carry data.reason: not_installed, stopped, or a Kit Protocol reason such as document_not_found. GET /v1/kits/fonts, POST /v1/kits/fonts/match and GET /v1/kits/fonts/{font} lend the fonts installed on this computer to the kit editors (Kit UI protocol lend-fonts, section 7o); the last answers a font file's bytes. /v1/kits/grants serves file grants to in-page kit editors (Kition platform KitFiles 1.0): sessions, handles, reads, staged writes, and releases; their refusals carry a KitFiles reason (fileErrorReason). POST /v1/kits/images/fetch downloads a picture a kit's person pasted by its web address (Kit UI protocol host/fetchImage, section 7l) and answers its bytes with its image Content-Type; its refusals carry fetchImageErrorReason. GET /v1/kits/programs, POST and DELETE /v1/kits/programs/{kit}, GET /v1/kits/programs/{kit}/commands, and GET and DELETE /v1/kits/shared-files show and manage what the kits keep on this computer under the Kition home (~/.kition), which the kition command line uses too; Kition's own window alone may ask.",
   "$ref": "#/$defs/kitList",
   "$defs": {
     "kitId": {
@@ -1756,6 +1756,245 @@
         }
       },
       "description": "kit.changed: a live document changed."
+    },
+    "program": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A kit of this build and its program, which edits files no editor has open.",
+      "required": [
+        "kit",
+        "wanted",
+        "inUse",
+        "pinned",
+        "size",
+        "downloadSize",
+        "state"
+      ],
+      "properties": {
+        "kit": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]*$",
+          "description": "Short name: note."
+        },
+        "wanted": {
+          "type": "string",
+          "description": "The version of the kit's editor in this Kition, the one a download gets."
+        },
+        "inUse": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The version of the program on this computer."
+        },
+        "pinned": {
+          "type": "boolean",
+          "description": "A person chose the version in use (kition kit install <kit>@<version>): it is not updated here."
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Bytes on the disk."
+        },
+        "downloadSize": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "The bytes a download gets; null when there is no program for this computer."
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "absent",
+            "ready",
+            "outdated",
+            "waiting",
+            "downloading",
+            "failed"
+          ],
+          "description": "outdated: older than the editor. waiting: its download waits for others."
+        },
+        "done": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "downloading: the bytes got so far."
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "downloading: the bytes there are."
+        },
+        "why": {
+          "type": "string",
+          "description": "failed: why the last download did not work, for a report."
+        }
+      }
+    },
+    "programs": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "GET /v1/kits/programs, and the answer to a POST and a DELETE of one: every kit of this build, and what is on the disk.",
+      "required": [
+        "folder",
+        "kits",
+        "storage"
+      ],
+      "properties": {
+        "folder": {
+          "type": "string",
+          "description": "The Kition home."
+        },
+        "kits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/program"
+          }
+        },
+        "storage": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kits",
+            "resources",
+            "unused"
+          ],
+          "properties": {
+            "kits": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "The kits' programs."
+            },
+            "resources": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "The files the kits share."
+            },
+            "unused": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Those of them no kit lists any more."
+            }
+          }
+        }
+      }
+    },
+    "programCommands": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "GET /v1/kits/programs/{kit}/commands: which of the kit's commands its program keeps from agents.",
+      "required": [
+        "closed",
+        "open"
+      ],
+      "properties": {
+        "closed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Command ids, and families of them (effect.*)."
+        },
+        "open": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Commands offered though their family is closed."
+        }
+      }
+    },
+    "sharedFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "file",
+        "size",
+        "here",
+        "included",
+        "kits",
+        "license"
+      ],
+      "properties": {
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What it is called (fonts/inter/Inter-Variable.ttf), its kind first; null when no kit lists it."
+        },
+        "file": {
+          "type": "string",
+          "description": "Its name in the folder: <kind>/<sha256>.<extension>."
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Bytes."
+        },
+        "here": {
+          "type": "boolean",
+          "description": "It is in the folder."
+        },
+        "included": {
+          "type": "boolean",
+          "description": "It comes with this Kition."
+        },
+        "kits": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9]*$"
+          },
+          "description": "The kits that list it."
+        },
+        "license": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Its licence's SPDX identifier."
+        }
+      }
+    },
+    "sharedFiles": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "GET /v1/kits/shared-files: the fonts and other files the kits share, each kept once.",
+      "required": [
+        "files"
+      ],
+      "properties": {
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/sharedFile"
+          }
+        }
+      }
+    },
+    "sharedFilesCleaned": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "DELETE /v1/kits/shared-files: what was removed, the files no kit lists any more.",
+      "required": [
+        "files",
+        "bytes"
+      ],
+      "properties": {
+        "files": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many."
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Their bytes."
+        }
+      }
     }
   }
 }

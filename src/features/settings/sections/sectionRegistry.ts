@@ -1,5 +1,6 @@
 import {
   BellIcon as Bell,
+  BlocksIcon as Blocks,
   BotIcon as Bot,
   CircleUserRoundIcon as CircleUserRound,
   CodeXmlIcon as Code2,
@@ -87,6 +88,7 @@ export const settingsSections = [
     group: 'advanced',
     settingKeys: ['proxy.enabled', 'proxy.scheme', 'proxy.host', 'proxy.port', 'proxy.username', 'proxy.password', 'proxy.noProxy'],
   },
+  { key: 'kits', icon: Blocks, group: 'advanced', settingKeys: [] },
   { key: 'extensions', icon: Puzzle, group: 'advanced', settingKeys: [] },
   { key: 'developer', icon: Code2, group: 'advanced', settingKeys: ['general.debug'] },
   { key: 'help', icon: LifeBuoy, group: 'help', settingKeys: ['help.checklistOnHome'] },
@@ -131,6 +133,7 @@ export const settingsSectionContentSources: Record<SettingsSectionKey, Array<{ n
   updates: [{ ns: 'settings', path: 'updatesPage' }],
   privacy: [{ ns: 'settings', path: 'privacy' }],
   network: [{ ns: 'settings', path: 'network' }],
+  kits: [{ ns: 'settings', path: 'kits' }],
   extensions: [{ ns: 'settings', path: 'extensions' }],
   developer: [{ ns: 'settings', path: 'developer' }],
   help: [{ ns: 'settings', path: 'help' }],

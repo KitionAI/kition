@@ -28,9 +28,16 @@ import type {
   KitsHeadlessDraft,
   KitsOutline,
   KitsOutlineItem,
+  KitsProgram,
+  KitsProgramCommands,
+  KitsPrograms,
+  KitsSharedFile,
+  KitsSharedFiles,
+  KitsSharedFilesCleaned,
 } from './generated/kits'
 import { runtimeFetch, signRuntimeURL } from '@/services/runtimeAuth'
 
+export type { KitsProgram, KitsProgramCommands, KitsPrograms, KitsSharedFile }
 export type { KitsDraftComparison, KitsDraftVersions, KitsFileStat, KitsGrantSessionView, KitsHeadlessDraft }
 export type { KitsBridgeChanged, KitsBridgeCommand, KitsBridgeDocument, KitsBridgeDraftInfo, KitsBridgeLiveDocument, KitsBridgeRunStep }
 
@@ -216,4 +223,43 @@ export function onKitFileChanged(listener: (path?: string) => void) {
   const handle = (event: Event) => listener((event as CustomEvent<{ path?: string }>).detail?.path)
   window.addEventListener(KIT_FILE_CHANGED_EVENT, handle)
   return () => window.removeEventListener(KIT_FILE_CHANGED_EVENT, handle)
+}
+
+/*
+ * What the kits keep on this computer (Settings, Kits): the programs that edit files no editor has
+ * open, and the fonts and other files the kits share.
+ */
+
+const programOptions = { suppressErrorMessage: true }
+
+function programPath(kit: string) {
+  return `/v1/kits/programs/${encodeURIComponent(kit)}`
+}
+
+/** Every kit of this build and how its program stands, and what is on the disk. */
+export function kitPrograms() {
+  return request.get<KitsPrograms>('/v1/kits/programs', programOptions)
+}
+
+/** Starts downloading or updating a kit's program (`note`); how far it is, is in the state. */
+export function installKitProgram(kit: string) {
+  return request.post<KitsPrograms>(programPath(kit), undefined, programOptions)
+}
+
+export function removeKitProgram(kit: string) {
+  return request.delete<KitsPrograms>(programPath(kit), programOptions)
+}
+
+/** Which of a kit's commands its program keeps from agents. */
+export function kitProgramCommands(kit: string) {
+  return request.get<KitsProgramCommands>(`${programPath(kit)}/commands`, programOptions)
+}
+
+export async function sharedKitFiles() {
+  return (await request.get<KitsSharedFiles>('/v1/kits/shared-files', programOptions)).files
+}
+
+/** Removes the shared files no kit lists any more; answers how many and their bytes. */
+export function cleanSharedKitFiles() {
+  return request.delete<KitsSharedFilesCleaned>('/v1/kits/shared-files', programOptions)
 }

@@ -26,6 +26,7 @@ kition-kits = { path = "crates/kition-kits" }
 kition-kits-http = { path = "crates/kition-kits-http" }
 kition-harness = { path = "crates/kition-harness" }
 kition-resources = { path = "crates/kition-resources" }
+kition-cli = { path = "crates/kition-cli", default-features = false }
 
 anyhow = "1"
 dom_smoothie = "0.18"
@@ -57,6 +58,7 @@ clap = { version = "4", features = ["derive", "env"] }
 http = "1"
 http-body-util = "0.1"
 serde = { version = "1", features = ["derive"] }
+semver = "1"
 serde_json = { version = "1", features = ["preserve_order"] }
 tempfile = "3"
 thiserror = "2"

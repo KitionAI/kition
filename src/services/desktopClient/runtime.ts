@@ -319,7 +319,7 @@ export async function triggerWindowAction(action: string) {
   await bridge.WindowAction(action)
 }
 
-export async function openRuntimePath(kind: 'data' | 'cache' | 'logs' | 'exports') {
+export async function openRuntimePath(kind: 'data' | 'cache' | 'logs' | 'exports' | 'kits') {
   const bridge = getDesktopBridge()
   if (!bridge?.OpenRuntimePath) {
     return

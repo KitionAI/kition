@@ -20,7 +20,9 @@ import { execFileSync } from 'node:child_process'
 
 const repo = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: path.dirname(new URL(import.meta.url).pathname) }).toString().trim()
 const checkout = process.env.KITION_SDK || path.join(repo, '..', 'kition-sdk')
-// kition-sdk after the 0.2.12 release (the fonts and other files the kits bring are kept once for all
+// kition-sdk after the 0.2.2026122601 release (a host with its own editors manages the kits' programs
+// in the kition command line's store: crates/kition-cli, `shelf`), on what came after the 0.2.12
+// release (the fonts and other files the kits bring are kept once for all
 // of them, by content, and come from the npm registries when a kit asks for one: crates/kition-resources;
 // a file name with a space in it is a path for the kit tools, as one without is;
 // a host's fonts are lent to the kits' programs; a preview and an export of an open document run though its kit
@@ -47,7 +49,7 @@ const checkout = process.env.KITION_SDK || path.join(repo, '..', 'kition-sdk')
 // person's own by that name; OwnComments), phases 6 and 7 (links name their target by fileId; one
 // comment permission rule by role) and phases 3 to 5A (KDM state names, the document store, the
 // comments part).
-const revision = '3a80ca495f8fd47d422d209a3bc9f5ac4d619768'
+const revision = '676fa9c0ccecead5db626dadbde89eaa7c0dd389'
 // Later kition-sdk commits Kition carries on top of `revision`, until it copies a newer revision.
 // Each patch in scripts/kit-host-backports/ is the kition-sdk commit its name starts with, made on
 // `revision`'s sources; they are applied in this order before anything is copied.
@@ -194,7 +196,7 @@ ${dependencies}`
 // sources, tests, and fixtures, unchanged but for the schemas'
 // place (kition-sdk `schemas/`, here `contracts/kit/`), with manifests written here. Kition serves
 // them over HTTP in crates/kition-kits-http.
-const rustKitCrates = ['crates/kition-kit', 'crates/kition-kit-process-protocol', 'crates/kition-kit-host', 'crates/kition-kit-mock', 'crates/kition-kits', 'crates/kition-document-store', 'crates/kition-office-core', 'crates/kition-package', 'crates/kition-fontbook', 'crates/kition-resources']
+const rustKitCrates = ['crates/kition-kit', 'crates/kition-kit-process-protocol', 'crates/kition-kit-host', 'crates/kition-kit-mock', 'crates/kition-kits', 'crates/kition-document-store', 'crates/kition-office-core', 'crates/kition-package', 'crates/kition-fontbook', 'crates/kition-resources', 'crates/kition-cli']
 const schemaPlace = (text) =>
   text
     .replaceAll('../../../cases/regressions/issue-live-plan-state/steps.json', 'fixtures/live-plan-state.json')
@@ -249,13 +251,32 @@ const kitionOwned = new Set([
 // types alone, and kition-fontbook, whose tests hold CJK text, are carried the same way: kition-sdk
 // runs their tests and examples.
 const sourcesOnly = new Set(['crates/kition-kit', 'crates/kition-office-core', 'crates/kition-fontbook'])
+// The kition command line's library without its feature `program`: the kit store under ~/.kition alone,
+// which Kition Desktop shows and manages (crates/kition-api/src/kit_programs.rs). The command itself, its
+// gateway and what only they build on are not carried, nor its tests, which kition-sdk runs.
+const kitionCli = 'crates/kition-cli'
+const kitionCliSources = new Set(['lib', 'editors', 'fetch', 'home', 'index', 'resources', 'shelf', 'store'].map((name) => `src/${name}.rs`))
+sourcesOnly.add(kitionCli)
+/**
+ * A source without the modules only `program` has (rustfmt reads a module's file whatever its `cfg`) and
+ * without its tests, the last of the file (they need crates and schemas that are not here).
+ */
+const storeSource = (text) => text.replace(/^#\[cfg\(feature = "program"\)\]\npub mod \w+;\n/gm, '').replace(/\n#\[cfg\(test\)\]\nmod tests \{\n[\s\S]*\n\}\n$/, '')
+/** The manifest's features and dependencies without `program`'s own, whose crates are not here. */
+const storeManifest = (text) =>
+  text
+    .slice(text.indexOf('[dependencies]'), text.indexOf('[dev-dependencies]'))
+    .split('\n')
+    .filter((line) => !line.includes('optional = true') && !line.startsWith('#'))
+    .join('\n')
+    .replace(/^/, '[features]\n# Its own sources name it; what it adds is not carried here.\nprogram = []\n\n')
 const rustKitDirs = []
 for (const crate of rustKitCrates) {
-  const relatives = walk(path.join(sdk, crate)).filter((relative) => !rustSkipped.has(`${crate}/${relative}`) && (!sourcesOnly.has(crate) || relative === 'Cargo.toml' || relative.startsWith('src/')))
+  const relatives = walk(path.join(sdk, crate)).filter((relative) => (crate !== kitionCli || relative === 'Cargo.toml' || kitionCliSources.has(relative)) && !rustSkipped.has(`${crate}/${relative}`) && (!sourcesOnly.has(crate) || relative === 'Cargo.toml' || relative.startsWith('src/')))
   for (const relative of relatives) {
     if (relative === 'Cargo.toml') continue
     const source = `${crate}/${relative}`
-    if (relative.endsWith('.rs')) files.push({ source, out: source, rewrite: (text) => header(source) + allowUnwrap(relative, text) + schemaPlace(text) })
+    if (relative.endsWith('.rs')) files.push({ source, out: source, rewrite: (text) => header(source) + allowUnwrap(relative, text) + schemaPlace(crate === kitionCli ? storeSource(text) : text) })
     else files.push({ source, out: source, binary: true })
   }
   for (const dir of new Set(relatives.map((relative) => path.posix.dirname(relative)).filter((dir) => dir !== '.'))) {
@@ -268,7 +289,7 @@ for (const crate of rustKitCrates) {
     out: `${crate}/Cargo.toml`,
     rewrite: (text) => {
       const field = (key) => text.match(new RegExp(`^${key} = "(.*)"$`, 'm'))?.[1] ?? ''
-      const rest = text.slice(text.indexOf('\n', text.indexOf('[lints]')) + 1).replace(/^workspace = true\n+/, '')
+      const rest = crate === kitionCli ? storeManifest(text) : text.slice(text.indexOf('\n', text.indexOf('[lints]')) + 1).replace(/^workspace = true\n+/, '')
       return `# Copied from kition-sdk ${crate}/Cargo.toml by scripts/sync-kit-host.mjs; change it there, not here.
 [package]
 name = "${field('name')}"

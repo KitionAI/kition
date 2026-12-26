@@ -12,15 +12,21 @@ vi.mock('@/services/desktop', () => ({ resolveApiURL: (path: string) => `/api${p
 
 import { expectMatchesContract } from '@/test/contracts'
 import {
+  cleanSharedKitFiles,
   createKitFile,
   endKitFileSession,
   grantKitFile,
+  installKitProgram,
   kitFileSession,
+  kitProgramCommands,
+  kitPrograms,
   listKitFolder,
   openKitFileSession,
   fetchKitImage,
   readKitFile,
   releaseKitFiles,
+  removeKitProgram,
+  sharedKitFiles,
   statKitFile,
   writeKitFileChunk,
 } from './kits'
@@ -123,5 +129,40 @@ describe('kit file grants client', () => {
     await expect(writeKitFileChunk(session, handle, bytes, { offset: 3, final: true, expected: '"1-10"' })).resolves.toEqual({ version: '"2-6"' })
     expectMatchesContract({ session, offset: 3, final: true, expected: '"1-10"' }, 'kits', 'writeChunkQuery')
     expectMatchesContract({ version: '"2-6"' }, 'kits', 'writeChunkResult')
+  })
+})
+
+describe("the kits' programs client", () => {
+  it('reads, installs and removes a program, and reads what it keeps from agents', async () => {
+    const program = { kit: 'note', wanted: '0.2.1', inUse: null, pinned: false, size: 0, downloadSize: 7, state: 'downloading', done: 3, total: 7 }
+    const programs = { folder: '/home/me/.kition', kits: [program], storage: { kits: 0, resources: 0, unused: 0 } }
+    expectMatchesContract(programs, 'kits', 'programs')
+    requestMock.get.mockResolvedValue(programs)
+    requestMock.post.mockResolvedValue(programs)
+    requestMock.delete.mockResolvedValue(programs)
+    const quiet = expect.objectContaining({ suppressErrorMessage: true })
+    await expect(kitPrograms()).resolves.toBe(programs)
+    expect(requestMock.get).toHaveBeenLastCalledWith('/v1/kits/programs', quiet)
+    await expect(installKitProgram('note')).resolves.toBe(programs)
+    expect(requestMock.post).toHaveBeenLastCalledWith('/v1/kits/programs/note', undefined, quiet)
+    await expect(removeKitProgram('note')).resolves.toBe(programs)
+    expect(requestMock.delete).toHaveBeenLastCalledWith('/v1/kits/programs/note', quiet)
+    const commands = { closed: ['effect.*'], open: ['file.export'] }
+    expectMatchesContract(commands, 'kits', 'programCommands')
+    requestMock.get.mockResolvedValue(commands)
+    await expect(kitProgramCommands('note')).resolves.toBe(commands)
+    expect(requestMock.get).toHaveBeenLastCalledWith('/v1/kits/programs/note/commands', quiet)
+  })
+
+  it('lists the files the kits share and removes the unused ones', async () => {
+    const files = [{ path: null, file: 'fonts/a.ttf', size: 3, here: true, included: false, kits: [], license: null }]
+    expectMatchesContract({ files }, 'kits', 'sharedFiles')
+    requestMock.get.mockResolvedValue({ files })
+    await expect(sharedKitFiles()).resolves.toBe(files)
+    const cleaned = { files: 1, bytes: 3 }
+    expectMatchesContract(cleaned, 'kits', 'sharedFilesCleaned')
+    requestMock.delete.mockResolvedValue(cleaned)
+    await expect(cleanSharedKitFiles()).resolves.toBe(cleaned)
+    expect(requestMock.delete).toHaveBeenLastCalledWith('/v1/kits/shared-files', expect.anything())
   })
 })

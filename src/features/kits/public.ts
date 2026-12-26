@@ -5,6 +5,7 @@
  * docs/kits.md.
  */
 export { createKitFile } from './kition/createKitFile'
+export { kitCommands, type KitCommand } from './kition/kitCommands'
 export { KitFrame, type EmbeddedKit } from './kition/KitFrame'
 export type { KitFileActions } from './kition/kitFileServices'
 export { revealInKit } from './kition/kitViews'

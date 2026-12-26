@@ -1,0 +1,24 @@
+format: 1
+id: kition.settings.kits/programs
+feature: kition.settings.kits
+intent: >-
+  The runtime tells Kition's own window, and nobody else, how the program of every kit of the build
+  stands, starts and removes one, and says why a download failed. The program is the one the build pins
+  with the kit's editor, and every pinned kit has one for this machine. A kit that is not in the build is
+  not found, and one with no program to download is refused. Removing the unused shared files leaves
+  those a kit lists.
+layer: gate
+source:
+  kind: issue
+  from: KitionAI/kition#110
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-api, filter: "kit_programs::tests" }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+tags: [headless]
+since: "2026-12-25"
+timeout_s: 120

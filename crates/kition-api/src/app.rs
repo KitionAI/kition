@@ -178,6 +178,20 @@ pub fn router(deps: &Deps) -> Router {
         }
     }
 
+    // The kits' files outside the workspace, shared with the `kition` command line.
+    let home = crate::kit_resources::default_home();
+    let kits: Vec<_> = deps.kits.definitions().collect();
+    let names: Vec<String> = kits.iter().map(|kit| kit.short_name().to_owned()).collect();
+    let api = match &home {
+        Some(home) => {
+            let locks = crate::kit_resources::locks_in(&names, &deps.config.kits_dir);
+            api.merge(crate::kit_programs::router(
+                crate::kit_programs::KitProgramsState::new(deps.auth(), kits, &locks, home),
+            ))
+        }
+        None => api,
+    };
+
     let mut app = Router::new()
         .merge(crate::system::root_router(deps))
         .nest(&deps.config.api_prefix, api)
@@ -193,14 +207,9 @@ pub fn router(deps: &Deps) -> Router {
             )
             .nest_service("/kit-files", file_service(kit_files(dir)));
     }
-    if let Some(home) = crate::kit_resources::default_home() {
-        let kits: Vec<String> = deps
-            .kits
-            .definitions()
-            .map(|kit| kit.short_name().to_owned())
-            .collect();
+    if let Some(home) = home {
         let resources =
-            crate::kit_resources::KitResources::new(&kits, &deps.config.kits_dir, &home);
+            crate::kit_resources::KitResources::new(&names, &deps.config.kits_dir, &home);
         app = app.nest_service("/kit-resources", file_service(resources.router()));
     }
     let routes = app
