@@ -6,30 +6,17 @@
  */
 import { deleteAgentSession } from '@/api/agent'
 import { forgetAgentChatName } from './agentChatCarryOver'
-import { writeAgentChatHistoryForSession } from './agentChatHistory'
-import { writeAgentDraftForSession } from './agentComposerStore'
-import { writeAgentDocumentContextsForSession } from './agentDocumentContexts'
-import { writeAgentLocalSourcesForSession } from './agentLocalSources'
+import { keptAgentChatHistories } from './agentChatHistory'
+import { keptAgentDrafts } from './agentComposerStore'
+import { keptAgentDocumentContexts } from './agentDocumentContexts'
+import { keptAgentLocalSources } from './agentLocalSources'
 
-/**
- * Forgets what this computer kept of a deleted chat of the workspace `rootPath`. Each part is forgotten on its own: a
- * store that fails (full, or not there) leaves only its own part behind, and the delete goes on.
- */
+/** Forgets what this computer kept of a deleted chat of the workspace `rootPath`. */
 export function forgetAgentChat(rootPath: string, sessionId: number) {
-  const parts = [
-    () => writeAgentDraftForSession(rootPath, sessionId, ''),
-    () => writeAgentChatHistoryForSession(rootPath, sessionId, undefined),
-    () => writeAgentLocalSourcesForSession(rootPath, sessionId, []),
-    () => writeAgentDocumentContextsForSession(rootPath, sessionId, undefined),
-    () => forgetAgentChatName(rootPath, sessionId),
-  ]
-  for (const forget of parts) {
-    try {
-      forget()
-    } catch (error) {
-      console.warn('[agent] could not forget part of a deleted chat', error)
-    }
+  for (const kept of [keptAgentDrafts, keptAgentChatHistories, keptAgentLocalSources, keptAgentDocumentContexts]) {
+    kept.write(sessionId, undefined)
   }
+  forgetAgentChatName(rootPath, sessionId)
 }
 
 /** Deletes a chat of the workspace `rootPath` in the runtime and forgets it here; false when the runtime refused. */

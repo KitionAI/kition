@@ -1,8 +1,11 @@
 import type { AgentLocalSource } from '@/api/agent'
+import { agentChatStorage } from './agentChatStorage'
 
-const agentLocalSourcesStorageKey = 'kition.agent.local-sources.v1'
-
-type StoredAgentLocalSources = Record<string, Record<string, AgentLocalSource[]>>
+/** The local folders each chat reads. */
+export const keptAgentLocalSources = agentChatStorage('kition.agent.local-sources.v2', (value) => {
+  const sources = normalizeAgentLocalSources(value)
+  return sources.length ? sources : undefined
+})
 
 const localPathReferencePattern = /(?<![A-Za-z0-9:/\\])((?:\.\.?(?:[\\/])|~[\\/]|[A-Za-z]:[\\/]|\/(?!\/))[^\s'"`，。；;、)）\]】]+)/g
 const localPathReferenceNaturalLanguageSuffixes = [
@@ -35,72 +38,6 @@ export function appendAgentLocalSource(
     return sources
   }
   return [...sources, source].slice(0, 8)
-}
-
-export function readAgentLocalSourcesForWorkspace(rootPath: string) {
-  const workspaceKey = String(rootPath || '').trim()
-  if (!workspaceKey) {
-    return {}
-  }
-  const stored = readStoredAgentLocalSources()[workspaceKey] || {}
-  const result: Record<number, AgentLocalSource[]> = {}
-  for (const [sessionId, sources] of Object.entries(stored)) {
-    const normalizedSessionId = Number(sessionId)
-    if (!Number.isFinite(normalizedSessionId) || normalizedSessionId <= 0) {
-      continue
-    }
-    const normalizedSources = normalizeAgentLocalSources(sources)
-    if (normalizedSources.length) {
-      result[normalizedSessionId] = normalizedSources
-    }
-  }
-  return result
-}
-
-export function writeAgentLocalSourcesForSession(
-  rootPath: string,
-  sessionId: number,
-  sources: AgentLocalSource[],
-) {
-  if (typeof window === 'undefined') {
-    return
-  }
-  const workspaceKey = String(rootPath || '').trim()
-  if (!workspaceKey || !Number.isFinite(sessionId) || sessionId <= 0) {
-    return
-  }
-  const stored = readStoredAgentLocalSources()
-  const workspaceSources = { ...(stored[workspaceKey] || {}) }
-  const normalizedSources = normalizeAgentLocalSources(sources)
-  if (normalizedSources.length) {
-    workspaceSources[String(sessionId)] = normalizedSources
-  } else {
-    delete workspaceSources[String(sessionId)]
-  }
-  if (Object.keys(workspaceSources).length) {
-    stored[workspaceKey] = workspaceSources
-  } else {
-    delete stored[workspaceKey]
-  }
-  window.localStorage.setItem(agentLocalSourcesStorageKey, JSON.stringify(stored))
-}
-
-function readStoredAgentLocalSources(): StoredAgentLocalSources {
-  if (typeof window === 'undefined') {
-    return {}
-  }
-  const raw = window.localStorage.getItem(agentLocalSourcesStorageKey)
-  if (!raw) {
-    return {}
-  }
-  try {
-    const parsed = JSON.parse(raw)
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-      ? parsed as StoredAgentLocalSources
-      : {}
-  } catch {
-    return {}
-  }
 }
 
 function normalizeAgentLocalSources(sources: unknown): AgentLocalSource[] {

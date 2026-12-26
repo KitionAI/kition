@@ -5,16 +5,13 @@ import { createAgentSession, listAgents, listAgentSessions } from '@/api/agent'
 import { emptyAgentSessionView, type AgentSessionView } from '@/features/agent/lib/agentSessionView'
 import { buildAgentModelOptions, resolveAgentModelKey } from '@/features/agent/lib/agentConfig'
 import { KITION_AGENT, newChatAgent, readUsedTerminals, writeUsedTerminals } from '@/features/agent/lib/agentDefault'
-import {
-  readAgentChatHistoriesForWorkspace,
-  writeAgentChatHistoryForSession,
-  type AgentChatHistory,
-} from '@/features/agent/lib/agentChatHistory'
+import { keptAgentChatHistories, type AgentChatHistory } from '@/features/agent/lib/agentChatHistory'
+import { nameAgentChats } from '@/features/agent/lib/agentChatStorage'
 import { agentChatWriter } from '@/features/agent/lib/agentChatWrites'
-import { withoutSession } from '@/features/agent/lib/agentSessionRecords'
 import type { AgentDocumentContext } from '@/features/agent/lib/agentDocumentContexts'
 import { saveDesktopSettings } from '@/services/desktopSettings'
 import type { DesktopSettingsState } from '@/types/desktopSettings'
+import type { useAgentChatHistories } from './useAgentChatHistories'
 import type { AgentWorkspace } from './useAgentWorkspace'
 
 /** What a new chat starts with: documents it is about on purpose, or the documents of the chat it branches from. */
@@ -25,12 +22,13 @@ type AgentChatDocuments = {
 
 /**
  * The chats of the workspace and who answers them: the session list, the agents and models to
- * choose from, the default agent, each chat's replaced turns and branch origin, and which
- * terminal chats are in use.
+ * choose from, the default agent, each chat's replaced turns and branch origin (`histories`), and
+ * which terminal chats are in use.
  */
 export function useAgentChats({
   workspace, settings, onError, onFeedback, onSettingsSaved, agentSessionViews, agentBusySessions, viewOf,
   commitSessionView, syncSessionEvents, initialDocumentContext, startDocumentContexts, keepDocumentContextsFor,
+  histories, onListed,
 }: {
   workspace: AgentWorkspace
   settings: DesktopSettingsState
@@ -44,16 +42,17 @@ export function useAgentChats({
   syncSessionEvents: (sessionId: number) => Promise<void>
   initialDocumentContext: (documents?: AgentChatDocuments) => AgentDocumentContext
   startDocumentContexts: (sessionId: number, context: AgentDocumentContext) => void
-  keepDocumentContextsFor: (root: string, sessionId: number, documents?: AgentChatDocuments) => void
+  keepDocumentContextsFor: (sessionId: number, documents?: AgentChatDocuments) => void
+  histories: ReturnType<typeof useAgentChatHistories>
+  /** The runtime listed these chats; called before they are shown. */
+  onListed: (sessions: AgentSession[]) => void
 }) {
   const [agentSessions, setAgentSessions] = useState<AgentSession[]>([])
   const agentSessionsRevisionRef = useRef(0)
   const [pendingFocusedSessionId, setPendingFocusedSessionId] = useState<number | null>(null)
   const [selectedAgentModelKey, setSelectedAgentModelKey] = useState('')
   const [agents, setAgents] = useState<AgentStatus[]>([KITION_AGENT])
-  // Each chat's replaced turns and the conversation it was branched from (Edit, Regenerate, Branch).
-  const [agentChatHistories, setAgentChatHistories] = useState<Record<number, AgentChatHistory>>({})
-  const agentChatHistoriesRef = useRef<Record<number, AgentChatHistory>>({})
+  const { agentChatHistories, chatHistoryOf, storeChatHistory, resetChatHistories, forgetChatHistory } = histories
   const [usedTerminals, setUsedTerminals] = useState<Set<number>>(readUsedTerminals)
   const [writeChat] = useState(agentChatWriter)
 
@@ -63,18 +62,6 @@ export function useAgentChats({
     [agentModelOptions, selectedAgentModelKey, settings],
   )
   const selectedAgentModel = agentModelOptions.find((option) => option.key === resolvedAgentModelKey) || null
-
-  const chatHistoryOf = useCallback((sessionId: number): AgentChatHistory | undefined => agentChatHistoriesRef.current[sessionId], [])
-
-  /** Sets a chat's history and keeps it on this computer; `undefined` forgets it. */
-  const storeChatHistory = useCallback((sessionId: number, history: AgentChatHistory | undefined) => {
-    const next = { ...agentChatHistoriesRef.current }
-    if (history) next[sessionId] = history
-    else delete next[sessionId]
-    agentChatHistoriesRef.current = next
-    setAgentChatHistories(next)
-    writeAgentChatHistoryForSession(workspace.root, sessionId, history)
-  }, [workspace])
 
   const defaultAgent = settings.agents?.defaultAgent ?? 'kition'
 
@@ -118,7 +105,9 @@ export function useAgentChats({
       if (agentSessionsRevisionRef.current !== revisionAtStart) {
         return
       }
-      setAgentSessions(response.items || [])
+      const sessions = response.items || []
+      onListed(sessions)
+      setAgentSessions(sessions)
       if (preferredSessionId) {
         setPendingFocusedSessionId(preferredSessionId)
       }
@@ -127,7 +116,7 @@ export function useAgentChats({
         onError(requestError?.message || i18next.t('errors.loadSessions', { ns: 'agent' }))
       }
     }
-  }, [onError])
+  }, [onError, onListed])
 
   /**
    * Names a chat or pins it: shown at once, and kept with the chat by the runtime. A change of the person's that the
@@ -177,16 +166,16 @@ export function useAgentChats({
     onError('')
     onFeedback('')
     const generation = workspace.generation
-    const root = workspace.root
 
     try {
       // Kition Agent is the runtime's default, so only another agent is named.
       const agent = options?.agent ?? newChatAgent(defaultAgent, agents)
       const session = await createAgentSession(agent === 'kition' ? {} : { agent })
+      nameAgentChats([session])
       // Made for the workspace before a switch: it is that workspace's chat, not this one's.
       if (workspace.generation !== generation) {
-        keepDocumentContextsFor(root, session.id, options)
-        if (options?.history) writeAgentChatHistoryForSession(root, session.id, options.history)
+        keepDocumentContextsFor(session.id, options)
+        if (options?.history) keptAgentChatHistories.write(session.id, options.history)
         return null
       }
       agentSessionsRevisionRef.current += 1
@@ -230,21 +219,19 @@ export function useAgentChats({
   [agentBusySessions, agentSessionViews, usedTerminals])
 
   /** Another workspace: no session of the last one stays, and late answers about them are dropped. */
-  const resetChats = useCallback((root: string) => {
+  const resetChats = useCallback(() => {
     agentSessionsRevisionRef.current += 1
     setAgentSessions([])
-    agentChatHistoriesRef.current = readAgentChatHistoriesForWorkspace(root)
-    setAgentChatHistories(agentChatHistoriesRef.current)
+    resetChatHistories()
     setPendingFocusedSessionId(null)
-  }, [])
+  }, [resetChatHistories])
 
   /** A deleted chat leaves the list and its history leaves this window (`forgetAgentChat` forgets the stored one). */
   const forgetChat = useCallback((sessionId: number) => {
     agentSessionsRevisionRef.current += 1
     setAgentSessions((current) => current.filter((item) => item.id !== sessionId))
-    agentChatHistoriesRef.current = withoutSession(agentChatHistoriesRef.current, sessionId)
-    setAgentChatHistories(agentChatHistoriesRef.current)
-  }, [])
+    forgetChatHistory(sessionId)
+  }, [forgetChatHistory])
 
   return {
     agents,

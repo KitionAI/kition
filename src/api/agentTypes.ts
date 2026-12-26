@@ -26,13 +26,17 @@ export type AgentPaneContext =
   | 'gallery'
 
 export type AgentSession = {
+  /** This computer's number for the chat; `chat_id` is its own, the same on every computer. */
   id: number
+  chat_id?: string
   user_id: number
   /** The title taken from what was said. */
   title: string
   /** The title the person gave the chat, shown in place of `title`. */
   own_title?: string
   pinned?: boolean
+  /** The identity of the chat's workspace, the same wherever its folder is. */
+  workspace_id?: string
   workspace_root?: string
   active_document_path?: string
   model_id?: string

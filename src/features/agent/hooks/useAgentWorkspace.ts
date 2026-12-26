@@ -3,7 +3,7 @@ import { useRef } from 'react'
 /**
  * The workspace AI Chat shows, read as it is now (outside a render), shared by the hooks of `useWorkspaceAgent`:
  *
- * - `root`: its folder ('' before one is open). What is kept on this computer for a chat is kept under it.
+ * - `root`: its folder ('' before one is open).
  * - `generation`: one more each time the workspace changes. What an await brings back after a switch belongs to the
  *   workspace before it, and is dropped.
  * - `deletedChats`: its chats being deleted, or deleted. A send of one that waits (the account, the log) ends.
