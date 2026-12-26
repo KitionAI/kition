@@ -2,9 +2,11 @@
 //! is one folder for all of them (a shared drive) or a copy each (a sync client).
 #![allow(dead_code)]
 
+use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Display;
+use std::fmt::{Display, Write as _};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use kition_store::rows::{self, AgentSession};
 use kition_store::{Db, chats};
@@ -46,11 +48,23 @@ pub fn shown(name: &str, said: &[&str]) -> Shown {
     }
 }
 
+pub fn locked<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
+    shared.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Something that is done once.
+type Work = Box<dyn FnOnce() + Send>;
+
 pub struct Computer {
     pub name: String,
     pub workspace: PathBuf,
     pub db: Db,
     pub mirror: StateMirror,
+    /// The rows whose chat has a turn that runs.
+    pub answering: Arc<Mutex<BTreeSet<i64>>>,
+    /// What happens in the middle of the next look: after the files were read, when a chat is to
+    /// be added to.
+    pub meanwhile: Arc<Mutex<Option<Work>>>,
 }
 
 /// `user/message` as the runtime logs it.
@@ -67,12 +81,22 @@ impl Computer {
 
     pub fn start_with(name: &str, workspace: &Path, db: Db) -> Self {
         let assets = ok(AssetStore::new(workspace, None));
-        Self {
+        let computer = Self {
             name: name.into(),
             workspace: workspace.into(),
             mirror: ok(StateMirror::open(db.clone(), &assets, name)),
             db,
-        }
+            answering: Arc::default(),
+            meanwhile: Arc::default(),
+        };
+        let (answering, meanwhile) = (computer.answering.clone(), computer.meanwhile.clone());
+        computer.mirror.set_turns(move |chat| {
+            let work = locked(&meanwhile).take();
+            work.into_iter().for_each(|work| work());
+            let free = !locked(&answering).contains(&chat);
+            free.then(|| Box::new(()) as Box<dyn Any>)
+        });
+        computer
     }
 
     /// Kition started again on another folder, or again on this one.
@@ -164,6 +188,17 @@ impl Computer {
         let rows = self.rows();
         let row = rows.iter().find(|row| row.chat_id == chat);
         row.unwrap_or_else(|| panic!("no chat {chat}")).id
+    }
+
+    /// Whether the person deleted the chat on this computer.
+    pub fn deleted_here(&self, chat: &str) -> bool {
+        let rows: Vec<AgentSession> = ok(rows::select(
+            &self.conn(),
+            "deleted_here = 1 AND chat_id = ?1",
+            &[chat.to_owned().into()],
+            "id",
+        ));
+        !rows.is_empty()
     }
 
     /// The row's events, with their numbers and times.
@@ -265,6 +300,56 @@ pub fn files(workspace: &Path) -> BTreeMap<String, String> {
     found
 }
 
+/// Whether a log is all there, as its first line counts it.
+pub fn is_whole(log: &str) -> bool {
+    let (first, rest) = log.split_once('\n').unwrap_or((log, ""));
+    let head: Value = serde_json::from_str(first).unwrap_or_default();
+    let events: Result<Vec<Value>, _> = rest.lines().map(serde_json::from_str).collect();
+    events.is_ok_and(|events| head["events"].as_u64() == u64::try_from(events.len()).ok())
+}
+
+/// What is said as a warning while `work` runs.
+pub fn warnings(work: impl FnOnce()) -> Vec<String> {
+    let heard = Heard::default();
+    tracing::subscriber::with_default(heard.clone(), work);
+    std::mem::take(&mut *locked(&heard.0))
+}
+
+#[derive(Clone, Default)]
+struct Heard(Arc<Mutex<Vec<String>>>);
+
+impl tracing::Subscriber for Heard {
+    fn enabled(&self, metadata: &tracing::Metadata<'_>) -> bool {
+        *metadata.level() <= tracing::Level::WARN
+    }
+
+    fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+        tracing::span::Id::from_u64(1)
+    }
+
+    fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
+
+    fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
+
+    fn event(&self, event: &tracing::Event<'_>) {
+        let mut text = Fields(String::new());
+        event.record(&mut text);
+        locked(&self.0).push(text.0);
+    }
+
+    fn enter(&self, _: &tracing::span::Id) {}
+
+    fn exit(&self, _: &tracing::span::Id) {}
+}
+
+struct Fields(String);
+
+impl tracing::field::Visit for Fields {
+    fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+        let _ = write!(self.0, "{}={value:?} ", field.name());
+    }
+}
+
 /// The lines of a log as JSON.
 pub fn lines(text: &str) -> Vec<Value> {
     text.lines()
@@ -310,7 +395,8 @@ impl Random {
 }
 
 /// A workspace that several computers have a copy of each, and the sync client between them. It
-/// takes and brings one file at a time, sometimes half of it, and never a computer's own.
+/// takes and brings one file at a time, sometimes half of it. Of a computer's own it brings only that
+/// another one removed it.
 pub struct Shared {
     pub computers: Vec<Computer>,
     pub random: Random,
@@ -319,6 +405,8 @@ pub struct Shared {
     pub cloud: BTreeMap<String, String>,
     /// What it brought to each computer.
     brought: Vec<BTreeMap<String, String>>,
+    /// What it took from each computer.
+    taken: Vec<BTreeMap<String, String>>,
     /// Files get a time each, so that two never have the same by chance.
     clock: u64,
 }
@@ -331,6 +419,7 @@ impl Shared {
             folders: Vec::new(),
             cloud: BTreeMap::new(),
             brought: Vec::new(),
+            taken: Vec::new(),
             clock: 0,
         };
         for name in names {
@@ -341,6 +430,7 @@ impl Shared {
             shared.computers.push(Computer::start(name, folder.path()));
             shared.folders.push(folder);
             shared.brought.push(BTreeMap::new());
+            shared.taken.push(BTreeMap::new());
         }
         shared
     }
@@ -387,11 +477,32 @@ impl Shared {
         let mut files: BTreeSet<String> = own.keys().cloned().collect();
         files.extend(self.cloud.keys().filter(|file| is_of(file, &name)).cloned());
         for file in files {
-            if self.random.chance(percent) {
+            // One that another computer removed is not taken again before it changes.
+            let removed = !self.cloud.contains_key(&file)
+                && own.contains_key(&file)
+                && own.get(&file) == self.taken[place].get(&file);
+            if !removed && self.random.chance(percent) {
                 match own.get(&file) {
-                    Some(text) => self.cloud.insert(file, text.clone()),
-                    None => self.cloud.remove(&file),
+                    Some(text) => {
+                        self.taken[place].insert(file.clone(), text.clone());
+                        self.cloud.insert(file, text.clone())
+                    }
+                    None => {
+                        self.taken[place].remove(&file);
+                        self.cloud.remove(&file)
+                    }
                 };
+            }
+        }
+        let there = self.computers[place].files();
+        let brought = self.brought[place].clone();
+        for (file, text) in brought {
+            if !there.contains_key(&file) && self.random.chance(percent) {
+                self.brought[place].remove(&file);
+                // A newer one that its computer wrote meanwhile stays, and comes again.
+                if self.cloud.get(&file) == Some(&text) {
+                    self.cloud.remove(&file);
+                }
             }
         }
     }
@@ -423,9 +534,20 @@ impl Shared {
                 None => self.brought[place].remove(&file),
             };
         }
+        let own = self.own_files(place);
+        for (file, text) in self.taken[place].clone() {
+            if !self.cloud.contains_key(&file) && self.random.chance(percent) {
+                self.taken[place].remove(&file);
+                if own.get(&file) == Some(&text) {
+                    self.place(place, &file, None);
+                }
+            }
+        }
     }
 
-    /// The computer looks. No row loses an event or comes back, and nobody else's file changes.
+    /// The computer looks. No row loses an event or comes back, a chat that answers is not added
+    /// to, and nobody else's file changes: at most the log of a chat goes that the person deleted
+    /// on this computer.
     pub fn look(&self, place: usize) {
         let computer = &self.computers[place];
         let logs = |computer: &Computer| -> BTreeMap<i64, Vec<(i64, i64, Value)>> {
@@ -441,20 +563,43 @@ impl Shared {
             ));
             deleted.into_iter().map(|row| row.id).collect()
         };
+        let others = || {
+            let mut files = computer.files();
+            files.retain(|file, _| !is_of(file, &computer.name));
+            files
+        };
+        let there = others();
+        for (file, text) in &there {
+            let brought = self.brought[place].get(file);
+            assert_eq!(Some(text), brought, "{file} changed without a look");
+        }
         let (before, gone) = (logs(computer), deleted());
         computer.look();
         let (after, gone_now) = (logs(computer), deleted());
         assert!(gone.is_subset(&gone_now), "a deleted row came back");
+        let answering = locked(&computer.answering).clone();
         for (id, log) in before {
             match after.get(&id) {
+                Some(now) if answering.contains(&id) => assert_eq!(now, &log),
                 Some(now) => assert!(now.starts_with(&log), "{log:?} became {now:?}"),
                 None => assert!(gone_now.contains(&id), "the row {id} is gone"),
             }
         }
-        let mut others = computer.files();
-        others.retain(|file, _| !is_of(file, &computer.name));
+        let mut left = others();
+        for (file, text) in &there {
+            if !left.contains_key(file) {
+                let (chat, _) = file.split_once('/').unwrap_or_default();
+                let (whole, deleted) = (is_whole(text), computer.deleted_here(chat));
+                assert!(
+                    whole && deleted,
+                    "{} removed {file}: whole {whole}, deleted here {deleted}",
+                    computer.name
+                );
+                left.insert(file.clone(), text.clone());
+            }
+        }
         assert_eq!(
-            others, self.brought[place],
+            left, there,
             "{} changed another computer's file",
             computer.name
         );
@@ -486,5 +631,5 @@ impl Shared {
 fn is_of(file: &str, computer: &str) -> bool {
     file.rsplit('/')
         .next()
-        .is_some_and(|name| name.starts_with(computer))
+        .is_some_and(|name| name.trim_start_matches('.').starts_with(computer))
 }

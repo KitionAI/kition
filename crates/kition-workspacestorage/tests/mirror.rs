@@ -5,7 +5,9 @@ mod support;
 
 use kition_store::rows::{self, AgentSession};
 use serde_json::{Value, json};
-use support::{ANN, BEN, CAT, Computer, EMPTY, copy, files, id, lines, ok, put, shown};
+use support::{
+    ANN, BEN, CAT, Computer, EMPTY, Shown, copy, files, id, lines, locked, ok, put, shown, warnings,
+};
 
 fn log_of(computer: &str, number: u64) -> String {
     format!("{}/{computer}.jsonl", id(number))
@@ -360,9 +362,296 @@ fn a_damaged_log_of_this_computer_is_put_aside_not_written_over() {
     assert_eq!(again.history(), [shown("Plan", &["one"])]);
     let aside = format!("{}/{ANN}.damaged.jsonl", id(1));
     assert_eq!(again.files()[&aside], damaged);
-    // It is this computer's: it goes with the chat.
+    // Nobody knows what else it says, so it stays when the chat goes.
     again.delete(again.number(&id(1)));
     again.look();
+    assert_eq!(
+        again.files().keys().collect::<Vec<_>>(),
+        [&aside, &mark_of(ANN, 1)]
+    );
+}
+
+/// A log with other words in its first line.
+fn headed(log: &str, words: &Value) -> String {
+    let (first, rest) = log.split_once('\n').unwrap_or((log, ""));
+    let mut head: Value = ok(serde_json::from_str(first));
+    for (name, value) in words.as_object().into_iter().flatten() {
+        head[name] = value.clone();
+    }
+    format!("{head}\n{rest}")
+}
+
+/// How many files a look says it leaves alone.
+fn left_alone(warned: &[String]) -> usize {
+    let told = warned.iter().filter(|text| text.contains("left alone"));
+    told.count()
+}
+
+#[test]
+fn what_contradicts_itself_is_left_out_and_said_once() {
+    let workspace = folder();
+    let ann = Computer::start(ANN, workspace.path());
+    ann.chat_with(1, "Plan", &["one"]);
+    ann.chat_with(2, "Other", &["else"]);
+    let log = ann.files()[&log_of(ANN, 1)].clone();
+    let more = lines(&log)[1].to_string().replace("one", "two");
+    let stolen = json!({ "at": 99, "text": "Stolen" });
+    for (name, text) in [
+        // More lines than the first one says.
+        (log_of(BEN, 1), format!("{log}{more}\n")),
+        // A chat this computer knows, said to have parted from another.
+        (
+            log_of(BEN, 2),
+            headed(
+                &log,
+                &json!({ "chat": id(2), "origin": id(9), "own_title": stolen }),
+            ),
+        ),
+        // Every event is there, and they do not lead to the chat.
+        (
+            log_of(BEN, 3),
+            headed(&log, &json!({ "chat": id(3), "origin": id(8) })),
+        ),
+        // Another chat's log.
+        (log_of(BEN, 4), log.clone()),
+    ] {
+        put(workspace.path(), &name, &text);
+    }
+    let brought = ann.files();
+    let warned = warnings(|| ann.look());
+    assert_eq!(left_alone(&warned), 4, "{warned:#?}");
+    let both = [shown("Other", &["else"]), shown("Plan", &["one"])];
+    assert_eq!(ann.history(), both);
+    // The next look reads them again, and says nothing.
+    for (name, text) in &brought {
+        put(workspace.path(), name, text);
+    }
+    let warned = warnings(|| ann.look());
+    assert_eq!(warned, Vec::<String>::new());
+    assert_eq!(ann.history(), both);
+    let files = ann.files();
+    for (name, text) in brought.iter().filter(|(name, _)| name.contains(BEN)) {
+        assert_eq!(files.get(name), Some(text), "{name}");
+    }
+}
+
+#[test]
+fn a_mark_counts_word_for_word_or_not_at_all() {
+    let workspace = folder();
+    let ann = Computer::start(ANN, workspace.path());
+    ann.chat_with(1, "Plan", &["one"]);
+    let mark = json!({ "format": 4, "chat": id(1), "origin": id(1), "kept": [] });
+    let right = format!("{mark}\n");
+    let first_line = headed("{}\n", &lines(&ann.files()[&log_of(ANN, 1)])[0]);
+    let named = mark_of(BEN, 1);
+    for (name, text) in [
+        (&named, first_line),
+        (&named, right.replace(",\"kept\":[]", "")),
+        (&named, right.replace("[]", "null")),
+        (&named, right.replace("[]", "[\"7\"]")),
+        (&named, right.replace("\"kept\"", "\"note\":1,\"kept\"")),
+        (&named, format!("{right}{right}")),
+        (&format!("{}/mark.deleted", id(1)), right.clone()),
+    ] {
+        assert_ne!((name, &text), (&named, &right));
+        put(workspace.path(), name, &text);
+        let before = ann.files();
+        let started = ann.restart_on(workspace.path());
+        let warned = warnings(|| {
+            started.look();
+            started.look();
+        });
+        assert_eq!(left_alone(&warned), 1, "{name} {text}: {warned:#?}");
+        assert_eq!(
+            started.history(),
+            [shown("Plan", &["one"])],
+            "{name} {text}"
+        );
+        assert_eq!(started.files(), before, "{name} {text}");
+        ok(std::fs::remove_file(ann.path(name)));
+    }
+    put(workspace.path(), &named, &right);
+    ann.look();
+    assert_eq!(ann.history(), EMPTY);
+}
+
+#[test]
+fn a_file_that_changes_during_a_look_waits_for_the_next_one() {
+    let workspace = folder();
+    let ann = Computer::start(ANN, workspace.path());
+    let chat = ann.chat_with(1, "Plan", &["one"]);
+    let ben = Computer::start(BEN, workspace.path());
+    ben.look();
+    ben.say(1, &["two"]);
+    ben.look();
+    // Ann's log is to be written for its new name. After it was read, another one takes its place.
+    ann.rename(chat, "Mine", 5);
+    let pinned = json!({ "pinned": { "at": 7, "on": true } });
+    let came = headed(&ann.files()[&log_of(ANN, 1)], &pinned);
+    let (path, text) = (workspace.path().to_path_buf(), came.clone());
+    *locked(&ann.meanwhile) = Some(Box::new(move || put(&path, &log_of(ANN, 1), &text)));
+    ann.look();
+    assert_eq!(ann.files()[&log_of(ANN, 1)], came, "not written over");
+    ann.look();
+    let mine = [Shown {
+        pinned: true,
+        ..shown("Mine", &["one", "two"])
+    }];
+    assert_eq!(ann.history(), mine);
+    let cat = Computer::start(CAT, workspace.path());
+    cat.look();
+    assert_eq!(cat.history(), mine);
+}
+
+#[cfg(unix)]
+#[test]
+fn nothing_is_written_through_a_link() {
+    use std::os::unix::fs::symlink;
+    let (workspace, outside) = (folder(), folder());
+    let kept = outside.path().join("kept");
+    ok(std::fs::write(&kept, "mine"));
+    let ann = Computer::start(ANN, workspace.path());
+    for number in 1..=3 {
+        let chat = ann.chat(number, "Plan");
+        ann.say(chat, &["one"]);
+        if number > 1 {
+            ok(std::fs::create_dir_all(ann.path(&id(number))));
+        } else {
+            ok(std::fs::create_dir_all(ann.path("")));
+        }
+    }
+    // A chat's folder, a log, and the name an earlier build wrote a log under first.
+    ok(symlink(outside.path(), ann.path(&id(1))));
+    ok(symlink(&kept, ann.path(&log_of(ANN, 2))));
+    ok(symlink(&kept, ann.path(&format!("{}/{ANN}.tmp", id(3)))));
+    ann.look();
+    assert!(
+        ann.files().contains_key(&log_of(ANN, 3)),
+        "nobody is stopped"
+    );
+    ann.delete(1);
+    ann.delete(2);
+    ann.look();
+    // The folder of all chats.
+    let linked = folder();
+    ok(std::fs::create_dir(linked.path().join(".kition")));
+    ok(symlink(outside.path(), support::agents(linked.path())));
+    let ben = Computer::start(BEN, linked.path());
+    let chat = ben.chat(1, "Plan");
+    ben.say(chat, &["one"]);
+    assert!(ben.mirror.look().is_err());
+    assert_eq!(ok(std::fs::read_to_string(&kept)), "mine");
+    assert_eq!(ok(std::fs::read_dir(outside.path())).count(), 1);
+}
+
+#[test]
+fn a_file_larger_than_a_chat_can_be_is_left_alone() {
+    let workspace = folder();
+    let ann = Computer::start(ANN, workspace.path());
+    ann.chat_with(1, "Plan", &["one"]);
+    let log = headed(
+        &ann.files()[&log_of(ANN, 1)],
+        &json!({ "chat": id(2), "origin": id(2) }),
+    );
+    put(workspace.path(), &log_of(CAT, 2), &log);
+    put(workspace.path(), &log_of(BEN, 2), &log);
+    let huge = ann.path(&log_of(BEN, 2));
+    let len = kition_workspacestorage::files::LARGEST + 1;
+    ok(ok(std::fs::File::options().write(true).open(&huge)).set_len(len));
+    let warned = warnings(|| ann.look());
+    assert_eq!(left_alone(&warned), 1, "{warned:#?}");
+    let plan = shown("Plan", &["one"]);
+    assert_eq!(ann.history(), [plan.clone(), plan], "cat's log is read");
+    assert_eq!(ok(huge.metadata()).len(), len);
+}
+
+#[test]
+fn a_session_with_odd_data_stops_nobody() {
+    let workspace = folder();
+    let ann = Computer::start(ANN, workspace.path());
+    ann.chat_with(1, "Plan", &["one"]);
+    let log = ann.files()[&log_of(ANN, 1)].clone();
+    for (number, data) in [(2, json!(7)), (3, json!("7")), (4, json!([1]))] {
+        let words = json!({ "chat": id(number), "origin": id(number),
+            "session": { "title": format!("Odd {number}"), "extra_data": data } });
+        put(
+            workspace.path(),
+            &log_of(BEN, number),
+            &headed(&log, &words),
+        );
+    }
+    ann.look();
+    ann.chat_with(5, "Then", &["five"]);
+    let odd = ["Odd 2", "Odd 3", "Odd 4"].map(|title| shown(title, &["one"]));
+    let mut all = odd.to_vec();
+    all.extend([shown("Plan", &["one"]), shown("Then", &["five"])]);
+    assert_eq!(ann.history(), all);
+    assert!(ann.files().contains_key(&log_of(ANN, 5)));
+}
+
+#[test]
+fn who_deletes_a_chat_clears_its_folder_and_who_is_told_answers_for_its_own() {
+    const DAN: &str = "dddddddddddddddd";
+    let workspace = folder();
+    let [ann, ben, cat] = [ANN, BEN, CAT].map(|name| Computer::start(name, workspace.path()));
+    ann.chat_with(1, "Plan", &["one"]);
+    for (computer, text) in [(&ben, "two"), (&cat, "three")] {
+        computer.look();
+        computer.say(1, &[text]);
+        computer.look();
+    }
+    let before = ann.files();
+    assert_eq!(before.len(), 3);
+    // Of Dan's log a part has come.
+    let cut = &before[&log_of(CAT, 1)];
+    put(workspace.path(), &log_of(DAN, 1), &cut[..cut.len() - 5]);
+    ben.look();
+    ben.delete(1);
+    ben.look();
+    let left: Vec<String> = ben.files().into_keys().collect();
+    assert_eq!(left, [mark_of(BEN, 1), log_of(DAN, 1)]);
+    // A sync client that had them open brings them again.
+    for (name, text) in &before {
+        put(workspace.path(), name, text);
+    }
+    ann.look();
+    let left: Vec<String> = ann.files().into_keys().collect();
+    let mut expected = vec![mark_of(ANN, 1), mark_of(BEN, 1)];
+    expected.extend([BEN, CAT, DAN].map(|name| log_of(name, 1)));
+    expected.sort();
+    assert_eq!(left, expected, "only ann's own went");
+    assert_eq!(ann.history(), EMPTY);
+}
+
+#[test]
+fn a_cut_log_of_this_computer_is_made_whole_and_goes_with_its_chat() {
+    let workspace = folder();
+    let ann = Computer::start(ANN, workspace.path());
+    let chat = ann.chat_with(1, "Plan", &["one", "two"]);
+    let ben = Computer::start(BEN, workspace.path());
+    ben.look();
+    ben.say(1, &["three"]);
+    ben.look();
+    ann.look();
+    // Ben's log says all of it. Of Ann's a part is left.
+    let log = ann.files()[&log_of(ANN, 1)].clone();
+    put(workspace.path(), &log_of(ANN, 1), &log[..log.len() - 5]);
+    ann.look();
+    let log = lines(&ann.files()[&log_of(ANN, 1)]);
+    assert_eq!(support::said(log.iter()), ["one", "two", "three"]);
+    ann.delete(chat);
+    ann.look();
+    assert_eq!(ann.files().keys().collect::<Vec<_>>(), [&mark_of(ANN, 1)]);
+}
+
+#[test]
+fn a_deletion_that_was_not_published_is_at_the_next_start() {
+    let workspace = folder();
+    let ann = Computer::start(ANN, workspace.path());
+    let chat = ann.chat_with(1, "Plan", &["one"]);
+    ann.delete(chat);
+    let again = ann.restart_on(workspace.path());
+    ok(again.mirror.look_for_news());
     assert_eq!(again.files().keys().collect::<Vec<_>>(), [&mark_of(ANN, 1)]);
 }
 
@@ -373,7 +662,7 @@ fn a_crash_between_any_two_steps_is_finished_by_the_next_look() {
     let chat = ann.chat_with(1, "Quiet plan", &["quiet one"]);
     let before = ann.files();
     // Half a file beside the log, and the log of before.
-    let half = format!("{}/{ANN}.tmp", id(1));
+    let half = format!("{}/.{ANN}-x.tmp", id(1));
     ann.say(chat, &["quiet two"]);
     put(workspace.path(), &half, "{\"format\":4,");
     let again = ann.restart_on(workspace.path());
@@ -412,7 +701,7 @@ fn a_folder_of_a_newer_version_is_neither_read_nor_written() {
             &format!("{newer}\nnew words\n"),
         );
     }
-    let half = format!("{}/{ANN}.tmp", id(1));
+    let half = format!("{}/.{ANN}-x.tmp", id(1));
     put(workspace.path(), &half, "{");
     let before = ann.files();
     ann.say(chat, &["two"]);
@@ -498,7 +787,7 @@ fn an_earlier_versions_folder_goes_once_the_database_holds_all_of_it() {
     let files = ann.files();
     let new = |number: i64| format!("{}/{ANN}.jsonl", ann.row(number).chat_id);
     let mut expected: Vec<String> = [1, 2, 3, 5].map(new).to_vec();
-    for number in [2, 3, 5] {
+    for number in [2, 3, 4, 5] {
         expected.push(format!("{number}/session.json"));
         expected.push(format!("{number}/session-events.jsonl"));
     }
@@ -510,7 +799,7 @@ fn an_earlier_versions_folder_goes_once_the_database_holds_all_of_it() {
         ["one", "two", "three"]
     );
 
-    // The deleted chat is not told to others: this version cannot know that it still is one.
+    // The deleted chat is not told to others, and its folder stays: they may have gone on with it.
     assert!(files.keys().all(|name| !name.ends_with(".deleted")));
 
     // Two computers that had the same old chat agree on its id.
@@ -528,4 +817,36 @@ fn an_earlier_versions_folder_goes_once_the_database_holds_all_of_it() {
     ben.say(1, &["one", "two"]);
     ben.look();
     assert_eq!(ben.history(), ann.history());
+}
+
+/// Folders of the earlier layout with the number of a row, and not its chat, or not one to be read.
+#[test]
+fn a_folder_that_only_shares_a_number_stays_and_stops_nobody() {
+    let workspace = folder();
+    let ann = Computer::start(ANN, workspace.path());
+    numbered(workspace.path(), 1, 4_242, &["theirs"]);
+    numbered(workspace.path(), 2, 1_002, &["here"]);
+    put(workspace.path(), "2/session.json", "{");
+    numbered(workspace.path(), 3, 1_003, &["here"]);
+    put(workspace.path(), "3/session.json", "");
+    numbered(workspace.path(), 4, 1_004, &["here"]);
+    ok(std::fs::remove_file(ann.path("4/session.json")));
+    // The row with its number is deleted.
+    numbered(workspace.path(), 5, 4_242, &["theirs"]);
+    // This one is the row's.
+    numbered(workspace.path(), 6, 1_006, &["here"]);
+    let mut stay = ann.files();
+    stay.retain(|name, _| !name.starts_with("6/"));
+    for number in 1..=6 {
+        ann.chat_with(number, "Plan", &["here"]);
+    }
+    ann.delete(5);
+    ann.look();
+    let logs = [1, 2, 3, 4, 6].map(|number| log_of(ANN, number));
+    let mut files = ann.files();
+    for name in logs.iter().chain([&mark_of(ANN, 5)]) {
+        assert!(files.remove(name).is_some(), "{name}");
+    }
+    assert_eq!(files, stay);
+    assert_eq!(ann.said(1), ["here"], "their words are not added to it");
 }

@@ -4,8 +4,9 @@ feature: kition.agent.chat-history
 intent: >-
   A chat a person deleted stayed in the database for good, came back from another computer's copy of the
   workspace, and a turn that was still running filled it again. Its words leave the database, a mark without a
-  title or a text tells every computer, each removes its own files, and what comes late is refused. A chat that
-  parted from it and that the person kept stays.
+  title or a text tells every computer, also when Kition stops right after, each removes its own files, the one it
+  was deleted on those of all, and what comes late is refused. A chat that parted from it and that the person kept
+  stays. An unused chat that goes when the person chooses another agent is no deletion, and a used one stays.
 layer: gate
 source:
   kind: synthetic
@@ -18,6 +19,11 @@ steps:
   - cargo-test: { package: kition-workspacestorage, test: computers, filter: a_chat_that_is_empty_here_is_deleted_everywhere }
   - cargo-test: { package: kition-store, filter: "chats::tests::" }
   - cargo-test: { package: kition-agent, test: agent_flow, filter: a_chat_deleted_while_it_answers_stays_empty }
+  - cargo-test: { package: kition-workspacestorage, test: computers, filter: two_chats_that_parted_are_deleted_in_any_order }
+  - cargo-test: { package: kition-workspacestorage, test: mirror, filter: who_deletes_a_chat_clears_its_folder_and_who_is_told_answers_for_its_own }
+  - cargo-test: { package: kition-workspacestorage, test: mirror, filter: a_deletion_that_was_not_published_is_at_the_next_start }
+  - cargo-test: { package: kition-api, filter: "server::tests::stopping_brings_what_was_just_done_into_the_workspace" }
+  - cargo-test: { package: kition-agent, test: agent_flow, filter: an_unused_chat_goes_without_a_deletion_and_any_other_stays }
 expected:
   - actual: out:cargo-test
     compare: exit

@@ -5,6 +5,7 @@ intent: >-
   A workspace whose folder, or one above it, was moved or renamed opened without its chats: they were kept under
   its old path. They belong to the workspace its manifest names and come along; a copy is another workspace, with
   chats of its own from its files, and a workspace that was there before keeps its chats until it is opened again.
+  While Kition runs, a folder at the path that is not the workspace any more is neither read nor written.
 layer: gate
 source:
   kind: synthetic
@@ -16,6 +17,8 @@ steps:
   - cargo-test: { package: kition-workspacestorage, test: workspace, filter: a_copy_ }
   - cargo-test: { package: kition-workspacestorage, test: workspace, filter: another_workspace_at_the_same_path_has_its_own_chats }
   - cargo-test: { package: kition-workspacestorage, test: workspace, filter: a_new_manifest_in_the_same_folder_keeps_the_chats }
+  - cargo-test: { package: kition-workspacestorage, test: workspace, filter: a_folder_that_is_no_longer_the_workspace_is_left_alone }
+  - cargo-test: { package: kition-agent, test: agent_flow, filter: a_chat_made_just_before_its_workspace_moved_comes_along }
 expected:
   - actual: out:cargo-test
     compare: exit

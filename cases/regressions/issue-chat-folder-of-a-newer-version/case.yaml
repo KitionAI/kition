@@ -14,6 +14,7 @@ input: []
 steps:
   - cargo-test: { package: kition-workspacestorage, test: mirror, filter: a_folder_of_a_newer_version_is_neither_read_nor_written }
   - cargo-test: { package: kition-workspacestorage, test: mirror, filter: an_earlier_versions_folder_goes_once_the_database_holds_all_of_it }
+  - cargo-test: { package: kition-workspacestorage, test: mirror, filter: a_folder_that_only_shares_a_number_stays_and_stops_nobody }
 expected:
   - actual: out:cargo-test
     compare: exit

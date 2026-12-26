@@ -1,6 +1,7 @@
 //! The files of a chat's folder: `<computer>.jsonl`, the chat as that computer has it, and
 //! `<computer>.deleted`, the mark of a deletion. `crate::state` says who writes which.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -8,8 +9,9 @@ use std::time::SystemTime;
 
 use kition_core::AppResult;
 use kition_harness::events::EventBody;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value, json};
+use sha2::{Digest as _, Sha256};
 
 use crate::history::{ChatId, History, Mark, sorted_json};
 
@@ -20,8 +22,9 @@ const LOG: &str = "jsonl";
 const MARK: &str = "deleted";
 const UNFINISHED: &str = "tmp";
 
-/// More than any first line, and little enough to read of every file at start.
-const FIRST_LINE: u64 = 16 * 1024 * 1024;
+/// The largest file that is read, and written: some ten million words. Images and prompts are not
+/// in it, so no chat a person had is near it, and a computer can hold it in memory.
+pub const LARGEST: u64 = 64 * 1024 * 1024;
 
 /// Numbers above it are not exact in every reader of JSON.
 const LAST_NUMBER: i64 = (1 << 53) - 1;
@@ -48,9 +51,21 @@ pub struct Session {
     pub agent_session_id: String,
     pub model_id: String,
     pub active_document_path: String,
+    #[serde(deserialize_with = "object_or_null")]
     pub extra_data: Value,
     pub created_at: i64,
     pub updated_at: i64,
+}
+
+/// Anything else is nothing that Kition wrote, and the database's column would make a number of a
+/// text that looks like one.
+fn object_or_null<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Value, D::Error> {
+    let value = Value::deserialize(deserializer)?;
+    Ok(if value.is_object() {
+        value
+    } else {
+        Value::Null
+    })
 }
 
 /// The title the person gave the chat, and when. Of two the later one counts.
@@ -104,6 +119,17 @@ impl Event {
             }
             Some("user/message" | "tool/result") => {
                 if let Some(content) = said.get_mut("content") {
+                    omit_inline_images(content);
+                }
+            }
+            // The same message, while it waited for its turn.
+            Some("agent/inbox/spliced") => {
+                let queued = said.get_mut("inserted").and_then(Value::as_array_mut);
+                for content in queued
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|message| message.get_mut("content"))
+                {
                     omit_inline_images(content);
                 }
             }
@@ -183,12 +209,59 @@ pub fn mark_text(origin: ChatId, mark: &Mark) -> String {
     format!("{mark}\n")
 }
 
+/// What a file held when it was read, to see whether it still does.
+pub type Digest = [u8; 32];
+
+pub fn digest(bytes: &[u8]) -> Digest {
+    Sha256::digest(bytes).into()
+}
+
+/// The bytes of a file that is no larger than one of Kition's can be.
+pub fn read_file(path: &Path) -> io::Result<Vec<u8>> {
+    let file = File::open(path)?;
+    if file.metadata()?.len() > LARGEST {
+        return Err(io::ErrorKind::FileTooLarge.into());
+    }
+    let mut bytes = Vec::new();
+    file.take(LARGEST).read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
 /// A file as the folder lists it; one that is written again differs in it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Listed {
     pub name: String,
     len: u64,
     modified: Option<SystemTime>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Log,
+    Mark,
+    /// Of a write that did not come to its end: `.<computer>-<random>.tmp`.
+    Unfinished,
+}
+
+/// What a file is by its name. One with a dot in front is a sync client's or the system's.
+fn kind(name: &str) -> Option<Kind> {
+    let (stem, extension) = name.rsplit_once('.')?;
+    match (extension, stem.strip_prefix('.')) {
+        (LOG, None) => Some(Kind::Log),
+        (MARK, None) => Some(Kind::Mark),
+        (UNFINISHED, Some(stem)) => computer_of(stem).map(|_| Kind::Unfinished),
+        _ => None,
+    }
+}
+
+/// The computer a file is named by: its own name, or a longer one that a sync client or a repair
+/// made of it.
+fn computer_of(name: &str) -> Option<&str> {
+    let (computer, rest) = name.split_at_checked(16)?;
+    let digits = computer
+        .bytes()
+        .all(|digit| matches!(digit, b'0'..=b'9' | b'a'..=b'f'));
+    (digits && !rest.starts_with(|next: char| next.is_ascii_alphanumeric())).then_some(computer)
 }
 
 /// The folder of a chat.
@@ -203,6 +276,9 @@ pub struct Folder {
 /// The folders under `agents` that are named by a chat's id, and the paths of those of the
 /// earlier layout, which are named by a number.
 pub fn folders(agents: &Path) -> io::Result<(Vec<Folder>, Vec<PathBuf>)> {
+    for folder in agents.parent().into_iter().chain([agents]) {
+        real_folder(folder)?;
+    }
     let entries = match fs::read_dir(agents) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Default::default()),
         entries => entries?,
@@ -224,13 +300,25 @@ pub fn folders(agents: &Path) -> io::Result<(Vec<Folder>, Vec<PathBuf>)> {
     Ok((chats, numbered))
 }
 
+/// Whether there is a folder at `path`; an error when a link or a file is in its place, for what is
+/// written there would go somewhere else.
+fn real_folder(path: &Path) -> io::Result<bool> {
+    match fs::symlink_metadata(path) {
+        Ok(there) if there.is_dir() => Ok(true),
+        Ok(_) => Err(io::Error::other(
+            "a link or a file is where a folder of chats belongs",
+        )),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
 fn list(folder: &Path) -> io::Result<Vec<Listed>> {
     let mut files = Vec::new();
     for entry in fs::read_dir(folder)? {
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().into_owned();
-        // A name with a dot in front is a sync client's or the system's.
-        if name.starts_with('.') || extension(&name).is_none() {
+        if kind(&name).is_none() {
             continue;
         }
         // One that a sync client took away meanwhile is as one that never came.
@@ -247,14 +335,7 @@ fn list(folder: &Path) -> io::Result<Vec<Listed>> {
     Ok(files)
 }
 
-fn extension(name: &str) -> Option<&str> {
-    let (_, extension) = name.rsplit_once('.')?;
-    [LOG, MARK, UNFINISHED]
-        .into_iter()
-        .find(|known| *known == extension)
-}
-
-/// Line 1 of a log, or the whole of a mark.
+/// Line 1 of a log.
 #[derive(Deserialize)]
 struct Head {
     chat: String,
@@ -262,10 +343,29 @@ struct Head {
     /// How many lines follow: a log that is cut between two of them looks whole without it.
     #[serde(default)]
     events: usize,
-    #[serde(default)]
-    kept: Vec<String>,
     #[serde(flatten)]
     about: About,
+}
+
+/// The whole of a mark. It tells every computer to forget a chat, so it is taken word for word or
+/// not at all.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MarkText {
+    format: i64,
+    chat: String,
+    origin: String,
+    kept: Vec<String>,
+}
+
+/// The mark of `chat` that the bytes are.
+fn read_mark(bytes: &[u8], chat: ChatId, origin: ChatId) -> Option<Mark> {
+    let text: MarkText = serde_json::from_slice(bytes).ok()?;
+    let kept: Option<BTreeSet<ChatId>> = text.kept.iter().map(|id| ChatId::parse(id)).collect();
+    let right = text.format == FORMAT
+        && ChatId::parse(&text.chat) == Some(chat)
+        && ChatId::parse(&text.origin) == Some(origin);
+    kept.filter(|_| right).map(|kept| Mark { chat, kept })
 }
 
 enum First {
@@ -308,17 +408,18 @@ impl Folder {
     /// Whether somebody deleted the chat.
     pub fn has_mark(&self) -> bool {
         let mut files = self.files.iter().flatten();
-        files.any(|file| extension(&file.name) == Some(MARK))
+        files.any(|file| kind(&file.name) == Some(Kind::Mark))
     }
 
     /// The chat this one parted from (itself, when it did not), as one of its files says it.
     pub fn origin(&self) -> Option<ChatId> {
         let files = self.files.iter().flatten();
-        let mut readable = files.filter(|file| extension(&file.name) != Some(UNFINISHED));
+        let mut readable =
+            files.filter(|file| file.len <= LARGEST && kind(&file.name) != Some(Kind::Unfinished));
         readable.find_map(|file| {
             let mut line = Vec::new();
             BufReader::new(File::open(self.path.join(&file.name)).ok()?)
-                .take(FIRST_LINE)
+                .take(LARGEST)
                 .read_until(b'\n', &mut line)
                 .ok()?;
             match First::read(&line) {
@@ -328,7 +429,7 @@ impl Folder {
         })
     }
 
-    /// Reads all of it.
+    /// Reads all of it, as a folder of the chat that parted from `origin`.
     pub fn read(&self, origin: ChatId, computer: &str) -> Held {
         let mut held = Held {
             chat: self.chat,
@@ -338,7 +439,9 @@ impl Folder {
             logs: Vec::new(),
             marks: Vec::new(),
             cut_marks: Vec::new(),
-            unfinished: None,
+            unfinished: Vec::new(),
+            digests: BTreeMap::new(),
+            left: Vec::new(),
         };
         let Some(files) = &self.files else {
             held.closed = true;
@@ -346,15 +449,22 @@ impl Folder {
             return held;
         };
         for file in files {
-            let own = file.name.starts_with(computer);
-            let kind = extension(&file.name).unwrap_or_default();
-            if kind == UNFINISHED {
-                held.unfinished = held.unfinished.or(own.then(|| file.name.clone()));
+            let kind = kind(&file.name);
+            let own = computer_of(file.name.trim_start_matches('.')) == Some(computer);
+            if kind == Some(Kind::Unfinished) {
+                held.unfinished.extend(own.then(|| file.name.clone()));
                 continue;
             }
-            let bytes = match fs::read(self.path.join(&file.name)) {
-                Ok(bytes) => Some(bytes),
+            let bytes = match read_file(&self.path.join(&file.name)) {
+                Ok(bytes) => {
+                    held.digests.insert(file.name.clone(), digest(&bytes));
+                    Some(bytes)
+                }
                 Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                Err(error) if error.kind() == io::ErrorKind::FileTooLarge => {
+                    held.leave(&file.name, "it is larger than a chat can be");
+                    None
+                }
                 Err(_) => {
                     held.unread = true;
                     None
@@ -362,44 +472,43 @@ impl Folder {
             };
             let text = bytes.as_deref().unwrap_or_default();
             let mut lines = text.split_inclusive(|byte| *byte == b'\n');
-            let first = match First::read(lines.next().unwrap_or_default()) {
-                First::Newer => {
-                    held.closed = true;
-                    return held;
-                }
-                First::Known(chat, from, head) if chat == self.chat && from == origin => Some(head),
-                _ => None,
-            };
-            if kind == MARK {
-                match first {
-                    Some(head) => held.marks.push(Mark {
-                        chat: self.chat,
-                        kept: head
-                            .kept
-                            .iter()
-                            .filter_map(|id| ChatId::parse(id))
-                            .collect(),
-                    }),
-                    None => held.cut_marks.push(file.name.clone()),
+            let first = First::read(lines.next().unwrap_or_default());
+            if matches!(first, First::Newer) {
+                held.closed = true;
+                return held;
+            }
+            if kind == Some(Kind::Mark) {
+                let named = computer_of(&file.name).is_some();
+                match read_mark(text, self.chat, origin).filter(|_| named) {
+                    Some(mark) => held.marks.push(mark),
+                    None => {
+                        held.cut_marks.push(file.name.clone());
+                        held.leave(&file.name, "it says a chat was deleted, but not which yet");
+                    }
                 }
                 continue;
             }
             let lines: Vec<&[u8]> = lines.collect();
-            let events: Vec<Event> = match &first {
-                Some(_) => lines.iter().map_while(|line| Event::read(line)).collect(),
-                None => Vec::new(),
-            };
-            let said = first.as_ref().map(|head| head.events);
-            held.logs.push(Log {
+            let mut log = Log {
                 name: file.name.clone(),
                 own,
                 read: bytes.is_some(),
-                whole: said == Some(events.len()) && events.len() == lines.len(),
-                lines: lines.len(),
-                about: first.map(|head| head.about),
-                history: History::new(origin, events.iter().map(|event| &event.said)),
-                events,
-            });
+                whole: false,
+                torn: !lines.is_empty(),
+                about: None,
+                events: Vec::new(),
+                history: History::new(origin, []),
+            };
+            match first {
+                First::Known(chat, from, head) if chat == self.chat && from == origin => {
+                    if let Err(why) = log.take(*head, &lines, self.chat, origin) {
+                        held.leave(&file.name, why);
+                    }
+                }
+                First::Known(..) => held.leave(&file.name, "its first line is of another chat"),
+                First::Unreadable | First::Newer => {}
+            }
+            held.logs.push(log);
         }
         held
     }
@@ -420,7 +529,17 @@ pub struct Held {
     /// not known.
     pub cut_marks: Vec<String>,
     /// What a crash of this computer left.
-    pub unfinished: Option<String>,
+    pub unfinished: Vec<String>,
+    /// Of every file that was read.
+    pub digests: BTreeMap<String, Digest>,
+    /// The files that are left alone, in part or whole, and why.
+    pub left: Vec<(String, &'static str)>,
+}
+
+impl Held {
+    fn leave(&mut self, name: &str, why: &'static str) {
+        self.left.push((name.to_owned(), why));
+    }
 }
 
 /// A log as far as it can be read.
@@ -431,14 +550,51 @@ pub struct Log {
     pub own: bool,
     /// Whether it could be opened.
     pub read: bool,
-    /// Whether all of it is read.
+    /// Whether all of it is read, and it is what its first line says.
     pub whole: bool,
-    /// How many lines follow the first one, read or not.
-    pub lines: usize,
-    /// `None` when line 1 cannot be read: then nothing is known of it.
+    /// Whether it has lines that are not read, besides one that is cut at the end.
+    pub torn: bool,
+    /// `None` when nothing in it counts: line 1 cannot be read or is another chat's, or the event
+    /// that parts the chat from its origin has not come, so that it looks like that one.
     pub about: Option<About>,
     pub events: Vec<Event>,
     pub history: History,
+}
+
+impl Log {
+    /// Takes what the lines after the first one say; an error when they contradict it.
+    fn take(
+        &mut self,
+        head: Head,
+        lines: &[&[u8]],
+        chat: ChatId,
+        origin: ChatId,
+    ) -> Result<(), &'static str> {
+        let events: Vec<Event> = lines
+            .iter()
+            .take(head.events)
+            .map_while(|line| Event::read(line))
+            .collect();
+        let all = events.len() == head.events;
+        let history = History::new(origin, events.iter().map(|event| &event.said));
+        let parted = history.depth(chat).is_some();
+        if all && !parted {
+            return Err("its events are another chat's than its first line says");
+        }
+        let unread = lines.get(events.len()..).unwrap_or_default();
+        self.torn = unread.len() > 1 || unread.iter().any(|line| line.ends_with(b"\n"));
+        if !parted {
+            return Ok(());
+        }
+        self.whole = all && lines.len() == head.events;
+        self.about = Some(head.about);
+        self.events = events;
+        self.history = history;
+        if lines.len() > head.events {
+            return Err("it has more lines than its first one says, which are not read");
+        }
+        Ok(())
+    }
 }
 
 pub fn own_log(computer: &str) -> String {
@@ -463,25 +619,57 @@ pub fn put_aside(folder: &Path, computer: &str) -> io::Result<()> {
     Ok(())
 }
 
-/// Writes one of this computer's own files whole: beside it first, then in its place.
-pub fn write(folder: &Path, computer: &str, name: &str, text: &str) -> io::Result<()> {
-    fs::create_dir_all(folder)?;
-    let unfinished = folder.join(format!("{computer}.{UNFINISHED}"));
-    let mut options = File::options();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let mut file = options.open(&unfinished)?;
-    file.write_all(text.as_bytes())?;
-    file.sync_all()?;
-    drop(file);
-    fs::rename(&unfinished, folder.join(name))
+/// Writes one of this computer's own files whole: beside it first, under a name that nobody can
+/// know before, then in its place. `before` is what the look read there (`None`: there was
+/// none); another file that came meanwhile stays, and the next look reads it.
+pub fn write(
+    folder: &Path,
+    computer: &str,
+    name: &str,
+    before: Option<&Digest>,
+    text: &str,
+) -> io::Result<()> {
+    for folder in folder.parent().into_iter().chain([folder]) {
+        if !real_folder(folder)? {
+            fs::create_dir(folder)?;
+        }
+    }
+    let target = folder.join(name);
+    let mut beside = tempfile::Builder::new()
+        .prefix(&format!(".{computer}-"))
+        .suffix(&format!(".{UNFINISHED}"))
+        .tempfile_in(folder)?;
+    beside.write_all(text.as_bytes())?;
+    beside.as_file().sync_all()?;
+    still(&target, before)?;
+    beside.persist(target)?;
+    Ok(())
 }
 
-/// Removes one of this computer's own files.
-pub fn remove(folder: &Path, name: &str) -> io::Result<()> {
-    match fs::remove_file(folder.join(name)) {
+/// Removes a file, when it still is what the look read.
+pub fn remove(folder: &Path, name: &str, before: Option<&Digest>) -> io::Result<()> {
+    let path = folder.join(name);
+    still(&path, before)?;
+    match fs::remove_file(path) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         done => done,
+    }
+}
+
+fn still(path: &Path, before: Option<&Digest>) -> io::Result<()> {
+    let now = match fs::symlink_metadata(path) {
+        Ok(there) if there.is_file() => Some(digest(&read_file(path)?)),
+        Ok(_) => {
+            return Err(io::Error::other(
+                "a link or a folder is where a file belongs",
+            ));
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        Err(error) => return Err(error),
+    };
+    if now.as_ref() == before {
+        Ok(())
+    } else {
+        Err(io::Error::other("a file changed while it was looked at"))
     }
 }

@@ -117,16 +117,6 @@ impl History {
         self.0.last().is_some() && self.0.last() == other.0.get(self.events())
     }
 
-    /// This history as one of `chat`'s: of a log that is cut before `chat` parted, only the folder
-    /// says so.
-    pub fn through(&self, chat: ChatId) -> Self {
-        let mut through = self.clone();
-        if self.depth(chat).is_none() {
-            through.0.push(chat);
-        }
-        through
-    }
-
     /// After how many events this history has the id, when it goes through it.
     pub fn depth(&self, id: ChatId) -> Option<usize> {
         self.0.iter().position(|step| *step == id)

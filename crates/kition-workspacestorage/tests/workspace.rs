@@ -187,3 +187,31 @@ async fn the_mirroring_goes_on_when_a_chat_cannot_be_kept() {
     }
     assert_eq!(ann.said(broken), ["two"]);
 }
+
+#[test]
+fn a_folder_that_is_no_longer_the_workspace_is_left_alone() {
+    let disk = ok(tempfile::tempdir());
+    let (notes, away) = (disk.path().join("Notes"), disk.path().join("Away"));
+    ok(std::fs::create_dir(&notes));
+    let ann = Computer::start(ANN, &notes);
+    let chat = ann.chat_with(1, "Plan", &["one"]);
+    ann.say(chat, &["two"]);
+    move_to(&notes, &away);
+    assert!(ann.mirror.look().is_err());
+    assert!(!notes.exists(), "the folder is not made again");
+    // Another workspace comes to its place.
+    ok(std::fs::create_dir(&notes));
+    let ben = Computer::start(BEN, &notes);
+    ben.chat_with(2, "Theirs", &["else"]);
+    let theirs = files(&notes);
+    assert!(ann.mirror.look_for_news().is_err());
+    assert!(ann.mirror.look().is_err());
+    assert_eq!(files(&notes), theirs, "nothing is written there");
+    assert_eq!(ann.history(), [shown("Plan", &["one", "two"])]);
+    // The workspace comes back.
+    ok(std::fs::remove_dir_all(&notes));
+    move_to(&away, &notes);
+    ann.look();
+    let log = files(&notes)[&format!("{}/{ANN}.jsonl", id(1))].clone();
+    assert!(log.contains("two"), "{log}");
+}

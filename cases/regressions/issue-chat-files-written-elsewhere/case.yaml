@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-chat-files-written-elsewhere
+feature: kition.agent.chat-history
+intent: >-
+  A chat was written through a link that lay in its place, to a file outside the workspace, and over a file that had
+  come while the chat was worked out. No link is followed, a file is written under a drawn name first, and it takes the
+  place only of the file that was read; another one stays until the next look.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/kition-workspacestorage/tests/mirror.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-workspacestorage, test: mirror, filter: a_file_that_changes_during_a_look_waits_for_the_next_one }
+  - cargo-test: { package: kition-workspacestorage, test: mirror, filter: nothing_is_written_through_a_link }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+since: "2026-12-26"

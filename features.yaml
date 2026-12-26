@@ -1593,6 +1593,8 @@ features:
       - regressions/issue-chat-folders-kept
       - regressions/issue-chat-on-two-computers
       - regressions/issue-chat-files-in-part
+      - regressions/issue-chat-files-written-elsewhere
+      - regressions/issue-chat-from-another-computer-stops-short
       - regressions/issue-deleted-chat-comes-back
       - regressions/issue-chat-names-and-pins
       - regressions/issue-chats-of-a-moved-workspace

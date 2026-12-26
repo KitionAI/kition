@@ -9,7 +9,8 @@ use kition_store::rows::AgentSession;
 use kition_workspacestorage::history::{ChatId, History, Mark};
 use serde_json::{Map, Value};
 use support::{
-    ANN, BEN, CAT, Computer, EMPTY, Random, Shared, Shown, id, lines, message, ok, shown,
+    ANN, BEN, CAT, Computer, EMPTY, Random, Shared, Shown, id, is_whole, lines, locked, message,
+    ok, shown,
 };
 
 fn log_of(computer: &str, chat: &str) -> String {
@@ -376,9 +377,174 @@ fn a_conflict_copy_is_the_computers_it_is_named_by() {
     ann.look();
     assert_eq!(
         ann.files().keys().collect::<Vec<_>>(),
-        [&mark_of(ANN, &id(1)), &copy(BEN)],
-        "both of its own go, and nobody else's"
+        [&mark_of(ANN, &id(1))],
+        "the person deleted it here"
     );
+}
+
+/// Ann's and Ben's computers have each gone on from the same chat, and both know both by now.
+/// The id of the second one, which is Ben's (`ben` has the greater id).
+fn parted() -> (Shared, String) {
+    let mut shared = two();
+    for (place, text) in ["ann", "ben"].into_iter().enumerate() {
+        shared.computers[place].say(1, &[text]);
+        shared.look(place);
+    }
+    shared.rest();
+    let second = shared.computers[1].row(1).chat_id;
+    assert_ne!(second, id(1));
+    (shared, second)
+}
+
+/// Before the event that parts it has come, the second chat looks like the first one: whoever
+/// took it for that would delete both with it.
+#[test]
+fn a_chat_that_has_not_come_to_where_it_parted_is_no_chat_yet() {
+    let (shared, second) = parted();
+    let log = log_of(BEN, &second);
+    let text = shared.computers[1].files()[&log].clone();
+    let upto =
+        |text: &str, line: usize| -> String { text.split_inclusive('\n').take(line).collect() };
+    let folder = Shared::new(&[CAT]);
+    let cat = &folder.computers[0];
+    for part in [
+        upto(&text, 1),
+        upto(&text, 2),
+        text[..text.len() - 9].into(),
+    ] {
+        cat.put(&log, &part);
+        cat.look();
+        assert_eq!(cat.history(), EMPTY);
+        assert_eq!(cat.files().len(), 1, "and nothing is written of it");
+    }
+    // The first one comes, and is deleted: that says nothing of the second.
+    cat.put(
+        &log_of(ANN, &id(1)),
+        &shared.computers[0].files()[&log_of(ANN, &id(1))],
+    );
+    cat.look();
+    assert_eq!(cat.history(), [shown("Plan", &["one", "ann"])]);
+    cat.put(&log, &text);
+    cat.look();
+    assert_eq!(chat_ids(cat), BTreeSet::from([id(1), second.clone()]));
+    cat.delete(cat.number(&second));
+    cat.look();
+    let mark = lines(&cat.files()[&mark_of(CAT, &second)]);
+    assert_eq!(
+        (&mark[0]["chat"], &mark[0]["kept"]),
+        (&Value::from(second), &serde_json::json!([id(1)]))
+    );
+}
+
+/// The log of this computer cannot be read just now, and holds the chat the person kept.
+#[test]
+fn a_log_that_is_not_read_whole_is_never_removed() {
+    let mut shared = two();
+    // Ben goes on, and does not know yet that Ann did too.
+    shared.computers[1].say(1, &["ben"]);
+    shared.look(1);
+    shared.push(1, 100);
+    shared.computers[0].say(1, &["ann"]);
+    shared.look(0);
+    shared.pull(0, 100, 0);
+    shared.look(0);
+    let ann = &shared.computers[0];
+    assert_eq!(ann.history().len(), 2);
+    ann.delete(ann.number(&id(1)));
+    shared.look(0);
+    let mark = mark_of(ANN, &id(1));
+    let text = shared.own_files(0)[&mark].clone();
+    // Ben's computer lost its database, and reads half of its own log when the mark comes.
+    let log = log_of(BEN, &id(1));
+    let whole = shared.own_files(1)[&log].clone();
+    shared.place(1, &log, Some(&whole[..whole.len() - 9]));
+    shared.place(1, &mark, Some(&text));
+    shared.lose_database(1);
+    let ben = &shared.computers[1];
+    ben.look();
+    assert!(ben.files().contains_key(&log), "it may say more");
+    shared.place(1, &log, Some(&whole));
+    let ben = &shared.computers[1];
+    ben.look();
+    assert_eq!(ben.history(), [shown("Plan", &["one", "ben"])]);
+}
+
+/// A turn goes on from the log it read when it began: what another computer added meanwhile would
+/// stand between the question and its answer.
+#[test]
+fn a_chat_that_answers_is_added_to_when_its_turn_has_ended() {
+    let mut shared = two();
+    let ann = &shared.computers[0];
+    locked(&ann.answering).insert(1);
+    ann.say(1, &["ask"]);
+    shared.look(0);
+    shared.push(0, 100);
+    shared.pull(1, 100, 0);
+    shared.look(1);
+    shared.computers[1].say(1, &["ben"]);
+    shared.look(1);
+    shared.push(1, 100);
+    shared.pull(0, 100, 0);
+    for _ in 0..2 {
+        shared.look(0);
+        assert_eq!(shared.computers[0].said(1), ["one", "ask"]);
+    }
+    let ann = &shared.computers[0];
+    ann.say(1, &["reply"]);
+    locked(&ann.answering).clear();
+    shared.rest();
+    assert_eq!(shared.computers[0].said(1), ["one", "ask", "reply"]);
+    assert_eq!(
+        everybodys(&shared),
+        [
+            shown("Plan", &["one", "ask", "ben"]),
+            shown("Plan", &["one", "ask", "reply"])
+        ]
+    );
+}
+
+/// Both deletions reach a new computer late, and in either order, after the logs of before.
+#[test]
+fn two_chats_that_parted_are_deleted_in_any_order() {
+    for first_first in [true, false] {
+        let (shared, second) = parted();
+        let old = shared.cloud.clone();
+        let mut order = [id(1), second];
+        if !first_first {
+            order.reverse();
+        }
+        let ann = &shared.computers[0];
+        for chat in &order {
+            ann.delete(ann.number(chat));
+            ann.look();
+        }
+        for late in [0, 1] {
+            let folder = Shared::new(&[CAT]);
+            let cat = &folder.computers[0];
+            for (file, text) in &old {
+                cat.put(file, text);
+            }
+            for chat in [&order[1 - late], &order[late]] {
+                let mark = mark_of(ANN, chat);
+                cat.look();
+                cat.put(&mark, &ann.files()[&mark]);
+            }
+            cat.look();
+            assert_eq!(cat.history(), EMPTY, "{first_first} {late}");
+            assert!(!cat.database_holds("one"));
+        }
+        // The last mark covers the other chat too, which was deleted before it.
+        if !first_first {
+            let folder = Shared::new(&[CAT]);
+            let cat = &folder.computers[0];
+            for (file, text) in &old {
+                cat.put(file, text);
+            }
+            cat.put(&mark_of(ANN, &id(1)), &ann.files()[&mark_of(ANN, &id(1))]);
+            cat.look();
+            assert_eq!(cat.history(), EMPTY);
+        }
+    }
 }
 
 /// What cannot be opened now may be readable a moment later: a file that a sync client holds, or
@@ -516,6 +682,13 @@ fn step(shared: &mut Shared, told: &mut Told, made: &mut u64, clock: &mut i64, c
             shared.computers[place].chat(*made, "New chat");
         }
         (..36, Some(row)) => {
+            // Its turn begins or ends.
+            if shared.random.chance(30) {
+                let mut answering = locked(&shared.computers[place].answering);
+                if !answering.remove(&row.id) {
+                    answering.insert(row.id);
+                }
+            }
             let text = if shared.random.chance(10) {
                 "same".to_owned()
             } else {
@@ -593,6 +766,9 @@ fn run(names: &[&str], seed: u64) -> (bool, bool) {
     for _ in 0..60 {
         step(&mut shared, &mut told, &mut made, &mut clock, cuts);
     }
+    for computer in &shared.computers {
+        locked(&computer.answering).clear();
+    }
     shared.rest();
 
     let everybodys = holds(&shared, 0);
@@ -634,10 +810,10 @@ fn run(names: &[&str], seed: u64) -> (bool, bool) {
     let live: BTreeSet<&String> = everybodys.iter().flat_map(|(_, said, ..)| said).collect();
     for word in told.words.iter().flat_map(|(_, said)| said) {
         for computer in shared.computers.iter().filter(|_| !live.contains(word)) {
-            let there = computer
-                .files()
-                .into_values()
-                .any(|text| text.contains(word));
+            // Nobody removes a log that is cut: it may say more than can be read.
+            let there = computer.files().into_iter().any(|(file, text)| {
+                text.contains(word) && (is_whole(&text) || !file.ends_with(".jsonl"))
+            });
             assert!(!there, "a file still says {word}");
             assert!(!computer.database_holds(word), "a database holds {word}");
         }
@@ -651,14 +827,21 @@ fn run(names: &[&str], seed: u64) -> (bool, bool) {
 /// The seeds are always the same ones, so a run that fails here fails again by itself: put its
 /// seed alone in the range.
 fn runs(names: &[&str]) {
-    let (mut parted, mut kept) = (0, 0);
+    let (mut parted, mut kept, mut failed) = (0, 0, Vec::new());
     for seed in 0..40 {
-        let ran = std::panic::catch_unwind(|| run(names, seed));
-        let (with_parted, with_kept) =
-            ran.unwrap_or_else(|_| panic!("{} computers, seed {seed}", names.len()));
-        parted += usize::from(with_parted);
-        kept += usize::from(with_kept);
+        match std::panic::catch_unwind(|| run(names, seed)) {
+            Ok((with_parted, with_kept)) => {
+                parted += usize::from(with_parted);
+                kept += usize::from(with_kept);
+            }
+            Err(_) => failed.push(seed),
+        }
     }
+    assert!(
+        failed.is_empty(),
+        "{} computers, seeds {failed:?}: each said why above",
+        names.len()
+    );
     assert!(
         parted > 0 && kept > 0,
         "{parted} {kept}: runs that show nothing"

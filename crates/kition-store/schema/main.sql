@@ -55,9 +55,10 @@ CREATE INDEX `idx_desktop_bootstrap_events_device_id` ON `desktop_bootstrap_even
 CREATE INDEX `idx_desktop_bootstrap_events_installation_id` ON `desktop_bootstrap_events`(`installation_id`);
 CREATE INDEX `idx_desktop_bootstrap_events_challenge_id` ON `desktop_bootstrap_events`(`challenge_id`);
 CREATE INDEX `idx_desktop_bootstrap_events_startup_id` ON `desktop_bootstrap_events`(`startup_id`);
-CREATE TABLE `agent_sessions` (`id` integer PRIMARY KEY AUTOINCREMENT,`user_id` integer NOT NULL,`title` text NOT NULL,`workspace_root` text,`active_document_path` text,`model_id` text,`agent` text,`agent_session_id` text,`extra_data` JSON,`created_at` integer,`updated_at` integer,`deleted_at` integer,`chat_id` text,`origin_id` text,`workspace_id` text,`own_title` text,`own_title_at` integer,`pinned` integer,`pinned_at` integer,`kept_chats` JSON);
+CREATE TABLE `agent_sessions` (`id` integer PRIMARY KEY AUTOINCREMENT,`user_id` integer NOT NULL,`title` text NOT NULL,`workspace_root` text,`active_document_path` text,`model_id` text,`agent` text,`agent_session_id` text,`extra_data` JSON,`created_at` integer,`updated_at` integer,`deleted_at` integer,`chat_id` text,`origin_id` text,`workspace_id` text,`own_title` text,`own_title_at` integer,`pinned` integer,`pinned_at` integer,`kept_chats` JSON,`deleted_here` integer);
 CREATE INDEX `idx_agent_sessions_deleted_at` ON `agent_sessions`(`deleted_at`);
 CREATE INDEX `idx_agent_sessions_user_id` ON `agent_sessions`(`user_id`);
+CREATE INDEX `idx_agent_sessions_workspace_origin` ON `agent_sessions`(`workspace_id`,COALESCE(NULLIF(`origin_id`,''),`chat_id`));
 CREATE TABLE `agent_session_events` (`id` integer PRIMARY KEY AUTOINCREMENT,`session_key` text NOT NULL,`seq` integer NOT NULL,`event_type` text NOT NULL,`body` JSON NOT NULL,`created_at` integer NOT NULL);
 CREATE UNIQUE INDEX `idx_agent_session_events_session_seq` ON `agent_session_events`(`session_key`,`seq`);
 CREATE TABLE `desktop_hooks` (`id` integer PRIMARY KEY AUTOINCREMENT,`user_id` integer NOT NULL,`name` text NOT NULL,`event` text NOT NULL,`matcher` text,`command` text NOT NULL,`workdir` text,`timeout_seconds` integer NOT NULL DEFAULT 5,`enabled` numeric NOT NULL DEFAULT true,`last_run_at` integer,`last_exit_code` integer,`created_at` integer,`updated_at` integer,`deleted_at` integer);

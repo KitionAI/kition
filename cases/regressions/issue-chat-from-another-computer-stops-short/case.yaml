@@ -1,0 +1,27 @@
+format: 1
+id: regressions/issue-chat-from-another-computer-stops-short
+feature: kition.agent.chat-history
+intent: >-
+  A chat that came with the workspace showed nothing after the prompt its own computer had left out of the file: the
+  page waits for the number that is missing. What is taken from a file is numbered without holes, and a log that has
+  them from an earlier version is numbered anew at start. A message that waited for its turn is written without its
+  image too, as the message itself is.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/kition-agent/tests/agent_flow.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-agent, test: agent_flow, filter: a_turn_from_another_computer_is_numbered_without_a_hole_and_brings_no_image }
+  - cargo-test: { package: kition-store, filter: "chats::tests::a_log_with_holes_is_numbered_anew_at_start" }
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/agent/lib/agentSessionView.workspace.spec.ts]
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-26"

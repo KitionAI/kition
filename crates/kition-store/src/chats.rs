@@ -5,6 +5,8 @@
 //! (`kition-workspacestorage` writes it into the workspace too). Two triggers ([`TRIGGERS`]) keep
 //! it empty: what a running turn still writes is refused here, whoever writes it.
 
+use std::collections::HashMap;
+
 use kition_core::{AppResult, Millis};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 
@@ -36,6 +38,44 @@ WHERE deleted_at IS NOT NULL AND (title <> '' OR COALESCE(own_title, '') <> '' \
 DELETE FROM `agent_session_events` WHERE session_key IN \
   (SELECT 'agent:' || id FROM `agent_sessions` WHERE deleted_at IS NOT NULL);";
 
+/// The chat a row's chat began as: itself, unless it parted from another. The index of a
+/// workspace's chats is made of the same words (`schema/main.sql`).
+pub const ORIGIN: &str = "COALESCE(NULLIF(origin_id, ''), chat_id)";
+
+/// Numbers every log from 0 without holes. An earlier version gave a chat that came from the
+/// workspace the numbers its events had on the computer it came from, where some are not brought
+/// along, and who reads a log waits for the number that is missing. No turn runs yet.
+pub(crate) fn close_gaps(conn: &Connection) -> AppResult<()> {
+    let mut statement = conn.prepare(
+        "SELECT id, place FROM (SELECT id, session_key, seq, \
+           ROW_NUMBER() OVER (PARTITION BY session_key ORDER BY seq) - 1 AS place FROM agent_session_events) \
+         WHERE seq <> place ORDER BY session_key, seq",
+    )?;
+    let moved = statement
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<Vec<(i64, i64)>, _>>()?;
+    for (id, place) in moved {
+        conn.execute(
+            "UPDATE agent_session_events SET seq = ?2 WHERE id = ?1",
+            [id, place],
+        )?;
+    }
+    Ok(())
+}
+
+/// The number of the last event of each chat of a workspace, by the chat's row.
+pub fn last_events(conn: &Connection, workspace_id: &str) -> AppResult<HashMap<i64, i64>> {
+    let mut statement = conn.prepare(
+        "SELECT chat.id, MAX(event.seq) FROM agent_sessions chat \
+         JOIN agent_session_events event ON event.session_key = 'agent:' || chat.id \
+         WHERE chat.workspace_id = ?1 GROUP BY chat.id",
+    )?;
+    let last = statement
+        .query_map([workspace_id], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    Ok(last)
+}
+
 /// Names a chat, in place of what its messages would call it. A title is always later than the
 /// one the person saw before it, also on a computer whose clock is behind.
 pub fn set_own_title(conn: &Connection, id: i64, title: &str, at: Millis) -> AppResult<()> {
@@ -57,10 +97,10 @@ pub fn set_pinned(conn: &Connection, id: i64, pinned: bool, at: Millis) -> AppRe
     Ok(())
 }
 
-/// Deletes a chat for good: its log, and what its row says of it. The row keeps the chats that
-/// parted from the same one and that the person still has (`kept_chats`), so that the mark in the
-/// workspace covers this chat and not them. They are `null` for a chat this computer has nothing
-/// of: it needs a mark only when another one has it.
+/// Deletes a chat for good, as the person wants it: its log, and what its row says of it. The row
+/// keeps the chats that parted from the same one and that the person still has (`kept_chats`), so
+/// that the mark in the workspace covers this chat and not them. They are `null` for a chat this
+/// computer has nothing of: it needs a mark only when another one has it.
 pub fn delete(conn: &Connection, id: i64, at: Millis) -> AppResult<()> {
     let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
     let row: Option<(bool, String)> = tx
@@ -69,8 +109,8 @@ pub fn delete(conn: &Connection, id: i64, at: Millis) -> AppResult<()> {
                OR COALESCE(chat.own_title, '') <> '' OR COALESCE(chat.pinned_at, 0) > 0 \
                OR COALESCE(chat.agent_session_id, '') <> '', \
              (SELECT json_group_array(other.chat_id) FROM agent_sessions other \
-               WHERE other.id <> chat.id AND COALESCE(other.chat_id, '') <> '' \
-               AND COALESCE(other.workspace_id, '') = COALESCE(chat.workspace_id, '') \
+               WHERE other.id <> chat.id AND other.deleted_at IS NULL AND COALESCE(other.chat_id, '') <> '' \
+               AND other.workspace_id = chat.workspace_id \
                AND COALESCE(NULLIF(other.origin_id, ''), other.chat_id) \
                  = COALESCE(NULLIF(chat.origin_id, ''), chat.chat_id)) \
              FROM agent_sessions chat WHERE chat.id = ?1 AND chat.deleted_at IS NULL",
@@ -80,19 +120,32 @@ pub fn delete(conn: &Connection, id: i64, at: Millis) -> AppResult<()> {
         .optional()?;
     if let Some((held, kept)) = row {
         let nothing = !held && kept == "[]";
-        empty(&tx, id, if nothing { "null" } else { &kept }, at)?;
+        empty(&tx, id, if nothing { "null" } else { &kept }, true, at)?;
     }
     tx.commit()?;
     Ok(())
 }
 
-/// Empties a chat's row and its log, in the caller's transaction; `kept` as [`delete`] says.
-pub fn empty(conn: &Connection, id: i64, kept: &str, at: Millis) -> AppResult<()> {
+/// Removes a chat that nothing was done with, and leaves no mark of it. Whether it did: not when
+/// something was said in it, or the person named or pinned it.
+pub fn discard(conn: &Connection, id: i64) -> AppResult<bool> {
+    let removed = conn.execute(
+        "DELETE FROM agent_sessions WHERE id = ?1 AND deleted_at IS NULL AND COALESCE(own_title, '') = '' \
+         AND COALESCE(pinned_at, 0) = 0 AND COALESCE(agent_session_id, '') = '' \
+         AND NOT EXISTS (SELECT 1 FROM agent_session_events WHERE session_key = ?2)",
+        params![id, log_key(id)],
+    )?;
+    Ok(removed > 0)
+}
+
+/// Empties a chat's row and its log, in the caller's transaction; `kept` as [`delete`] says, `here`
+/// whether the person deleted it on this computer (or a mark of another one says so).
+pub fn empty(conn: &Connection, id: i64, kept: &str, here: bool, at: Millis) -> AppResult<()> {
     conn.execute(
-        "UPDATE agent_sessions SET deleted_at = ?2, kept_chats = ?3, title = '', own_title = NULL, \
+        "UPDATE agent_sessions SET deleted_at = ?2, kept_chats = ?3, deleted_here = ?4, title = '', own_title = NULL, \
          own_title_at = NULL, pinned = NULL, pinned_at = NULL, active_document_path = NULL, model_id = NULL, \
          agent_session_id = NULL, extra_data = NULL WHERE id = ?1 AND deleted_at IS NULL",
-        params![id, at, kept],
+        params![id, at, kept, here],
     )?;
     conn.execute(
         "DELETE FROM agent_session_events WHERE session_key = ?1",
@@ -161,6 +214,10 @@ mod tests {
         set_own_title(&conn, gone, "Quiet name", 5).unwrap_or_else(|err| panic!("{err}"));
         delete(&conn, gone, 9).unwrap_or_else(|err| panic!("{err}"));
         assert_eq!(events(&conn), 1);
+        let journal: String = conn
+            .query_row("PRAGMA journal_mode", [], |row| row.get(0))
+            .unwrap_or_default();
+        assert_ne!(journal, "wal", "a second file would keep the text");
         assert!(holds(&path, "Kept light at night") && holds(&path, "Kept lantern"));
         for text in ["Quiet harbour", "Quiet boats", "Quiet name"] {
             assert!(!holds(&path, text), "{text}");
@@ -261,9 +318,87 @@ mod tests {
                 .map(|row| row.kept_chats)
         };
         assert_eq!(kept(first).as_deref(), Some(r#"["b2"]"#));
-        assert_eq!(kept(second).as_deref(), Some(r#"["a1"]"#));
+        assert_eq!(
+            kept(second).as_deref(),
+            Some("[]"),
+            "the first one is deleted too"
+        );
         assert_eq!(kept(other).as_deref(), Some("[]"));
         assert_eq!(kept(unsaid).as_deref(), Some("null"), "nothing of it here");
+    }
+
+    /// Changing agents leaves an unused chat behind, which goes without a word.
+    #[test]
+    fn only_a_chat_nothing_was_done_with_is_discarded() {
+        let db = Db::open_in_memory().unwrap_or_else(|err| panic!("{err}"));
+        let conn = db.conn().unwrap_or_else(|err| panic!("{err}"));
+        let ids = ["a1", "b2", "c3", "d4"].map(|chat_id| chat(&conn, "New chat", chat_id));
+        say(&conn, ids[1], "words").unwrap_or_else(|err| panic!("{err}"));
+        set_own_title(&conn, ids[2], "Mine", 5).unwrap_or_else(|err| panic!("{err}"));
+        set_pinned(&conn, ids[3], true, 5).unwrap_or_else(|err| panic!("{err}"));
+        let went = ids.map(|id| discard(&conn, id).unwrap_or_else(|err| panic!("{err}")));
+        assert_eq!(went, [true, false, false, false]);
+        let rows: Vec<AgentSession> = rows::select(&conn, "1 = 1", &[], "id").unwrap_or_default();
+        let left: Vec<&str> = rows.iter().map(|row| row.chat_id.as_str()).collect();
+        assert_eq!(left, ["b2", "c3", "d4"], "no row, so no mark either");
+        assert!(rows.iter().all(|row| row.deleted_at.is_none()));
+    }
+
+    #[test]
+    fn a_log_with_holes_is_numbered_anew_at_start() {
+        let folder = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+        let path = folder.path().join("desktop.db");
+        let open = || Db::open(&path.to_string_lossy()).unwrap_or_else(|err| panic!("{err}"));
+        let numbers = |db: &Db, key: &str| -> Vec<(i64, String)> {
+            let conn = db.conn().unwrap_or_else(|err| panic!("{err}"));
+            let mut statement = conn
+                .prepare("SELECT seq, event_type FROM agent_session_events WHERE session_key = ?1 ORDER BY seq")
+                .unwrap_or_else(|err| panic!("{err}"));
+            let rows = statement
+                .query_map([key], |row| Ok((row.get(0)?, row.get(1)?)))
+                .and_then(Iterator::collect);
+            rows.unwrap_or_else(|err| panic!("{err}"))
+        };
+        {
+            let db = open();
+            let conn = db.conn().unwrap_or_else(|err| panic!("{err}"));
+            for (key, seqs) in [("agent:1", [1, 2, 5, 6]), ("agent:2", [0, 1, 2, 3])] {
+                for seq in seqs {
+                    conn.execute(
+                        "INSERT INTO agent_session_events (session_key, seq, event_type, body, created_at) \
+                         VALUES (?1, ?2, 'e' || ?2, '{}', 1)",
+                        params![key, seq],
+                    )
+                    .unwrap_or_else(|err| panic!("{err}"));
+                }
+            }
+        }
+        let db = open();
+        let names = |seqs: [i64; 4]| -> Vec<(i64, String)> {
+            (0..).zip(seqs.map(|seq| format!("e{seq}"))).collect()
+        };
+        assert_eq!(numbers(&db, "agent:1"), names([1, 2, 5, 6]));
+        assert_eq!(numbers(&db, "agent:2"), names([0, 1, 2, 3]));
+    }
+
+    /// Without it every chat of a workspace is read for every chat of it.
+    #[test]
+    fn the_chats_of_one_origin_are_found_through_an_index() {
+        let db = Db::open_in_memory().unwrap_or_else(|err| panic!("{err}"));
+        let conn = db.conn().unwrap_or_else(|err| panic!("{err}"));
+        let plan: String = conn
+            .query_row(
+                &format!(
+                    "EXPLAIN QUERY PLAN SELECT id FROM agent_sessions WHERE workspace_id = 'ws' AND {ORIGIN} = 'a1'"
+                ),
+                [],
+                |row| row.get(3),
+            )
+            .unwrap_or_default();
+        assert!(
+            plan.contains("idx_agent_sessions_workspace_origin (workspace_id=? AND <expr>=?)"),
+            "{plan}"
+        );
     }
 
     #[test]

@@ -97,16 +97,28 @@ The database holds the chats of every workspace; the folder of a workspace holds
 brings them along when it is synced, moved, or opened after the database was lost. A chat has a
 random id (`agent_sessions.chat_id`; the row's number is this computer's only) and a folder of that
 name, `.kition/agents/<chat id>/`. In it each computer writes `<computer>.jsonl`, the chat as it has
-it, and `<computer>.deleted`, the mark of a deletion, and never touches a file with another name.
+it, and `<computer>.deleted`, the mark of a deletion, and changes no file with another name. Only the
+computer where the person deletes a chat also removes the others' whole logs that the mark covers.
 `crates/kition-workspacestorage` reads them all and works out the chats: `src/history.rs` (when two
 histories are one chat, and which ids they get), `src/files.rs` (the format), `src/state.rs` (one
 look: the database, then the logs, the marks, and what is to go; and which rows are this workspace's).
 The rules to keep when you change it:
 
-- What cannot be read is no reason to write. A file of a newer format closes the chat's folder.
+- What cannot be read is no reason to write or to remove: a log that is not read whole stays, also in a
+  deleted chat's folder. A mark counts word for word or not at all. A file of a newer format closes the
+  chat's folder.
+- A log that has not come to the event that parts its chat from another is no chat yet. What
+  contradicts itself, or is larger than `LARGEST`, is left out and said once.
+- A file is written beside its place under a drawn name, and takes it only while the file there is the
+  one that was read. When it is not, or anything else is unsure, the chat waits for the next look.
+- No link is followed, and a folder that is not the workspace any more is not looked at.
+- A chat whose turn runs is added to when the turn has ended.
+- Events taken from a file are numbered on without holes: the page waits for a number that is missing.
 - Raise `FORMAT` when an older version would misread the files.
 - A deletion empties the row and its log at once (`kition_store::chats`); triggers refuse what a
-  running turn still writes.
+  running turn still writes. An unused chat that nobody asked to delete goes with
+  `DELETE /agent/sessions/{id}?unused=true`, without a mark.
+- The runtime looks once more before it stops, for a few seconds at most; the next start does the rest.
 - The title a person gives and the pin have a time each; `PATCH /agent/sessions/{id}` sets them
   (`contracts/runtime/agent-sessions.schema.json`).
 

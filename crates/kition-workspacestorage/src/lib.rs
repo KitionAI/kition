@@ -18,9 +18,13 @@ const MIRROR_DEBOUNCE: Duration = Duration::from_millis(200);
 /// How long what another computer did may go unseen.
 const LOOK_EVERY: Duration = Duration::from_secs(60);
 
+/// How long Kition waits for the last look when it stops or leaves the workspace.
+const LAST_LOOK: Duration = Duration::from_secs(3);
+
 /// Brings the chats of other computers in now, so that the first list has them, and goes on
 /// looking at the workspace's chats: at once, after every change to a mirrored table, and every
-/// minute for what other computers did. A look that fails is logged; the next one tries again.
+/// minute for what other computers did. A look that fails is logged, once for each reason; the
+/// next one tries again.
 pub fn start_mirroring(mirror: StateMirror) {
     let notify = Arc::new(Notify::new());
     let signal = notify.clone();
@@ -34,6 +38,7 @@ pub fn start_mirroring(mirror: StateMirror) {
     }
     notify.notify_one();
     tokio::spawn(async move {
+        let mut said = String::new();
         loop {
             tokio::select! {
                 () = notify.notified() => tokio::time::sleep(MIRROR_DEBOUNCE).await,
@@ -41,12 +46,31 @@ pub fn start_mirroring(mirror: StateMirror) {
             }
             let mirror = mirror.clone();
             match tokio::task::spawn_blocking(move || mirror.look()).await {
-                Ok(Ok(())) => {}
+                Ok(Ok(())) => said.clear(),
                 Ok(Err(error)) => {
-                    tracing::warn!(%error, "the workspace's chats could not be looked at");
+                    let why = error.to_string();
+                    if why != said {
+                        tracing::warn!(%error, "the workspace's chats could not be looked at");
+                        said = why;
+                    }
                 }
                 Err(error) => tracing::warn!(%error, "looking at the workspace's chats failed"),
             }
         }
     });
+}
+
+/// The last look before Kition stops or leaves the workspace: it writes what was done since the
+/// one before, a deletion above all, for the folder may never be opened again. What it does not
+/// come to in time, the next start of the workspace does.
+pub async fn last_look(mirror: StateMirror) {
+    let look = tokio::task::spawn_blocking(move || mirror.look());
+    match tokio::time::timeout(LAST_LOOK, look).await {
+        Ok(Ok(Ok(()))) => {}
+        Ok(Ok(Err(error))) => {
+            tracing::warn!(%error, "the workspace's chats could not be looked at before Kition stops");
+        }
+        Ok(Err(error)) => tracing::warn!(%error, "looking at the workspace's chats failed"),
+        Err(_) => tracing::warn!("the last look at the workspace's chats took too long"),
+    }
 }

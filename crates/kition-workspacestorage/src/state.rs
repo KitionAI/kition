@@ -8,23 +8,38 @@
 //!
 //! # Several computers
 //!
-//! A computer writes, replaces and removes only the files that carry its name. So whatever a sync
-//! client brings, in whatever order, half or not at all, no file loses what somebody wrote. What
-//! a chat holds is worked out from all its logs and this computer's rows ([`crate::history`]):
-//! events are the same when they say the same; a history that goes on from another is the same
-//! chat; two that part are two chats, and every computer gives the second one the same id. The
-//! person's own title and the pin have a time each, and the later one counts.
+//! A computer writes and replaces only the files that carry its name, and removes no other but the
+//! logs of a chat the person deletes on it. So whatever a sync client brings, in whatever order,
+//! half or not at all, no file loses what somebody wrote. What a chat holds is worked out from all
+//! its logs and this computer's rows ([`crate::history`]): events are the same when they say the
+//! same; a history that goes on from another is the same chat; two that part are two chats, and
+//! every computer gives the second one the same id. The person's own title and the pin have a time
+//! each, and the later one counts.
 //!
 //! A computer writes its log only when no other whole log in the folder says the same, so one that
 //! only read a chat leaves no copy behind. A log or a mark is written whole beside itself and then
-//! renamed. A file that cannot be read whole counts as far as it can be read.
+//! renamed, when the file in its place still is the one that was read. No link is followed.
+//!
+//! # Files that are not whole
+//!
+//! A log that cannot be read whole counts as far as it can be read, and nobody removes it. One
+//! that has not come to the event that parts its chat from another looks like that other one, and
+//! does not count until it has. What contradicts itself is left out: a first line of another chat,
+//! lines beyond the number the first one says, a file larger than a chat can be. A mark counts
+//! word for word or not at all, and until it can be read its folder is left as it is.
 //!
 //! # Deleting
 //!
 //! A mark covers every history that goes through its chat, unless it goes on into a chat the
 //! person kept (`kept`). A computer that finds its chat covered empties the row, writes a mark of
 //! its own and removes its log. What another computer had added meanwhile goes too: the person
-//! deleted the chat.
+//! deleted the chat. The computer the person deletes it on also removes the other computers' logs
+//! in the chat's folder that it read whole and that its mark covers: theirs may never look again.
+//!
+//! # A running turn
+//!
+//! It goes on from the log it read when it began. So a look adds nothing to its chat before it has
+//! ended ([`StateMirror::set_turns`]); then the two histories are one chat, or two that parted.
 //!
 //! # A look
 //!
@@ -32,7 +47,8 @@
 //! then the logs, then the marks, then what is to go. Every step is worked out again from what is
 //! there, so a crash between two of them leaves nothing that the next look does not finish. A look
 //! runs at start, after a change, and every minute; folders and rows that did not change since the
-//! last one are not read again.
+//! last one are not read again. It first sees whether the folder still is the workspace that was
+//! opened; when another one is at its path, or none, it does nothing.
 //!
 //! # The workspace, a move and a copy
 //!
@@ -50,11 +66,12 @@
 //! the harmless way round: taking a move for a copy would leave the chats that are in no file, and
 //! would do so to everybody who renames a folder.
 
+use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use kition_core::{AppResult, now_millis};
+use kition_core::{AppError, AppResult, now_millis};
 use kition_store::rows::{self, AgentSession};
 use kition_store::{Db, chats as store, users};
 use kition_workspace::{AssetStore, workspace_id_in};
@@ -62,7 +79,7 @@ use rusqlite::types::Value as SqlValue;
 use rusqlite::{Connection, TransactionBehavior, params};
 use serde_json::{Map, Value};
 
-use crate::files::{self, About, Event, Folder, Held, Log, OwnTitle, Pinned, Session};
+use crate::files::{self, About, Digest, Event, Folder, Held, Log, OwnTitle, Pinned, Session};
 use crate::history::{self, ChatId, History, Mark};
 
 /// Tables whose changes are mirrored into workspace files.
@@ -75,6 +92,9 @@ const AGENTS: &str = ".kition/agents";
 const NAME_ROWS: &str = "UPDATE agent_sessions SET workspace_id = ?1 \
     WHERE workspace_root = ?2 AND COALESCE(workspace_id, '') = ''";
 
+/// Keeps a row's chat from beginning a turn for as long as the answer lives; `None` while one runs.
+type Turns = Box<dyn Fn(i64) -> Option<Box<dyn Any>> + Send + Sync>;
+
 /// Keeps the chats of one workspace in its folder and in the database.
 #[derive(Clone)]
 pub struct StateMirror {
@@ -83,6 +103,7 @@ pub struct StateMirror {
     workspace_id: String,
     /// The name this computer's files carry.
     computer: String,
+    turns: Arc<OnceLock<Turns>>,
     seen: Arc<Mutex<Seen>>,
 }
 
@@ -95,6 +116,8 @@ struct Seen {
     numbered: HashMap<PathBuf, Row>,
     /// Those a look failed on, to say it once.
     failed: HashSet<ChatId>,
+    /// The files that were left alone, and why; said once too.
+    left: HashSet<(PathBuf, &'static str)>,
 }
 
 /// The chats of one origin: the one it began as and those that parted from it.
@@ -130,6 +153,10 @@ struct Files {
     marks: BTreeSet<Mark>,
     /// Folders with a mark that has not come whole: their logs are left until it has.
     unsure: BTreeSet<ChatId>,
+    /// This computer's marks, by the chat.
+    mine: BTreeMap<ChatId, Mark>,
+    /// The chats the person deleted on this computer.
+    deleted_here: BTreeSet<ChatId>,
 }
 
 impl Files {
@@ -141,6 +168,11 @@ impl Files {
     fn open(&self, chat: ChatId) -> bool {
         !self.unsure.contains(&chat) && self.folder(chat).is_none_or(|folder| !folder.closed)
     }
+
+    /// What a file held when it was read; `None` when it was not there.
+    fn before(&self, chat: ChatId, name: &str) -> Option<&Digest> {
+        self.folder(chat)?.digests.get(name)
+    }
 }
 
 /// One history a look works with: a row's, or a log's.
@@ -150,6 +182,16 @@ struct Known {
     about: About,
     /// Whether the history is all there was: a cut log may go on into another chat than it seems.
     whole: bool,
+}
+
+/// The rows as a look leaves them.
+#[derive(Default)]
+struct Rows {
+    settled: Vec<Settled>,
+    /// Whether a chat waits for its turn to end.
+    waits: bool,
+    /// The chats that are added to begin no turn before the rows are written.
+    held: Vec<Box<dyn Any>>,
 }
 
 /// One chat, as the look leaves it in its row.
@@ -202,8 +244,15 @@ impl StateMirror {
             folder,
             workspace_id,
             computer: computer.to_owned(),
+            turns: Arc::default(),
             seen: Arc::default(),
         })
+    }
+
+    /// Who runs the turns of the chats: `hold` keeps a row's chat from beginning one for as long
+    /// as its answer lives, and answers `None` while one runs. The first call counts.
+    pub fn set_turns(&self, hold: impl Fn(i64) -> Option<Box<dyn Any>> + Send + Sync + 'static) {
+        let _ = self.turns.set(Box::new(hold));
     }
 
     /// The id of the workspace, after a copy got its own.
@@ -226,6 +275,11 @@ impl StateMirror {
 
     fn look_at(&self, only_news: bool) -> AppResult<()> {
         let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+        if workspace_id_in(&self.folder).as_ref() != Some(&self.workspace_id) {
+            return Err(AppError::conflict(
+                "the workspace that was opened is not in its place any more",
+            ));
+        }
         let mut conn = self.db.conn()?;
         self.name_rows(&conn)?;
         let (folders, numbered) = files::folders(&self.folder.join(AGENTS))?;
@@ -241,16 +295,16 @@ impl StateMirror {
         }
         for folder in folders {
             let known = seen.folders.remove(&folder.chat);
-            let read = match known {
-                Some((before, origin)) if before == folder => Some(origin),
+            // What the database knows of a chat, no file changes.
+            let read = match (origins.get(&folder.chat), known) {
+                (Some(origin), _) => Some(*origin),
+                (None, Some((before, origin))) if before == folder => Some(origin),
                 _ => folder.origin(),
             };
             if let Some(origin) = read {
                 seen.folders.insert(folder.chat, (folder.clone(), origin));
             }
-            let origin = read
-                .or_else(|| origins.get(&folder.chat).copied())
-                .unwrap_or(folder.chat);
+            let origin = read.unwrap_or(folder.chat);
             families.entry(origin).or_default().folders.push(folder);
         }
         for (origin, family) in families {
@@ -258,7 +312,7 @@ impl StateMirror {
                 continue;
             }
             seen.families.remove(&origin);
-            match self.settle(&mut conn, origin, &family.folders) {
+            match self.settle(&mut conn, origin, &family.folders, &mut seen.left) {
                 Ok(at_rest) => {
                     seen.failed.remove(&origin);
                     if at_rest {
@@ -304,24 +358,37 @@ impl StateMirror {
     }
 
     fn rows(&self, conn: &Connection) -> AppResult<Vec<Row>> {
-        self.sessions(conn)?
-            .into_iter()
-            .map(|session| {
-                Ok(Row {
-                    last_event: last_event(conn, session.id)?,
-                    session,
-                })
+        let last = store::last_events(conn, &self.workspace_id)?;
+        let sessions = self.sessions(conn)?.into_iter();
+        Ok(sessions
+            .map(|session| Row {
+                last_event: last.get(&session.id).copied(),
+                session,
             })
-            .collect()
+            .collect())
     }
 
     /// One look at the chats of `origin`. Whether all their files could be read and are as they
     /// were: then the next look need not read them again.
-    fn settle(&self, conn: &mut Connection, origin: ChatId, folders: &[Folder]) -> AppResult<bool> {
+    fn settle(
+        &self,
+        conn: &mut Connection,
+        origin: ChatId,
+        folders: &[Folder],
+        left: &mut HashSet<(PathBuf, &'static str)>,
+    ) -> AppResult<bool> {
         let held: Vec<Held> = folders
             .iter()
             .map(|folder| folder.read(origin, &self.computer))
             .collect();
+        for folder in &held {
+            for (name, why) in &folder.left {
+                let path = folder.path.join(name);
+                if left.insert((path.clone(), *why)) {
+                    tracing::warn!(path = %path.display(), why, "a file of a chat is left alone");
+                }
+            }
+        }
         // Nobody else may add an event between the reading of a row's log and what is added to it.
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let mut marks: BTreeSet<Mark> = held
@@ -330,10 +397,11 @@ impl StateMirror {
             .flat_map(|folder| folder.marks.iter().cloned())
             .collect();
         let mut mine: BTreeMap<ChatId, Mark> = BTreeMap::new();
+        let mut deleted_here = BTreeSet::new();
         let mut live = Vec::new();
         let sessions = rows::select::<AgentSession>(
             &tx,
-            "workspace_id = ?1 AND (origin_id = ?2 OR (chat_id = ?2 AND COALESCE(origin_id, '') = ''))",
+            &format!("workspace_id = ?1 AND {} = ?2", store::ORIGIN),
             &[
                 SqlValue::Text(self.workspace_id.clone()),
                 SqlValue::Text(origin.to_string()),
@@ -363,6 +431,7 @@ impl StateMirror {
             marks.insert(mark.clone());
             if told {
                 mine.entry(chat).or_insert(mark);
+                deleted_here.extend(session.deleted_here.then_some(chat));
             }
         }
 
@@ -398,6 +467,7 @@ impl StateMirror {
                     &tx,
                     session.id,
                     &Value::from(kept).to_string(),
+                    false,
                     now_millis(),
                 )?;
                 mine.entry(mark.chat).or_insert_with(|| mark.clone());
@@ -418,10 +488,7 @@ impl StateMirror {
         {
             for log in &folder.logs {
                 let Some(about) = &log.about else { continue };
-                let deleted = [&log.history, &log.history.through(folder.chat)]
-                    .into_iter()
-                    .any(|history| covering(&marks, history).is_some());
-                if !deleted {
+                if covering(&marks, &log.history).is_none() {
                     known.push(Known {
                         history: log.history.clone(),
                         events: log.events.clone(),
@@ -431,15 +498,22 @@ impl StateMirror {
                 }
             }
         }
-        let settled = self.settle_rows(&tx, origin, &known, open, &given)?;
+        let rows = self.settle_rows(&tx, origin, &known, open, &given)?;
         tx.commit()?;
+        drop(rows.held);
+        // Its row says less than the files do until its turn has ended.
+        if rows.waits {
+            return Ok(false);
+        }
         let files = Files {
             origin,
             held,
             marks,
             unsure,
+            mine,
+            deleted_here,
         };
-        let changed = self.settle_files(&files, &mine, &settled)?;
+        let changed = self.settle_files(&files, &rows.settled)?;
         let all_read = files.unsure.is_empty() && files.held.iter().all(|folder| !folder.unread);
         Ok(all_read && !changed)
     }
@@ -452,7 +526,7 @@ impl StateMirror {
         known: &[Known],
         mut open: Vec<(usize, ChatId, AgentSession)>,
         given: &BTreeSet<ChatId>,
-    ) -> AppResult<Vec<Settled>> {
+    ) -> AppResult<Rows> {
         let histories: Vec<History> = known.iter().map(|known| known.history.clone()).collect();
         let chats = history::chats(&histories, given);
         // A row goes with the chat it begins, the one it is named by before another; the row with
@@ -478,7 +552,7 @@ impl StateMirror {
             }
         }
         let user_id = users::find_local_user(conn)?.map_or(1, |user| user.id);
-        let mut settled = Vec::new();
+        let mut done = Rows::default();
         let mut made = Vec::new();
         for chat in &chats {
             let Some(whole) = known.get(chat.whole) else {
@@ -494,6 +568,15 @@ impl StateMirror {
                 .map(|row| row.events.clone())
                 .unwrap_or_default();
             let missing = whole.events.get(events.len()..).unwrap_or_default();
+            if !missing.is_empty() {
+                match self.turns.get().map(|hold| hold(session.id)) {
+                    Some(None) => {
+                        done.waits = true;
+                        continue;
+                    }
+                    held => done.held.extend(held.flatten()),
+                }
+            }
             events.extend(append(conn, session.id, missing)?);
             let mut row = with_about(&session, &about);
             row.chat_id = chat.id.to_string();
@@ -501,7 +584,7 @@ impl StateMirror {
             if row != session {
                 update(conn, &row)?;
             }
-            settled.push(Settled {
+            done.settled.push(Settled {
                 chat: chat.id,
                 history: whole.history.clone(),
                 events,
@@ -520,7 +603,7 @@ impl StateMirror {
                 ..with_about(&AgentSession::default(), &about)
             };
             let id = rows::insert(conn, &row)?;
-            settled.push(Settled {
+            done.settled.push(Settled {
                 chat: chat.id,
                 history: whole.history.clone(),
                 events: append(conn, id, &whole.events)?,
@@ -528,21 +611,16 @@ impl StateMirror {
             });
         }
         // A chat that parted is written before the log it was in is written over.
-        settled.sort_by_key(|settled| {
+        done.settled.sort_by_key(|settled| {
             let depth = settled.history.depth(settled.chat);
             (std::cmp::Reverse(depth), settled.chat)
         });
-        Ok(settled)
+        Ok(done)
     }
 
     /// Writes this computer's logs, then its marks, then removes what is to go. Whether anything
     /// changed.
-    fn settle_files(
-        &self,
-        files: &Files,
-        mine: &BTreeMap<ChatId, Mark>,
-        settled: &[Settled],
-    ) -> AppResult<bool> {
+    fn settle_files(&self, files: &Files, settled: &[Settled]) -> AppResult<bool> {
         let own_log = files::own_log(&self.computer);
         let mut changed = false;
         let mut current = BTreeSet::new();
@@ -552,27 +630,40 @@ impl StateMirror {
                 current.insert(chat.chat);
             }
         }
-        for (chat, mark) in mine {
+        let own_mark = files::own_mark(&self.computer);
+        for (chat, mark) in &files.mine {
             if files.folder(*chat).is_some_and(|folder| folder.closed) {
                 continue;
             }
             let text = files::mark_text(files.origin, mark);
-            changed |= self.write(*chat, &files::own_mark(&self.computer), &text)?;
+            changed |= self.write(*chat, &own_mark, files.before(*chat, &own_mark), &text)?;
         }
         for folder in files.held.iter().filter(|folder| !folder.closed) {
-            let mut going: Vec<&str> = folder.unfinished.as_deref().into_iter().collect();
             let new = current.contains(&folder.chat).then_some(&own_log);
-            let old = |log: &&Log| log.own && Some(&log.name) != new;
+            // Who deleted the chat clears its folder of everybody's words; the others answer for
+            // their own.
+            let deleting = Some(&folder.chat)
+                .filter(|chat| files.deleted_here.contains(chat))
+                .and_then(|chat| files.mine.get(chat));
+            // Nobody knows what else a log says that is not read whole.
+            let old = |log: &&Log| log.whole && Some(&log.name) != new;
+            let mut gone = folder.unfinished.len();
+            for name in &folder.unfinished {
+                std::fs::remove_file(folder.path.join(name))?;
+            }
             for log in folder.logs.iter().filter(old) {
-                let deleted = covering(&files.marks, &log.history.through(folder.chat));
-                if deleted.is_some() || has_moved(files, folder, log, settled) {
-                    going.push(&log.name);
+                let goes = if log.own {
+                    covering(&files.marks, &log.history).is_some()
+                        || has_moved(files, folder, log, settled)
+                } else {
+                    deleting.is_some_and(|mark| mark.covers(&log.history))
+                };
+                if goes {
+                    files::remove(&folder.path, &log.name, folder.digests.get(&log.name))?;
+                    gone += 1;
                 }
             }
-            for name in &going {
-                files::remove(&folder.path, name)?;
-            }
-            if !going.is_empty() {
+            if gone > 0 {
                 changed = true;
                 // Only an empty one goes; the others' files stay in theirs.
                 let _ = std::fs::remove_dir(&folder.path);
@@ -585,13 +676,19 @@ impl StateMirror {
         self.folder.join(AGENTS).join(chat.to_string())
     }
 
-    /// Writes one of this computer's files, unless it says so already. Whether it did.
-    fn write(&self, chat: ChatId, name: &str, text: &str) -> AppResult<bool> {
-        let folder = self.path_of(chat);
-        if std::fs::read(folder.join(name)).ok().as_deref() == Some(text.as_bytes()) {
+    /// Writes one of this computer's files, unless it says so already. Whether it did. `before` is
+    /// what was read of it.
+    fn write(
+        &self,
+        chat: ChatId,
+        name: &str,
+        before: Option<&Digest>,
+        text: &str,
+    ) -> AppResult<bool> {
+        if before == Some(&files::digest(text.as_bytes())) {
             return Ok(false);
         }
-        files::write(&folder, &self.computer, name, text)?;
+        files::write(&self.path_of(chat), &self.computer, name, before, text)?;
         Ok(true)
     }
 
@@ -602,6 +699,7 @@ impl StateMirror {
             return Ok(None);
         }
         let name = files::own_log(&self.computer);
+        let mut before = files.before(chat.chat, &name);
         if let Some(folder) = files.folder(chat.chat) {
             let about = chat.about.text();
             let said_by_another = folder.logs.iter().any(|log| {
@@ -611,23 +709,28 @@ impl StateMirror {
                     && log.history == chat.history
             });
             let own = folder.logs.iter().find(|log| log.name == name);
-            let another_chats =
-                own.is_some_and(|log| log.whole && !log.history.begins(&chat.history));
+            // It is of another chat, or is cut and so would be nobody's to remove.
+            let wrong = own.is_some_and(|log| !log.whole || !log.history.begins(&chat.history));
             // One that cannot be opened now is looked at again before it is written over.
-            if (said_by_another && !another_chats) || own.is_some_and(|log| !log.read) {
+            if (said_by_another && !wrong) || own.is_some_and(|log| !log.read) {
                 return Ok(None);
             }
-            if own.is_some_and(|log| !log.whole && log.lines > chat.events.len()) {
+            if own.is_some_and(|log| !log.whole && log.torn) {
                 files::put_aside(&folder.path, &self.computer)?;
+                before = None;
             }
         }
         let text = files::log_text(chat.chat, files.origin, &chat.about, &chat.events);
-        self.write(chat.chat, &name, &text).map(Some)
+        if u64::try_from(text.len()).is_ok_and(|len| len > files::LARGEST) {
+            tracing::warn!(chat = %chat.chat, "a chat grew too large to be kept in the workspace");
+            return Ok(None);
+        }
+        self.write(chat.chat, &name, before, &text).map(Some)
     }
 
     /// Removes the folder an earlier version kept a chat in (`<number>/`, one log for every
-    /// computer), once the database holds all of it and the chat's own folder says it, or when the
-    /// chat was deleted. Any other one stays: it may be the only copy of its chat.
+    /// computer), once the database holds all of it and the chat's own folder says it. Any other
+    /// one stays, a deleted chat's too: another computer may have gone on with it.
     fn remove_numbered(
         &self,
         conn: &Connection,
@@ -652,63 +755,72 @@ impl StateMirror {
         if seen.get(folder) == Some(&row) {
             return Ok(());
         }
-        if self.holds_numbered(conn, folder, &row.session)? {
-            std::fs::remove_dir_all(folder)?;
+        if let Some(read) = self.holds_numbered(conn, folder, &row.session)? {
+            for (name, digest) in &read {
+                files::remove(folder, name, Some(digest))?;
+            }
+            std::fs::remove_dir(folder)?;
         }
         seen.insert(folder.to_path_buf(), row);
         Ok(())
     }
 
+    /// The files of the folder, all read, when the database holds what they say.
     fn holds_numbered(
         &self,
         conn: &Connection,
         folder: &Path,
         session: &AgentSession,
-    ) -> AppResult<bool> {
-        let (about, log) = (
-            folder.join("session.json"),
-            folder.join("session-events.jsonl"),
-        );
+    ) -> AppResult<Option<Vec<(String, Digest)>>> {
+        let (mut about, mut log) = (Vec::new(), Vec::new());
+        let mut read = Vec::new();
         for entry in std::fs::read_dir(folder)? {
-            let path = entry?.path();
-            if path != about && path != log && !path.ends_with(".DS_Store") {
-                return Ok(false);
+            let entry = entry?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !["session.json", "session-events.jsonl", ".DS_Store"].contains(&name.as_str()) {
+                return Ok(None);
             }
+            let bytes = files::read_file(&entry.path())?;
+            let digest = files::digest(&bytes);
+            match name.as_str() {
+                "session.json" => about = bytes,
+                "session-events.jsonl" => log = bytes,
+                _ => {}
+            }
+            read.push((name, digest));
         }
-        let about: Value = serde_json::from_slice(&std::fs::read(about)?)?;
+        // It goes last: what is left after a crash is still known by it.
+        read.sort_by_key(|(name, _)| name == "session.json");
+        let about: Value = serde_json::from_slice(&about)?;
         let kept = |name: &str| about.pointer(name).and_then(Value::as_i64);
         if kept("/schema_version") != Some(3)
             || kept("/session/id") != Some(session.id)
             || kept("/session/created_at") != Some(session.created_at)
+            || session.deleted_at.is_some()
         {
-            return Ok(false);
+            return Ok(None);
         }
         let Some(chat) = ChatId::parse(&session.chat_id) else {
-            return Ok(false);
+            return Ok(None);
         };
-        if session.deleted_at.is_some() {
-            return Ok(true);
-        }
         let mut events = Vec::new();
-        if log.exists() {
-            for line in std::fs::read_to_string(log)?.lines() {
-                let mut event: Map<String, Value> = serde_json::from_str(line)?;
-                event.remove("seq");
-                event.remove("at");
-                events.push(event);
-            }
+        for line in log
+            .split(|byte| *byte == b'\n')
+            .filter(|line| !line.is_empty())
+        {
+            let mut event: Map<String, Value> = serde_json::from_slice(line)?;
+            event.remove("seq");
+            event.remove("at");
+            events.push(event);
         }
         let origin = origin_of(session, chat);
         let old = History::new(origin, &events);
         let rows = logged(conn, session.id)?;
         let here = History::new(origin, rows.iter().map(|event| &event.said));
         let new = Folder::at(self.path_of(chat), chat).read(origin, &self.computer);
-        Ok(old.begins(&here)
-            && (events.is_empty()
-                || new
-                    .logs
-                    .iter()
-                    .any(|log| log.whole && old.begins(&log.history))))
+        let mut whole = new.logs.iter().filter(|log| log.whole);
+        let told = events.is_empty() || whole.any(|log| old.begins(&log.history));
+        Ok((old.begins(&here) && told).then_some(read))
     }
 }
 
@@ -818,14 +930,13 @@ fn covering<'a>(marks: &'a BTreeSet<Mark>, history: &History) -> Option<&'a Mark
         .min_by_key(|mark| history.depth(mark.chat))
 }
 
-/// Whether a log of this computer is of a chat that has another folder now, and is in it.
+/// Whether a whole log of this computer is of a chat that has another folder now, and is in it.
 fn has_moved(files: &Files, folder: &Held, log: &Log, settled: &[Settled]) -> bool {
     let mut chats = settled
         .iter()
         .filter(|chat| log.history.begins(&chat.history))
         .peekable();
-    log.whole
-        && chats.peek().is_some()
+    chats.peek().is_some()
         && chats.all(|chat| {
             let there = files.folder(chat.chat);
             chat.chat != folder.chat
@@ -943,13 +1054,14 @@ fn logged(conn: &Connection, session_id: i64) -> AppResult<Vec<Event>> {
     Ok(events)
 }
 
-/// Adds events to a row's log, numbered on from its last one, and returns them so.
+/// Adds events to a row's log, numbered on from its last one without a hole (who reads the log
+/// waits for a number that is missing), and returns them so.
 fn append(conn: &Connection, session_id: i64, events: &[Event]) -> AppResult<Vec<Event>> {
-    let mut next = last_event(conn, session_id)?.map_or(0, |last| last + 1);
+    let next = last_event(conn, session_id)?.map_or(0, |last| last + 1);
     let mut added = Vec::with_capacity(events.len());
-    for event in events {
+    for (seq, event) in (next..).zip(events) {
         let event = Event {
-            seq: event.seq.max(next),
+            seq,
             ..event.clone()
         };
         conn.execute(
@@ -963,7 +1075,6 @@ fn append(conn: &Connection, session_id: i64, events: &[Event]) -> AppResult<Vec
                 event.at
             ],
         )?;
-        next = event.seq + 1;
         added.push(event);
     }
     Ok(added)

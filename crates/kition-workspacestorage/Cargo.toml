@@ -22,8 +22,6 @@ serde = { workspace = true }
 # A chat's id is made of what its events say: a number must read back as it was written.
 serde_json = { workspace = true, features = ["float_roundtrip"] }
 sha2 = { workspace = true }
+tempfile = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
-
-[dev-dependencies]
-tempfile = { workspace = true }

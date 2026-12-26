@@ -238,12 +238,14 @@ crate::row_type!(
     /// from (empty for a chat made here), `workspace_id` its workspace's
     /// (`.kition/workspace.json`); `own_title` and `pinned` are what the
     /// person gave it, and when; `kept_chats` is what a deleted chat's mark
-    /// says (`crate::chats`).
+    /// says, `deleted_here` whether the person deleted it on this computer
+    /// (`crate::chats`).
     AgentSession, "agent_sessions", {
         user_id: int, title: text, workspace_root: text, active_document_path: text,
         model_id: text, agent: text, agent_session_id: text, extra_data: json, created_at: time,
         updated_at: time, deleted_at: opt_time, chat_id: text, origin_id: text, workspace_id: text,
         own_title: text, own_title_at: time, pinned: flag, pinned_at: time, kept_chats: text,
+        deleted_here: flag,
     }
 );
 
