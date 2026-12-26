@@ -11,7 +11,7 @@ use kition_command::{Brought, DesktopCommand, Off, PlaceError, Placed};
 use kition_kits::KitDefinition;
 use serde::Deserialize;
 
-use crate::apps::{BroughtCommand, CommandState};
+use crate::apps::{BroughtCommand, CommandState, other_provider};
 use crate::kit_programs::{host_pins, this_app};
 use crate::kit_resources::default_home;
 
@@ -20,6 +20,9 @@ const PIN: &str = include_str!("../../../kits/cli.lock.json");
 
 /// The command of the running Kition.
 pub struct KitionCommand {
+    home: PathBuf,
+    /// The file this Kition is started from.
+    own: PathBuf,
     there: DesktopCommand,
     brought: Brought,
     /// A Kition that is being developed: the command there is an installed Kition's, and stays as it is.
@@ -55,6 +58,8 @@ impl KitionCommand {
         }
         let pin: Pin = serde_json::from_str(PIN).ok()?;
         Some(Self {
+            home: home.to_path_buf(),
+            own: this_app()?,
             there: DesktopCommand::in_home(home),
             brought: Brought {
                 program,
@@ -97,6 +102,18 @@ impl KitionCommand {
             tracing::warn!(%error, "the kition command could not be put in place");
         }
         self.now(state)
+    }
+
+    /// This Kition is being uninstalled: its command goes with it, but for a version that an app is using.
+    /// `false`, and the command stays, when another installed Kition provides it now, or this one never
+    /// did. What the person chose in Settings is kept for a Kition that is installed later.
+    pub fn uninstall(&self, patience: Duration) -> Result<bool, PlaceError> {
+        if self.development {
+            return Ok(false);
+        }
+        let _turn = held(&self.turn);
+        self.there
+            .remove_when(patience, || other_provider(&self.home, &self.own).is_none())
     }
 
     /// The state of a Kition that is to have no command, after it was `taken` away or was not. Files
@@ -321,6 +338,39 @@ pub(crate) mod tests {
             command.env = |_| None;
         }
         assert_eq!(command.set_enabled(true), Ok(CommandState::Placed));
+    }
+
+    /// The uninstaller takes the command away when it is this Kition's, and leaves that it was turned off.
+    #[test]
+    fn a_kition_that_is_uninstalled_takes_its_command_with_it() {
+        let folder = good(tempfile::tempdir());
+        let mut command = installed(folder.path(), |_| None);
+        assert_eq!(command.settle(PATIENCE), CommandState::Placed);
+        let home = folder.path().join("home");
+        let told = home.join("kits").join("host.json");
+        let version = command.there.in_place();
+
+        // Another Kition was started since: the command is told its kits.
+        let other = folder.path().join("Kition Beta");
+        good(fs::write(&other, "Kition"));
+        let tell = |app: &Path| good(fs::write(&told, host_pins(&[], "1.2.3", app).to_string()));
+        tell(&other);
+        assert_eq!(command.uninstall(PATIENCE), Ok(false));
+        assert_eq!(command.there.in_place(), version);
+        // This one is only being developed.
+        tell(&command.own);
+        command.development = true;
+        assert_eq!(command.uninstall(PATIENCE), Ok(false));
+        assert_eq!(command.there.in_place(), version);
+
+        command.development = false;
+        assert_eq!(command.uninstall(PATIENCE), Ok(true));
+        assert_eq!(command.there.in_place(), None);
+        assert!(!command.there.entry().exists() && !told.exists());
+
+        good(command.set_enabled(false));
+        assert_eq!(command.uninstall(PATIENCE), Ok(true));
+        assert_eq!(command.state(), CommandState::Off(Off::Person));
     }
 
     /// Another Kition is at it and does not end: the wait has the limit that the installer says, also

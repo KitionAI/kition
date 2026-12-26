@@ -681,6 +681,7 @@
     "absent": "Este Kition não traz o comando kition",
     "keep": "Comando kition neste computador",
     "keepDescription": "Quando isto está desligado, o Kition remove o comando e os apps de IA não podem mais iniciá-lo. Um app que o está usando agora fica com ele até você fechar o app.",
+    "keepBeforeDelete": "Desligue-o antes de excluir o Kition; senão, o comando continua neste computador.",
     "environment": "Este computador está configurado para não ter o comando kition: a configuração KITION_NO_COMMAND está ligada. Quem configurou o computador pode mudar isso.",
     "off": "O comando kition está desligado",
     "other": "Outro Kition fornece o comando agora: {{path}}",

@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { integrityOf } from '../../scripts/lib/kitNpm.mjs'
-import { bringCommand, commandBundle, commandPlatform, PLACE_COMMAND_HOOK } from './bundled-command.mjs'
+import { bringCommand, commandBundle, commandPlatform, PLACE_COMMAND_HOOK, REMOVE_COMMAND_HOOK } from './bundled-command.mjs'
 import { describeTarget } from './release-artifacts.mjs'
 
 let work: string
@@ -46,6 +46,16 @@ describe('the kition command in the installers', () => {
     expect(PLACE_COMMAND_HOOK.join('\n')).toContain(`/TIMEOUT=10000 '"$INSTDIR\\\${MAINBINARYNAME}.exe" ${flag}'`)
     // What the installer keeps in $0 is there again.
     const count = (word: string) => PLACE_COMMAND_HOOK.filter((line) => line.trim() === `${word} $0`).length
+    expect([count('Push'), count('Pop')]).toEqual([1, 2])
+  })
+
+  it('is taken away by the Windows uninstaller, and not by an update', () => {
+    const flag = /REMOVE_FLAG: &str = "(.*)"/.exec(shell)?.[1]
+    expect(flag).toBe('--kition-remove-command')
+    const lines = REMOVE_COMMAND_HOOK.map((line) => line.trim())
+    expect([lines[0], lines.at(-1)]).toEqual(['${If} $UpdateMode <> 1', '${EndIf}'])
+    expect(lines).toContain(`nsExec::ExecToLog /TIMEOUT=10000 '"$INSTDIR\\\${MAINBINARYNAME}.exe" ${flag}'`)
+    const count = (word: string) => lines.filter((line) => line === `${word} $0`).length
     expect([count('Push'), count('Pop')]).toEqual([1, 2])
   })
 

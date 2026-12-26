@@ -37,13 +37,22 @@ export function commandBundle({ os, triple, program, entry }) {
   return { resources: { [program]: 'bin/kition' } }
 }
 
-/**
- * What the Windows installer does with it once Kition is installed. It does not wait longer than ten
- * seconds, and nothing that goes wrong is the installation's: Kition tells it in Settings.
- */
-export const PLACE_COMMAND_HOOK = [
+/** Lines of the Windows installer that run the installed Kition with `flag`, and wait no longer than ten seconds. */
+const runKition = (flag) => [
   '  Push $0',
-  '  nsExec::ExecToLog /TIMEOUT=10000 \'"$INSTDIR\\${MAINBINARYNAME}.exe" --kition-place-command\'',
+  `  nsExec::ExecToLog /TIMEOUT=10000 '"$INSTDIR\\\${MAINBINARYNAME}.exe" ${flag}'`,
   '  Pop $0',
   '  Pop $0',
 ]
+
+/**
+ * What the Windows installer does with it once Kition is installed. Nothing that goes wrong is the
+ * installation's: Kition tells it in Settings.
+ */
+export const PLACE_COMMAND_HOOK = runKition('--kition-place-command')
+
+/**
+ * What the Windows uninstaller does with it before Kition's files go. An update also runs the uninstaller,
+ * and keeps the command, which an app may be about to start.
+ */
+export const REMOVE_COMMAND_HOOK = ['  ${If} $UpdateMode <> 1', ...runKition('--kition-remove-command').map((line) => `  ${line}`), '  ${EndIf}']

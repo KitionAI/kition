@@ -681,6 +681,7 @@
     "absent": "This Kition does not bring the kition command",
     "keep": "Kition command on this computer",
     "keepDescription": "When this is off, Kition removes the command, and AI apps can no longer start it. An app that is using it now keeps it until you close the app.",
+    "keepBeforeDelete": "Turn it off before you delete Kition, or the command stays on this computer.",
     "environment": "This computer is set up to have no kition command: the setting KITION_NO_COMMAND is on. Whoever set up the computer can change it.",
     "off": "The kition command is turned off",
     "other": "Another Kition provides the command now: {{path}}",

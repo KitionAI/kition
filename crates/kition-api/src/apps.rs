@@ -175,12 +175,8 @@ impl AppsState {
             .filter(|seen| note["format"] == 1 && note["app"] == id && (0..=now()).contains(seen))
     }
 
-    /// Another installed Kition that provides the command now, by the rules the command goes by: the one
-    /// started last does.
     fn other(&self) -> Option<PathBuf> {
-        let provider = HostPins::read(&Home::at(&self.home))?.executable;
-        let own = self.own.as_ref()?;
-        (real(&provider) != real(own)).then_some(provider)
+        other_provider(&self.home, self.own.as_ref()?)
     }
 
     /// What typing `kition` in a terminal starts, and which it is unless it is the one Kition put in
@@ -262,6 +258,13 @@ fn by(off: Off) -> Option<&'static str> {
         Off::Environment => Some("environment"),
         Off::Build => None,
     }
+}
+
+/// Another installed Kition than the one at `own` that provides the command in the Kition home `home` now,
+/// by the rules the command goes by: the one started last does.
+pub(crate) fn other_provider(home: &Path, own: &Path) -> Option<PathBuf> {
+    let provider = HostPins::read(&Home::at(home))?.executable;
+    (real(&provider) != real(own)).then_some(provider)
 }
 
 fn text(path: &Path) -> String {

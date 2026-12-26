@@ -8,7 +8,8 @@ intent: >-
   system does not let go of both, both stay, and that is a failure with its reason and not "off"; what
   else stays on the disk is said, and goes at the next start. A Kition started to have no
   command takes away what an earlier start put there; one for development leaves what an installed
-  Kition put there, and the runtime tells nothing by itself. A program that is missing from
+  Kition put there, and neither changes what the person chose. One that is uninstalled takes the
+  command away unless another Kition provides it now. The runtime tells nothing by itself. A program that is missing from
   the installation, or a home that cannot be written, is a reason to show and keeps
   nothing from starting. The runtime answers for the AI apps only while Kition brings the command.
 layer: gate

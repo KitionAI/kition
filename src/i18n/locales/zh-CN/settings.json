@@ -681,6 +681,7 @@
     "absent": "这份 Kition 没有自带 kition 命令",
     "keep": "在这台电脑上放 kition 命令",
     "keepDescription": "关掉后，Kition 会删除这个命令，AI 应用不能再启动它。正在用它的应用，会一直用到你关掉那个应用。",
+    "keepBeforeDelete": "删除 Kition 之前请先关掉它，否则这个命令会留在这台电脑上。",
     "environment": "这台电脑设置成了不放 kition 命令（KITION_NO_COMMAND 已打开）。设置这台电脑的人可以改。",
     "off": "kition 命令已关掉",
     "other": "另一份 Kition 正在提供这个命令：{{path}}",

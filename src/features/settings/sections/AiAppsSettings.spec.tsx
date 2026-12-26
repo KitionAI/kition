@@ -241,6 +241,15 @@ describe('Settings, AI apps', () => {
     },
   )
 
+  it.each([['darwin', true], ['linux', true], ['win32', false]] as const)(
+    'says to turn the command off before Kition is deleted where no uninstaller does it (%s)',
+    async (platform, said) => {
+      vi.stubGlobal('__KITION_DESKTOP__', { platform })
+      await mount(answer())
+      expect(text().includes('Turn it off before you delete Kition')).toBe(said)
+    },
+  )
+
   it('leaves the switch to the environment that turned the command off', async () => {
     await mount(answer({ state: 'off', path: null, version: null, offBy: 'environment' }, []))
     expect(find('ai-apps-switch')!.hasAttribute('disabled')).toBe(true)

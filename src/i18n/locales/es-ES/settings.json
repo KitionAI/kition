@@ -681,6 +681,7 @@
     "absent": "Este Kition no incluye el comando kition",
     "keep": "Comando kition en este equipo",
     "keepDescription": "Si lo desactivas, Kition elimina el comando y las aplicaciones de IA ya no pueden iniciarlo. Una aplicación que lo esté usando lo conserva hasta que la cierres.",
+    "keepBeforeDelete": "Desactívalo antes de eliminar Kition; si no, el comando se queda en este equipo.",
     "environment": "Este equipo está configurado para no tener el comando kition: el ajuste KITION_NO_COMMAND está activado. Puede cambiarlo quien configuró el equipo.",
     "off": "El comando kition está desactivado",
     "other": "Otro Kition proporciona ahora el comando: {{path}}",

@@ -382,6 +382,9 @@ pub fn run() {
     if args.iter().any(|arg| arg == command::PLACE_FLAG) {
         return command::place(&context, &args);
     }
+    if args.iter().any(|arg| arg == command::REMOVE_FLAG) {
+        return command::remove(&context, &args);
+    }
     // The app session begins with the process (or is the opener's, for a workspace window).
     desktop_state::session();
     let workspace_request = workspace_window::read_request(&args);

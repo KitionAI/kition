@@ -2,7 +2,9 @@
 //! where the packager put it (`src-tauri/scripts/bundled-command.mjs`), and which process puts it in
 //! the Kition home. That is Windows' installer, by the argument [`PLACE_FLAG`], and on every start the
 //! process with the main window; a workspace window's process does so only when the person asks for it
-//! there. Nothing of it happens while `one_install` is off.
+//! there. Windows' uninstaller has it taken away, by [`REMOVE_FLAG`]; macOS and Linux have no
+//! uninstaller, and the settings page says to turn it off first. Nothing of it happens while
+//! `one_install` is off.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -18,7 +20,10 @@ use crate::env::{DesktopEnv, env_value};
 /// Puts the command in place and ends: `Kition --kition-place-command`. It does not matter whether a
 /// Kition is open, and no failure is one of the installation's.
 pub const PLACE_FLAG: &str = "--kition-place-command";
-/// The installer waits for it: all of it takes no longer than ten seconds.
+/// Takes the command away and ends: `Kition --kition-remove-command`. What an app is using stays, and so
+/// does the command of another installed Kition; no failure keeps Kition from being uninstalled.
+pub const REMOVE_FLAG: &str = "--kition-remove-command";
+/// The installer and the uninstaller wait for it: all of it takes no longer than ten seconds.
 const INSTALLER_PATIENCE: Duration = Duration::from_secs(8);
 
 fn one_install() -> bool {
@@ -67,14 +72,37 @@ pub fn start(package: &PackageInfo, manifests: &[String], is_workspace_window: b
     }
 }
 
-/// [`PLACE_FLAG`]: what the installer's log gets is the answer. Kition's own log has the reason.
-pub fn place(context: &tauri::Context<tauri::Wry>, args: &[String]) {
+/// Whether this Kition brings the command; it says so when it does not, and logs what follows when it does.
+fn brings(args: &[String]) -> bool {
     if !one_install() {
         println!("this Kition brings no kition command");
-        return;
+        return false;
     }
     if let Ok(env) = DesktopEnv::resolve(args) {
         crate::init_logging(&env.log_file);
+    }
+    true
+}
+
+/// [`REMOVE_FLAG`]: what the uninstaller's log gets is the answer.
+pub fn remove(context: &tauri::Context<tauri::Wry>, args: &[String]) {
+    if !brings(args) {
+        return;
+    }
+    let removed = command(context.package_info(), &[], false)
+        .map(|command| command.uninstall(INSTALLER_PATIENCE));
+    match removed {
+        Some(Ok(true)) => println!("the kition command is taken away"),
+        Some(Ok(false)) => println!("the kition command is another Kition's and stays"),
+        Some(Err(error)) => println!("the kition command is not all taken away: {error}"),
+        None => println!("there is no kition command to take away"),
+    }
+}
+
+/// [`PLACE_FLAG`]: what the installer's log gets is the answer. Kition's own log has the reason.
+pub fn place(context: &tauri::Context<tauri::Wry>, args: &[String]) {
+    if !brings(args) {
+        return;
     }
     let assets = context.assets();
     let paths: Vec<String> = assets.iter().map(|(path, _)| path.into_owned()).collect();

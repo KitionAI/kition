@@ -681,6 +681,7 @@
     "absent": "Ce Kition ne fournit pas la commande kition",
     "keep": "Commande kition sur cet ordinateur",
     "keepDescription": "Si vous la désactivez, Kition supprime la commande et les applications d’IA ne peuvent plus la lancer. Une application qui l’utilise en ce moment la garde jusqu’à ce que vous la fermiez.",
+    "keepBeforeDelete": "Désactivez-la avant de supprimer Kition, sinon la commande reste sur cet ordinateur.",
     "environment": "Cet ordinateur est réglé pour ne pas avoir la commande kition : le réglage KITION_NO_COMMAND est activé. La personne qui a configuré l’ordinateur peut le changer.",
     "off": "La commande kition est désactivée",
     "other": "Un autre Kition fournit la commande en ce moment : {{path}}",

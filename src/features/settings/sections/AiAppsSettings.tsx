@@ -119,10 +119,12 @@ function CommandRow({ command, store }: { command: AppsCommand; store: AiAppsSto
 function CommandSwitch({ command, store }: { command: AppsCommand; store: AiAppsStore }) {
   const { t } = useTranslation('settings')
   if (command.state === 'absent') return null
+  // Windows' uninstaller takes the command away; the other systems have none.
+  const uninstaller = window.__KITION_DESKTOP__?.platform === 'win32'
   return (
     <SwitchRow
       title={t('apps.keep')}
-      description={t('apps.keepDescription')}
+      description={uninstaller ? t('apps.keepDescription') : `${t('apps.keepDescription')} ${t('apps.keepBeforeDelete')}`}
       checked={store.wanted ?? !command.offBy}
       onCheckedChange={(enabled) => void store.setEnabled(enabled)}
       disabledReason={command.offBy === 'environment' ? t('apps.environment') : undefined}

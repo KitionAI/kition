@@ -7,7 +7,8 @@ intent: >-
   without it. What was downloaded before is taken again only when the program is still the same, byte
   for byte, and no link; a folder that holds anything else is refused, and nothing of a person's in it
   is changed. It is where the app looks for it; macOS's packager signs it with the app, and the
-  Windows installer has Kition put it in place and does not wait longer than ten seconds. (The
+  Windows installer has Kition put it in place and does not wait longer than ten seconds, nor does
+  the uninstaller, which has it taken away, but not for an update. (The
   packaged app itself: check-bundled-command.mjs in the desktop build workflow.)
 layer: gate
 source:
