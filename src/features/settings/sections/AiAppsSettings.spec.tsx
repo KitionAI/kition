@@ -247,6 +247,11 @@ describe('Settings, AI apps', () => {
     expect(find('ai-apps-problem')!.textContent).toContain(`Delete ${problem.path} and ${problem.also}, then try again`)
   })
 
+  it('says that an app that was connected keeps its entry', async () => {
+    await mount(answer())
+    expect(text()).toContain('An app you connected keeps kition in its list')
+  })
+
   it.each([['darwin', true], ['linux', true], ['win32', false]] as const)(
     'says to turn the command off before Kition is deleted where no uninstaller does it (%s)',
     async (platform, said) => {
