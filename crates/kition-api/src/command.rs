@@ -333,14 +333,11 @@ pub(crate) mod tests {
         assert_eq!(told_in(folder.path()), None);
         good(fs::remove_dir_all(&stuck));
         assert_eq!(installed(folder.path(), |_| None).settle(PATIENCE), off);
-        assert!(
-            !folder
-                .path()
-                .join("home")
-                .join("desktop")
-                .join("bin")
-                .exists()
-        );
+        // The files that a running command holds its version by stay always.
+        let bin = folder.path().join("home").join("desktop").join("bin");
+        let left = good(fs::read_dir(bin)).flatten();
+        let names = left.map(|entry| entry.file_name().to_string_lossy().into_owned());
+        assert!(names.into_iter().all(|name| name.ends_with(".use")));
     }
 
     /// An installation without the program, on every system: the reason is the state.

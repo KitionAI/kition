@@ -6,7 +6,7 @@
 //! <Kition home>/desktop/bin/kition         the path that stays: what other apps are given
 //! <Kition home>/desktop/bin/current        the version it starts, one line
 //! <Kition home>/desktop/bin/<version>/     the program of one version
-//! <Kition home>/desktop/bin/<version>.use  held by a running command of that version
+//! <Kition home>/desktop/bin/<version>.use  held by a running command of that version, never deleted
 //! <Kition home>/kits/host.json             the kits of the Kition that put the command there
 //! ```
 //!
@@ -574,12 +574,6 @@ impl DesktopCommand {
                 } else {
                     note(self.remove_version(name));
                 }
-            } else if let Some(version) = name.strip_suffix(USED)
-                && is_version(version)
-                && !self.folder().join(version).exists()
-            {
-                // Its version went, and Kition was stopped before this file did.
-                note(self.remove_version(version));
             }
         }
         match failed {
@@ -590,7 +584,8 @@ impl DesktopCommand {
     }
 
     /// Deletes the program of one version, and its folder when a person put nothing else there. A
-    /// command that runs holds the version: it stays.
+    /// command that runs holds the version: it stays. The file it is held by stays always: a program that
+    /// is about to start has it open, and would hold one that nobody looks at.
     fn remove_version(&self, version: &str) -> Result<Left, PlaceError> {
         let used = self.used(version);
         let hold = lock_file(&used).map_err(|error| not_written(&used, &error))?;
@@ -605,7 +600,6 @@ impl DesktopCommand {
         }
         gone(&self.program(version))?;
         let _ = fs::remove_dir(&folder);
-        gone(&used)?;
         Ok(Left::Nothing)
     }
 }

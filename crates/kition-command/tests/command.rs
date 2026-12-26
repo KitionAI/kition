@@ -159,12 +159,13 @@ fn the_path_that_stays_starts_the_version_kition_brings() {
     ok(computer.command.place(&first));
     assert_eq!(files.each_ref().map(|path| modified(path)), before);
 
-    // An update: the same path starts the new version, and the old one is gone.
+    // An update: the same path starts the new version, and the old one is gone. The file it was held by
+    // stays, as it always does.
     ok(computer.command.place(&computer.brought("1.1.0")));
     assert_eq!(version_of(&entry), "1.1.0");
     assert_eq!(
         computer.names(),
-        ["1.1.0", "current", &named("kition")].map(String::from)
+        ["1.0.0.use", "1.1.0", "current", &named("kition")].map(String::from)
     );
     if cfg!(windows) {
         assert_eq!(modified(&entry), before[0], "the entry is never replaced");
@@ -578,9 +579,14 @@ fn two_at_once_end_in_the_state_of_one_of_them() {
     }
     let current = computer.command.current().unwrap_or_default();
     assert_eq!(version_of(&computer.command.entry()), current);
+    let versions = if current == "1.0.0" {
+        ["1.0.0", "2.0.0.use"]
+    } else {
+        ["1.0.0.use", "2.0.0"]
+    };
     assert_eq!(
         computer.names(),
-        [current.as_str(), "current", &named("kition")].map(String::from)
+        [versions[0], versions[1], "current", &named("kition")].map(String::from)
     );
 }
 
@@ -598,7 +604,7 @@ fn a_version_in_use_stays_until_it_is_let_go() {
     ok(computer.command.place(&newer));
     assert_eq!(
         computer.names(),
-        ["2.0.0", "current", &named("kition")].map(String::from)
+        ["1.0.0.use", "2.0.0", "current", &named("kition")].map(String::from)
     );
 }
 
@@ -618,17 +624,23 @@ fn the_command_is_taken_away_but_for_what_is_in_use() {
     ));
     ok(fs::write(&pins, "{}"));
     // A file a stopped Kition left.
-    ok(fs::write(computer.bin().join(".kition-half"), "half"));
+    ok(fs::write(computer.bin().join(".kition-current"), "half"));
 
     ok(computer.command.turn_off());
-    assert_eq!(computer.names(), ["1.0.0", "1.0.0.use"].map(String::from));
+    assert_eq!(
+        computer.names(),
+        ["1.0.0", "1.0.0.use", "2.0.0.use"].map(String::from)
+    );
     assert_eq!(computer.command.current(), None);
     assert!(!pins.exists());
     assert!(computer.home().join("kits").join("sheet").is_dir());
 
     let_go(running);
     ok(computer.command.remove());
-    assert!(!computer.bin().exists());
+    assert_eq!(
+        computer.names(),
+        ["1.0.0.use", "2.0.0.use"].map(String::from)
+    );
 }
 
 /// Another Kition was about to put its command there when the person turned it off.
@@ -639,7 +651,7 @@ fn a_command_that_is_turned_off_is_not_put_back() {
     ok(computer.command.place(&brought));
     ok(computer.command.turn_off());
     assert_eq!(computer.command.place(&brought), Err(PlaceError::TurnedOff));
-    assert!(!computer.bin().exists());
+    assert_eq!(computer.names(), ["1.0.0.use"].map(String::from));
     assert_eq!(computer.told(), None);
     ok(computer.command.turn_on());
     let entry = ok(computer.command.place(&brought)).entry;
@@ -692,7 +704,7 @@ fn a_command_whose_kits_cannot_be_taken_away_stays() {
     ok(fs::remove_dir_all(&told));
     ok(computer.command.turn_off());
     assert!(!computer.command.is_left());
-    assert!(!computer.bin().exists());
+    assert_eq!(computer.names(), ["1.0.0.use"].map(String::from));
 }
 
 /// The rest of a command that is off: it is said, and goes when it can.
@@ -710,11 +722,17 @@ fn what_cannot_be_deleted_of_a_command_that_is_off_is_said() {
         assert!(!computer.command.is_left());
         assert_eq!(computer.told(), None);
         assert!(computer.home().join("desktop").join("off").exists());
-        assert_eq!(computer.names(), ["0.9.0", "0.9.0.use"].map(String::from));
+        assert_eq!(
+            computer.names(),
+            ["0.9.0", "0.9.0.use", "1.0.0.use"].map(String::from)
+        );
     }
     ok(fs::remove_dir_all(&stuck));
     ok(computer.command.remove());
-    assert!(!computer.bin().exists());
+    assert_eq!(
+        computer.names(),
+        ["0.9.0.use", "1.0.0.use"].map(String::from)
+    );
 }
 
 /// Only the program Kition put there goes with a version, and what a stopped Kition left.
@@ -730,10 +748,21 @@ fn a_file_of_the_person_in_an_old_version_stays() {
     assert_eq!(ok(fs::read_to_string(&note)), "mine");
     assert_eq!(
         computer.names(),
-        ["1.0.0", "2.0.0", "current", &named("kition")].map(String::from)
+        [
+            "0.9.0.use",
+            "1.0.0",
+            "1.0.0.use",
+            "2.0.0",
+            "current",
+            &named("kition")
+        ]
+        .map(String::from)
     );
     ok(computer.command.remove());
-    assert_eq!(computer.names(), ["1.0.0"].map(String::from));
+    assert_eq!(
+        computer.names(),
+        ["0.9.0.use", "1.0.0", "1.0.0.use", "2.0.0.use"].map(String::from)
+    );
 }
 
 #[test]
