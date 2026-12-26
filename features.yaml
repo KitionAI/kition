@@ -1590,6 +1590,7 @@ features:
       - src/features/agent/lib/agentNewContent.ts
       - src/features/agent/hooks/useAgentChatIndex.ts
       - src/features/agent/lib/agentChatStorage.ts
+      - src/features/agent/hooks/useAgentListedChats.ts
       - src/features/agent/components/AgentChatPanel.tsx
       - src/features/agent/components/AgentConversation.tsx
       - src/features/workspace/components/WorkspaceAgentHistory.tsx
@@ -1599,7 +1600,6 @@ features:
       - crates/kition-workspacestorage/**
       - crates/kition-store/src/chats.rs
       - crates/kition-agent/src/store.rs
-    gap: "What another computer did with a chat shows when the page reads the list of chats again, not while it is open."
     cases:
       - kition.agent.chat-history/search-rename-delete
       - kition.agent.chat-history/new-messages
@@ -1614,6 +1614,7 @@ features:
       - regressions/issue-chat-folder-of-a-newer-version
       - regressions/issue-draft-of-another-chat
       - regressions/issue-name-of-another-chat
+      - regressions/issue-open-chat-goes-on-elsewhere
     since: "2026-12-20"
   - id: kition.onboarding.checklist
     title: The Getting Started checklist checks off six milestones when the person does each one, shows on the workspace home (hideable), in Settings › Help & feedback and in the Help menu, and each item takes the person where it is done

@@ -1,0 +1,27 @@
+format: 1
+id: regressions/issue-open-chat-goes-on-elsewhere
+feature: kition.agent.chat-history
+intent: >-
+  A chat is open in the window while another window or another computer goes on with it: what was
+  added shows within a minute or two, or when the window comes to the front, without closing the
+  chat. A chat that is as it was is not read, and a turn that runs here is left to its stream.
+layer: gate
+dimension: function
+source:
+  kind: probe
+  from: review of the chats kept in a workspace 2026-12-26
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/agent/hooks/useWorkspaceAgent.news.spec.ts, src/features/workspace/hooks/useWorkspaceAgentPanel.spec.ts]
+  - cargo-test: { package: kition-agent, test: agent_flow, filter: the_session_list_says_how_far_each_log_goes }
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+since: "2026-12-26"
+timeout_s: 900

@@ -15,6 +15,7 @@
         "title": { "type": "string", "description": "The title taken from what was said: `New chat` until then." },
         "own_title": { "type": "string", "description": "The title the person gave the chat, shown in place of `title`; empty when they gave none." },
         "pinned": { "type": "boolean", "description": "Whether the person pinned the chat in the history." },
+        "last_event": { "type": "integer", "minimum": 0, "description": "Only in the list: the number of the last event of the session's log (`agent-session-events.schema.json`), missing while it has none. A page that has read less of the log reads on: a turn of another window, or what another computer said, came with it." },
         "workspace_id": { "type": "string", "description": "The identity of the workspace the chat belongs to (`.kition/workspace.json`), the same wherever its folder is; empty for a session that predates it." },
         "workspace_root": { "type": "string", "description": "The workspace the session belongs to; empty for a session that predates workspace scoping." },
         "active_document_path": { "type": "string" },
