@@ -294,7 +294,8 @@ fn user_content(run: &Run) -> Vec<ContentBlock> {
 }
 
 /// Runs the turn, assembled from the providers, and saves the session row
-/// after it.
+/// after it. `turn` was taken by `session::prepare` and is held through the
+/// save, so a second turn of this session is refused meanwhile.
 pub async fn drive(
     run: &Arc<Run>,
     session: AgentSession,
@@ -302,9 +303,6 @@ pub async fn drive(
     facts: TurnFacts,
     turn: TurnGuard,
 ) {
-    // Taken by `session::prepare` and held for the whole turn, through the
-    // session save, so a second turn of this session is refused meanwhile.
-    let _turn = turn;
     let notes = Notes::default();
     let key = crate::log::log_key(run.session_id);
     let log = Arc::new(SqliteLog::new(run.agent.db().clone()));
@@ -329,8 +327,7 @@ pub async fn drive(
     driver.max_steps = MAX_STEPS;
     driver.pipeline = pipeline(&notes);
     driver.stop_checks.push(Arc::new(UnresolvedWrites));
-    let cancel = Cancel::default();
-    let _tracked = run.agent.track_cancel(run.session_id, &cancel);
+    let cancel = turn.cancel.clone();
     let watcher = {
         let (emitter, cancel) = (run.emitter.clone(), cancel.clone());
         // Holds an emitter clone, so it must be aborted when the turn ends

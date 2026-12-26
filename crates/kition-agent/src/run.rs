@@ -183,9 +183,16 @@ impl Agent {
         self.inner.hooks.clone()
     }
 
-    /// The session's turn guard, or `None` while another turn of it runs.
+    /// The session's turn guard, or `None` while another turn of it runs. From here on
+    /// `cancel_turn` stops the turn, also before its agent has started.
     pub(crate) fn hold_turn(&self, session_id: i64) -> Option<TurnGuard> {
-        hold(&self.inner.turns, session_id)
+        let lock = hold(&self.inner.turns, session_id)?;
+        let cancel = Cancel::default();
+        Some(TurnGuard {
+            _tracked: self.track_cancel(session_id, &cancel),
+            cancel,
+            _lock: lock,
+        })
     }
 
     pub fn mcp(&self) -> &crate::mcp::Manager {
@@ -245,7 +252,7 @@ impl Agent {
 
     /// Registers the running turn's cancel flag; the returned guard
     /// unregisters it.
-    pub(crate) fn track_cancel(&self, session_id: i64, cancel: &Cancel) -> CancelGuard {
+    fn track_cancel(&self, session_id: i64, cancel: &Cancel) -> CancelGuard {
         self.inner
             .cancels
             .lock()
@@ -323,7 +330,7 @@ impl Agent {
 }
 
 /// Unregisters a turn's cancel flag when the turn ends.
-pub(crate) struct CancelGuard {
+struct CancelGuard {
     agent: Agent,
     session_id: i64,
 }
@@ -363,10 +370,18 @@ fn is_busy(locks: &SessionLocks, session_id: i64) -> bool {
 
 /// Held by one turn (or image request) of a session from the
 /// request's busy check to its last frame.
-pub(crate) type TurnGuard = tokio::sync::OwnedMutexGuard<()>;
+pub(crate) struct TurnGuard {
+    /// Set when the person stops the turn.
+    pub cancel: Cancel,
+    // Before the lock: dropped after it, it would take the next turn's flag away.
+    _tracked: CancelGuard,
+    _lock: SessionLock,
+}
 
-/// The session's turn guard, or `None` while another turn holds it.
-fn hold(locks: &SessionLocks, session_id: i64) -> Option<TurnGuard> {
+type SessionLock = tokio::sync::OwnedMutexGuard<()>;
+
+/// The session's lock, or `None` while another turn holds it.
+fn hold(locks: &SessionLocks, session_id: i64) -> Option<SessionLock> {
     session_lock(locks, session_id).try_lock_owned().ok()
 }
 

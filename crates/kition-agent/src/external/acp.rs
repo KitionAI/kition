@@ -3,6 +3,7 @@
 
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use kition_harness::events::{
@@ -11,6 +12,7 @@ use kition_harness::events::{
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
+use super::cannot_reopen;
 use super::rpc::{AUTH_REQUIRED, Connection, Incoming, RpcError};
 pub use super::turn::{Ask, TurnIo};
 use super::turn::{ToolState, TurnWriter};
@@ -27,6 +29,8 @@ pub struct AcpSession {
     incoming: tokio::sync::Mutex<mpsc::UnboundedReceiver<Incoming>>,
     /// The ACP session id, saved on the Kition session to resume it.
     pub id: String,
+    /// Set once the agent has a message of the conversation.
+    pub(super) begun: AtomicBool,
     /// The model the agent reported, logged on each reply.
     pub model: String,
     image_prompts: bool,
@@ -44,7 +48,8 @@ pub struct OpenOptions<'a> {
     pub cwd: &'a Path,
     /// ACP `McpServer` entries: Kition's own tools.
     pub mcp_servers: Value,
-    /// A session id from an earlier process, loaded when the agent can.
+    /// A session id from an earlier process, to load. An agent that cannot
+    /// load it opens no session: a new one would know nothing of the chat.
     pub resume: Option<&'a str>,
     /// What Kition tells the agent (`guide::instructions`); empty for none.
     pub instructions: &'a str,
@@ -96,8 +101,12 @@ fn session_params(mut params: Value, meta: Option<Value>) -> Value {
     params
 }
 
+fn asks_to_sign_in(error: &RpcError) -> bool {
+    error.code == AUTH_REQUIRED || error.message.to_lowercase().contains("auth")
+}
+
 fn friendly(error: RpcError, options: &OpenOptions<'_>) -> String {
-    if error.code == AUTH_REQUIRED || error.message.to_lowercase().contains("auth") {
+    if asks_to_sign_in(&error) {
         format!(
             "Sign in to {} first: run `{}` in a terminal, then send your message again.",
             options.name, options.sign_in
@@ -149,8 +158,12 @@ impl AcpSession {
         };
         let mut incoming = incoming;
         let loaded = match options.resume {
-            Some(id) if capabilities["loadSession"].as_bool().unwrap_or(false) => {
-                let loaded = conn
+            Some(_) if capabilities["loadSession"] != true => {
+                let reason = "this version of it cannot open an earlier one";
+                return Err(cannot_reopen(options.name, reason));
+            }
+            Some(id) => {
+                let result = conn
                     .request(
                         "session/load",
                         session_params(
@@ -158,13 +171,20 @@ impl AcpSession {
                             session_meta(route, options.instructions, true),
                         ),
                     )
-                    .await;
+                    .await
+                    .map_err(|error| {
+                        if asks_to_sign_in(&error) {
+                            friendly(error, &options)
+                        } else {
+                            cannot_reopen(options.name, &error.message)
+                        }
+                    })?;
                 // The agent replays the conversation as updates; the log
                 // already has it.
                 while incoming.try_recv().is_ok() {}
-                loaded.ok().map(|result| (id.to_owned(), result))
+                Some((id.to_owned(), result))
             }
-            _ => None,
+            None => None,
         };
         let mut preamble = None;
         let (id, result) = match loaded {
@@ -195,6 +215,7 @@ impl AcpSession {
             conn,
             incoming: tokio::sync::Mutex::new(incoming),
             id,
+            begun: AtomicBool::new(options.resume.is_some()),
             model: result["models"]["currentModelId"]
                 .as_str()
                 .unwrap_or_default()
@@ -403,6 +424,11 @@ async fn drive(
     message: QueuedMessage,
 ) -> Result<String, String> {
     let mut prompt = session.prompt_blocks(&message.content);
+    writer.open(message)?;
+    let cancel = writer.io.cancel.clone();
+    if cancel.is_cancelled() {
+        return Ok("cancelled".to_owned());
+    }
     let preamble = session
         .preamble
         .lock()
@@ -412,33 +438,47 @@ async fn drive(
         // Sent to the agent, not logged: the log keeps what the person wrote.
         prompt.insert(0, json!({ "type": "text", "text": preamble }));
     }
-    writer.open(message)?;
     let mut queue = session.incoming.lock().await;
+    session.conn.drop_late(&mut queue).await;
     let request = session.conn.request(
         "session/prompt",
         json!({ "sessionId": session.id, "prompt": prompt }),
     );
     tokio::pin!(request);
-    let cancel = writer.io.cancel.clone();
+    let had_begun = session.begun.swap(true, Ordering::Relaxed);
+    let mut heard = false;
     let mut cancel_sent = false;
     let deadline = tokio::time::sleep(Duration::MAX / 4);
     tokio::pin!(deadline);
     let result = loop {
         tokio::select! {
             biased;
-            message = queue.recv() => match message {
-                Some(message) => incoming(writer, session, message).await?,
-                None => break Err(RpcError { code: -32099, message: "the agent stopped".into() }),
-            },
-            result = &mut request => break result,
             () = cancel.cancelled(), if !cancel_sent => {
                 cancel_sent = true;
-                let _ = session.conn.notify("session/cancel", json!({ "sessionId": session.id })).await;
-                deadline.as_mut().reset(tokio::time::Instant::now() + CANCEL_WAIT);
+                let overdue = tokio::time::Instant::now() + CANCEL_WAIT;
+                deadline.as_mut().reset(overdue);
+                let stop = session.conn.notify("session/cancel", json!({ "sessionId": session.id }));
+                let _ = tokio::time::timeout_at(overdue, stop).await;
             },
             () = &mut deadline => {
-                break Ok(json!({ "stopReason": "cancelled" }));
+                // It still works on this turn: the next one gets a new process.
+                session.close();
+                return Ok("cancelled".to_owned());
             },
+            message = queue.recv() => match message {
+                Some(message) => {
+                    heard = true;
+                    incoming(writer, session, message).await?;
+                }
+                None => break Err(RpcError { code: -32099, message: "the agent stopped".into() }),
+            },
+            result = &mut request => {
+                if result.is_err() && !heard {
+                    // It did not take the message.
+                    session.begun.store(had_begun, Ordering::Relaxed);
+                }
+                break result;
+            }
         }
     };
     // Updates sent before the response are already queued.
@@ -521,7 +561,7 @@ mod tests {
                         .await;
                     }
                     Some("session/prompt") => {
-                        for step in &script {
+                        for step in script.iter().filter(|step| step["after"].is_null()) {
                             if step == &json!("wait") {
                                 // Waits for the client's answer to the permission request.
                                 if let Ok(Some(answer)) = lines.next_line().await {
@@ -534,6 +574,11 @@ mod tests {
                         }
                         send(json!({ "jsonrpc": "2.0", "id": id, "result": { "stopReason": "end_turn" } }))
                             .await;
+                        // What an agent still sends when its turn has ended.
+                        for step in script.iter().filter(|step| !step["after"].is_null()) {
+                            tokio::time::sleep(Duration::from_millis(50)).await;
+                            send(step["after"].clone()).await;
+                        }
                     }
                     _ => {}
                 }
@@ -824,5 +869,25 @@ mod tests {
         assert_eq!(end_reason("max_tokens").0, TurnEndReason::Completed);
         assert_eq!(end_reason("cancelled").0, TurnEndReason::Cancelled);
         assert_eq!(end_reason("refusal").0, TurnEndReason::Failed);
+    }
+
+    #[tokio::test]
+    async fn what_comes_after_a_turn_is_not_the_next_one_s() {
+        let (session, mut seen) = open(vec![
+            chunk("Reply."),
+            json!({ "after": chunk("Late.") }),
+            json!({ "after": { "jsonrpc": "2.0", "id": "p9", "method": "session/request_permission", "params": {
+                "sessionId": "s1", "toolCall": { "toolCallId": "t9", "title": "rm" }, "options": [],
+            }}}),
+        ])
+        .await;
+        let log = Arc::new(MemoryLog::default());
+        run_turn(&session, &io(log.clone(), never()), message("one")).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let ask: Ask = Arc::new(|call_id: &str| panic!("asked about {call_id}"));
+        let (_, reply) = run_turn(&session, &io(log.clone(), ask), message("two")).await;
+        assert_eq!(reply, "Reply.");
+        let answer = std::iter::from_fn(|| seen.try_recv().ok()).find(|sent| sent["id"] == "p9");
+        assert!(answer.is_some_and(|answer| answer["error"].is_object()));
     }
 }

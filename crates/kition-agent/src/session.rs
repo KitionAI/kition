@@ -1,6 +1,7 @@
 //! `POST /agent/sessions/{id}/messages/stream`: one streamed agent turn.
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use axum::response::Response;
 use kition_ai::engine::RuntimeModel;
@@ -254,19 +255,63 @@ fn kition_mcp_servers(agent: &Agent, session_id: i64) -> serde_json::Value {
     }
 }
 
+/// How long an outside agent may take to start and open its session.
+const START_WAIT: Duration = Duration::from_secs(120);
+
+/// Why a turn has no agent to run on.
+enum NoAgent {
+    /// The person stopped the turn while the agent started.
+    Stopped,
+    Failed(String),
+}
+
 /// The session's live agent, started (and its ACP session opened or
-/// loaded) on first use.
+/// loaded) on first use. Other chats go on while it starts.
 async fn external_session(
     agent: &Agent,
     session: &mut AgentSession,
-) -> Result<Arc<crate::external::LiveAgent>, String> {
-    let mut sessions = agent.external().sessions().lock().await;
-    if let Some(live) = sessions.get(&session.id) {
+    cancel: &Cancel,
+) -> Result<Arc<crate::external::LiveAgent>, NoAgent> {
+    if let Some(live) = agent.external().sessions().lock().await.get(&session.id) {
         return Ok(live.clone());
     }
+    let started = tokio::select! {
+        biased;
+        () = cancel.cancelled() => return Err(NoAgent::Stopped),
+        started = tokio::time::timeout(START_WAIT, start_external(agent, session)) => started,
+    };
+    let live = match started {
+        Ok(Ok(live)) => Arc::new(live),
+        Ok(Err(error)) => return Err(NoAgent::Failed(error)),
+        Err(_) => {
+            return Err(NoAgent::Failed(format!(
+                "{} did not start within {} seconds. Check that it runs in a terminal, then send your message again.",
+                crate::external::spec(&session.agent)
+                    .map_or(session.agent.as_str(), |spec| spec.name),
+                START_WAIT.as_secs()
+            )));
+        }
+    };
+    let mut sessions = agent.external().sessions().lock().await;
+    // A deleted chat is stopped before it is forgotten, so its agent is not kept here.
+    if cancel.is_cancelled() {
+        live.close();
+        return Err(NoAgent::Stopped);
+    }
+    session.agent_session_id = live.id().to_owned();
+    sessions.insert(session.id, live.clone());
+    Ok(live)
+}
+
+/// Starts the session's agent and opens its session there. Dropped before
+/// it is done, it takes the process with it.
+async fn start_external(
+    agent: &Agent,
+    session: &AgentSession,
+) -> Result<crate::external::LiveAgent, String> {
     let spec = crate::external::spec(&session.agent)
         .ok_or_else(|| format!("Unknown agent {:?}", session.agent))?;
-    let program = crate::external::locate::find(spec.program).ok_or_else(|| {
+    let program = agent.external().find(spec.program).ok_or_else(|| {
         format!(
             "{} is not installed on this computer. Install it from {}, then try again.",
             spec.name, spec.install_url
@@ -329,9 +374,6 @@ async fn external_session(
             .await?
         }),
     };
-    let live = Arc::new(live);
-    session.agent_session_id = live.id().to_owned();
-    sessions.insert(session.id, live.clone());
     Ok(live)
 }
 
@@ -343,7 +385,7 @@ async fn drive_external(agent: Agent, user_id: i64, prepared: Prepared, emitter:
         content,
         message_id,
         local_sources,
-        turn: _turn,
+        turn,
         ..
     } = prepared;
     let stream = TurnStream::new(emitter.clone(), session.id);
@@ -369,35 +411,41 @@ async fn drive_external(agent: Agent, user_id: i64, prepared: Prepared, emitter:
         content: blocks,
         source: MessageSource::new(message_source(false, request.hide_user_message)),
     };
-    let log: Arc<dyn kition_harness::log::SessionLog> =
-        Arc::new(SqliteLog::new(agent.db().clone()));
-    let key = log::log_key(session.id);
-    let acp = match external_session(&agent, &mut session).await {
+    let session_id = session.id;
+    let asker = agent.clone();
+    let io = crate::external::turn::TurnIo {
+        log: Arc::new(SqliteLog::new(agent.db().clone())),
+        key: log::log_key(session.id),
+        live,
+        revision: agent.stream_revision(session.id),
+        provider: session.agent.clone(),
+        cancel: turn.cancel.clone(),
+        ask: Arc::new(move |call_id: &str| asker.external().ask(session_id, call_id)),
+    };
+    let acp = match external_session(&agent, &mut session, &io.cancel).await {
         Ok(acp) => acp,
-        Err(error) => {
-            if let Err(log_error) = fail_turn(log.as_ref(), &key, &live, Some(&message), &error) {
+        Err(NoAgent::Stopped) => {
+            crate::external::turn::stopped_before_start(&io, message);
+            stream.close();
+            return;
+        }
+        Err(NoAgent::Failed(error)) => {
+            let logged = fail_turn(io.log.as_ref(), &io.key, &io.live, Some(&message), &error);
+            if let Err(log_error) = logged {
                 tracing::warn!(error = %log_error, "could not log the failed turn");
             }
             stream.close();
             return;
         }
     };
-    let cancel = Cancel::default();
-    let _tracked = agent.track_cancel(session.id, &cancel);
-    let session_id = session.id;
-    let asker = agent.clone();
-    let io = crate::external::turn::TurnIo {
-        log,
-        key,
-        live,
-        revision: agent.stream_revision(session.id),
-        provider: session.agent.clone(),
-        cancel,
-        ask: Arc::new(move |call_id: &str| asker.external().ask(session_id, call_id)),
-    };
+    // Before the turn, so that a chat Kition was quit in the middle of can be reopened too.
+    save(&agent, &session).await;
     let (reason, reply) = acp.run_turn(&io, message).await;
+    if !acp.has_begun() {
+        session.agent_session_id.clear();
+    }
     agent.external().drop_waits(session.id);
-    if reason == TurnEndReason::Failed && acp_is_gone(&agent, session.id, &acp).await {
+    if acp_is_gone(&agent, session.id, &acp).await {
         tracing::info!(
             session = session.id,
             "external agent stopped; it restarts on the next turn"
@@ -410,14 +458,21 @@ async fn drive_external(agent: Agent, user_id: i64, prepared: Prepared, emitter:
     {
         session.title = prompts::title_from(&reply, &content);
     }
-    let _ = agent
-        .with_db(move |conn| store::save_session(conn, &mut session))
-        .await;
+    save(&agent, &session).await;
     stream.close();
 }
 
-/// Drops a session's agent after a failed turn when its process has
-/// exited, so the next turn starts a new one. True when it was dropped.
+/// Saves the session's row.
+async fn save(agent: &Agent, session: &AgentSession) {
+    let mut row = session.clone();
+    let _ = agent
+        .with_db(move |conn| store::save_session(conn, &mut row))
+        .await;
+}
+
+/// Drops a session's agent when its process has exited, or was ended because
+/// it did not stop, so the next turn starts a new one. True when it was
+/// dropped.
 async fn acp_is_gone(
     agent: &Agent,
     session_id: i64,
@@ -615,5 +670,249 @@ mod tests {
         assert_eq!(message_source(true, true), "approval");
         assert_eq!(message_source(false, true), "context-action");
         assert_eq!(message_source(false, false), "user");
+    }
+
+    /// Chats with an outside agent that a script plays.
+    #[cfg(unix)]
+    mod outside_agents {
+        use std::path::{Path, PathBuf};
+        use std::time::Duration;
+
+        use super::*;
+        use crate::providers::testing::{Fixture, fixture};
+
+        /// Answers as a well-behaved agent does.
+        const ANSWERS: &str = r#"
+            initialize) say '"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}' ;;
+            session/new) say '"result":{"sessionId":"s1"}' ;;
+            session/load) say '"result":{}' ;;
+            session/prompt) say '"result":{"stopReason":"end_turn"}' ;;"#;
+
+        struct Chats {
+            fixture: Fixture,
+            dir: tempfile::TempDir,
+        }
+
+        impl Chats {
+            /// `cases` are the script's answers by method, before [`ANSWERS`].
+            fn new(cases: &str) -> Self {
+                use std::os::unix::fs::PermissionsExt;
+                let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+                let program = dir.path().join("agent");
+                let script = format!(
+                    r#"#!/bin/sh
+cd "$(dirname "$0")"
+echo started >> starts
+say() {{ echo "{{\"jsonrpc\":\"2.0\",\"id\":$id,$1}}"; }}
+while read -r line; do
+    method=$(echo "$line" | sed -n 's/.*"method":"\([^"]*\)".*/\1/p')
+    id=$(echo "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+    echo "$method" >> seen
+    case "$method" in{cases}{ANSWERS}
+    esac
+done
+"#
+                );
+                std::fs::write(&program, script).unwrap_or_else(|error| panic!("{error}"));
+                std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755))
+                    .unwrap_or_else(|error| panic!("{error}"));
+                let fixture = fixture("document");
+                let grok = crate::external::spec("grok").map(|spec| spec.program);
+                fixture
+                    .run
+                    .agent
+                    .external()
+                    .stand_in(grok.unwrap_or_default(), program);
+                Self { fixture, dir }
+            }
+
+            fn agent(&self) -> &Agent {
+                &self.fixture.run.agent
+            }
+
+            async fn chat(&self) -> i64 {
+                let row = store::new_session(1, "New chat", "", "", "grok");
+                self.agent()
+                    .with_db(move |conn| store::create(conn, &row))
+                    .await
+                    .unwrap_or_else(|error| panic!("{error:?}"))
+            }
+
+            /// Sends a message; the turn runs on its own.
+            async fn send(&self, chat: i64) -> Response {
+                let request = StreamRequest {
+                    content: "rewrite the plan".into(),
+                    ..StreamRequest::default()
+                };
+                let prepared = prepare(self.agent(), 1, chat, request)
+                    .await
+                    .unwrap_or_else(|error| panic!("{error:?}"));
+                start(self.agent().clone(), 1, prepared).await
+            }
+
+            /// Waits until the agent has been sent `method`.
+            async fn sent(&self, method: &str) {
+                for _ in 0..200 {
+                    if self.lines("seen").iter().any(|line| line == method) {
+                        return;
+                    }
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+                panic!("the agent got no {method}")
+            }
+
+            fn lines(&self, file: &str) -> Vec<String> {
+                let path: PathBuf = Path::new(self.dir.path()).join(file);
+                let text = std::fs::read_to_string(path).unwrap_or_default();
+                text.lines().map(str::to_owned).collect()
+            }
+
+            /// How the chat's `turn`th turn ended, once it has.
+            async fn end(&self, chat: i64, turn: usize) -> (TurnEndReason, String) {
+                for _ in 0..200 {
+                    let events = log::read_session(self.agent(), chat)
+                        .await
+                        .unwrap_or_default();
+                    let mut ends = events.into_iter().filter_map(|event| match event.body {
+                        EventBody::TurnEnd { reason, error, .. } => Some((reason, error)),
+                        _ => None,
+                    });
+                    // The chat takes its next message once the turn has let go of it.
+                    if let Some(end) = ends.nth(turn - 1)
+                        && self.agent().hold_turn(chat).is_some()
+                    {
+                        return end;
+                    }
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+                panic!("turn {turn} did not end")
+            }
+        }
+
+        /// Lets this time go by at once.
+        async fn pass(time: Duration) {
+            tokio::time::pause();
+            tokio::time::sleep(time).await;
+            tokio::time::resume();
+        }
+
+        #[tokio::test]
+        async fn a_stop_while_the_agent_starts_keeps_the_prompt_from_it() {
+            let chats = Chats::new(
+                r#"
+            initialize) sleep 1; say '"result":{"protocolVersion":1,"agentCapabilities":{}}' ;;"#,
+            );
+            let chat = chats.chat().await;
+            let _response = chats.send(chat).await;
+            assert!(chats.agent().cancel_turn(chat), "no turn to stop");
+            assert_eq!(chats.end(chat, 1).await.0, TurnEndReason::Cancelled);
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+            let seen = chats.lines("seen");
+            assert!(!seen.contains(&"session/prompt".to_owned()), "{seen:?}");
+            // The chat goes on with the next message.
+            let _response = chats.send(chat).await;
+            assert_eq!(chats.end(chat, 2).await.0, TurnEndReason::Completed);
+        }
+
+        #[tokio::test]
+        async fn an_agent_that_does_not_start_holds_no_other_chat() {
+            let chats = Chats::new("\n            initialize) ;;");
+            let (silent, other) = (chats.chat().await, chats.chat().await);
+            let _response = chats.send(silent).await;
+            chats.sent("initialize").await;
+            let forget = chats.agent().external().forget(other);
+            assert!(
+                tokio::time::timeout(Duration::from_secs(2), forget)
+                    .await
+                    .is_ok()
+            );
+        }
+
+        #[tokio::test]
+        async fn an_agent_that_does_not_start_ends_the_turn() {
+            let chats = Chats::new("\n            initialize) ;;");
+            let chat = chats.chat().await;
+            let _response = chats.send(chat).await;
+            chats.sent("initialize").await;
+            pass(Duration::from_secs(300)).await;
+            let (reason, error) = chats.end(chat, 1).await;
+            assert_eq!(reason, TurnEndReason::Failed);
+            assert!(error.contains("did not start within"), "{error}");
+        }
+
+        #[tokio::test]
+        async fn an_agent_that_does_not_stop_is_started_anew_with_its_conversation() {
+            let chats = Chats::new(
+                r#"
+            session/prompt) [ -e hung ] && say '"result":{"stopReason":"end_turn"}'; touch hung ;;"#,
+            );
+            let chat = chats.chat().await;
+            let _response = chats.send(chat).await;
+            chats.sent("session/prompt").await;
+            assert!(chats.agent().cancel_turn(chat));
+            pass(Duration::from_secs(20)).await;
+            assert_eq!(chats.end(chat, 1).await.0, TurnEndReason::Cancelled);
+            assert_eq!(chats.lines("starts").len(), 1);
+            let _response = chats.send(chat).await;
+            assert_eq!(chats.end(chat, 2).await.0, TurnEndReason::Completed);
+            assert_eq!(chats.lines("starts").len(), 2);
+            assert!(chats.lines("seen").contains(&"session/load".to_owned()));
+        }
+
+        #[tokio::test]
+        async fn a_conversation_that_cannot_be_reopened_is_kept_and_the_chat_says_so() {
+            let chats = Chats::new(
+                r#"
+            session/load) [ -e back ] && say '"result":{}' || say '"error":{"code":-32603,"message":"busy"}' ;;"#,
+            );
+            let chat = chats.chat().await;
+            let _response = chats.send(chat).await;
+            assert_eq!(chats.end(chat, 1).await.0, TurnEndReason::Completed);
+            // As after a new start of Kition.
+            chats.agent().external().forget(chat).await;
+            let _response = chats.send(chat).await;
+            let (reason, error) = chats.end(chat, 2).await;
+            assert_eq!(reason, TurnEndReason::Failed);
+            assert!(
+                error.contains("could not reopen this chat's conversation: busy"),
+                "{error}"
+            );
+            std::fs::write(chats.dir.path().join("back"), "").unwrap_or_else(|e| panic!("{e}"));
+            let _response = chats.send(chat).await;
+            assert_eq!(chats.end(chat, 3).await.0, TurnEndReason::Completed);
+            let seen = chats.lines("seen");
+            let count = |method: &str| seen.iter().filter(|line| *line == method).count();
+            assert_eq!((count("session/new"), count("session/prompt")), (1, 2));
+        }
+
+        #[tokio::test]
+        async fn a_conversation_the_agent_never_had_a_message_of_is_opened_anew() {
+            let chats = Chats::new(
+                r#"
+            session/load) say '"error":{"code":-32603,"message":"no such session"}' ;;
+            session/prompt) [ -e asked ] && say '"result":{"stopReason":"end_turn"}' || say '"error":{"code":-32603,"message":"no model"}'; touch asked ;;"#,
+            );
+            let chat = chats.chat().await;
+            let _response = chats.send(chat).await;
+            assert_eq!(chats.end(chat, 1).await.0, TurnEndReason::Failed);
+            chats.agent().external().forget(chat).await;
+            let _response = chats.send(chat).await;
+            assert_eq!(chats.end(chat, 2).await.0, TurnEndReason::Completed);
+        }
+
+        #[tokio::test]
+        async fn a_chat_left_in_the_middle_of_a_turn_can_be_reopened() {
+            let chats = Chats::new("\n            session/prompt) ;;");
+            let chat = chats.chat().await;
+            let _response = chats.send(chat).await;
+            chats.sent("session/prompt").await;
+            let row = chats
+                .agent()
+                .with_db(move |conn| store::find_session(conn, chat, 1))
+                .await
+                .unwrap_or_else(|error| panic!("{error:?}"));
+            assert_eq!(row.map(|row| row.agent_session_id), Some("s1".into()));
+            chats.agent().cancel_turn(chat);
+        }
     }
 }

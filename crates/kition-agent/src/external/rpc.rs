@@ -45,6 +45,8 @@ impl std::fmt::Display for RpcError {
 /// The JSON-RPC code ACP uses when the agent needs the user to sign in.
 pub const AUTH_REQUIRED: i64 = -32000;
 const CLOSED: i64 = -32099;
+/// The JSON-RPC code of a request nobody waits for any more.
+const REQUEST_CANCELLED: i64 = -32800;
 
 /// Where requests are written: the child's stdin, or a pipe in tests.
 pub type Writer = Box<dyn tokio::io::AsyncWrite + Send + Unpin>;
@@ -189,6 +191,24 @@ impl Connection {
             }),
         };
         let _ = self.write(&message).await;
+    }
+
+    /// Answers a request that belongs to no running turn.
+    pub async fn refuse_late(&self, id: Value) {
+        let error = RpcError {
+            code: REQUEST_CANCELLED,
+            message: "the turn has ended".into(),
+        };
+        self.respond(id, Err(error)).await;
+    }
+
+    /// Drops what the agent sent since its last turn ended: it is no part of the next one.
+    pub async fn drop_late(&self, incoming: &mut mpsc::UnboundedReceiver<Incoming>) {
+        while let Ok(message) = incoming.try_recv() {
+            if let Incoming::Request { id, .. } = message {
+                self.refuse_late(id).await;
+            }
+        }
     }
 
     /// Whether the process is still running.

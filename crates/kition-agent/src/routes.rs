@@ -219,6 +219,8 @@ async fn delete_session(
         .with_db(move |conn| store::delete_session(conn, session.id))
         .await
         .map_err(|_| AppError::internal("Failed to delete agent session"))?;
+    // Its turn ends with it, also one whose agent is still starting.
+    state.agent.cancel_turn(session.id);
     state.agent.forget_session(session.id);
     state.agent.external().forget(session.id).await;
     Ok(ok(json!({ "deleted": true })))

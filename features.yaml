@@ -249,6 +249,8 @@ features:
       - kition.agent.local-agents/open-and-make-documents
       - kition.agent.local-agents/on-par-with-kition-agent
       - kition.agent.local-agents/terminal-kit-writes
+      - kition.agent.local-agents/turns-apart
+      - kition.agent.local-agents/conversation-kept
     since: "2026-12-16"
   - id: kition.agent.kit-export
     title: The agent exports a kit document to a new file (KHP A41)

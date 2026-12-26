@@ -5,12 +5,14 @@
 
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use kition_harness::events::{ContentBlock, QueuedMessage, TodoItem, TodoStatus, TurnEndReason};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
+use super::cannot_reopen;
 use super::guide::{self, KitFiles};
 use super::rpc::{Connection, Incoming, RpcError};
 use super::turn::{ToolState, TurnIo, TurnWriter, standard_options};
@@ -27,6 +29,8 @@ pub struct CodexSession {
     incoming: tokio::sync::Mutex<mpsc::UnboundedReceiver<Incoming>>,
     /// The thread id, saved on the Kition session to resume it.
     pub id: String,
+    /// Set once Codex has a message of the conversation: it keeps no thread before that.
+    pub(super) begun: AtomicBool,
     pub model: String,
     /// What Kition tells Codex each turn (`guide::instructions`).
     instructions: String,
@@ -41,7 +45,8 @@ pub struct OpenOptions<'a> {
     pub mcp: Option<(&'a str, &'a str)>,
     /// The session's own MCP server (`context.rs`: open and make documents), with the same token.
     pub context_url: Option<&'a str>,
-    /// A thread id from an earlier process, resumed when Codex still has it.
+    /// A thread id from an earlier process, to resume. When Codex cannot,
+    /// none is opened: a new one would know nothing of the chat.
     pub resume: Option<&'a str>,
     /// A thread Codex keeps out of the user's history (connection checks).
     pub ephemeral: bool,
@@ -125,17 +130,15 @@ impl CodexSession {
             "ephemeral": options.ephemeral,
         });
         let mut incoming = incoming;
-        let resumed = match options.resume {
+        let result = match options.resume {
             Some(id) => {
-                let mut params = settings.clone();
+                let mut params = settings;
                 params["threadId"] = json!(id);
                 params["excludeTurns"] = json!(true);
-                conn.request("thread/resume", params).await.ok()
+                conn.request("thread/resume", params)
+                    .await
+                    .map_err(|error| cannot_reopen("Codex", &error.message))?
             }
-            None => None,
-        };
-        let result = match resumed {
-            Some(result) => result,
             None => conn
                 .request("thread/start", settings)
                 .await
@@ -153,6 +156,7 @@ impl CodexSession {
             conn,
             incoming: tokio::sync::Mutex::new(incoming),
             id,
+            begun: AtomicBool::new(options.resume.is_some()),
             model: result["model"].as_str().unwrap_or_default().to_owned(),
             instructions,
             kits: options.kits,
@@ -329,6 +333,8 @@ fn plan(params: &Value) -> Vec<TodoItem> {
 
 /// The state of one Codex turn.
 struct CodexTurn {
+    /// Codex's id of the turn.
+    id: String,
     /// Agent messages that streamed deltas, so their completed text is not
     /// written twice.
     streamed: std::collections::HashSet<String>,
@@ -403,6 +409,14 @@ async fn approval(
     session.conn.respond(id, Ok(result)).await;
 }
 
+/// Whether an event or request with `params` names a turn other than `turn`.
+fn of_another_turn(params: &Value, turn: &str) -> bool {
+    params["turnId"]
+        .as_str()
+        .or_else(|| params["turn"]["id"].as_str())
+        .is_some_and(|id| !turn.is_empty() && id != turn)
+}
+
 async fn incoming(
     writer: &mut TurnWriter<'_>,
     session: &CodexSession,
@@ -410,6 +424,11 @@ async fn incoming(
     message: Incoming,
 ) -> Result<(), String> {
     match message {
+        Incoming::Notification { params, .. } if of_another_turn(&params, &turn.id) => Ok(()),
+        Incoming::Request { id, params, .. } if of_another_turn(&params, &turn.id) => {
+            session.conn.refuse_late(id).await;
+            Ok(())
+        }
         Incoming::Notification { method, params } => {
             if params["threadId"]
                 .as_str()
@@ -505,6 +524,12 @@ pub async fn run_turn(
     writer.finish(ended)
 }
 
+/// Resolves when a stopped turn has had its time to end.
+async fn overdue(cancel: &kition_harness::cancel::Cancel) {
+    cancel.cancelled().await;
+    tokio::time::sleep(CANCEL_WAIT).await;
+}
+
 async fn drive(
     session: &CodexSession,
     writer: &mut TurnWriter<'_>,
@@ -512,30 +537,38 @@ async fn drive(
 ) -> Result<(TurnEndReason, String), String> {
     let input = CodexSession::input(&message.content);
     writer.open(message)?;
+    let cancel = writer.io.cancel.clone();
+    if cancel.is_cancelled() {
+        return Ok((TurnEndReason::Cancelled, String::new()));
+    }
     let mut queue = session.incoming.lock().await;
+    session.conn.drop_late(&mut queue).await;
+    let start = session.conn.request(
+        "turn/start",
+        json!({
+            "threadId": session.id,
+            "input": input,
+            // Every turn: a model's collaboration-mode text can replace the thread's developer
+            // instructions, this context it cannot.
+            "additionalContext": session.additional_context(),
+        }),
+    );
+    let started = tokio::select! {
+        started = start => started.map_err(|error| format!("Codex: {}", error.message))?,
+        () = overdue(&cancel) => {
+            session.close();
+            return Ok((TurnEndReason::Cancelled, String::new()));
+        }
+    };
+    session.begun.store(true, Ordering::Relaxed);
     let mut turn = CodexTurn {
+        id: started["turn"]["id"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned(),
         streamed: std::collections::HashSet::new(),
         ended: None,
     };
-    let started = session
-        .conn
-        .request(
-            "turn/start",
-            json!({
-                "threadId": session.id,
-                "input": input,
-                // Every turn, as T3 Code does: a model's collaboration-mode text can
-                // replace the thread's developer instructions, this context it cannot.
-                "additionalContext": session.additional_context(),
-            }),
-        )
-        .await
-        .map_err(|error| format!("Codex: {}", error.message))?;
-    let turn_id = started["turn"]["id"]
-        .as_str()
-        .unwrap_or_default()
-        .to_owned();
-    let cancel = writer.io.cancel.clone();
     let mut cancel_sent = false;
     let deadline = tokio::time::sleep(Duration::MAX / 4);
     tokio::pin!(deadline);
@@ -545,19 +578,24 @@ async fn drive(
         }
         tokio::select! {
             biased;
+            () = cancel.cancelled(), if !cancel_sent => {
+                cancel_sent = true;
+                let overdue = tokio::time::Instant::now() + CANCEL_WAIT;
+                deadline.as_mut().reset(overdue);
+                let stop = session
+                    .conn
+                    .request("turn/interrupt", json!({ "threadId": session.id, "turnId": turn.id }));
+                let _ = tokio::time::timeout_at(overdue, stop).await;
+            },
+            () = &mut deadline => {
+                // Codex still works on this turn: the next one gets a new process.
+                session.close();
+                return Ok((TurnEndReason::Cancelled, String::new()));
+            },
             message = queue.recv() => match message {
                 Some(message) => incoming(writer, session, &mut turn, message).await?,
                 None => return Err("Codex stopped.".to_owned()),
             },
-            () = cancel.cancelled(), if !cancel_sent => {
-                cancel_sent = true;
-                let _ = session
-                    .conn
-                    .request("turn/interrupt", json!({ "threadId": session.id, "turnId": turn_id }))
-                    .await;
-                deadline.as_mut().reset(tokio::time::Instant::now() + CANCEL_WAIT);
-            },
-            () = &mut deadline => return Ok((TurnEndReason::Cancelled, String::new())),
         }
     }
 }
@@ -609,6 +647,10 @@ mod tests {
                     Some("account/read") => json!({ "account": null, "requiresOpenaiAuth": true }),
                     Some("thread/start") => {
                         json!({ "thread": { "id": "th1" }, "model": "gpt-test" })
+                    }
+                    Some("thread/resume") => {
+                        send(json!({ "id": id, "error": { "code": -32600, "message": "no thread th0" } })).await;
+                        continue;
                     }
                     Some("turn/start") => {
                         send(json!({ "id": id, "result": { "turn": { "id": "tu1", "status": "inProgress" } } })).await;
@@ -940,5 +982,90 @@ mod tests {
             .find(|message| message["id"] == 92)
             .map(|message| message["result"].clone());
         assert_eq!(answer, Some(json!({ "decision": "accept" })));
+    }
+
+    #[tokio::test]
+    async fn a_thread_that_cannot_be_resumed_is_not_replaced_by_a_new_one() {
+        let (conn, incoming, mut seen) = fake_codex(Vec::new(), true);
+        let opened = CodexSession::open(
+            conn,
+            incoming,
+            OpenOptions {
+                cwd: Path::new("/tmp"),
+                mcp: None,
+                context_url: None,
+                resume: Some("th0"),
+                ephemeral: false,
+                kits: Vec::new(),
+            },
+        )
+        .await;
+        let error = opened.err().unwrap_or_default();
+        assert!(
+            error.contains("Codex could not reopen this chat's conversation: no thread th0."),
+            "{error}"
+        );
+        let sent = sent(&mut seen);
+        assert!(!sent.iter().any(|sent| sent["method"] == "thread/start"));
+    }
+
+    #[tokio::test]
+    async fn events_of_an_earlier_turn_are_not_this_one_s() {
+        let earlier = |method: &str, params: Value| {
+            let mut event = note(method, params);
+            event["params"]["turnId"] = json!("tu0");
+            event
+        };
+        let (session, mut seen) = open(vec![
+            earlier(
+                "item/agentMessage/delta",
+                json!({ "itemId": "a0", "delta": "Old. " }),
+            ),
+            json!({ "method": "turn/completed", "params": {
+                "threadId": "th1", "turn": { "id": "tu0", "status": "interrupted" },
+            }}),
+            json!({ "id": 93, "method": "item/commandExecution/requestApproval", "params": {
+                "threadId": "th1", "turnId": "tu0", "itemId": "c0", "command": "rm old",
+            }}),
+            json!("wait"),
+            note(
+                "item/agentMessage/delta",
+                json!({ "itemId": "a1", "delta": "New." }),
+            ),
+            completed("completed"),
+        ])
+        .await;
+        let log = Arc::new(MemoryLog::default());
+        let ask: Ask = Arc::new(|call_id: &str| panic!("asked about {call_id}"));
+        let (reason, reply) = run_turn(&session, &io(log.clone(), ask), message("go on")).await;
+        assert_eq!((reason, reply.as_str()), (TurnEndReason::Completed, "New."));
+        let answer = sent(&mut seen)
+            .into_iter()
+            .find(|message| message["id"] == 93);
+        assert!(answer.is_some_and(|answer| answer["error"].is_object()));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stop_that_codex_does_not_answer_ends_the_turn() {
+        let (session, mut seen) = open(vec![note(
+            "item/agentMessage/delta",
+            json!({ "itemId": "a1", "delta": "Working" }),
+        )])
+        .await;
+        let log = Arc::new(MemoryLog::default());
+        let io = io(log.clone(), never());
+        let cancel = io.cancel.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            cancel.cancel();
+        });
+        let turn = run_turn(&session, &io, message("go"));
+        let ended = tokio::time::timeout(Duration::from_secs(60), turn).await;
+        assert_eq!(
+            ended.ok(),
+            Some((TurnEndReason::Cancelled, "Working".into()))
+        );
+        let sent = sent(&mut seen);
+        assert!(sent.iter().any(|sent| sent["method"] == "turn/interrupt"));
     }
 }

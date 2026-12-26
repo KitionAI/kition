@@ -281,6 +281,15 @@ pub fn is_builtin(agent: &str) -> bool {
     matches!(agent.trim(), "" | "kition")
 }
 
+/// What a chat says when its agent cannot go on with its conversation. The
+/// chat keeps the agent's id of it, so its next message tries again.
+fn cannot_reopen(name: &str, reason: &str) -> String {
+    format!(
+        "{name} could not reopen this chat's conversation: {}. Your message was not sent. Send it again to try once more, or start a new chat; {name} knows nothing of this one there.",
+        reason.trim_end_matches('.')
+    )
+}
+
 /// A running agent with its session open.
 pub enum LiveAgent {
     Acp(acp::AcpSession),
@@ -294,6 +303,15 @@ impl LiveAgent {
             Self::Acp(session) => &session.id,
             Self::Codex(session) => &session.id,
         }
+    }
+
+    /// Whether the agent has a message of the conversation, so that there is one to reopen.
+    pub fn has_begun(&self) -> bool {
+        match self {
+            Self::Acp(session) => &session.begun,
+            Self::Codex(session) => &session.begun,
+        }
+        .load(std::sync::atomic::Ordering::Relaxed)
     }
 
     pub fn is_alive(&self) -> bool {
@@ -336,6 +354,9 @@ pub struct External {
     /// terminal whose exit ends it (`crate::terminals`).
     terminal_turns: Mutex<HashMap<i64, TerminalTurn>>,
     dir: Option<PathBuf>,
+    /// Programs that stand in for the installed ones.
+    #[cfg(test)]
+    stand_ins: Mutex<HashMap<String, PathBuf>>,
 }
 
 /// The open turn of a terminal session in its log: the kit writes its agent
@@ -351,6 +372,28 @@ impl External {
             dir,
             ..Self::default()
         }
+    }
+
+    /// The absolute path of an agent's `program`, if it is installed.
+    pub(crate) fn find(&self, program: &str) -> Option<PathBuf> {
+        #[cfg(test)]
+        if let Some(path) = self
+            .stand_ins
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(program)
+        {
+            return Some(path.clone());
+        }
+        locate::find(program)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn stand_in(&self, program: &str, path: PathBuf) {
+        self.stand_ins
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(program.to_owned(), path);
     }
 
     /// The folder agents' stderr is appended to.

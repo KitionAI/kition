@@ -1,0 +1,24 @@
+format: 1
+id: kition.agent.local-agents/conversation-kept
+feature: kition.agent.local-agents
+intent: >-
+  A chat whose agent cannot reopen its conversation says so and keeps the agent's id of it, so that a later
+  message can go on with it; no new conversation that knows nothing of the chat takes its place. A chat
+  that Kition was quit in the middle of can be reopened, and one whose agent never took a message starts
+  a conversation.
+layer: gate
+dimension: ai
+source:
+  kind: synthetic
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-agent, filter: a_conversation_that_cannot_be_reopened }
+  - cargo-test: { package: kition-agent, filter: a_thread_that_cannot_be_resumed }
+  - cargo-test: { package: kition-agent, filter: a_conversation_the_agent_never_had_a_message_of }
+  - cargo-test: { package: kition-agent, filter: a_chat_left_in_the_middle_of_a_turn }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-25"

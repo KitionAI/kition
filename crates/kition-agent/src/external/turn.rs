@@ -364,6 +364,15 @@ impl<'a> TurnWriter<'a> {
     }
 }
 
+/// Logs a turn that was stopped before its message reached the agent.
+pub fn stopped_before_start(io: &TurnIo, message: QueuedMessage) {
+    let mut writer = TurnWriter::new(io, "");
+    let ended = writer
+        .open(message)
+        .map(|()| (TurnEndReason::Cancelled, String::new()));
+    writer.finish(ended);
+}
+
 /// The three answers Kition offers when the agent names none: allow once,
 /// allow for the session, reject.
 pub fn standard_options() -> Vec<ApprovalOption> {

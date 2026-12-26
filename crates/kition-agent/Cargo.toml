@@ -48,4 +48,5 @@ http-body-util = { workspace = true }
 kition-kits = { workspace = true, features = ["test-kits"] }
 jsonschema = { workspace = true }
 tempfile = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }
 tower = { workspace = true }
