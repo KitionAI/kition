@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-always-allow-width
+feature: kition.agent.tool-policy
+intent: >-
+  "Always allow" offers a rule for what the command does, not for its program: git push, not git;
+  for a program without known subcommands the whole command, so allowing "rm draft.md" does not
+  allow every rm.
+layer: gate
+dimension: security
+source:
+  kind: probe
+  from: review before the launch 2026-12-26
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-agent, filter: always_allow_covers_no_more_than_the_command_needs }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+since: "2026-12-26"

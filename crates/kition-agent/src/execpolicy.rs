@@ -495,20 +495,62 @@ fn runs_anything(program: &str) -> bool {
     )
 }
 
-/// The first argv token as a suggested `allow` rule; none for a program that runs anything.
+/// The rule offered as "always allow": the program and its subcommand (`npm install`) for a program
+/// known to have them, else the whole command; as every rule, it also covers more arguments after
+/// it. None for a program that runs anything, nor where a `|` would read as alternatives.
 pub fn suggested_prefix(argv: &[String], shell: bool) -> Vec<String> {
-    let program = if shell {
+    let tokens = if shell {
         split_line(&argv.join(" "))
             .ok()
             .and_then(|segments| segments.into_iter().next())
-            .and_then(|tokens| tokens.into_iter().next())
+            .unwrap_or_default()
     } else {
-        argv.first().cloned()
+        argv.to_vec()
     };
-    program
-        .filter(|program| !runs_anything(program))
-        .into_iter()
-        .collect()
+    let Some(program) = tokens.first() else {
+        return Vec::new();
+    };
+    if runs_anything(program) || tokens.iter().any(|token| token.contains('|')) {
+        return Vec::new();
+    }
+    let length = if tokens
+        .get(1)
+        .is_some_and(|word| has_subcommand(program, word))
+    {
+        2
+    } else {
+        tokens.len()
+    };
+    tokens.into_iter().take(length).collect()
+}
+
+/// Whether `word` is a subcommand of `program` that says what the command does. One that runs or
+/// sets what comes after it (`npm run`, `git config`) says nothing by itself.
+fn has_subcommand(program: &str, word: &str) -> bool {
+    matches!(
+        program,
+        "git" | "npm" | "pnpm" | "yarn" | "cargo" | "go" | "dotnet" | "brew"
+    ) && word
+        .bytes()
+        .all(|byte| byte.is_ascii_lowercase() || byte == b'-')
+        && !word.starts_with('-')
+        && !matches!(
+            word,
+            "run"
+                | "run-script"
+                | "exec"
+                | "x"
+                | "dlx"
+                | "create"
+                | "init"
+                | "node"
+                | "config"
+                | "tool"
+                | "submodule"
+                | "bisect"
+                | "rebase"
+                | "filter-branch"
+        )
 }
 
 /// The simple commands of a line as this computer's shell reads it: `/bin/sh`, or `cmd.exe` on
@@ -815,6 +857,31 @@ mod tests {
             ["make"]
         );
         assert_eq!(blocked_pattern("sudo rm -rf /"), Some("rm -rf /"));
+    }
+
+    #[test]
+    fn always_allow_covers_no_more_than_the_command_needs() {
+        for (command, prefix) in [
+            ("git push origin main", "git push"),
+            ("npm run build", "npm run build"),
+            ("pnpm exec eslint .", "pnpm exec eslint ."),
+            ("git -C notes push", "git -C notes push"),
+            ("git config user.name x", "git config user.name x"),
+            ("rm draft.md", "rm draft.md"),
+            ("rg a|b notes", ""),
+        ] {
+            assert_eq!(suggested_prefix(&argv(command), false), argv(prefix));
+        }
+        // What was allowed for good is this command, not every command of the program.
+        let mut policy = Policy::default();
+        let prefix = suggested_prefix(&["rm draft.md".to_owned()], true);
+        policy.add_rule(Rule {
+            prefix,
+            decision: Decision::Allow,
+            justification: String::new(),
+        });
+        assert_eq!(shell(&policy, "rm draft.md"), Decision::Allow);
+        assert_eq!(shell(&policy, "rm -r notes"), Decision::Prompt);
     }
 
     #[test]
