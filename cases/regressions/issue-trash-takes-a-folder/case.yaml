@@ -1,0 +1,27 @@
+format: 1
+id: regressions/issue-trash-takes-a-folder
+feature: kition.workspace.organize-files
+intent: >-
+  Moving Report.pdf to the Trash also moved the folder Report beside it, without a word when the
+  tree showed none of its files, and edits not saved were lost without a word. The question names
+  the folder and counts every file it holds, hidden ones and other kinds included, and says that
+  edits not saved are lost; a folder the person was not told of stays. Renaming a folder named as a
+  file (Plan.md/) leaves the tabs of Plan/ alone.
+layer: gate
+dimension: data-safety
+source:
+  kind: probe
+  from: review before the launch 2026-12-25
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [cargo, test, -p, kition-app, --lib, workspace::files]
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/workspace/hooks/useWorkspaceTreeNodeActions.trash.spec.ts, src/features/workspace/lib/workspaceOrganize.spec.ts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-25"
+timeout_s: 900

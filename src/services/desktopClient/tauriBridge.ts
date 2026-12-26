@@ -124,6 +124,7 @@ export function createTauriBridge(
     MoveWorkspaceDocument: request('move_workspace_document'),
     MoveWorkspaceFolder: request('move_workspace_folder'),
     DeleteWorkspaceDocument: request('delete_workspace_document'),
+    CountWorkspaceFolderFiles: request('count_workspace_folder_files'),
     DeleteWorkspaceFolder: request('delete_workspace_folder'),
     ListenForFileOpens: (wake: () => void) => subscribe('desktop:open-files', wake),
     TakeOpenFiles: (expectedRoot: string) => command<DesktopFileOpen[]>('take_open_files', { expectedRoot }),

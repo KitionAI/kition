@@ -1,9 +1,9 @@
 //! Desktop secrets as files under `<data>/secrets`. The OS keychain is not
 //! used: re-signed builds would prompt for keychain access on every update,
-//! and these files already sit under the user's own account permissions.
+//! so the folder and its files are open to the person's own account only.
 
 use std::fs;
-use std::io;
+use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 
 const PLAINTEXT_PREFIX: &str = "plain-v1:";
@@ -29,7 +29,18 @@ impl SecureStore {
 
     pub fn set(&self, key: &str, value: &str) -> io::Result<()> {
         fs::create_dir_all(&self.directory)?;
-        fs::write(self.path(key), format!("{PLAINTEXT_PREFIX}{value}"))
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&self.directory, fs::Permissions::from_mode(0o700))?;
+        }
+        // Whole or not at all, and never readable by others on the way (a temporary file is the
+        // person's own from the start).
+        let mut file = tempfile::NamedTempFile::new_in(&self.directory)?;
+        write!(file, "{PLAINTEXT_PREFIX}{value}")?;
+        file.as_file().sync_all()?;
+        file.persist(self.path(key)).map_err(|error| error.error)?;
+        Ok(())
     }
 
     /// The stored value, or empty when missing or not written by `set`.
@@ -66,6 +77,13 @@ mod tests {
             .unwrap_or_else(|err| panic!("{err}"));
         assert!(dir.path().join("secrets/a_b.secret").is_file());
         assert_eq!(store.get("a/b").ok().as_deref(), Some("secret"));
+        #[cfg(unix)]
+        for (path, mode) in [("secrets", 0o700), ("secrets/a_b.secret", 0o600)] {
+            use std::os::unix::fs::PermissionsExt;
+            let metadata =
+                fs::metadata(dir.path().join(path)).unwrap_or_else(|err| panic!("{err}"));
+            assert_eq!(metadata.permissions().mode() & 0o777, mode, "{path}");
+        }
         fs::write(dir.path().join("secrets/other.secret"), "{\"a\":1}")
             .unwrap_or_else(|err| panic!("{err}"));
         assert_eq!(store.get("other").ok().as_deref(), Some(""));

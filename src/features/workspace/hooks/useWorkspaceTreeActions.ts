@@ -10,7 +10,7 @@ type UseWorkspaceTreeActionsOptions = {
   activeResourcePath: string
   applyWorkspaceDocument: ApplyWorkspaceDocument
   filterWorkspaceTabs: (predicate: (tab: WorkspaceTab) => boolean) => void
-  remapWorkspaceTabPaths: (sourcePath: string, targetPath: string) => void
+  remapWorkspaceTabPaths: (sourcePath: string, targetPath: string, folder?: boolean) => void
   setActiveResourcePath: Dispatch<SetStateAction<string>>
   setActiveWorkspaceTabId: (tabId: string) => void
   setAgentModifiedDocumentPaths: Dispatch<SetStateAction<Set<string>>>

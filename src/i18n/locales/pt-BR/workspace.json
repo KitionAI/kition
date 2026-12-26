@@ -98,9 +98,14 @@
       "document": "Mover \"{{name}}\" para o Lixo do sistema? Você pode restaurá-lo de lá.",
       "documentWithChildren_one": "Mover \"{{name}}\" e sua {{count}} página filha para o Lixo do sistema? Você pode restaurá-los de lá.",
       "documentWithChildren_other": "Mover \"{{name}}\" e suas {{count}} páginas filhas para o Lixo do sistema? Você pode restaurá-los de lá.",
+      "documentWithFolder_one": "Mover \"{{name}}\" e a pasta \"{{folder}}\" ao lado dele, com {{count}} arquivo, para o Lixo do sistema? Você pode restaurá-los de lá.",
+      "documentWithFolder_other": "Mover \"{{name}}\" e a pasta \"{{folder}}\" ao lado dele, com {{count}} arquivos, para o Lixo do sistema? Você pode restaurá-los de lá.",
       "folder": "Mover a pasta \"{{name}}\" para o Lixo do sistema? Você pode restaurá-la de lá.",
       "folderWithPages_one": "Mover a pasta \"{{name}}\" e sua {{count}} página para o Lixo do sistema? Você pode restaurá-las de lá.",
-      "folderWithPages_other": "Mover a pasta \"{{name}}\" e suas {{count}} páginas para o Lixo do sistema? Você pode restaurá-las de lá."
+      "folderWithPages_other": "Mover a pasta \"{{name}}\" e suas {{count}} páginas para o Lixo do sistema? Você pode restaurá-las de lá.",
+      "folderWithFiles_one": "Mover a pasta \"{{name}}\" e seu {{count}} arquivo para o Lixo do sistema? Você pode restaurá-los de lá.",
+      "folderWithFiles_other": "Mover a pasta \"{{name}}\" e seus {{count}} arquivos para o Lixo do sistema? Você pode restaurá-los de lá.",
+      "unsaved": "As alterações não salvas serão perdidas."
     }
   },
   "tabs": {
@@ -366,7 +371,9 @@
       "saved": "{{name}} salvo.",
       "missing": "{{name}} salvo, mas {{count}} anexos a que ele se refere faltam neste espaço de trabalho e não estão na cópia.",
       "failed": "Não foi possível fazer a cópia: {{reason}}"
-    }
+    },
+    "linkedAside_one": "{{count}} arquivo vinculado por {{name}} não pôde ir para onde o documento o procura. Ele está em “{{folder}}”: escolha-o de novo no documento.",
+    "linkedAside_other": "{{count}} arquivos vinculados por {{name}} não puderam ir para onde o documento os procura. Eles estão em “{{folder}}”: escolha-os de novo no documento."
   },
   "documentSchema": {
     "label": "Aviso de versão mais recente",

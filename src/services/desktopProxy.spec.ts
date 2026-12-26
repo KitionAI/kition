@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { getProxyState, restartBackend, saveProxyState, testProxy } from './desktopProxy'
+import { setDesktopLeaveGuard } from './desktopLeave'
 import { createDefaultDesktopProxyConfig, createDefaultDesktopProxyState } from '@/types/desktopProxy'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -32,6 +33,19 @@ describe('desktop proxy service', () => {
     expect(bridge.ProxyRestartBackend).not.toHaveBeenCalled()
     await expect(restartBackend()).resolves.toEqual({ ok: true })
     expect(bridge.ProxyRestartBackend).toHaveBeenCalledTimes(1)
+  })
+
+  it('restarts nothing when the person keeps the edits of an open editor', async () => {
+    const ProxyRestartBackend = vi.fn().mockResolvedValue({ ok: true })
+    vi.stubGlobal('kitionDesktop', { ProxyRestartBackend })
+    const withdraw = setDesktopLeaveGuard(async (leave) => leave !== 'quit')
+    try {
+      await expect(restartBackend()).resolves.toEqual({ ok: false, stayed: true })
+      expect(ProxyRestartBackend).not.toHaveBeenCalled()
+    } finally {
+      withdraw()
+    }
+    await expect(restartBackend()).resolves.toEqual({ ok: true })
   })
 
   it('tests unsaved settings without saving or restarting the backend', async () => {

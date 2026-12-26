@@ -209,6 +209,17 @@ describe("the kit editor's history handlers", () => {
     expect(browser.viewState).toBeUndefined()
   })
 
+  it('never says it kept the comments of a file from outside the workspace, when only document data could hold them', async () => {
+    const outside = kitHistoryHandlers({ path: 'Plan.md', kitId: 'kit.note', preview: true, outside: true, lastBy: () => 'person', checkPath })
+    const part = (role: 'home' | 'mirror', threads: unknown[]) => ({ format: 'kition-comments/1', role, threads }) as never
+    const write = (comments: never) => outside.kdmStateWrite?.({ path: 'Plan.md', ...kdmState, comments })
+    await expect(write(part('home', [{ id: 'thread:t1' }]))).rejects.toThrow(/DOCUMENT_DATA_NOT_KEPT/)
+    // The file holds a mirror part's comments itself, and an empty part loses nothing.
+    await expect(write(part('mirror', [{ id: 'thread:t1' }]))).resolves.toEqual({})
+    await expect(write(part('home', []))).resolves.toEqual({})
+    expect(writeKitKdmState).not.toHaveBeenCalled()
+  })
+
   it('fails a KDM state write in the browser preview, which keeps it for the session only, so the kit tells the person', async () => {
     store.keepsDocumentData.mockImplementation(() => false)
     writeKitKdmState.mockResolvedValue({})

@@ -29,4 +29,10 @@ describe('remapWorkspaceBranchPath', () => {
     expect(remapWorkspaceBranchPath('Deck.kslide', 'Deck.kslide', 'talks/Pitch.kslide')).toBe('talks/Pitch.kslide')
     expect(remapWorkspaceBranchPath('Other/a.md', 'Deck.kslide', 'Pitch.kslide')).toBe('Other/a.md')
   })
+
+  it('takes a folder\'s name whole, also one that ends like a file\'s', () => {
+    expect(remapWorkspaceBranchPath('Plan/draft.md', 'Plan.md', 'Archive', true)).toBe('Plan/draft.md')
+    expect(remapWorkspaceBranchPath('Plan.md/draft.md', 'Plan.md', 'Archive', true)).toBe('Archive/draft.md')
+    expect(remapWorkspaceBranchPath('Notes/draft.md', 'Notes', 'Old.md', true)).toBe('Old.md/draft.md')
+  })
 })

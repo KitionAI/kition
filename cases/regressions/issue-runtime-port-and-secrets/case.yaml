@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-runtime-port-and-secrets
+feature: kition.shell.error-states
+intent: >-
+  No document opened while another program had the runtime's port, and keys and passwords were files
+  other accounts of the computer could read, cut when the power went during a save. The runtime
+  takes a free port, and a secret is written whole, for the person's account only.
+layer: gate
+dimension: platform
+source:
+  kind: probe
+  from: review before the launch 2026-12-25
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [cargo, test, -p, kition-app, --lib, env::tests]
+  - exec:
+      cmd: [cargo, test, -p, kition-app, --lib, secure_store]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-25"
+timeout_s: 900

@@ -54,11 +54,16 @@ export function kitSendCopy({ path, kitId, t, beforePacking, links }: { path: st
 /**
  * Before a kit opens the workspace file `path`: when the file is a Kition package (a copy someone sent), its assets
  * go into the store, the comments part it carried into the document's data entry (the kit's KDM state read then hands
- * it over, and the kit brings the threads in), and the file becomes its document. Answers whether it was a package.
+ * it over, and the kit brings the threads in), and the file becomes its document. Linked files that could not go where
+ * the document looks for them are in a folder beside it, and the person is told. Answers whether it was a package.
  */
-export async function unpackBeforeOpening(path: string): Promise<boolean> {
+export async function unpackBeforeOpening(path: string, t: () => Translate): Promise<boolean> {
   const result = await unpackWorkspacePackage(path)
   if (!result.unpacked) return false
+  if (result.aside?.length) {
+    const folder = result.aside[0].split('/').slice(0, -1).join('/')
+    notify.warning(t()('kitEditor.linkedAside', { name: path.split('/').pop() ?? path, folder, count: result.aside.length }), { duration: 15_000 })
+  }
   notifyKitFileChanged(path)
   return true
 }

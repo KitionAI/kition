@@ -139,10 +139,11 @@ export function renameWorkspaceDocumentPath(path: string, title: string) {
   return parentPath ? `${parentPath}/${nextFilename}` : nextFilename
 }
 
-export function remapWorkspaceBranchPath(path: string, sourcePath: string, targetPath: string) {
-  const normalizedPath = String(path || '').replace(/\\/g, '/').trim()
-  const normalizedSourcePath = String(sourcePath || '').replace(/\\/g, '/').trim()
-  const normalizedTargetPath = String(targetPath || '').replace(/\\/g, '/').trim()
+/** `path` after the document or folder (`folder`) `sourcePath` became `targetPath`: itself, or something inside it. */
+export function remapWorkspaceBranchPath(path: string, sourcePath: string, targetPath: string, folder = false) {
+  const normalizedPath = String(path || '').replace(/\\/g, '/')
+  const normalizedSourcePath = String(sourcePath || '').replace(/\\/g, '/')
+  const normalizedTargetPath = String(targetPath || '').replace(/\\/g, '/')
   if (!normalizedPath || !normalizedSourcePath || !normalizedTargetPath) {
     return normalizedPath
   }
@@ -150,13 +151,15 @@ export function remapWorkspaceBranchPath(path: string, sourcePath: string, targe
     return normalizedTargetPath
   }
 
-  // A file's child pages are the folder named as the file without its extension (`workspaceTree`).
-  const sourceChildPrefix = `${getWorkspaceItemTitle(normalizedSourcePath)}/`
+  // A file's child pages are the folder named as the file without its extension (`workspaceTree`); a folder's
+  // name is whole, also when it ends like a file's (`Plan.md/` is not `Plan/`).
+  const branch = (whole: string) => (folder ? whole : getWorkspaceItemTitle(whole))
+  const sourceChildPrefix = `${branch(normalizedSourcePath)}/`
   if (!normalizedPath.startsWith(sourceChildPrefix)) {
     return normalizedPath
   }
 
-  const targetChildPrefix = `${getWorkspaceItemTitle(normalizedTargetPath)}/`
+  const targetChildPrefix = `${branch(normalizedTargetPath)}/`
   return `${targetChildPrefix}${normalizedPath.slice(sourceChildPrefix.length)}`
 }
 

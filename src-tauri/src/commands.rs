@@ -351,6 +351,7 @@ workspace_command!(create_workspace_folder, files::create_folder);
 workspace_command!(move_workspace_document, files::move_document);
 workspace_command!(move_workspace_folder, files::move_folder);
 workspace_command!(delete_workspace_document, files::delete_document);
+workspace_command!(count_workspace_folder_files, files::count_folder_files);
 workspace_command!(delete_workspace_folder, files::delete_folder);
 
 /// `files::import_file`, with the document store a package's comments part goes to.
@@ -533,7 +534,8 @@ pub async fn send_workspace_copy(app: AppHandle, request: Option<Value>) -> Comm
 /// `{ path, expected_root? }`: when the workspace file is a Kition package (`package`), puts its
 /// assets into the asset store, gives the document a data entry holding the comments part and
 /// the version history the package carried (`package::receive_data`), and replaces the file with
-/// the package's document, then answers `{ unpacked: true, kit, assets, added, linked, comments }`;
+/// the package's document, then answers `{ unpacked: true, kit, assets, added, linked, aside, comments }`
+/// (`aside`: the linked files whose place was taken, in a folder beside the document);
 /// any other file is left as it is (`{ unpacked: false }`).
 #[tauri::command]
 pub async fn unpack_workspace_package(app: AppHandle, request: Option<Value>) -> CommandResult {
@@ -563,11 +565,13 @@ pub async fn unpack_workspace_package(app: AppHandle, request: Option<Value>) ->
                 let access = Access::of(&state.store_locks.lock_for(&root));
                 package::receive_data(&root, access, &resolved.relative, &unpacked.kit, unpacked.comments.as_deref(), unpacked.history.as_ref())?;
             }
+            // The files the document links, where its links name them (existing ones kept), or in a folder
+            // beside it: before the document replaces the package, which may be the only copy of them.
+            let linked = package::write_linked(&root, &resolved.relative, &unpacked.linked)?;
+            let aside = package::write_aside(&root, &resolved.relative, &unpacked.linked)?;
             state.mark_self_write(&resolved.absolute);
             crate::workspace::safety::write_atomically(&resolved.absolute, &unpacked.document)?;
-            // The files the document links, beside it where its links name them (existing ones kept).
-            let linked = package::write_linked(&root, &resolved.relative, &unpacked.linked)?;
-            Ok(json!({ "unpacked": true, "kit": unpacked.kit, "assets": unpacked.assets, "added": unpacked.added, "linked": linked, "comments": unpacked.comments.is_some() }))
+            Ok(json!({ "unpacked": true, "kit": unpacked.kit, "assets": unpacked.assets, "added": unpacked.added, "linked": linked, "aside": aside, "comments": unpacked.comments.is_some() }))
         })
     })
     .await

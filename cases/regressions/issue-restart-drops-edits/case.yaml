@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-restart-drops-edits
+feature: kition.settings.layout
+intent: >-
+  Restart now in the Network settings restarted Kition without asking about edits that were not
+  saved. It asks as quitting does, and restarts nothing when the person keeps them.
+layer: gate
+dimension: data-safety
+source:
+  kind: probe
+  from: review before the launch 2026-12-25
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/services/desktopProxy.spec.ts, src/features/settings/NetworkSettings.spec.tsx]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-25"
+timeout_s: 900

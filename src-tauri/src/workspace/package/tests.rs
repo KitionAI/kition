@@ -897,3 +897,143 @@ fn a_received_version_history_becomes_the_new_document_s() {
     ));
     assert!(ok(docstore::read_history(&root, &other)).is_empty());
 }
+
+/// Opening a package that someone sent writes only what a document shows: never a hidden file, nor a
+/// text file another program reads as its settings or instructions; and a copy sends none either.
+#[test]
+fn a_package_carries_no_hidden_and_no_text_file() {
+    for link in [
+        ".git/config",
+        "../.vscode/tasks.mov",
+        "../.KITION/data/x.mov",
+        "AGENTS.md",
+        "../package.json",
+        "page.html",
+        "run.sh",
+        "Library/LaunchAgents/a.plist",
+        ".mov",
+        "noextension",
+    ] {
+        assert_eq!(
+            linked_workspace_path("films/Cut.kfilm", link),
+            None,
+            "{link}"
+        );
+    }
+    for link in [
+        "a.MOV",
+        "../clips/a.mkv",
+        "voice.aiff",
+        "words.srt",
+        "Logo.kvector",
+        "a.pdf",
+    ] {
+        assert!(
+            linked_workspace_path("films/Cut.kfilm", link).is_some(),
+            "{link}"
+        );
+    }
+    let (_dir, root) = workspace();
+    let hostile = [LinkedFile {
+        path: "../.git/config".to_owned(),
+        bytes: b"[core]".to_vec(),
+    }];
+    assert!(ok(write_linked(&root, "films/Cut.kfilm", &hostile)).is_empty());
+    assert!(ok(write_aside(&root, "films/Cut.kfilm", &hostile)).is_empty());
+    assert!(
+        ok(fs::read_dir(&root)).next().is_none(),
+        "nothing is written"
+    );
+}
+
+/// The package may be the only copy of a linked file: one whose place another file has, or is above
+/// the workspace, is kept in a folder beside the document, once however often it is tried.
+#[test]
+fn a_linked_file_without_its_place_is_kept_beside_the_document() {
+    let (_dir, root) = workspace();
+    let linked = [
+        LinkedFile {
+            path: "../clips/a.mov".to_owned(),
+            bytes: b"a movie".to_vec(),
+        },
+        LinkedFile {
+            path: "../sound/a.mov".to_owned(),
+            bytes: b"another".to_vec(),
+        },
+        LinkedFile {
+            path: "b.mov".to_owned(),
+            bytes: b"beside".to_vec(),
+        },
+    ];
+    // At the root, `../` is above the workspace.
+    for _ in 0..2 {
+        ok(write_linked(&root, "Cut.kfilm", &linked));
+        assert_eq!(
+            ok(write_aside(&root, "Cut.kfilm", &linked)),
+            ["Cut files/a.mov", "Cut files/a 2.mov"]
+        );
+    }
+    assert_eq!(ok(fs::read(root.join("Cut files/a.mov"))), b"a movie");
+    assert_eq!(ok(fs::read(root.join("Cut files/a 2.mov"))), b"another");
+    assert_eq!(ok(fs::read(root.join("b.mov"))), b"beside");
+    // In a folder both have their places, one of them taken.
+    ok(fs::create_dir_all(root.join("clips")));
+    ok(fs::create_dir_all(root.join("films")));
+    ok(fs::write(root.join("clips/a.mov"), b"theirs!"));
+    ok(write_linked(&root, "films/Cut.kfilm", &linked));
+    assert_eq!(
+        ok(write_aside(&root, "films/Cut.kfilm", &linked)),
+        ["films/Cut files/a.mov"]
+    );
+    assert_eq!(ok(fs::read(root.join("clips/a.mov"))), b"theirs!");
+    assert_eq!(ok(fs::read(root.join("films/Cut files/a.mov"))), b"a movie");
+}
+
+/// A copy of a document with as many links as one may have opens again.
+#[test]
+fn a_copy_with_many_links_opens_again() {
+    let (_dir, root) = workspace();
+    let linked: Vec<LinkedFile> = (0..MAX_LINKED)
+        .map(|n| LinkedFile {
+            path: format!("../clips/{}-{n}.mov", "a-long-name-for-a-clip".repeat(4)),
+            bytes: vec![b'x'],
+        })
+        .collect();
+    let packed = ok(pack(
+        &root,
+        &PackRequest {
+            file_name: "Cut.kfilm",
+            kit: "kit.film",
+            document: b"film",
+            references: &BTreeSet::new(),
+            text: false,
+            linked: &linked,
+            comments: None,
+        },
+    ));
+    let opened = ok(unpack(&root, &packed.bytes)).unwrap_or_else(|| panic!("a package"));
+    assert_eq!(opened.linked.len(), MAX_LINKED);
+}
+
+/// A few megabytes made to unpack to gigabytes are refused before anything is unpacked.
+#[test]
+fn a_package_that_unpacks_to_far_more_than_its_size_is_refused() {
+    let (_dir, root) = workspace();
+    let zeros = vec![0_u8; 64 << 20];
+    let names: Vec<String> = (0..5).map(|n| format!("linked/{n}/a.mov")).collect();
+    let mut entries: Vec<(&str, &[u8])> = vec![
+        (
+            "kition.json",
+            br#"{"format":"kition-package/2","kit":"kit.film","document":"document/Cut.kfilm"}"#,
+        ),
+        ("document/Cut.kfilm", b"film"),
+    ];
+    entries.extend(names.iter().map(|name| (name.as_str(), zeros.as_slice())));
+    let bomb = zip_of(&entries);
+    assert!(bomb.len() < 1 << 20, "{}", bomb.len());
+    let refused = unpack(&root, &bomb).err().map(|error| error.to_string());
+    assert_eq!(
+        refused.as_deref(),
+        Some("the package unpacks to far more than its size")
+    );
+}

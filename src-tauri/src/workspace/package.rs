@@ -43,7 +43,10 @@
 //! which no asset store holds) come along when the kit reported them (`links/changed`): the
 //! manifest's `"linked": [{ "entry": "linked/<n>/<file>", "path": "<document-relative path>" }]`
 //! names where each one goes beside the document, and unpacking writes each one there unless a
-//! file is there already (`write_linked`).
+//! file is there already (`write_linked`); one whose place is taken or above the workspace goes
+//! into a folder beside the document (`write_aside`), so none is lost with the package. A package
+//! comes from anyone: only files a document shows are carried or written (`is_carried_file`),
+//! never a hidden one or a text file another program would take for its settings.
 //!
 //! A text document (Markdown, plain text, HTML) leaves as `<name>.zip` that
 //! any editor of its format reads once unzipped: `<file>` at the top with each
@@ -101,7 +104,13 @@ const TEXT_ASSETS_DIR: &str = "assets/";
 const ZIP_SIGNATURE: &[u8] = b"PK\x03\x04";
 /// The largest entry a package may hold (kit files go up to 2 GiB).
 const MAX_ENTRY: u64 = 2 << 30;
-const MAX_MANIFEST: u64 = 64 << 10;
+/// The largest `kition.json`: [`MAX_LINKED`] links with paths of 1 KiB stay under it.
+const MAX_MANIFEST: u64 = 4 << 20;
+/// The largest `<hash>.json` record of an asset.
+const MAX_RECORD: u64 = 64 << 10;
+/// What a package may unpack to: this much, and [`MAX_RATIO`] times its own size on top.
+const MAX_UNPACKED: u64 = 256 << 20;
+const MAX_RATIO: u64 = 100;
 
 /// Adds to `found` the hash of every `kition-asset:<64 hex>` in `bytes`
 /// (lowercased; exactly 64 hex digits, so a longer run is no reference).
@@ -338,7 +347,8 @@ const LINKED_DIR: &str = "linked/";
 
 /// The workspace path the link `link` (document-relative, `KitLinks 1.0` HC-P2) of the workspace
 /// document `document` names, normalised; `None` for a link that is absolute, holds a backslash or
-/// an empty or `.` segment, climbs above the workspace, or names Kition's own `.kition` folder.
+/// an empty or `.` segment, climbs above the workspace, or names a file no package carries
+/// ([`is_carried_file`]) or one in a hidden folder (Kition's own `.kition` among them).
 pub fn linked_workspace_path(document: &str, link: &str) -> Option<String> {
     if !is_link_path(link) {
         return None;
@@ -357,10 +367,30 @@ pub fn linked_workspace_path(document: &str, link: &str) -> Option<String> {
             name => parts.push(name),
         }
     }
-    if parts.is_empty() || parts.first() == Some(&".kition") {
+    if !is_carried_file(parts.last()?) || parts.iter().any(|part| part.starts_with('.')) {
         return None;
     }
     Some(parts.join("/"))
+}
+
+/// Media another application makes that a document links, beside those Kition shows itself.
+const LINKED_MEDIA: &[&str] = &[
+    "3gp", "aac", "ac3", "aif", "aifc", "aiff", "avi", "avif", "bmp", "caf", "cube", "exr", "flac",
+    "hdr", "heic", "heif", "m2ts", "m4v", "mka", "mkv", "mpeg", "mpg", "mts", "mxf", "oga", "ogg",
+    "ogv", "opus", "srt", "tif", "tiff", "ts", "vtt", "webm", "wma", "wmv",
+];
+
+/// Whether a package carries a linked file named `name`: media, or a document Kition or a kit
+/// opens. Never a hidden file, and never a text file (`tasks.json`, `AGENTS.md`, `page.html`): what
+/// a document shows is none, and other programs read those as their settings and instructions.
+fn is_carried_file(name: &str) -> bool {
+    let extension = name
+        .rsplit_once('.')
+        .map(|(_, extension)| extension.to_ascii_lowercase())
+        .unwrap_or_default();
+    !name.starts_with('.')
+        && (LINKED_MEDIA.contains(&extension.as_str())
+            || (formats::is_supported(name) && !formats::is_text(name)))
 }
 
 /// Whether `link` is a document-relative path (HC-P2): not absolute, no drive or scheme, no
@@ -384,8 +414,12 @@ pub fn linked_files(
     let mut found = Vec::new();
     let mut missing = Vec::new();
     let mut seen = BTreeSet::new();
-    for link in links.iter().take(MAX_LINKED) {
+    for link in links {
         if !seen.insert(link.clone()) {
+            continue;
+        }
+        if found.len() == MAX_LINKED {
+            missing.push(link.clone());
             continue;
         }
         let Some(path) = linked_workspace_path(document, link) else {
@@ -432,6 +466,59 @@ pub fn write_linked(root: &Path, document: &str, linked: &[LinkedFile]) -> io::R
         written.push(path);
     }
     Ok(written)
+}
+
+/// Writes the linked files that [`write_linked`] had to leave, because another file has their place
+/// or it is above the workspace, into `<document's name> files/` beside the document: the package
+/// may be the only copy of them, and its document replaces it. Answers the workspace paths, with
+/// the ones a try before this one wrote. A file no package may carry is left out.
+pub fn write_aside(root: &Path, document: &str, linked: &[LinkedFile]) -> io::Result<Vec<String>> {
+    let (folder, name) = document.rsplit_once('/').unwrap_or(("", document));
+    let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+    let beside = if folder.is_empty() {
+        format!("{stem} files")
+    } else {
+        format!("{folder}/{stem} files")
+    };
+    let mut written = Vec::new();
+    for file in linked {
+        let Some(name) = file
+            .path
+            .rsplit('/')
+            .next()
+            .filter(|name| is_carried_file(name))
+        else {
+            continue;
+        };
+        if let Some(place) = linked_workspace_path(document, &file.path)
+            && let Ok(resolved) = super::files::resolve_safe(root, &place, false, false)
+            && holds(&resolved.absolute, &file.bytes)
+        {
+            continue;
+        }
+        let (stem, extension) = name.rsplit_once('.').unwrap_or((name, ""));
+        for number in 1.. {
+            let path = match number {
+                1 => format!("{beside}/{name}"),
+                _ => format!("{beside}/{stem} {number}.{extension}"),
+            };
+            let resolved = super::files::resolve_safe(root, &path, false, true)?;
+            if !resolved.absolute.exists() {
+                super::safety::write_atomically(&resolved.absolute, &file.bytes)?;
+            } else if !holds(&resolved.absolute, &file.bytes) {
+                continue;
+            }
+            written.push(path);
+            break;
+        }
+    }
+    Ok(written)
+}
+
+/// Whether the file at `path` is `bytes`.
+fn holds(path: &Path, bytes: &[u8]) -> bool {
+    fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.len() == bytes.len() as u64)
+        && fs::read(path).is_ok_and(|held| held == bytes)
 }
 
 /// What a package is for.
@@ -550,7 +637,11 @@ pub fn pack(root: &Path, request: &PackRequest<'_>) -> io::Result<Packed> {
                     .collect(),
             );
         }
-        add(MANIFEST, &manifest_bytes(&manifest)?, false)?;
+        let manifest = manifest_bytes(&manifest)?;
+        if manifest.len() as u64 > MAX_MANIFEST {
+            return Err(invalid("the document links too many files for one copy"));
+        }
+        add(MANIFEST, &manifest, false)?;
         add(
             &document,
             request.document,
@@ -661,12 +752,29 @@ fn read_entry(
     if entry.size() > limit {
         return Err(invalid(format!("the package's {name} is too large")));
     }
-    let mut bytes = Vec::with_capacity(usize::try_from(entry.size()).unwrap_or(0));
-    entry.take(limit + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > limit {
-        return Err(invalid(format!("the package's {name} is too large")));
+    // The size it says is what `check_unpacked_size` counted: it holds, or the package is refused.
+    let size = entry.size();
+    let mut bytes = Vec::new();
+    entry.take(size + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > size {
+        return Err(invalid(format!(
+            "the package's {name} is larger than it says"
+        )));
     }
     Ok(Some(bytes))
+}
+
+/// Refuses a package that unpacks to far more than its own size: a few megabytes made to fill the
+/// memory. What a document holds is compressed already, or text, which never shrinks that much.
+fn check_unpacked_size(archive: &mut ZipArchive<Cursor<&[u8]>>, packed: usize) -> io::Result<()> {
+    let mut unpacked = 0_u64;
+    for index in 0..archive.len() {
+        unpacked = unpacked.saturating_add(archive.by_index_raw(index).map_err(zip_error)?.size());
+    }
+    if unpacked > MAX_UNPACKED.saturating_add((packed as u64).saturating_mul(MAX_RATIO)) {
+        return Err(invalid("the package unpacks to far more than its size"));
+    }
+    Ok(())
 }
 
 /// The package's manifest, or `None` when `bytes` are no Kition package (any
@@ -766,6 +874,7 @@ pub fn unpack(root: &Path, bytes: &[u8]) -> io::Result<Option<Unpacked>> {
     let Some(manifest) = manifest(&mut archive)? else {
         return Ok(None);
     };
+    check_unpacked_size(&mut archive, bytes.len())?;
     let text = manifest.get("assets").and_then(Value::as_str) == Some(TEXT_ASSETS_DIR);
     let (entry, file_name) = document_entry(&manifest, text)?;
     let Some(mut document) = read_entry(&mut archive, &entry, MAX_ENTRY)? else {
@@ -803,7 +912,7 @@ pub fn unpack(root: &Path, bytes: &[u8]) -> io::Result<Option<Unpacked>> {
         }
         let mime = match &extension {
             Some(extension) => mime_for_extension(extension).to_owned(),
-            None => read_entry(&mut archive, &format!("{name}.json"), MAX_MANIFEST)?
+            None => read_entry(&mut archive, &format!("{name}.json"), MAX_RECORD)?
                 .and_then(|raw| serde_json::from_slice::<Value>(&raw).ok())
                 .and_then(|record| record.get("mime").and_then(Value::as_str).map(clean_mime))
                 .unwrap_or_else(|| DEFAULT_MIME.to_owned()),

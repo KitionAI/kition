@@ -1,0 +1,28 @@
+format: 1
+id: regressions/issue-package-linked-files
+feature: kition.kits.assets
+intent: >-
+  A package someone sent wrote files of any name anywhere in the workspace when it was opened,
+  hidden ones and settings of other programs included; a linked film whose place was taken or above
+  the workspace was lost with the package, whose document replaced it; a copy with many links did
+  not open again; and a few megabytes could unpack to gigabytes. A package carries media and
+  documents only, a linked file without its place is kept in a folder beside the document and the
+  person is told, the document replaces the package last, and what a package unpacks to is bounded.
+layer: gate
+dimension: data-safety
+source:
+  kind: probe
+  from: review before the launch 2026-12-25
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [cargo, test, -p, kition-app, --lib, workspace::package]
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/kitPackages.spec.ts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-25"
+timeout_s: 900

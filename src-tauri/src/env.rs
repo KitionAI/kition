@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 const APP_DIR_NAME: &str = "Kition";
+/// The runtime's port on this computer, when no other program has it.
 const PROD_PORT: u16 = 18101;
 const DEV_PORT: u16 = 18102;
 
@@ -154,14 +155,40 @@ fn default_logs_dir(data_dir: &Path) -> PathBuf {
 fn backend_port() -> u16 {
     match env_value("KITION_DESKTOP_API_PORT").parse::<u16>() {
         Ok(port) if port > 0 => port,
-        _ if cfg!(debug_assertions) => DEV_PORT,
-        _ => PROD_PORT,
+        _ if cfg!(debug_assertions) => free_port(DEV_PORT),
+        _ => free_port(PROD_PORT),
     }
+}
+
+/// `usual`, or a port the system picks when another program (or another person's Kition on this
+/// computer) has it: without its runtime the window opens no document.
+fn free_port(usual: u16) -> u16 {
+    let bind = |port| std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port));
+    if bind(usual).is_ok() {
+        return usual;
+    }
+    bind(0)
+        .and_then(|listener| listener.local_addr())
+        .map_or(usual, |address| address.port())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn takes_another_port_when_a_program_has_the_usual_one() {
+        let held =
+            std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap_or_else(|err| panic!("{err}"));
+        let usual = held
+            .local_addr()
+            .map(|address| address.port())
+            .unwrap_or_else(|err| panic!("{err}"));
+        let other = free_port(usual);
+        assert!(other != usual && other > 0, "{other}");
+        drop(held);
+        assert_eq!(free_port(usual), usual);
+    }
 
     #[test]
     fn explicit_data_dir_wins() {

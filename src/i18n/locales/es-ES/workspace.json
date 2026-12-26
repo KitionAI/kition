@@ -98,9 +98,14 @@
       "document": "¿Mover «{{name}}» a la Papelera del sistema? Puedes restaurarlo desde allí.",
       "documentWithChildren_one": "¿Mover «{{name}}» y su {{count}} página secundaria a la Papelera del sistema? Puedes restaurarlos desde allí.",
       "documentWithChildren_other": "¿Mover «{{name}}» y sus {{count}} páginas secundarias a la Papelera del sistema? Puedes restaurarlos desde allí.",
+      "documentWithFolder_one": "¿Mover «{{name}}» y la carpeta «{{folder}}» que está a su lado, con {{count}} archivo, a la Papelera del sistema? Puedes restaurarlos desde allí.",
+      "documentWithFolder_other": "¿Mover «{{name}}» y la carpeta «{{folder}}» que está a su lado, con {{count}} archivos, a la Papelera del sistema? Puedes restaurarlos desde allí.",
       "folder": "¿Mover la carpeta «{{name}}» a la Papelera del sistema? Puedes restaurarla desde allí.",
       "folderWithPages_one": "¿Mover la carpeta «{{name}}» y su {{count}} página a la Papelera del sistema? Puedes restaurarlas desde allí.",
-      "folderWithPages_other": "¿Mover la carpeta «{{name}}» y sus {{count}} páginas a la Papelera del sistema? Puedes restaurarlas desde allí."
+      "folderWithPages_other": "¿Mover la carpeta «{{name}}» y sus {{count}} páginas a la Papelera del sistema? Puedes restaurarlas desde allí.",
+      "folderWithFiles_one": "¿Mover la carpeta «{{name}}» y su {{count}} archivo a la Papelera del sistema? Puedes restaurarlos desde allí.",
+      "folderWithFiles_other": "¿Mover la carpeta «{{name}}» y sus {{count}} archivos a la Papelera del sistema? Puedes restaurarlos desde allí.",
+      "unsaved": "Los cambios sin guardar se pierden."
     }
   },
   "tabs": {
@@ -366,7 +371,9 @@
       "saved": "Se guardó {{name}}.",
       "missing": "Se guardó {{name}}, pero faltan en este espacio de trabajo {{count}} adjuntos a los que hace referencia y no están en la copia.",
       "failed": "No se pudo hacer la copia: {{reason}}"
-    }
+    },
+    "linkedAside_one": "{{count}} archivo vinculado de {{name}} no se pudo poner donde el documento lo busca. Está en «{{folder}}»: elígelo de nuevo en el documento.",
+    "linkedAside_other": "{{count}} archivos vinculados de {{name}} no se pudieron poner donde el documento los busca. Están en «{{folder}}»: elígelos de nuevo en el documento."
   },
   "documentSchema": {
     "label": "Aviso de versión más reciente",

@@ -275,14 +275,17 @@ impl Desktop {
         if !metadata.is_dir() {
             return Err("workspace path must be a directory".into());
         }
-        let previous = self.env().workspace_dir.to_string_lossy().trim().to_owned();
-        let changed = previous != trimmed;
-        self.set_workspace(&trimmed);
+        // What can fail comes first: a switch that fails leaves the workspace the window shows, or its
+        // next rename or delete would act on the same path in the other one.
+        std::fs::read_dir(&trimmed).map_err(io_error)?;
         self.registry
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .set_active(&trimmed)
             .map_err(io_error)?;
+        let previous = self.env().workspace_dir.to_string_lossy().trim().to_owned();
+        let changed = previous != trimmed;
+        self.set_workspace(&trimmed);
         if changed {
             self.supervisor.set_workspace_dir(Path::new(&trimmed));
             if let Err(error) = self.supervisor.retry().await {

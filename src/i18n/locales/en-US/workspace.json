@@ -98,9 +98,14 @@
       "document": "Move \"{{name}}\" to the system Trash? You can restore it from there.",
       "documentWithChildren_one": "Move \"{{name}}\" and its {{count}} child page to the system Trash? You can restore it from there.",
       "documentWithChildren_other": "Move \"{{name}}\" and its {{count}} child pages to the system Trash? You can restore them from there.",
+      "documentWithFolder_one": "Move \"{{name}}\" and the folder \"{{folder}}\" beside it, with its {{count}} file, to the system Trash? You can restore them from there.",
+      "documentWithFolder_other": "Move \"{{name}}\" and the folder \"{{folder}}\" beside it, with its {{count}} files, to the system Trash? You can restore them from there.",
       "folder": "Move folder \"{{name}}\" to the system Trash? You can restore it from there.",
       "folderWithPages_one": "Move folder \"{{name}}\" and its {{count}} page to the system Trash? You can restore it from there.",
-      "folderWithPages_other": "Move folder \"{{name}}\" and its {{count}} pages to the system Trash? You can restore them from there."
+      "folderWithPages_other": "Move folder \"{{name}}\" and its {{count}} pages to the system Trash? You can restore them from there.",
+      "folderWithFiles_one": "Move folder \"{{name}}\" and its {{count}} file to the system Trash? You can restore it from there.",
+      "folderWithFiles_other": "Move folder \"{{name}}\" and its {{count}} files to the system Trash? You can restore them from there.",
+      "unsaved": "Changes that are not saved are lost."
     }
   },
   "tabs": {
@@ -366,7 +371,9 @@
       "saved": "Saved {{name}}.",
       "missing": "Saved {{name}}, but {{count}} attachments it refers to are missing from this workspace and are not in the copy.",
       "failed": "The copy could not be made: {{reason}}"
-    }
+    },
+    "linkedAside_one": "{{count}} file {{name}} links could not go where the document looks for it. It is in “{{folder}}”: choose it again in the document.",
+    "linkedAside_other": "{{count}} files {{name}} links could not go where the document looks for them. They are in “{{folder}}”: choose them again in the document."
   },
   "documentSchema": {
     "label": "Newer version notice",

@@ -160,19 +160,24 @@ export const KITION_VIEW_STATE = {
  * and `viewState`). Every call names this document only (`checkPath` refuses others, UI-H2). A preview keeps nothing:
  * its writes are dropped and it is offered neither checkpoints nor view state; without the desktop shell neither is
  * offered, and a KDM state write, kept for the session only, fails with `DOCUMENT_DATA_NOT_KEPT`, so the kit tells the
- * person that the document's data is not kept (document-data standard D18). `held` is the data the editor read: a write
+ * person that the document's data is not kept (document-data standard D18). So does a file from outside the workspace
+ * (`outside`), which no document data belongs to, once it has comments its format has no place for. `held` is the data the editor read: a write
  * over data committed since is refused as the protocol's `conflict`, which the kit tells the person. A Save As, or a
  * new document's first save, writes another document's data: over a file it replaced, only over the data `replaced`
  * holds, read when the person chose that file. `refused` hears of each `conflict`, with the other file a Save As or a
  * first save wrote, if any.
  */
-export function kitHistoryHandlers({ path, kitId, preview, lastBy, checkPath, saveDestination, held, replaced, refused: onConflict }: { refused?: (destination?: string) => void; held?: HeldDocumentData; replaced?: () => HeldDocumentData | undefined; saveDestination?: () => string | undefined; path: string; kitId: string; preview: boolean; lastBy: () => 'agent' | 'person'; checkPath: (wanted: string, path: string) => string }): Pick<KitHostHandlers, 'kdmStateWrite' | 'checkpoints' | 'viewState'> {
+export function kitHistoryHandlers({ path, kitId, preview, outside, lastBy, checkPath, saveDestination, held, replaced, refused: onConflict }: { refused?: (destination?: string) => void; held?: HeldDocumentData; replaced?: () => HeldDocumentData | undefined; saveDestination?: () => string | undefined; path: string; kitId: string; preview: boolean; outside?: boolean; lastBy: () => 'agent' | 'person'; checkPath: (wanted: string, path: string) => string }): Pick<KitHostHandlers, 'kdmStateWrite' | 'checkpoints' | 'viewState'> {
   const confined = <P extends { path: string }, R>(run: (params: P) => R) => (params: P) => run({ ...params, path: checkPath(params.path, path) })
   return {
     kdmStateWrite: async ({ path: wanted, checkpoint: asked, ...kdmState }) => {
       const document = checkPath(wanted, path)
       const target = saveDestination?.()
-      if (preview && !target) return {}
+      if (preview && !target) {
+        const { comments } = kdmState
+        if (outside && comments?.role === 'home' && comments.threads.length) throw new Error(`${DOCUMENT_DATA_NOT_KEPT}: ${document} is outside the workspace, and its format has no place for comments`)
+        return {}
+      }
       const over = (target === undefined ? undefined : replaced?.()) ?? (target === undefined || target === document ? held : undefined)
       const written = await writeKitKdmState(target ?? document, kitId, kdmState, { checkpoint: kdmStateWriteCheckpoint(asked, lastBy()), ...(over ? { held: over } : {}) }).catch((error: unknown) => {
         if (!isDocumentDataConflict(error)) throw error

@@ -1,0 +1,27 @@
+format: 1
+id: regressions/issue-folder-that-does-not-open
+feature: kition.workspace.organize-files
+intent: >-
+  One subfolder that could not be read kept the whole folder from opening, and a switch to it that
+  failed left the tree of the workspace before, whose next rename or delete acted in the new one.
+  Such a subfolder is listed empty, and a switch that fails changes nothing. Names keep the spaces
+  around them, so each path names its own file, and an import never replaces a file another program
+  made while it was copied.
+layer: gate
+dimension: data-safety
+source:
+  kind: probe
+  from: review before the launch 2026-12-25
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [cargo, test, -p, kition-app, --lib, workspace::files]
+  - exec:
+      cmd: [cargo, test, -p, kition-app, --lib, workspace::safety]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-25"
+timeout_s: 900

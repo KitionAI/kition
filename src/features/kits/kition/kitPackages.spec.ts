@@ -101,11 +101,18 @@ describe('opening a package', () => {
     const changed = vi.fn()
     window.addEventListener('kition:kit-file:changed', changed)
     window.kitionDesktop = { UnpackWorkspacePackage: vi.fn(async () => ({ unpacked: true as const, kit: 'kit.example', assets: 2, added: 2 })) }
-    await expect(unpackBeforeOpening('Report.kexample')).resolves.toBe(true)
+    await expect(unpackBeforeOpening('Report.kexample', t)).resolves.toBe(true)
     expect(changed).toHaveBeenCalledOnce()
     window.kitionDesktop = { UnpackWorkspacePackage: vi.fn(async () => ({ unpacked: false as const })) }
-    await expect(unpackBeforeOpening('Other.kexample')).resolves.toBe(false)
+    await expect(unpackBeforeOpening('Other.kexample', t)).resolves.toBe(false)
     expect(changed).toHaveBeenCalledOnce()
     window.removeEventListener('kition:kit-file:changed', changed)
+    expect(notify.warning).not.toHaveBeenCalled()
+  })
+
+  it('says where the linked files are that could not go where the document looks for them', async () => {
+    window.kitionDesktop = { UnpackWorkspacePackage: vi.fn(async () => ({ unpacked: true as const, kit: 'kit.film', assets: 0, added: 0, linked: [], aside: ['films/Cut files/a.mov', 'films/Cut files/b.mov'] })) }
+    await expect(unpackBeforeOpening('films/Cut.kfilm', t)).resolves.toBe(true)
+    expect(notify.warning).toHaveBeenCalledWith('kitEditor.linkedAside {"name":"Cut.kfilm","folder":"films/Cut files","count":2}', { duration: 15_000 })
   })
 })

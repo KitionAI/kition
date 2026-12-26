@@ -179,6 +179,7 @@ export function NetworkSettings() {
         setRestartNote({ ok: true, message: t('network.proxy.restart.restarted') })
       } else {
         setRestart('needed')
+        if (result.stayed) return
         setRestartNote({ ok: false, message: t('network.proxy.restart.restartFailed', { message: result.message || '' }) })
       }
     } catch (error) {

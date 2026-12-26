@@ -10,10 +10,11 @@ pub fn invalid(message: impl Into<String>) -> io::Error {
 }
 
 /// A renderer-supplied workspace path as forward-slash segments without `.`
-/// or `..`. The empty string stands for the root when `allow_root` is set.
+/// or `..`. The empty string stands for the root when `allow_root` is set. Names stay as they are:
+/// ` Plan.md` and `Plan.md` are two files.
 pub fn normalize_relative(raw: &str, allow_root: bool) -> io::Result<String> {
     let value = raw.replace('\\', "/");
-    let value = value.trim();
+    let value = value.as_str();
     if value.is_empty() {
         if allow_root {
             return Ok(String::new());
@@ -143,6 +144,24 @@ pub fn write_atomically(path: &Path, mut content: &[u8]) -> io::Result<()> {
 
 /// [`write_atomically`] from a reader, so a large file is copied without being held in memory.
 pub fn copy_atomically(path: &Path, content: &mut impl Read) -> io::Result<()> {
+    write_through(path, content, |temporary| fs::rename(temporary, path))
+}
+
+/// [`copy_atomically`] to a name no file may have: fails with `AlreadyExists` when one does, also
+/// one made while the content was copied, which is left as it is.
+pub fn create_atomically(path: &Path, content: &mut impl Read) -> io::Result<()> {
+    write_through(path, content, |temporary| {
+        tempfile::TempPath::try_from_path(temporary)?
+            .persist_noclobber(path)
+            .map_err(|error| error.error)
+    })
+}
+
+fn write_through(
+    path: &Path,
+    content: &mut impl Read,
+    publish: impl FnOnce(&Path) -> io::Result<()>,
+) -> io::Result<()> {
     let directory = path.parent().unwrap_or(Path::new("."));
     fs::create_dir_all(directory)?;
     let filename = path
@@ -178,7 +197,7 @@ pub fn copy_atomically(path: &Path, content: &mut impl Read) -> io::Result<()> {
         file.flush()?;
         file.sync_all()?;
         drop(file);
-        fs::rename(&temporary, path)?;
+        publish(&temporary)?;
         sync_directory(directory);
         Ok(())
     })();
@@ -268,5 +287,37 @@ mod tests {
             .map(|entries| entries.count())
             .unwrap_or_default();
         assert_eq!(leftovers, 1);
+    }
+
+    /// A file made while a copy was on its way is left as it is.
+    #[test]
+    fn creates_a_file_only_where_none_is() {
+        struct Meanwhile<'a>(&'a Path, bool);
+        impl Read for Meanwhile<'_> {
+            fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+                if self.1 {
+                    return Ok(0);
+                }
+                self.1 = true;
+                fs::write(self.0, "theirs")?;
+                buffer[..4].copy_from_slice(b"mine");
+                Ok(4)
+            }
+        }
+        let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+        let file = dir.path().join("Movie.mp4");
+        let refused = create_atomically(&file, &mut Meanwhile(&file, false));
+        assert_eq!(
+            refused.err().map(|error| error.kind()),
+            Some(io::ErrorKind::AlreadyExists)
+        );
+        assert_eq!(fs::read_to_string(&file).ok().as_deref(), Some("theirs"));
+        let beside = dir.path().join("Movie 2.mp4");
+        create_atomically(&beside, &mut b"mine".as_slice()).unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!(fs::read_to_string(&beside).ok().as_deref(), Some("mine"));
+        let names = fs::read_dir(dir.path())
+            .map(Iterator::count)
+            .unwrap_or_default();
+        assert_eq!(names, 2, "no temporary file stays");
     }
 }

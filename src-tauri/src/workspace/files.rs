@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 
 use super::formats;
 use super::safety::{
-    assert_safe, copy_atomically, invalid, join_relative, normalize_relative, write_atomically,
+    assert_safe, create_atomically, invalid, join_relative, normalize_relative, write_atomically,
 };
 use crate::request::Request;
 use crate::transfers::{Received, take_upload};
@@ -102,26 +102,36 @@ fn compare_names(left: &str, right: &str) -> std::cmp::Ordering {
 
 pub fn read_tree(root: &Path, parent: &str) -> io::Result<Vec<Value>> {
     let resolved = resolve_safe(root, parent, true, false)?;
+    let entries = fs::read_dir(&resolved.absolute)?;
+    Ok(read_entries(entries, &resolved.relative))
+}
+
+/// The items of the folder `parent` (workspace-relative). A folder of it that does not open (another
+/// account's, a system's, one the person did not allow Kition to read) is listed empty, and an entry
+/// that went or does not read is left out: neither keeps the rest of the workspace from opening.
+fn read_entries(entries: fs::ReadDir, parent: &str) -> Vec<Value> {
     let mut folders = Vec::new();
     let mut files = Vec::new();
-    for entry in fs::read_dir(&resolved.absolute)? {
-        let entry = entry?;
+    for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
         if name.starts_with('.') {
             continue;
         }
-        let file_type = entry.file_type()?;
+        let (Ok(file_type), Ok(metadata)) = (entry.file_type(), entry.metadata()) else {
+            continue;
+        };
         if file_type.is_symlink() {
             continue;
         }
-        let relative = if resolved.relative.is_empty() {
-            name.clone()
-        } else {
-            format!("{}/{name}", resolved.relative)
-        };
-        let metadata = fs::metadata(entry.path())?;
+        let relative = join_relative_path(parent, &name);
         if file_type.is_dir() {
-            let children = read_tree(root, &relative)?;
+            let children = match fs::read_dir(entry.path()) {
+                Ok(entries) => read_entries(entries, &relative),
+                Err(error) => {
+                    eprintln!("workspace: the folder {relative} does not open: {error}");
+                    Vec::new()
+                }
+            };
             folders.push((
                 name.clone(),
                 json!({
@@ -148,11 +158,11 @@ pub fn read_tree(root: &Path, parent: &str) -> io::Result<Vec<Value>> {
     }
     folders.sort_by(|left, right| compare_names(&left.0, &right.0));
     files.sort_by(|left, right| compare_names(&left.0, &right.0));
-    Ok(folders
+    folders
         .into_iter()
         .chain(files)
         .map(|item| item.1)
-        .collect())
+        .collect()
 }
 
 pub fn list(root: &Path) -> io::Result<Value> {
@@ -456,7 +466,7 @@ pub fn move_document(root: &Path, request: &Request) -> io::Result<DocumentRespo
 
     if source_child.absolute != target_child.absolute {
         match fs::metadata(&source_child.absolute) {
-            Ok(child) if child.is_dir() => {
+            Ok(child) if child.is_dir() && has_its_name(&source_child.absolute) => {
                 fs::rename(&source_child.absolute, &target_child.absolute)?
             }
             Ok(_) => {}
@@ -510,10 +520,44 @@ pub fn move_folder(root: &Path, request: &Request) -> io::Result<Value> {
     list_with(root, "moved_path", &final_relative)
 }
 
+/// Whether the file at `path` is named so, letter case included: where the disk takes `report` for
+/// `Report`, the folder `report/` is not the one of `Report.pdf` (the tree shows them apart).
+fn has_its_name(path: &Path) -> bool {
+    path.parent()
+        .and_then(|parent| fs::read_dir(parent).ok())
+        .is_some_and(|entries| {
+            entries
+                .flatten()
+                .any(|entry| Some(entry.file_name().as_os_str()) == path.file_name())
+        })
+}
+
 fn trash(path: &Path) -> io::Result<()> {
     trash::delete(path).map_err(|error| io::Error::other(error.to_string()))
 }
 
+/// `{ files }`: how many files the workspace folder `path` holds, those the tree does not list (hidden
+/// ones, kinds Kition does not open) included: what the person is told before the folder goes with
+/// its document.
+pub fn count_folder_files(root: &Path, request: &Request) -> io::Result<Value> {
+    fn count(folder: &Path) -> io::Result<u64> {
+        let mut files = 0;
+        for entry in fs::read_dir(folder)? {
+            let entry = entry?;
+            files += if entry.file_type()?.is_dir() {
+                count(&entry.path())?
+            } else {
+                1
+            };
+        }
+        Ok(files)
+    }
+    let folder = resolve_safe(root, &request.str("path"), false, false)?;
+    Ok(json!({ "files": count(&folder.absolute)? }))
+}
+
+/// Moves the document `path` to the system Trash, and with `with_folder` the folder of its child pages
+/// (named as it, without the extension), which the person was asked about; without, that folder stays.
 pub fn delete_document(root: &Path, request: &Request) -> io::Result<Value> {
     ensure_initialized(root)?;
     let source = resolve_safe(root, &request.str("path"), false, false)?;
@@ -521,17 +565,23 @@ pub fn delete_document(root: &Path, request: &Request) -> io::Result<Value> {
     if !metadata.is_file() || !formats::is_supported(&source.relative) {
         return Err(invalid("only workspace files can be deleted"));
     }
-    let parent = parent_relative(&source.relative);
-    let stem = basename_without(&source.relative, extname(&source.relative)).to_owned();
-    let child = resolve_safe(root, &join_relative_path(&parent, &stem), true, true)?;
     trash(&source.absolute)?;
-    match fs::symlink_metadata(&child.absolute) {
-        Ok(metadata) if metadata.is_dir() => trash(&child.absolute)?,
-        Ok(_) => {}
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error),
+    if let Some(folder) = child_folder(root, &source.relative, request)? {
+        trash(&folder)?;
     }
     list(root)
+}
+
+/// The folder of the child pages of the document `path`, when `request` names it (`with_folder`).
+fn child_folder(root: &Path, path: &str, request: &Request) -> io::Result<Option<PathBuf>> {
+    if !request.bool("with_folder") {
+        return Ok(None);
+    }
+    let stem = basename_without(path, extname(path));
+    let folder = join_relative_path(&parent_relative(path), stem);
+    let child = resolve_safe(root, &folder, false, true)?;
+    let is_folder = fs::symlink_metadata(&child.absolute).is_ok_and(|metadata| metadata.is_dir());
+    Ok((is_folder && has_its_name(&child.absolute)).then_some(child.absolute))
 }
 
 pub fn delete_folder(root: &Path, request: &Request) -> io::Result<Value> {
@@ -671,26 +721,40 @@ fn import_file_path(root: &Path, request: &Request, access: Access) -> io::Resul
     };
     fs::create_dir_all(&folder_resolved.absolute)?;
     assert_safe(root, &folder_resolved.absolute, false)?;
-    let filename = unique_imported_target(&folder_resolved.absolute, &requested)?;
-    let target = folder_resolved.absolute.join(&filename);
-    assert_safe(root, &target, true)?;
-    let imported = join_relative_path(&folder, &filename);
-    if let Some((kit, comments, history)) = &received {
-        super::package::receive_data(
-            root,
-            access,
-            &imported,
-            kit,
-            comments.as_deref(),
-            history.as_ref(),
-        )?;
-    }
-    match source_file.as_mut() {
-        Some(file) => copy_atomically(&target, file)?,
-        None => write_atomically(&target, &bytes)?,
-    }
-    // The files a packed document links, beside it where its links name them (existing ones kept).
+    let imported = loop {
+        let filename = unique_imported_target(&folder_resolved.absolute, &requested)?;
+        let target = folder_resolved.absolute.join(&filename);
+        assert_safe(root, &target, true)?;
+        let imported = join_relative_path(&folder, &filename);
+        if let Some((kit, comments, history)) = &received {
+            super::package::receive_data(
+                root,
+                access,
+                &imported,
+                kit,
+                comments.as_deref(),
+                history.as_ref(),
+            )?;
+        }
+        let created = match source_file.as_mut() {
+            Some(file) => {
+                file.seek(SeekFrom::Start(0))?;
+                create_atomically(&target, file)
+            }
+            None => create_atomically(&target, &mut bytes.as_slice()),
+        };
+        match created {
+            Ok(()) => break imported,
+            // Another program took the name while the file was copied: its file stays, and the
+            // import takes the next one.
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+    };
+    // The files a packed document links, where its links name them (existing ones kept), or in a
+    // folder beside it.
     super::package::write_linked(root, &imported, &linked)?;
+    super::package::write_aside(root, &imported, &linked)?;
     Ok(imported)
 }
 
@@ -711,6 +775,88 @@ mod tests {
 
     fn import_file_path(root: &Path, request: &Request) -> io::Result<String> {
         super::import_file_path(root, request, Access::Writer)
+    }
+
+    /// One folder that does not open hides itself, not the workspace.
+    #[cfg(unix)]
+    #[test]
+    fn lists_a_workspace_with_a_folder_that_does_not_open() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_dir, root) = workspace();
+        let private = root.join("private");
+        fs::create_dir_all(&private).unwrap_or_else(|err| panic!("{err}"));
+        fs::write(root.join("Plan.md"), "x").unwrap_or_else(|err| panic!("{err}"));
+        let mode = |mode| {
+            fs::set_permissions(&private, fs::Permissions::from_mode(mode))
+                .unwrap_or_else(|err| panic!("{err}"));
+        };
+        mode(0o000);
+        // Whoever runs as root opens it anyway.
+        let closed = fs::read_dir(&private).is_err();
+        let items = read_tree(&root, "");
+        mode(0o755);
+        let items = items.unwrap_or_else(|err| panic!("{err}"));
+        let names: Vec<_> = items.iter().map(|item| item["name"].clone()).collect();
+        assert_eq!(names, ["private", "Plan.md"]);
+        assert!(!closed || items[0]["children"] == json!([]));
+    }
+
+    /// A name is what the disk says, spaces around it included: each path names its own file, and a
+    /// folder named by spaces is not its parent again.
+    #[cfg(unix)]
+    #[test]
+    fn names_with_spaces_around_them_are_their_own() {
+        let (_dir, root) = workspace();
+        fs::create_dir_all(root.join("  ")).unwrap_or_else(|err| panic!("{err}"));
+        for (name, text) in [
+            ("Plan.md", "one"),
+            (" Plan.md", "two"),
+            ("  /In.md", "three"),
+        ] {
+            fs::write(root.join(name), text).unwrap_or_else(|err| panic!("{err}"));
+        }
+        let items = read_tree(&root, "").unwrap_or_else(|err| panic!("{err}"));
+        let folder = items
+            .iter()
+            .find(|item| item["type"] == "folder")
+            .unwrap_or_else(|| panic!("no folder: {items:?}"));
+        assert_eq!(folder["children"][0]["path"], "  /In.md");
+        for (path, text) in [
+            ("Plan.md", "one"),
+            (" Plan.md", "two"),
+            ("  /In.md", "three"),
+        ] {
+            let read = read_document(&root, &request(json!({ "path": path })));
+            assert_eq!(read.map(|read| read.content).ok().as_deref(), Some(text));
+        }
+    }
+
+    /// A document goes to the Trash alone unless the person was told of the folder named as it, with
+    /// every file it holds, and only the folder with exactly its name is that one.
+    #[test]
+    fn a_document_s_folder_goes_with_it_only_when_asked() {
+        let (_dir, root) = workspace();
+        fs::create_dir_all(root.join("Report/raw")).unwrap_or_else(|err| panic!("{err}"));
+        fs::create_dir_all(root.join("notes")).unwrap_or_else(|err| panic!("{err}"));
+        for name in [
+            "Report.pdf",
+            "Notes.md",
+            "Report/archive.zip",
+            "Report/raw/.hidden",
+        ] {
+            fs::write(root.join(name), "x").unwrap_or_else(|err| panic!("{err}"));
+        }
+        let folder = |path: &str, request_value: Value| {
+            child_folder(&root, path, &request(request_value)).unwrap_or_else(|err| panic!("{err}"))
+        };
+        assert_eq!(folder("Report.pdf", json!({})), None);
+        assert_eq!(
+            folder("Report.pdf", json!({ "with_folder": true })),
+            Some(root.join("Report"))
+        );
+        assert_eq!(folder("Notes.md", json!({ "with_folder": true })), None);
+        let count = count_folder_files(&root, &request(json!({ "path": "Report" })));
+        assert_eq!(count.ok(), Some(json!({ "files": 2 })));
     }
 
     fn workspace() -> (tempfile::TempDir, PathBuf) {

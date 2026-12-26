@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-outside-file-comments
+feature: kition.kits.common-host
+intent: >-
+  Comments on a Markdown file opened from outside the workspace were answered as saved and dropped:
+  no document data belongs to such a file, and its format has no place for them. The write is
+  refused, so the editor says that they are not kept; comments the file itself holds are saved with
+  it.
+layer: gate
+dimension: data-safety
+source:
+  kind: probe
+  from: review before the launch 2026-12-25
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/kitCheckpoints.spec.ts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-25"
+timeout_s: 900

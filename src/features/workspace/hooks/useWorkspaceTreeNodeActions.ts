@@ -33,6 +33,7 @@ import {
   reorderWorkspaceTreeMetadata,
 } from '@/features/workspace/lib/workspaceTree'
 import {
+  countWorkspaceFolderFiles,
   deleteWorkspaceDocument,
   deleteWorkspaceFolder,
   moveWorkspaceFolder,
@@ -51,7 +52,7 @@ type UseWorkspaceTreeNodeActionsOptions = {
   ) => Promise<void>
   filterWorkspaceTabs: (predicate: (tab: WorkspaceTab) => boolean) => void
   refreshWorkspaceDocuments: (preferredPath?: string, options?: { silent?: boolean; treeOnly?: boolean }) => Promise<boolean>
-  remapWorkspaceTabPaths: (sourcePath: string, targetPath: string) => void
+  remapWorkspaceTabPaths: (sourcePath: string, targetPath: string, folder?: boolean) => void
   rootPath: string
   setActiveResourcePath: (path: string) => void
   setActiveWorkspaceTabId: (tabId: string) => void
@@ -65,12 +66,20 @@ type UseWorkspaceTreeNodeActionsOptions = {
   >
 }
 
+/** What goes to the Trash with `node`: `childCount` pages the tree shows, of the `fileCount` files its folder holds. */
 function getWorkspaceDeleteConfirmationMessage(
-  node: Pick<WorkspaceTreeNode, 'title' | 'type'>,
+  node: Pick<WorkspaceTreeNode, 'title' | 'type' | 'folderPath'>,
   childCount: number,
+  fileCount: number,
   t: TFunction<'workspace'>,
 ) {
   const name = node.title
+  // The folder holds files the tree does not show (hidden ones, kinds Kition does not open): all are counted.
+  if (fileCount > childCount) {
+    return node.type === 'folder'
+      ? t('tree.trashConfirm.folderWithFiles', { name, count: fileCount })
+      : t('tree.trashConfirm.documentWithFolder', { name, folder: node.folderPath?.split('/').pop() ?? name, count: fileCount })
+  }
   if (node.type === 'folder') {
     return childCount > 0
       ? t('tree.trashConfirm.folderWithPages', { name, count: childCount })
@@ -83,7 +92,8 @@ function getWorkspaceDeleteConfirmationMessage(
 
 /**
  * Whether `node` (a file with its child pages, or a folder) holds a file open in its kit with
- * unsaved edits: a rename or move would open that kit again from the new path without them.
+ * unsaved edits: a rename or move would open that kit again from the new path without them, and the
+ * Trash gets the file as it was saved last.
  */
 function holdsUnsavedKitEdits(node: WorkspaceTreeNode) {
   if (node.type === 'file' && openWithUnsavedEdits(node.path)) return true
@@ -128,9 +138,17 @@ export function useWorkspaceTreeNodeActions({
     const childCount = flatTreeNodes
       .filter((item) => item.path.startsWith(childPrefix) && item.type === 'file')
       .length
-    const message = getWorkspaceDeleteConfirmationMessage(node, childCount, t)
+    let fileCount = 0
+    try {
+      if (node.folderPath) fileCount = await countWorkspaceFolderFiles(node.folderPath)
+    } catch (requestError: any) {
+      // What the person would be asked about cannot be told: nothing is moved.
+      setError(requestError?.message || t('errors.trashFolderFailed'))
+      return false
+    }
+    const message = getWorkspaceDeleteConfirmationMessage(node, childCount, fileCount, t)
     if (!(await confirm({
-      message,
+      message: holdsUnsavedKitEdits(node) ? `${message} ${t('tree.trashConfirm.unsaved')}` : message,
       confirmLabel: t('tree.delete'),
       variant: 'danger',
     }))) {
@@ -144,7 +162,7 @@ export function useWorkspaceTreeNodeActions({
     try {
       const response = isFolder
         ? await deleteWorkspaceFolder(node.path)
-        : await deleteWorkspaceDocument(node.path)
+        : await deleteWorkspaceDocument(node.path, { withFolder: Boolean(node.folderPath) })
       await (isFolder ? syncDocumentFolderDeleted(rootPath, node.path) : syncDocumentFileDeleted(rootPath, node.path))
       updateTreeMetadata((current) => removeWorkspaceTreeBranchMetadata(current, node.path, childFolderPath))
       setAgentModifiedDocumentPaths(
@@ -282,14 +300,14 @@ export function useWorkspaceTreeNodeActions({
         const movedPath = response.moved_path
         await syncDocumentFolderMoved(rootPath, draggedNode.path, movedPath)
         updateTreeMetadata((current) => applyMovedMetadata(current, movedPath))
-        remapWorkspaceTabPaths(draggedNode.path, movedPath)
+        remapWorkspaceTabPaths(draggedNode.path, movedPath, true)
         if (destinationFolder) {
           expandFolders([destinationFolder])
         }
         await applyWorkspaceDocumentList(
           response,
           activeDocumentPath.startsWith(`${draggedNode.path}/`)
-            ? remapWorkspaceBranchPath(activeDocumentPath, draggedNode.path, movedPath)
+            ? remapWorkspaceBranchPath(activeDocumentPath, draggedNode.path, movedPath, true)
             : undefined,
         )
         setFeedback(`Moved folder "${draggedNode.title}"`)
@@ -418,11 +436,11 @@ export function useWorkspaceTreeNodeActions({
         updateTreeMetadata((current) => (
           renameWorkspaceTreeBranchMetadata(current, flatTreeNodes, node, movedPath)
         ))
-        remapWorkspaceTabPaths(node.path, movedPath)
+        remapWorkspaceTabPaths(node.path, movedPath, true)
         await applyWorkspaceDocumentList(
           response,
           activeDocumentPath.startsWith(`${node.path}/`)
-            ? remapWorkspaceBranchPath(activeDocumentPath, node.path, movedPath)
+            ? remapWorkspaceBranchPath(activeDocumentPath, node.path, movedPath, true)
             : undefined,
         )
         setFeedback(t('feedback.renamed'))
@@ -491,7 +509,7 @@ export function useWorkspaceTreeNodeActions({
         const movedPath = response.moved_path
         await syncDocumentFolderMoved(rootPath, node.path, movedPath)
         updateTreeMetadata((current) => moveWorkspaceTreeBranchMetadata(current, node, movedPath))
-        remapWorkspaceTabPaths(node.path, movedPath)
+        remapWorkspaceTabPaths(node.path, movedPath, true)
         {
           const expandTargets: string[] = []
           if (destinationFolder) expandTargets.push(destinationFolder)
@@ -501,7 +519,7 @@ export function useWorkspaceTreeNodeActions({
         await applyWorkspaceDocumentList(
           response,
           activeDocumentPath.startsWith(`${node.path}/`)
-            ? remapWorkspaceBranchPath(activeDocumentPath, node.path, movedPath)
+            ? remapWorkspaceBranchPath(activeDocumentPath, node.path, movedPath, true)
             : undefined,
         )
         setFeedback(targetNode ? `Moved folder "${node.title}" to ${targetNode.title}` : `Moved folder "${node.title}" to root`)

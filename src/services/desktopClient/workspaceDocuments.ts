@@ -13,11 +13,11 @@ type BrowserWorkspaceRecord = {
   updated_at: string
 }
 
+/** `path` with single forward slashes. The names stay as they are on the disk: ` Plan.md` and `Plan.md` are two files. */
 export function normalizeWorkspaceDocumentPath(path: string) {
   return String(path || '')
     .replace(/\\/g, '/')
     .split('/')
-    .map((part) => part.trim())
     .filter(Boolean)
     .join('/')
 }
@@ -540,11 +540,21 @@ export async function moveWorkspaceFolder(request: WorkspaceFolderMoveRequest): 
   }
 }
 
-export async function deleteWorkspaceDocument(path: string): Promise<WorkspaceDocumentListResponse> {
+/**
+ * How many files the workspace folder `path` holds, those the tree does not list included; 0 in the browser preview,
+ * whose folders hold nothing else.
+ */
+export async function countWorkspaceFolderFiles(path: string): Promise<number> {
+  const count = getDesktopBridge()?.CountWorkspaceFolderFiles
+  return count ? (await count({ path: normalizeWorkspaceDocumentPath(path) })).files : 0
+}
+
+/** Moves the document to the Trash; with `withFolder` the folder of its child pages, which the person was told of, too. */
+export async function deleteWorkspaceDocument(path: string, options: { withFolder?: boolean } = {}): Promise<WorkspaceDocumentListResponse> {
   const normalizedPath = normalizeWorkspaceDocumentPath(path)
   const bridge = getDesktopBridge()
   if (bridge?.DeleteWorkspaceDocument) {
-    return bridge.DeleteWorkspaceDocument({ path: normalizedPath })
+    return bridge.DeleteWorkspaceDocument({ path: normalizedPath, ...(options.withFolder ? { with_folder: true } : {}) })
   }
 
   const records = loadBrowserWorkspaceDocuments()

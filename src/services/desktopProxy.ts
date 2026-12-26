@@ -1,3 +1,4 @@
+import { mayLeaveDesktop } from './desktopLeave'
 import {
   createDefaultDesktopProxyState,
   type DesktopProxySavePayload,
@@ -53,9 +54,11 @@ export async function testProxy(payload?: DesktopProxySavePayload): Promise<Desk
 }
 
 /**
- * Restart the Go API subprocess so it picks up the new proxy env vars. The
- * UI must only call this after explicit user confirmation.
+ * Restarts Kition, whose proxy is read once at launch. That drops the unsaved edits of open editors as
+ * quitting does, so it asks first through the same guard; `stayed` when the person kept them, and
+ * nothing restarted.
  */
-export async function restartBackend(): Promise<{ ok: boolean; message?: string }> {
+export async function restartBackend(): Promise<{ ok: boolean; stayed?: boolean; message?: string }> {
+  if (!(await mayLeaveDesktop('quit'))) return { ok: false, stayed: true }
   return (await bridge()?.ProxyRestartBackend?.()) ?? { ok: false, message: 'web preview: not supported' }
 }

@@ -98,9 +98,14 @@
       "document": "将“{{name}}”移到系统废纸篓？你可以从那里恢复它。",
       "documentWithChildren_one": "将“{{name}}”及其 {{count}} 个子页面移到系统废纸篓？你可以从那里恢复它们。",
       "documentWithChildren_other": "将“{{name}}”及其 {{count}} 个子页面移到系统废纸篓？你可以从那里恢复它们。",
+      "documentWithFolder_one": "将“{{name}}”和旁边的文件夹“{{folder}}”（里面有 {{count}} 个文件）移到系统废纸篓？你可以从那里恢复它们。",
+      "documentWithFolder_other": "将“{{name}}”和旁边的文件夹“{{folder}}”（里面有 {{count}} 个文件）移到系统废纸篓？你可以从那里恢复它们。",
       "folder": "将文件夹“{{name}}”移到系统废纸篓？你可以从那里恢复它。",
       "folderWithPages_one": "将文件夹“{{name}}”及其中的 {{count}} 个页面移到系统废纸篓？你可以从那里恢复它们。",
-      "folderWithPages_other": "将文件夹“{{name}}”及其中的 {{count}} 个页面移到系统废纸篓？你可以从那里恢复它们。"
+      "folderWithPages_other": "将文件夹“{{name}}”及其中的 {{count}} 个页面移到系统废纸篓？你可以从那里恢复它们。",
+      "folderWithFiles_one": "将文件夹“{{name}}”及其 {{count}} 个文件移到系统废纸篓？你可以从那里恢复它们。",
+      "folderWithFiles_other": "将文件夹“{{name}}”及其 {{count}} 个文件移到系统废纸篓？你可以从那里恢复它们。",
+      "unsaved": "没有保存的修改会丢失。"
     }
   },
   "tabs": {
@@ -366,7 +371,9 @@
       "saved": "已保存 {{name}}。",
       "missing": "已保存 {{name}}，但它引用的 {{count}} 个附件不在这个工作区里，副本中没有它们。",
       "failed": "无法生成副本：{{reason}}"
-    }
+    },
+    "linkedAside_one": "{{name}} 链接的 {{count}} 个文件没能放到文档要找的位置，现在在“{{folder}}”里，请在文档中重新选择。",
+    "linkedAside_other": "{{name}} 链接的 {{count}} 个文件没能放到文档要找的位置，现在在“{{folder}}”里，请在文档中重新选择。"
   },
   "documentSchema": {
     "label": "新版本提示",

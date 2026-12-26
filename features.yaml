@@ -71,6 +71,8 @@ features:
       - regressions/issue-104
       - regressions/issue-tree-keyboard
       - regressions/issue-duplicate-letter-case
+      - regressions/issue-folder-that-does-not-open
+      - regressions/issue-trash-takes-a-folder
     since: "2026-11-10"
   - id: kition.agent.kit-adaptation
     title: Every installed kit accepts agent edits while preserving saved files, drafts and read-only access
@@ -302,6 +304,7 @@ features:
       - e2e/settings-desktop-network.spec.ts
     cases:
       - kition.settings.layout/page
+      - regressions/issue-restart-drops-edits
     since: "2026-12-18"
   - id: kition.settings.search
     title: Settings search finds every page and row in all six languages and opens the row; every entry point deep-links to a row with openSettings
@@ -403,6 +406,7 @@ features:
       - regressions/issue-open-failure-cause
       - regressions/issue-save-error-plain
       - regressions/issue-html-large-file
+      - regressions/issue-runtime-port-and-secrets
     since: "2026-11-06"
   - id: kition.shell.localization
     title: The window and the macOS menu bar show every string in the interface language, in all six locales, with numbers, lengths of time and shortcuts written as the language and the platform write them; a check fails on new text written into the code
@@ -873,6 +877,7 @@ features:
     gap: "The kits move to kition-asset: references one by one; a document that refers to assets only inside compressed file content and has no replica yet packs without them. The browser preview keeps assets in memory and sends no copies."
     cases:
       - kition.kits.assets/store-and-packages
+      - regressions/issue-package-linked-files
     since: "2026-12-03"
   - id: kition.onboarding.ai-fields
     title: The onboarding tables' AI fields run on request for the asked cell, from that row
@@ -1075,6 +1080,7 @@ features:
       - kition.kits.common-host/save-as
       - regressions/issue-save-as-replaces-comments
       - kition.kits.common-host/system-print
+      - regressions/issue-outside-file-comments
     since: "2026-12-01"
   - id: kition.kits.file-menu
     title: A kit editor's File menu runs the workspace's New, Rename, Move to, Show in Finder and Delete for its document, and its Ask Agent replaces Open AI Chat in the topbar

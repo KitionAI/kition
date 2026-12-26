@@ -98,9 +98,14 @@
       "document": "Placer « {{name}} » dans la corbeille du système ? Vous pourrez l'y récupérer.",
       "documentWithChildren_one": "Placer « {{name}} » et sa {{count}} sous-page dans la corbeille du système ? Vous pourrez les y récupérer.",
       "documentWithChildren_other": "Placer « {{name}} » et ses {{count}} sous-pages dans la corbeille du système ? Vous pourrez les y récupérer.",
+      "documentWithFolder_one": "Placer « {{name}} » et le dossier « {{folder}} » situé à côté, avec son {{count}} fichier, dans la corbeille du système ? Vous pourrez les y récupérer.",
+      "documentWithFolder_other": "Placer « {{name}} » et le dossier « {{folder}} » situé à côté, avec ses {{count}} fichiers, dans la corbeille du système ? Vous pourrez les y récupérer.",
       "folder": "Placer le dossier « {{name}} » dans la corbeille du système ? Vous pourrez l'y récupérer.",
       "folderWithPages_one": "Placer le dossier « {{name}} » et sa {{count}} page dans la corbeille du système ? Vous pourrez les y récupérer.",
-      "folderWithPages_other": "Placer le dossier « {{name}} » et ses {{count}} pages dans la corbeille du système ? Vous pourrez les y récupérer."
+      "folderWithPages_other": "Placer le dossier « {{name}} » et ses {{count}} pages dans la corbeille du système ? Vous pourrez les y récupérer.",
+      "folderWithFiles_one": "Placer le dossier « {{name}} » et son {{count}} fichier dans la corbeille du système ? Vous pourrez les y récupérer.",
+      "folderWithFiles_other": "Placer le dossier « {{name}} » et ses {{count}} fichiers dans la corbeille du système ? Vous pourrez les y récupérer.",
+      "unsaved": "Les modifications non enregistrées seront perdues."
     }
   },
   "tabs": {
@@ -366,7 +371,9 @@
       "saved": "{{name}} enregistré.",
       "missing": "{{name}} enregistré, mais {{count}} pièces jointes auxquelles il renvoie manquent dans cet espace de travail et ne sont pas dans la copie.",
       "failed": "La copie n'a pas pu être créée : {{reason}}"
-    }
+    },
+    "linkedAside_one": "{{count}} fichier lié par {{name}} n’a pas pu être placé là où le document le cherche. Il est dans « {{folder}} » : choisissez-le à nouveau dans le document.",
+    "linkedAside_other": "{{count}} fichiers liés par {{name}} n’ont pas pu être placés là où le document les cherche. Ils sont dans « {{folder}} » : choisissez-les à nouveau dans le document."
   },
   "documentSchema": {
     "label": "Avis de version plus récente",

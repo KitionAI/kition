@@ -349,7 +349,7 @@ export function moveWorkspaceTreeBranchMetadata(
   const nextIcons: Record<string, string> = {}
 
   for (const [path, icon] of Object.entries(metadata.icons)) {
-    const nextPath = remapWorkspaceBranchPath(path, draggedNode.path, movedPath)
+    const nextPath = remapWorkspaceBranchPath(path, draggedNode.path, movedPath, draggedNode.type === 'folder')
     if (nextPath === path) {
       nextIcons[path] = icon
       continue
@@ -359,17 +359,17 @@ export function moveWorkspaceTreeBranchMetadata(
 
   const nextOrder: Record<string, string[]> = {}
   for (const [parentPath, order] of Object.entries(metadata.order)) {
-    const nextParentPath = remapWorkspaceBranchPath(parentPath, draggedNode.path, movedPath)
+    const nextParentPath = remapWorkspaceBranchPath(parentPath, draggedNode.path, movedPath, draggedNode.type === 'folder')
     nextOrder[nextParentPath] = order
       .filter((path) => path !== draggedNode.path)
-      .map((path) => remapWorkspaceBranchPath(path, draggedNode.path, movedPath))
+      .map((path) => remapWorkspaceBranchPath(path, draggedNode.path, movedPath, draggedNode.type === 'folder'))
   }
 
   const nextCollapsed = metadata.collapsed.map((path) =>
-    remapWorkspaceBranchPath(path, draggedNode.path, movedPath),
+    remapWorkspaceBranchPath(path, draggedNode.path, movedPath, draggedNode.type === 'folder'),
   )
   const nextExpandedFolders = metadata.expandedFolders.map((path) =>
-    remapWorkspaceBranchPath(path, draggedNode.path, movedPath),
+    remapWorkspaceBranchPath(path, draggedNode.path, movedPath, draggedNode.type === 'folder'),
   )
 
   return {

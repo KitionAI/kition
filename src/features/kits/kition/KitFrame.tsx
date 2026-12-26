@@ -530,13 +530,13 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
     // The document data this editor read: its writes go over nothing committed since.
     const held = conflict.opening()
     const firstSave = untitledFirstSave(untitledId, () => mounted?.capabilities.includes('kdm-state') ?? false)
-    const history = kitHistoryHandlers({ held, refused: (destination) => conflict.refused(mounted?.capabilities, destination), replaced: () => (saveAs.destination() ? saveAs.destination()?.held : firstSave.held()), path, kitId: kit.kitId, preview: detached, lastBy: () => lastBy, checkPath: documentPath, saveDestination: () => saveAs.destination()?.path ?? firstSave.destination() })
+    const history = kitHistoryHandlers({ held, refused: (destination) => conflict.refused(mounted?.capabilities, destination), replaced: () => (saveAs.destination() ? saveAs.destination()?.held : firstSave.held()), path, kitId: kit.kitId, preview: detached, outside: Boolean(made?.external), lastBy: () => lastBy, checkPath: documentPath, saveDestination: () => saveAs.destination()?.path ?? firstSave.destination() })
     const saves = checkpointedSaves((params) => firstSave.dataWrite(async () => history.kdmStateWrite!(params)), () => saveAs.destination()?.path ?? firstSave.destination() ?? path, () => lastBy)
     const start = async () => {
       try {
         if (untitledId && !made) throw new Error(latest.current.t('kitEditor.untitledGone'))
         // A copy someone sent (a Kition package) becomes its document, its assets the workspace's, before it opens.
-        if (!detached) await unpackBeforeOpening(path)
+        if (!detached) await unpackBeforeOpening(path, () => latest.current.t)
         if (closed) return
         const { bytes, stamp } = await ownReader(made)(path)
         if (closed) return

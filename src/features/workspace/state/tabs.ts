@@ -73,12 +73,12 @@ export function filterTabs(state: TabsState, predicate: (tab: WorkspaceTab) => b
 }
 
 /** After a move or folder rename, point file tabs at the new path. */
-export function remapTabPaths(state: TabsState, sourcePath: string, targetPath: string): TabsState {
+export function remapTabPaths(state: TabsState, sourcePath: string, targetPath: string, folder = false): TabsState {
   if (!sourcePath || !targetPath || sourcePath === targetPath) return state
   let changed = false
   const tabs = state.tabs.map((tab) => {
     if (tab.type === 'file-viewer') {
-      const nextPath = remapWorkspaceBranchPath(tab.path, sourcePath, targetPath)
+      const nextPath = remapWorkspaceBranchPath(tab.path, sourcePath, targetPath, folder)
       if (nextPath === tab.path) return tab
       changed = true
       const filename = nextPath.split('/').pop() || nextPath
@@ -86,15 +86,15 @@ export function remapTabPaths(state: TabsState, sourcePath: string, targetPath: 
     }
     return tab
   })
-  const activeTabId = remapPathTabId(state.activeTabId, sourcePath, targetPath)
+  const activeTabId = remapPathTabId(state.activeTabId, sourcePath, targetPath, folder)
   return changed || activeTabId !== state.activeTabId ? { tabs, activeTabId } : state
 }
 
-function remapPathTabId(tabId: string, sourcePath: string, targetPath: string) {
+function remapPathTabId(tabId: string, sourcePath: string, targetPath: string, folder: boolean) {
   const prefix = 'file-viewer:'
   if (!tabId.startsWith(prefix)) return tabId
   const path = tabId.slice(prefix.length)
-  const nextPath = remapWorkspaceBranchPath(path, sourcePath, targetPath)
+  const nextPath = remapWorkspaceBranchPath(path, sourcePath, targetPath, folder)
   return nextPath === path ? tabId : `${prefix}${nextPath}`
 }
 

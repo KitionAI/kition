@@ -114,7 +114,10 @@ type KitionDesktopBridge = {
   CreateWorkspaceFolder?: (request: WorkspaceFolderCreateRequest) => Promise<WorkspaceFolderCreateResponse>
   MoveWorkspaceDocument?: (request: WorkspaceDocumentMoveRequest) => Promise<WorkspaceDocument>
   MoveWorkspaceFolder?: (request: WorkspaceFolderMoveRequest) => Promise<WorkspaceFolderMoveResponse>
-  DeleteWorkspaceDocument?: (request: WorkspaceDocumentPathRequest) => Promise<WorkspaceDocumentListResponse>
+  /** `with_folder`: the folder of its child pages (named as it, without the extension) goes to the Trash too. */
+  DeleteWorkspaceDocument?: (request: WorkspaceDocumentPathRequest & { with_folder?: boolean }) => Promise<WorkspaceDocumentListResponse>
+  /** Every file the folder holds, those the tree does not list included. */
+  CountWorkspaceFolderFiles?: (request: WorkspaceFolderRequest) => Promise<{ files: number }>
   DeleteWorkspaceFolder?: (request: WorkspaceFolderRequest) => Promise<WorkspaceDocumentListResponse>
   /** OS Open With requests stay in the shell until the active workspace can open tabs. */
   ListenForFileOpens?: (wake: () => void) => Promise<() => void>
@@ -504,7 +507,7 @@ export type WorkspacePackageRequest = {
  * store; the linked files written beside it; and whether it carried a comments part (`kition-package/2`), now in the
  * document's data entry, which its kit brings in when it opens the file.
  */
-export type WorkspaceUnpackResult = { unpacked: false } | { unpacked: true; kit: string; assets: number; added: number; linked?: string[]; comments?: boolean }
+export type WorkspaceUnpackResult = { unpacked: false } | { unpacked: true; kit: string; assets: number; added: number; linked?: string[]; aside?: string[]; comments?: boolean }
 
 export type DocumentIndexRequest = {
   expected_root?: string
