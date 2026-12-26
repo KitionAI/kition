@@ -3,7 +3,7 @@
  */
 import { resolveBundledAssetURL } from '@/lib/bundledAssets'
 import { DESKTOP_BACKEND_ORIGIN_FALLBACK, signRuntimePath, signRuntimeURL } from '../runtimeAuth'
-import { type BootstrapAttestationRequest, type DesktopBackendStatus, type DesktopInfo, type FeedbackReportSubmissionRequest, getDesktopBridge } from './bridge'
+import { type DesktopBackendStatus, type DesktopInfo, type FeedbackReportSubmissionRequest, getDesktopBridge } from './bridge'
 import { getI18nInstance } from '@/i18n'
 import { nativeMenuLabels, setNativeMenuChecklist, type NativeMenuChecklist } from './nativeMenu'
 
@@ -172,22 +172,6 @@ export async function retryDesktopBackendStart(): Promise<DesktopBackendStatus |
     return null
   }
   return bridge.RetryBackendStart()
-}
-
-export async function initializeDesktopBootstrap() {
-  const bridge = getDesktopBridge()
-  if (!bridge?.BootstrapInitialize) {
-    throw new Error('desktop bootstrap is unavailable')
-  }
-  return bridge.BootstrapInitialize()
-}
-
-export async function createDesktopBootstrapAttestation(request: BootstrapAttestationRequest) {
-  const bridge = getDesktopBridge()
-  if (!bridge?.BootstrapCreateAttestation) {
-    throw new Error('desktop bootstrap attestation is unavailable')
-  }
-  return bridge.BootstrapCreateAttestation(request)
 }
 
 export async function getDesktopBootstrapStatus() {

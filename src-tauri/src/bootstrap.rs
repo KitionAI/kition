@@ -67,16 +67,6 @@ impl CommunityBootstrap {
         Ok(id)
     }
 
-    pub fn initialize(&self) -> io::Result<Value> {
-        let id = self.installation_id()?;
-        Ok(json!({ "installation_id": id, "status": status(&id) }))
-    }
-
-    pub fn create_attestation(&self) -> io::Result<Value> {
-        let id = self.installation_id()?;
-        Ok(json!({ "status": status(&id) }))
-    }
-
     pub fn status(&self) -> io::Result<Value> {
         Ok(status(&self.installation_id()?))
     }

@@ -89,32 +89,6 @@ impl Body {
         value
     }
 
-    pub fn boolean(&mut self, path: &str) -> bool {
-        self.check_type(path, Value::is_boolean);
-        self.lookup(path).and_then(Value::as_bool).unwrap_or(false)
-    }
-
-    pub fn integer(&mut self, path: &str) -> i64 {
-        self.check_type(path, |v| v.as_i64().is_some());
-        self.lookup(path).and_then(Value::as_i64).unwrap_or(0)
-    }
-
-    pub fn strings(&mut self, path: &str) -> Vec<String> {
-        self.check_type(path, |v| {
-            v.as_array()
-                .is_some_and(|items| items.iter().all(|i| i.is_string() || i.is_null()))
-        });
-        self.lookup(path)
-            .and_then(Value::as_array)
-            .map(|items| {
-                items
-                    .iter()
-                    .map(|i| i.as_str().unwrap_or_default().to_owned())
-                    .collect()
-            })
-            .unwrap_or_default()
-    }
-
     /// Valid and complete.
     pub fn ok(&self) -> bool {
         !self.invalid && self.missing.is_empty()

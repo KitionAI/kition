@@ -71,8 +71,6 @@ export function createTauriBridge(
     WindowAction: (action: string) => command<void>('window_action', { action: String(action ?? '') }),
     AnswerQuit: (answer: 'asking' | 'stay') => command<void>('answer_quit', { answer }),
     OpenRuntimePath: (kind: string) => command<void>('open_runtime_path', { kind: String(kind ?? '') }),
-    BootstrapInitialize: () => command('bootstrap_initialize'),
-    BootstrapCreateAttestation: () => command('bootstrap_create_attestation'),
     BootstrapStatus: () => command('bootstrap_status'),
     ReadDesktopState: () => command('read_desktop_state'),
     UpdateDesktopState: request('update_desktop_state'),

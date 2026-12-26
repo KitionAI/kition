@@ -36,8 +36,6 @@ type KitionDesktopBridge = {
   /** The page's word on a Quit the shell sent it: it asks (sent at once), or Kition stays open. */
   AnswerQuit?: (answer: 'asking' | 'stay') => Promise<void>
   OpenRuntimePath?: (kind: string) => Promise<void>
-  BootstrapInitialize?: () => Promise<BootstrapInitializeResult>
-  BootstrapCreateAttestation?: (request: BootstrapAttestationRequest) => Promise<BootstrapAttestationResult>
   BootstrapStatus?: () => Promise<BootstrapStatus>
   /** The install-level usage state (`src/services/desktopState.ts`), `null` before the first write, and its revision. */
   ReadDesktopState?: () => Promise<DesktopStateRead>
@@ -654,44 +652,6 @@ export type BootstrapStatus = {
   state: string
   installation_id: string
   diagnostics: BootstrapDiagnostics
-}
-
-export type BootstrapInitializeResult = {
-  installation_id: string
-  status: BootstrapStatus
-}
-
-export type BootstrapAttestationRequest = {
-  startup_id: string
-  challenge_id: string
-  challenge: string
-  expires_at: string
-}
-
-export type BootstrapAttestationPayload = {
-  schema_version: string
-  module_version: string
-  integrity: {
-    packaged: boolean
-    signature_present: boolean
-    debugger_detected: boolean
-    tamper_flags: string[]
-  }
-  hardware: {
-    hardware_uuid_hash: string
-    serial_hash: string
-    board_serial_hash: string
-    mac_hashes: string[]
-  }
-  proof: {
-    challenge_binding: string
-    attestation_signature: string
-  }
-}
-
-export type BootstrapAttestationResult = {
-  status: BootstrapStatus
-  attestation?: BootstrapAttestationPayload
 }
 
 export type FeedbackReportSubmissionRequest = {
