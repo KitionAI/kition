@@ -392,7 +392,8 @@ function hydrateStoredPortalSession(
     credit_granted_total: status.credit_granted_total ?? stored.credit_granted_total,
     lifetime_credit_total: status.lifetime_credit_total ?? stored.lifetime_credit_total,
     credit_reset_cycle: status.credit_reset_cycle || stored.credit_reset_cycle,
-    credit_reset_at: status.credit_reset_at ?? stored.credit_reset_at,
+    // `null` is an answer: no credits come any more (a plan that is not renewed).
+    credit_reset_at: status.credit_reset_at === undefined ? stored.credit_reset_at : status.credit_reset_at,
     billing_url: status.billing_url || stored.billing_url,
     topup_url: status.topup_url || stored.topup_url,
     support_url: status.support_url || stored.support_url,

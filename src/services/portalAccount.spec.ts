@@ -272,6 +272,17 @@ describe('portal account service', () => {
     })
   })
 
+  it('forgets the day of the next credits when the portal says none come any more', async () => {
+    const account = { authenticated: true, user_id: 7, user_email: 'portal@example.com', token_prefix: 'portal-token', expires_at: 1_780_704_000_000 }
+    secureValues.set('kition.portal.account.session.v1', JSON.stringify({ ...account, access_token: 'portal-token', credit_reset_at: 1_780_700_000_000 }))
+    const { loadStoredPortalAccountSession, restorePortalAccountSession } = await import('./portalAccount')
+    getPortalSessionStatus.mockResolvedValueOnce(account)
+    await expect(restorePortalAccountSession()).resolves.toMatchObject({ credit_reset_at: 1_780_700_000_000 })
+    getPortalSessionStatus.mockResolvedValueOnce({ ...account, subscription_status: 'cancelled', credit_reset_at: null })
+    await expect(restorePortalAccountSession()).resolves.toMatchObject({ credit_reset_at: null })
+    await expect(loadStoredPortalAccountSession()).resolves.toMatchObject({ credit_reset_at: null })
+  })
+
   it('dedupes concurrent portal restore requests', async () => {
     secureValues.set(
       'kition.portal.account.session.v1',

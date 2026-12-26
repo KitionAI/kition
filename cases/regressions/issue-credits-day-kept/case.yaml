@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-credits-day-kept
+feature: kition.agent.turn-errors
+intent: >-
+  For an account whose plan is no longer renewed the portal says that no credits come any more, and the
+  credits card went on naming the day it had stored before. What the portal says holds, "none"
+  included; the stored day stays only while the portal says nothing of it.
+layer: gate
+dimension: function
+source:
+  kind: probe
+  from: code review 2026-12-25
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/services/portalAccount.spec.ts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-26"
+timeout_s: 900
