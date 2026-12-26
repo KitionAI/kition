@@ -695,7 +695,7 @@ pub struct Imported {
     /// Its workspace path.
     pub path: String,
     /// The files a package's document links whose place was taken, in a folder beside it
-    /// (`package::write_aside`).
+    /// (`package::write_aside`), and the package itself when it holds more (`package::keep_package`).
     pub aside: Vec<String>,
 }
 
@@ -719,7 +719,7 @@ pub fn receive_copy(
 
 /// Copies a file into the workspace (a page's bytes, or a file a kit's picker chose outside it).
 /// A package's comments part and version history become the imported document's
-/// (`package::receive_data`), before the file is written.
+/// (`package::receive_entry`).
 fn import_file_path(root: &Path, request: &Request, access: Access) -> io::Result<Imported> {
     ensure_initialized(root)?;
     check_expected_root(root, request)?;
@@ -766,12 +766,14 @@ fn import_file_path(root: &Path, request: &Request, access: Access) -> io::Resul
     // unpacked: its assets into the store, its document as the file.
     let mut linked = Vec::new();
     let mut received = None;
+    let mut package = None;
     if source_file.is_none()
         && let Some(unpacked) = super::package::unpack(root, &bytes)?
     {
         requested = sanitize_imported_filename(&unpacked.file_name);
-        bytes = unpacked.document;
+        let packed = std::mem::replace(&mut bytes, unpacked.document);
         linked = unpacked.linked;
+        package = super::package::holds_more(&linked).then_some(packed);
         if unpacked.comments.is_some() || unpacked.history.is_some() {
             received = Some((unpacked.kit, unpacked.comments, unpacked.history));
         }
@@ -791,16 +793,19 @@ fn import_file_path(root: &Path, request: &Request, access: Access) -> io::Resul
         let target = folder_resolved.absolute.join(&filename);
         assert_safe(root, &target, true)?;
         let imported = join_relative_path(&folder, &filename);
-        if let Some((kit, comments, history)) = &received {
-            super::package::receive_data(
+        // The document's data first: when the store is another Kition's, nothing is written. It is
+        // the document's once the name is: until then another import may take that.
+        let entry = match &received {
+            Some((kit, comments, history)) => Some(super::package::receive_entry(
                 root,
                 access,
                 &imported,
                 kit,
                 comments.as_deref(),
                 history.as_ref(),
-            )?;
-        }
+            )?),
+            None => None,
+        };
         let created = match source_file.as_mut() {
             Some(file) => {
                 file.seek(SeekFrom::Start(0))?;
@@ -809,7 +814,16 @@ fn import_file_path(root: &Path, request: &Request, access: Access) -> io::Resul
             None => create_atomically(&target, &mut bytes.as_slice()),
         };
         match created {
-            Ok(()) => break imported,
+            Ok(()) => {
+                if let Some(entry) = entry {
+                    super::package::bind_entry(root, access, &imported, &entry).inspect_err(
+                        |_| {
+                            let _ = fs::remove_file(&target);
+                        },
+                    )?;
+                }
+                break imported;
+            }
             // Another program took the name while the file was copied: its file stays, and the
             // import takes the next one.
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
@@ -819,7 +833,10 @@ fn import_file_path(root: &Path, request: &Request, access: Access) -> io::Resul
     // The files a packed document links, where its links name them (existing ones kept), or in a
     // folder beside it.
     super::package::write_linked(root, &imported, &linked)?;
-    let aside = super::package::write_aside(root, &imported, &linked)?;
+    let mut aside = super::package::write_aside(root, &imported, &linked)?;
+    if let Some(package) = package {
+        aside.push(super::package::keep_package(root, &imported, &package)?);
+    }
     Ok(Imported {
         path: imported,
         aside,
@@ -1282,5 +1299,62 @@ mod tests {
         assert_eq!(entry.meta["kit"], json!("kit.note"));
         assert_eq!(entry.meta["path"], json!("Plan.md"));
         assert!(entry.snapshot.is_empty(), "no KDM state travels");
+    }
+
+    /// Copies of one name that come in at the same time each keep the comments they came with.
+    #[test]
+    fn copies_imported_at_once_keep_their_own_comments() {
+        use crate::workspace::package;
+        let (_sender, from) = workspace();
+        let (_dir, root) = workspace();
+        let copies: Vec<String> = (0..4)
+            .map(|copy| {
+                let comments = json!({ "format": "kition-comments/1", "role": "home", "file": { "sha256": "a".repeat(64) }, "threads": [
+                    { "id": "thread:t1", "anchor": { "ids": ["block:b1"], "quote": "copy" }, "resolved": false, "comments": [{ "id": "comment:c1", "author": "u1", "body": format!("copy {copy}") }] }
+                ] });
+                let packed = package::pack(
+                    &from,
+                    &package::PackRequest {
+                        file_name: "Plan.md",
+                        kit: "kit.note",
+                        document: format!("copy {copy}").as_bytes(),
+                        references: &std::collections::BTreeSet::new(),
+                        text: true,
+                        linked: &[],
+                        comments: Some(comments.to_string().as_bytes()),
+                    },
+                )
+                .unwrap_or_else(|err| panic!("{err}"));
+                BASE64.encode(&packed.bytes)
+            })
+            .collect();
+        for _ in 0..10 {
+            std::thread::scope(|scope| {
+                for copy in &copies {
+                    let root = &root;
+                    scope.spawn(move || {
+                        import_file(
+                            root,
+                            &request(json!({ "filename": "Plan.zip", "base64_content": copy })),
+                        )
+                        .unwrap_or_else(|err| panic!("{err}"));
+                    });
+                }
+            });
+        }
+        let store = kition_document_store::DocumentStore::new(&root);
+        let index = store.read_index().unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!(index.entries.len(), 40);
+        for (path, file_id) in index.entries {
+            let text = fs::read_to_string(root.join(&path)).unwrap_or_else(|err| panic!("{err}"));
+            let entry = store
+                .read_entry(&file_id)
+                .unwrap_or_else(|err| panic!("{err}"));
+            let comments = entry.and_then(|entry| entry.comments).unwrap_or_default();
+            assert!(
+                String::from_utf8_lossy(&comments).contains(&text),
+                "{path}: {text}"
+            );
+        }
     }
 }

@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-save-on-an-exfat-disk
+feature: kition.kits.files-desktop
+intent: >-
+  A disk without an exclusive rename and without hard links (ExFAT, which most USB sticks have) took no
+  new file: the import or the copy failed. The name is claimed first and the file moved over it then; a
+  file that is there is never replaced.
+layer: gate
+dimension: platform
+source:
+  kind: probe
+  from: review before the launch 2026-12-26
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-app, filter: a_disk_without_an_exclusive_rename_gets_the_file_too }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"

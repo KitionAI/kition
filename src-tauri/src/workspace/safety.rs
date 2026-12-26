@@ -163,10 +163,31 @@ pub fn replace_atomically(
 /// [`copy_atomically`] to a name no file may have: fails with `AlreadyExists` when one does, also
 /// one made while the content was copied, which is left as it is.
 pub fn create_atomically(path: &Path, content: &mut impl Read) -> io::Result<()> {
-    write_through(path, content, |temporary| {
-        tempfile::TempPath::try_from_path(temporary)?
-            .persist_noclobber(path)
-            .map_err(|error| error.error)
+    write_through(path, content, |temporary| move_new(temporary, path))
+}
+
+/// Moves `temporary` to `path` unless a file is there (`AlreadyExists`). A disk without a rename
+/// that refuses, and without hard links (ExFAT), takes the name first, then replaces its own file.
+fn move_new(temporary: &Path, path: &Path) -> io::Result<()> {
+    let refused = match tempfile::TempPath::try_from_path(temporary)?.persist_noclobber(path) {
+        Ok(()) => return Ok(()),
+        Err(refused) => refused,
+    };
+    // Dropped, the path would delete the file.
+    let _ = refused.path.keep();
+    if refused.error.kind() == io::ErrorKind::AlreadyExists {
+        return Err(refused.error);
+    }
+    claim_and_move(temporary, path)
+}
+
+fn claim_and_move(temporary: &Path, path: &Path) -> io::Result<()> {
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?;
+    fs::rename(temporary, path).inspect_err(|_| {
+        let _ = fs::remove_file(path);
     })
 }
 
@@ -177,15 +198,8 @@ fn write_through(
 ) -> io::Result<()> {
     let directory = path.parent().unwrap_or(Path::new("."));
     fs::create_dir_all(directory)?;
-    let filename = path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let temporary = directory.join(format!(
-        ".{filename}.{}.{}.tmp",
-        std::process::id(),
-        uuid::Uuid::new_v4()
-    ));
+    // Not made of the file's name: longer than that, it would pass what a disk takes.
+    let temporary = directory.join(format!(".kition-{}.tmp", uuid::Uuid::new_v4()));
     let result = (|| {
         let mut options = fs::OpenOptions::new();
         options.write(true).create_new(true);
@@ -351,5 +365,23 @@ mod tests {
             .map(Iterator::count)
             .unwrap_or_default();
         assert_eq!(names, 2, "no temporary file stays");
+    }
+
+    /// What `create_atomically` does on a disk whose rename cannot refuse to replace.
+    #[test]
+    fn a_disk_without_an_exclusive_rename_gets_the_file_too() {
+        let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+        let temporary = dir.path().join(".Movie.tmp");
+        let file = dir.path().join("Movie.mp4");
+        fs::write(&temporary, "mine").unwrap_or_else(|err| panic!("{err}"));
+        claim_and_move(&temporary, &file).unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!(fs::read_to_string(&file).ok().as_deref(), Some("mine"));
+        fs::write(&temporary, "again").unwrap_or_else(|err| panic!("{err}"));
+        let refused = claim_and_move(&temporary, &file).err();
+        assert_eq!(
+            refused.map(|error| error.kind()),
+            Some(io::ErrorKind::AlreadyExists)
+        );
+        assert_eq!(fs::read_to_string(&file).ok().as_deref(), Some("mine"));
     }
 }

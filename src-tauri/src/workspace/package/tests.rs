@@ -989,6 +989,33 @@ fn a_linked_file_without_its_place_is_kept_beside_the_document() {
     assert_eq!(ok(fs::read(root.join("films/Cut files/a.mov"))), b"a movie");
 }
 
+/// An older Kition packed files no package may carry now. The document replaces the package, so the
+/// package is kept: it is the only copy of them.
+#[test]
+fn a_package_that_holds_a_file_not_written_is_kept_beside_the_document() {
+    let (_dir, root) = workspace();
+    let file = |path: &str| LinkedFile {
+        path: path.to_owned(),
+        bytes: b"a,b".to_vec(),
+    };
+    assert!(!holds_more(&[file("a.mov")]));
+    assert!(holds_more(&[file("a.mov"), file("data.csv")]));
+    for _ in 0..2 {
+        assert_eq!(
+            ok(keep_package(&root, "films/Cut.kfilm", b"packed")),
+            "films/Cut files/Cut.kfilm.zip"
+        );
+    }
+    assert_eq!(
+        ok(keep_package(&root, "films/Cut.kfilm", b"another")),
+        "films/Cut files/Cut.kfilm 2.zip"
+    );
+    assert_eq!(
+        ok(fs::read(root.join("films/Cut files/Cut.kfilm.zip"))),
+        b"packed"
+    );
+}
+
 /// regressions/issue-package-linked-files: a file another program makes while a linked one is written
 /// to its place stays, and the linked one goes beside the document.
 #[test]

@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-package-taken-in-part
+feature: kition.kits.assets
+intent: >-
+  A package that came with a document was taken for done, and removed, when one of its files had not
+  been written; it is kept beside the document then. Copies of one name that came in at the same time
+  could each get the comments of another; a copy's comments belong to the file it was written as.
+layer: gate
+dimension: data-safety
+source:
+  kind: probe
+  from: review before the launch 2026-12-26
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-app, filter: a_package_that_holds_a_file_not_written_is_kept_beside_the_document }
+  - cargo-test: { package: kition-app, filter: copies_imported_at_once_keep_their_own_comments }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-26"

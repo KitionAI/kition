@@ -487,15 +487,9 @@ pub fn write_linked(root: &Path, document: &str, linked: &[LinkedFile]) -> io::R
 /// Writes the linked files that [`write_linked`] had to leave, because another file has their place
 /// or it is above the workspace, into `<document's name> files/` beside the document: the package
 /// may be the only copy of them, and its document replaces it. Answers the workspace paths, with
-/// the ones a try before this one wrote. A file no package may carry is left out.
+/// the ones a try before this one wrote. A file no package may carry is left out
+/// ([`holds_more`]).
 pub fn write_aside(root: &Path, document: &str, linked: &[LinkedFile]) -> io::Result<Vec<String>> {
-    let (folder, name) = document.rsplit_once('/').unwrap_or(("", document));
-    let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
-    let beside = if folder.is_empty() {
-        format!("{stem} files")
-    } else {
-        format!("{folder}/{stem} files")
-    };
     let mut written = Vec::new();
     for file in linked {
         let Some(name) = file
@@ -512,27 +506,56 @@ pub fn write_aside(root: &Path, document: &str, linked: &[LinkedFile]) -> io::Re
         {
             continue;
         }
-        let (stem, extension) = name.rsplit_once('.').unwrap_or((name, ""));
-        for number in 1.. {
-            let path = match number {
-                1 => format!("{beside}/{name}"),
-                _ => format!("{beside}/{stem} {number}.{extension}"),
-            };
-            let resolved = super::files::resolve_safe(root, &path, false, true)?;
-            if !resolved.absolute.exists() {
-                match create_atomically(&resolved.absolute, &mut file.bytes.as_slice()) {
-                    Ok(()) => {}
-                    Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
-                    Err(error) => return Err(error),
-                }
-            } else if !holds(&resolved.absolute, &file.bytes) {
-                continue;
-            }
-            written.push(path);
-            break;
-        }
+        written.push(write_beside(root, document, name, &file.bytes)?);
     }
     Ok(written)
+}
+
+/// Whether a package carried a file that stays inside it: one no package may carry now, which an
+/// older Kition packed.
+pub fn holds_more(linked: &[LinkedFile]) -> bool {
+    !linked
+        .iter()
+        .all(|file| file.path.rsplit('/').next().is_some_and(is_carried_file))
+}
+
+/// Keeps `package`, a package that [`holds_more`] than was written of it, as `<document>.zip` where
+/// [`write_aside`] writes: its document may be about to replace it. Answers the workspace path.
+pub fn keep_package(root: &Path, document: &str, package: &[u8]) -> io::Result<String> {
+    let name = document.rsplit('/').next().unwrap_or(document);
+    write_beside(root, document, &format!("{name}.zip"), package)
+}
+
+/// Writes `bytes` as `name` into `<document's name> files/` beside the document, under the next
+/// free name when another file has it. Answers the workspace path, also of a file there that is
+/// `bytes` already.
+fn write_beside(root: &Path, document: &str, name: &str, bytes: &[u8]) -> io::Result<String> {
+    let (folder, document) = document.rsplit_once('/').unwrap_or(("", document));
+    let stem = document.rsplit_once('.').map_or(document, |(stem, _)| stem);
+    let beside = if folder.is_empty() {
+        format!("{stem} files")
+    } else {
+        format!("{folder}/{stem} files")
+    };
+    let (stem, extension) = name.rsplit_once('.').unwrap_or((name, ""));
+    let mut number = 1;
+    loop {
+        let path = match number {
+            1 => format!("{beside}/{name}"),
+            _ => format!("{beside}/{stem} {number}.{extension}"),
+        };
+        number += 1;
+        let resolved = super::files::resolve_safe(root, &path, false, true)?;
+        if !resolved.absolute.exists() {
+            match create_atomically(&resolved.absolute, &mut &*bytes) {
+                Ok(()) => return Ok(path),
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(error),
+            }
+        } else if holds(&resolved.absolute, bytes) {
+            return Ok(path);
+        }
+    }
 }
 
 /// Whether the file at `path` is `bytes`.
@@ -993,22 +1016,36 @@ pub fn unpack(root: &Path, bytes: &[u8]) -> io::Result<Option<Unpacked>> {
     }))
 }
 
-/// How many times `receive_data` retries binding the path when another writer changed the
+/// How many times `bind_entry` retries binding the path when another writer changed the
 /// index meanwhile.
 const INDEX_ATTEMPTS: usize = 8;
 
-/// Gives the unpacked document now at the workspace path `path` (edited by `kit`) a data entry of
-/// its own holding the comments part and the version history its package carried, and binds
-/// `path` to it in the index:
-/// a new file id, since it is a new document (a binding `path` had is replaced). The entry has no
-/// KDM state yet: its snapshot and blobs are empty and its `fileStamp` names no file, so the kit
-/// opens the file alone and then brings the threads in from the part (Kit UI protocol UI-R8:
-/// for a `home` part the part wins, and every thread is made again from it); its first save
-/// writes the real state. The history is optional: one that cannot be kept is left out, and
-/// said, not a reason to refuse the document. Answers the file id. Fails with
-/// `DOCUMENT_STORE_READ_ONLY`, writing nothing, when another Kition writes the store: call it
-/// before the document is written.
+/// Gives the unpacked document at the workspace path `path` (edited by `kit`) a data entry of its
+/// own holding what its package carried ([`receive_entry`]), and binds `path` to it ([`bind_entry`]).
+/// Answers the file id. Fails with `DOCUMENT_STORE_READ_ONLY`, writing nothing, when another
+/// Kition writes the store: call it before the document is written.
 pub fn receive_data(
+    root: &Path,
+    access: Access,
+    path: &str,
+    kit: &str,
+    comments: Option<&[u8]>,
+    history: Option<&ReceivedHistory>,
+) -> io::Result<String> {
+    let file_id = receive_entry(root, access, path, kit, comments, history)?;
+    bind_entry(root, access, path, &file_id)?;
+    Ok(file_id)
+}
+
+/// Makes a data entry holding the comments part and the version history a package carried, for the
+/// document that is, or will be, at the workspace path `path`: a new file id, since it is a new
+/// document. The entry has no KDM state yet: its snapshot and blobs are empty and its `fileStamp`
+/// names no file, so the kit opens the file alone and then brings the threads in from the part
+/// (Kit UI protocol UI-R8: for a `home` part the part wins, and every thread is made again from
+/// it); its first save writes the real state. The history is optional: one that cannot be kept is
+/// left out, and said, not a reason to refuse the document. Nobody reads the entry before
+/// [`bind_entry`].
+pub fn receive_entry(
     root: &Path,
     access: Access,
     path: &str,
@@ -1018,7 +1055,6 @@ pub fn receive_data(
 ) -> io::Result<String> {
     let file_id = uuid::Uuid::new_v4().to_string();
     let meta = json!({ "fileId": file_id, "kit": kit, "path": path, "fileStamp": "" });
-    // The entry first: a reader never finds the binding without it.
     let store = DocumentStore::new(root);
     store.write_entry(
         access,
@@ -1045,12 +1081,18 @@ pub fn receive_data(
             }
         }
     }
+    Ok(file_id)
+}
+
+/// Binds `path` to the data entry `file_id` in the index; a binding `path` had is replaced.
+pub fn bind_entry(root: &Path, access: Access, path: &str, file_id: &str) -> io::Result<()> {
+    let store = DocumentStore::new(root);
     for _ in 0..INDEX_ATTEMPTS {
         let index = store.read_index()?;
         let mut entries = index.entries;
-        entries.insert(path.to_owned(), file_id.clone());
+        entries.insert(path.to_owned(), file_id.to_owned());
         match docstore::write_index(root, access, &entries, index.version.as_deref()) {
-            Ok(_) => return Ok(file_id),
+            Ok(_) => return Ok(()),
             Err(error) if error.to_string().contains(INDEX_CONFLICT) => {}
             Err(error) => return Err(error),
         }

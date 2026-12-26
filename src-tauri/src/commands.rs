@@ -538,7 +538,8 @@ pub async fn send_workspace_copy(app: AppHandle, request: Option<Value>) -> Comm
 /// assets into the asset store, gives the document a data entry holding the comments part and
 /// the version history the package carried (`package::receive_data`), and replaces the file with
 /// the package's document, then answers `{ unpacked: true, kit, assets, added, linked, aside, comments }`
-/// (`aside`: the linked files whose place was taken, in a folder beside the document);
+/// (`aside`: the linked files whose place was taken, in a folder beside the document, and the package
+/// itself when it holds a file that is not written);
 /// any other file is left as it is (`{ unpacked: false }`).
 #[tauri::command]
 pub async fn unpack_workspace_package(app: AppHandle, request: Option<Value>) -> CommandResult {
@@ -571,7 +572,10 @@ pub async fn unpack_workspace_package(app: AppHandle, request: Option<Value>) ->
             // The files the document links, where its links name them (existing ones kept), or in a folder
             // beside it: before the document replaces the package, which may be the only copy of them.
             let linked = package::write_linked(&root, &resolved.relative, &unpacked.linked)?;
-            let aside = package::write_aside(&root, &resolved.relative, &unpacked.linked)?;
+            let mut aside = package::write_aside(&root, &resolved.relative, &unpacked.linked)?;
+            if package::holds_more(&unpacked.linked) {
+                aside.push(package::keep_package(&root, &resolved.relative, &bytes)?);
+            }
             state.mark_self_write(&resolved.absolute);
             crate::workspace::safety::write_atomically(&resolved.absolute, &unpacked.document)?;
             Ok(json!({ "unpacked": true, "kit": unpacked.kit, "assets": unpacked.assets, "added": unpacked.added, "linked": linked, "aside": aside, "comments": unpacked.comments.is_some() }))
