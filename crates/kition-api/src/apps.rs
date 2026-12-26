@@ -19,7 +19,7 @@ use axum::Router;
 use axum::extract::{FromRef, State};
 use axum::response::Response;
 use axum::routing::{get, post, put};
-use kition_cli::home::Home;
+use kition_cli::home::{Home, read_small};
 use kition_cli::host_pins::HostPins;
 use kition_command::{DesktopCommand, Off, PlaceError, line};
 use kition_core::{AppError, AppResult};
@@ -168,7 +168,7 @@ impl AppsState {
     /// When the app last used the command, which leaves a note then (kition-sdk, `kition mcp --app`).
     fn used(&self, id: &str) -> Option<i64> {
         let note = self.home.join("apps").join(format!("{id}.seen"));
-        let note: Value = serde_json::from_slice(&std::fs::read(note).ok()?).ok()?;
+        let note: Value = serde_json::from_str(&read_small(&note).ok()?).ok()?;
         // One of another app, or of a clock that was wrong, says nothing.
         note["seen"]
             .as_i64()
@@ -312,8 +312,8 @@ fn npm_version(program: &Path) -> Option<String> {
         .join("@kition")
         .join("cli");
     let package = |folder: &Path| -> Option<String> {
-        let package = std::fs::read(folder.join("package.json")).ok()?;
-        let package: Value = serde_json::from_slice(&package).ok()?;
+        let package = read_small(&folder.join("package.json")).ok()?;
+        let package: Value = serde_json::from_str(&package).ok()?;
         let version = package["version"].as_str()?;
         (package["name"] == "@kition/cli").then(|| version.to_owned())
     };

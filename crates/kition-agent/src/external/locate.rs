@@ -5,10 +5,21 @@
 //! so a shell alias (`alias claude='claude --dangerously-skip-permissions'`)
 //! never changes how they run.
 
+use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::OnceLock;
+use std::sync::mpsc::channel;
+use std::time::Duration;
 
-/// The login shell's PATH, read once per process.
+/// How long the login shell is waited for: it reads the person's settings, which may wait for something
+/// that never comes.
+const SHELL_PATIENCE: Duration = Duration::from_secs(10);
+
+/// The most that is read of what it says.
+const SHELL_WORDS: u64 = 1024 * 1024;
+
+/// The login shell's PATH, read once per process; none when the shell does not answer in time.
 fn login_path() -> &'static str {
     static PATH: OnceLock<String> = OnceLock::new();
     PATH.get_or_init(|| {
@@ -16,16 +27,42 @@ fn login_path() -> &'static str {
             return String::new();
         }
         let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
-        std::process::Command::new(shell)
-            .args(["-l", "-c", "printf %s \"$PATH\""])
-            .stdin(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .output()
-            .ok()
-            .filter(|output| output.status.success())
-            .and_then(|output| String::from_utf8(output.stdout).ok())
-            .unwrap_or_default()
+        said(&mut login_shell(&shell), SHELL_PATIENCE).unwrap_or_default()
     })
+}
+
+/// `shell` as a login shell that says its PATH.
+fn login_shell(shell: &str) -> Command {
+    let mut ask = Command::new(shell);
+    ask.args(["-l", "-c", "printf '%s\\0' \"$PATH\""]);
+    ask
+}
+
+/// What the program of `command` says up to the zero byte its answer ends with; `None` when that has not come
+/// within `patience`. The program is stopped then: its answer is all that is wanted of it, and neither it
+/// nor one it started is waited for.
+fn said(command: &mut Command, patience: Duration) -> Option<String> {
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let output = child.stdout.take()?;
+    let (send, answer) = channel();
+    std::thread::spawn(move || {
+        let mut words = Vec::new();
+        let read = BufReader::new(output.take(SHELL_WORDS)).read_until(0, &mut words);
+        let _ = send.send(read.map(|_| words));
+    });
+    let answer = answer.recv_timeout(patience);
+    let _ = child.kill();
+    let _ = child.wait();
+    let mut words = answer.ok()?.ok()?;
+    if words.pop() != Some(0) {
+        return None;
+    }
+    String::from_utf8(words).ok()
 }
 
 /// The folders searched, in order: the process PATH, the login shell's
@@ -161,6 +198,44 @@ mod tests {
             .count();
         assert_eq!(local, 1);
         assert!(dirs.contains(&PathBuf::from("/usr/local/bin")));
+    }
+
+    /// A shell whose settings wait for something that never comes, or start a program that stays, keeps
+    /// nobody waiting.
+    #[cfg(unix)]
+    #[test]
+    fn a_login_shell_that_does_not_answer_is_not_waited_for() {
+        let start = std::time::Instant::now();
+        let sh = |script: &str, patience: u64| {
+            let mut command = Command::new("/bin/sh");
+            said(
+                command.args(["-c", script]),
+                Duration::from_millis(patience),
+            )
+        };
+        let answer = "printf '%s\\0' /a:/b";
+        assert_eq!(sh(answer, 60_000).as_deref(), Some("/a:/b"));
+        assert_eq!(
+            sh(&format!("sleep 60 & {answer}; sleep 60"), 60_000).as_deref(),
+            Some("/a:/b")
+        );
+        assert_eq!(sh("exec sleep 60", 200), None);
+        // A part of an answer is none, and neither is nothing.
+        assert_eq!(sh("printf %s /a:/b; exec sleep 60", 200), None);
+        assert_eq!(sh("printf %s /a:/b", 60_000), None);
+        assert_eq!(sh("exit 3", 60_000), None);
+        assert_eq!(sh("cat /dev/zero | tr '\\0' a", 60_000), None);
+        assert!(start.elapsed() < Duration::from_secs(30));
+    }
+
+    /// Asked as the person's own shell is.
+    #[cfg(unix)]
+    #[test]
+    fn the_login_shell_says_its_path() {
+        let mut ask = login_shell("/bin/sh");
+        ask.env("PATH", "/usr/bin:/bin").env("HOME", "/nonexistent");
+        let path = said(&mut ask, Duration::from_secs(60)).unwrap_or_default();
+        assert!(path.split(':').any(|folder| folder == "/bin"), "{path}");
     }
 
     #[test]
