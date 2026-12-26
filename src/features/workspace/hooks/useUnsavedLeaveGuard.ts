@@ -5,6 +5,7 @@ import { openFilesWithUnsavedEdits, runAllBeforeClose, saveOpenEditor, saveUntit
 import { notify } from '@/lib/notify'
 import type { UnsavedCloseChoice, UnsavedCloseScope } from '@/features/workspace/components/UnsavedCloseDialog'
 import { getWorkspaceItemTitle } from '@/features/workspace/lib/workspace'
+import { triggerWindowAction } from '@/services/desktop'
 import { setDesktopLeaveGuard } from '@/services/desktopLeave'
 
 /**
@@ -25,6 +26,8 @@ export function useUnsavedLeaveGuard(askUnsavedClose: (scope: UnsavedCloseScope)
         const untitled = untitledDocumentsWithEdits()
         if (!paths.length && !untitled.length) return runAllBeforeClose(failed)
         const names = [...paths.map((path) => path.split('/').pop() ?? path), ...untitled.map((document) => document.name)]
+        // Quit from the Dock or a logout may find the window minimized or behind another app's.
+        void triggerWindowAction('front').catch((error: unknown) => console.warn('[desktop] could not bring the window to the front', error))
         const choice = await askUnsavedClose({ kind: 'window', names: names.map((name) => getWorkspaceItemTitle(name)) })
         if (choice === 'cancel') return false
         if (choice === 'discard') return true

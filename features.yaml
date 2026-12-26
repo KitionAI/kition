@@ -1213,10 +1213,12 @@ features:
       - src/features/workspace/hooks/useWorkspaceTabControllers.ts
       - src/features/workspace/hooks/useWorkspaceTabControllers.spec.tsx
       - src/features/workspace/hooks/useUnsavedLeaveGuard.ts
+      - src-tauri/src/quit.rs
       - docs/kits.md
     gap: "No end-to-end test closes a real kit's tab with a hook; the hook registry, the run through ai/run and the tab controller are unit-tested."
     cases:
       - kition.kits.host-before-close/runs-before-close
+      - regressions/issue-quit-from-the-dock
     since: "2026-11-28"
   - id: kition.kits.host-sign
     title: A kit signs with the macOS keychain or Windows certificate store identities through Kition Desktop, the host lists identities and signs the kit's digest after the person confirms, the private key never leaving the store

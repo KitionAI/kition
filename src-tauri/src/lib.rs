@@ -26,6 +26,7 @@ mod policy;
 mod powershell;
 mod printing;
 mod proxy;
+mod quit;
 mod request;
 mod scanning;
 mod secure_store;
@@ -217,7 +218,10 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     }
     app.on_menu_event(on_menu_event);
     #[cfg(target_os = "macos")]
-    window_menu::start(&handle);
+    {
+        window_menu::start(&handle);
+        quit::take_questions(&handle);
+    }
 
     let desktop = app.state::<Desktop>();
     // `tauri dev` serves the renderer from the dev server, an origin the runtime must allow.
@@ -317,7 +321,10 @@ fn on_exit_requested(app: &AppHandle, code: Option<i32>, api: &tauri::ExitReques
         // process's lock) is stored before the app quits.
         STAR_ANSWERS.finish().await;
         CLEANED_UP.store(true, Ordering::SeqCst);
-        app.exit(code.unwrap_or(0));
+        // The system that asked Kition to quit ends it once it has its answer.
+        if !quit::answer_system(&app, true) {
+            app.exit(code.unwrap_or(0));
+        }
     });
 }
 
@@ -437,6 +444,7 @@ pub fn run() {
             commands::open_external_url,
             commands::show_notification,
             commands::window_action,
+            quit::answer_quit,
             commands::open_runtime_path,
             commands::bootstrap_initialize,
             commands::bootstrap_create_attestation,
