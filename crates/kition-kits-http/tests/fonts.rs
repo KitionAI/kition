@@ -24,7 +24,7 @@ impl FontSource for OneFont {
     fn families(&self) -> Vec<FontFamilyEntry> {
         vec![FontFamilyEntry {
             font_family: "Mock Serif".into(),
-            local_names: vec!["Mock Serif Local".into()],
+            local_names: vec!["Mock Serif Local".into(), "Mock Serif Also".into()],
         }]
     }
 
@@ -98,8 +98,13 @@ async fn a_kit_editor_is_lent_the_fonts_of_the_computer() {
     );
     let list = call(&app_with, "GET", "/kits/fonts", None).await;
     assert_eq!(
-        data(list, "fontList")["fontFamilies"][0]["fontFamily"],
-        "Mock Serif"
+        data(list, "fontList")["fontFamilies"],
+        json!([{
+            "fontFamily": "Mock Serif",
+            "localName": "Mock Serif Local",
+            "localNames": ["Mock Serif Local", "Mock Serif Also"],
+        }]),
+        "a kit that reads one name has it, and one that reads all has all"
     );
     let answer = call(&app_with, "POST", "/kits/fonts/match", uses("Mock Serif")).await;
     let faces = data(answer, "fontMatch")["faces"].clone();

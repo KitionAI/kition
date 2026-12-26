@@ -720,6 +720,11 @@
       "required": ["fontFamily"],
       "properties": {
         "fontFamily": { "type": "string", "minLength": 1 },
+        "localName": {
+          "description": "The first of localNames, for a kit that reads one name.",
+          "type": "string",
+          "minLength": 1
+        },
         "localNames": {
           "description": "The family's names in other languages, every one the font gives it.",
           "type": "array",

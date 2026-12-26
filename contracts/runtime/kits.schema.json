@@ -231,6 +231,7 @@
             "required": ["fontFamily"],
             "properties": {
               "fontFamily": { "type": "string" },
+              "localName": { "description": "The first of localNames, for the kits that read one name.", "type": "string" },
               "localNames": { "description": "Its names in other languages, every one the font gives it.", "type": "array", "items": { "type": "string" } }
             }
           }

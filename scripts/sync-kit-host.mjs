@@ -59,10 +59,15 @@ const checkout = process.env.KITION_SDK || path.join(repo, '..', 'kition-sdk')
 // comment permission rule by role) and phases 3 to 5A (KDM state names, the document store, the
 // comments part).
 const revision = 'f19ef5622d0ebaa0fd38a420cc723102ced05962'
-// Later kition-sdk commits Kition carries on top of `revision`, until it copies a newer revision.
-// Each patch in scripts/kit-host-backports/ is the kition-sdk commit its name starts with, made on
-// `revision`'s sources; they are applied in this order before anything is copied.
-const backports = []
+// What Kition carries on top of `revision`: patches in scripts/kit-host-backports/, made on
+// `revision`'s sources and applied in this order before anything is copied. One whose name starts with
+// a kition-sdk commit is that commit, and goes when Kition copies a revision that has it.
+//
+// pinned-kits-font-local-name: fonts.list also has `localName`, the first of a family's other names, for
+// a kit's program and its page. The kits that kits/kits.lock.json pins are built on a kition-sdk that
+// reads this one name and not `localNames`. It goes once every pinned kit reads `localNames`, which a
+// kit built on kition-sdk 6ce3a189 or later does.
+const backports = ['pinned-kits-font-local-name.patch']
 let sdk = checkout
 if (fs.existsSync(path.join(checkout, '.git'))) {
   sdk = fs.mkdtempSync(path.join(os.tmpdir(), 'kition-sdk-snapshot-'))

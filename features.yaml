@@ -860,6 +860,7 @@ features:
       - crates/kition-kits-http/tests/fonts.rs
       - crates/kition-kit-host/src/fonts.rs
       - contracts/runtime/kits.schema.json
+      - scripts/kit-host-backports/pinned-kits-font-local-name.patch
       - src/features/kits/kition/computerFonts.ts
       - src/features/kits/kition/computerFonts.spec.ts
       - src/features/kits/kition/convertToPdf.ts

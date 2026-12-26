@@ -99,6 +99,10 @@ export type KitsFontList = {
   fontFamilies: Array<{
     fontFamily: string
     /**
+     * The first of localNames, for the kits that read one name.
+     */
+    localName?: string
+    /**
      * Its names in other languages, every one the font gives it.
      */
     localNames?: string[]

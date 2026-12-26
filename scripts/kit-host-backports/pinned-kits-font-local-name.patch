@@ -1,0 +1,69 @@
+diff --git a/crates/kition-kit-host/src/fonts.rs b/crates/kition-kit-host/src/fonts.rs
+index bc48f6a..4fc811c 100644
+--- a/crates/kition-kit-host/src/fonts.rs
++++ b/crates/kition-kit-host/src/fonts.rs
+@@ -458,7 +458,7 @@ mod tests {
+         let call = |method: &str, params: Value| fonts.serve(method, params).unwrap_or_else(|| panic!("{method} is a fonts method"));
+ 
+         let list = call("fonts.list", serde_json::json!({})).unwrap_or_else(|error| panic!("{error:?}"));
+-        assert_eq!(list, serde_json::json!({ "fontFamilies": [{ "fontFamily": "Test Song", "localNames": ["测试宋体"] }] }));
++        assert_eq!(list, serde_json::json!({ "fontFamilies": [{ "fontFamily": "Test Song", "localName": "测试宋体", "localNames": ["测试宋体"] }] }));
+ 
+         assert_eq!(
+             call("fonts.read", serde_json::json!({ "font": "font1", "offset": 0, "length": 4 })).map_err(|error| error.code).err(),
+diff --git a/crates/kition-kit-process-protocol/src/types.rs b/crates/kition-kit-process-protocol/src/types.rs
+index 4ff9514..ba90b44 100644
+--- a/crates/kition-kit-process-protocol/src/types.rs
++++ b/crates/kition-kit-process-protocol/src/types.rs
+@@ -723,15 +723,33 @@ pub enum ResourceStatus {
+ 
+ /// One family the host can lend (`fonts.list`): what a font picker offers.
+ #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+-#[serde(rename_all = "camelCase")]
++#[serde(rename_all = "camelCase", into = "FontFamilyAnswer")]
+ pub struct FontFamilyEntry {
+     pub font_family: String,
+     /// The family's names in other languages, every one the font gives it ("宋體-簡" and "宋体-简"
+     /// for Songti SC): a document may name it by any of them.
+-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
++    #[serde(default)]
+     pub local_names: Vec<String>,
+ }
+ 
++/// [`FontFamilyEntry`] as a kit is told it: also with the first name alone, which is all that a kit
++/// built before `localNames` reads.
++#[derive(Serialize)]
++#[serde(rename_all = "camelCase")]
++struct FontFamilyAnswer {
++    font_family: String,
++    #[serde(skip_serializing_if = "Option::is_none")]
++    local_name: Option<String>,
++    #[serde(skip_serializing_if = "Vec::is_empty")]
++    local_names: Vec<String>,
++}
++
++impl From<FontFamilyEntry> for FontFamilyAnswer {
++    fn from(FontFamilyEntry { font_family, local_names }: FontFamilyEntry) -> Self {
++        Self { font_family, local_name: local_names.first().cloned(), local_names }
++    }
++}
++
+ #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+ #[serde(rename_all = "camelCase")]
+ pub struct FontsListResult {
+diff --git a/schemas/kit-process-protocol.schema.json b/schemas/kit-process-protocol.schema.json
+index faaa58b..2820214 100644
+--- a/schemas/kit-process-protocol.schema.json
++++ b/schemas/kit-process-protocol.schema.json
+@@ -720,6 +720,11 @@
+       "required": ["fontFamily"],
+       "properties": {
+         "fontFamily": { "type": "string", "minLength": 1 },
++        "localName": {
++          "description": "The first of localNames, for a kit that reads one name.",
++          "type": "string",
++          "minLength": 1
++        },
+         "localNames": {
+           "description": "The family's names in other languages, every one the font gives it.",
+           "type": "array",
