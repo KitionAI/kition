@@ -282,7 +282,7 @@ pub fn fail_turn(
     message: Option<&QueuedMessage>,
     error: &str,
 ) -> Result<(), String> {
-    let turn = next_turn(&log.read(session)?);
+    let turn = next_turn(&log.read_kinds(session, &["turn/start"])?);
     live(Live::Status { running: true });
     let logged = open_turn(log, session, live, turn, message).and_then(|_| {
         append_live(

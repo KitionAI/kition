@@ -22,6 +22,19 @@ pub(crate) async fn read_session(
         .map_err(|_| "failed to read the session log".to_owned())?
 }
 
+/// The starts of a session's turns and the files they delivered.
+pub(crate) async fn read_turns(
+    agent: &crate::run::Agent,
+    session_id: i64,
+) -> Result<Vec<SessionEvent>, String> {
+    let log = kition_harness::log::SqliteLog::new(agent.db().clone());
+    let key = log_key(session_id);
+    let kinds = ["turn/start", "deliverables/presented"];
+    tokio::task::spawn_blocking(move || log.read_kinds(&key, &kinds))
+        .await
+        .map_err(|_| "failed to read the session log".to_owned())?
+}
+
 /// The most session events one page answers.
 const EVENT_PAGE_LIMIT: usize = 500;
 
@@ -45,10 +58,8 @@ pub(crate) fn read_events(
     after: Option<u64>,
 ) -> Result<(Vec<SessionEvent>, Option<u64>), String> {
     let items: Vec<_> = log
-        .read(&log_key(session_id))?
+        .read_after(&log_key(session_id), after, EVENT_PAGE_LIMIT)?
         .into_iter()
-        .filter(|event| after.is_none_or(|after| event.seq > after))
-        .take(EVENT_PAGE_LIMIT)
         .map(public)
         .collect();
     let next_after = items.last().map(|event| event.seq).or(after);
@@ -140,6 +151,32 @@ mod tests {
         assert!(recent_deliverables(&events[..2], 2, 1, editable).is_empty());
         assert!(is_image_path("x/Y.PNG"));
         assert!(!is_image_path("x/y.md"));
+    }
+
+    /// A long chat is not read whole for each page of it: a damaged event stands for the ones
+    /// that are left alone.
+    #[test]
+    fn a_page_reads_its_own_events_only() {
+        let db = kition_store::Db::open_in_memory().unwrap_or_else(|error| panic!("{error}"));
+        let log = kition_harness::log::SqliteLog::new(db.clone());
+        for turn in 0..(EVENT_PAGE_LIMIT as u32 + 3) {
+            log.append(&log_key(4), EventBody::TurnStart { turn })
+                .unwrap_or_else(|error| panic!("{error}"));
+        }
+        let damage = |seq: i64| {
+            let conn = db.conn().unwrap_or_else(|error| panic!("{error}"));
+            let changed = conn.execute(
+                "UPDATE agent_session_events SET body = 'damaged' WHERE seq = ?1",
+                [seq],
+            );
+            assert_eq!(changed.unwrap_or_default(), 1);
+        };
+        damage(0);
+        let (page, next) = read_events(&log, 4, Some(0)).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!((page.len(), next), (EVENT_PAGE_LIMIT, Some(500)));
+        damage(502);
+        let (page, _) = read_events(&log, 4, Some(0)).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(page.len(), EVENT_PAGE_LIMIT);
     }
 
     #[test]

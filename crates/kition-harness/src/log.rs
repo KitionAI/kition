@@ -6,7 +6,7 @@ use std::sync::{Mutex, PoisonError};
 
 use kition_core::now_millis;
 use kition_store::Db;
-use rusqlite::params;
+use rusqlite::{ToSql, params};
 
 use crate::events::{EventBody, SessionEvent};
 
@@ -17,6 +17,24 @@ pub trait SessionLog: Send + Sync {
     fn append(&self, session: &str, body: EventBody) -> Result<SessionEvent, String>;
     /// Every event of the session in order; empty for an unknown session.
     fn read(&self, session: &str) -> Result<Vec<SessionEvent>, String>;
+    /// The first `limit` events after `after` (from the first event when `None`), in order.
+    fn read_after(
+        &self,
+        session: &str,
+        after: Option<u64>,
+        limit: usize,
+    ) -> Result<Vec<SessionEvent>, String> {
+        let mut events = self.read(session)?;
+        events.retain(|event| after.is_none_or(|after| event.seq > after));
+        events.truncate(limit);
+        Ok(events)
+    }
+    /// The session's events of these kinds (`EventBody::kind`), in order.
+    fn read_kinds(&self, session: &str, kinds: &[&str]) -> Result<Vec<SessionEvent>, String> {
+        let mut events = self.read(session)?;
+        events.retain(|event| kinds.contains(&event.body.kind()));
+        Ok(events)
+    }
 }
 
 /// A log in memory, for tests and short-lived sessions.
@@ -59,6 +77,43 @@ impl SqliteLog {
     pub fn new(db: Db) -> Self {
         Self { db }
     }
+
+    /// The session's events that `filter` (SQL after `session_key = ?1`) picks.
+    fn select(
+        &self,
+        session: &str,
+        filter: &str,
+        values: &[&dyn ToSql],
+    ) -> Result<Vec<SessionEvent>, String> {
+        let conn = self.db.conn().map_err(|error| error.to_string())?;
+        let mut statement = conn
+            .prepare(&format!(
+                "SELECT seq, created_at, body FROM agent_session_events \
+                 WHERE session_key = ?1 {filter}"
+            ))
+            .map_err(|error| error.to_string())?;
+        let mut all: Vec<&dyn ToSql> = vec![&session];
+        all.extend(values);
+        let rows = statement
+            .query_map(all.as_slice(), |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            })
+            .map_err(|error| error.to_string())?;
+        let mut events = Vec::new();
+        for row in rows {
+            let (seq, at, text) = row.map_err(|error| error.to_string())?;
+            let body: EventBody = serde_json::from_str(&text)
+                .map_err(|error| format!("session `{session}` event {seq}: {error}"))?;
+            let seq = u64::try_from(seq)
+                .map_err(|_| format!("session `{session}` has an invalid sequence number {seq}"))?;
+            events.push(SessionEvent { seq, at, body });
+        }
+        Ok(events)
+    }
 }
 
 impl SessionLog for SqliteLog {
@@ -84,29 +139,31 @@ impl SessionLog for SqliteLog {
     }
 
     fn read(&self, session: &str) -> Result<Vec<SessionEvent>, String> {
-        let conn = self.db.conn().map_err(|error| error.to_string())?;
-        let mut statement = conn
-            .prepare("SELECT seq, created_at, body FROM agent_session_events WHERE session_key = ?1 ORDER BY seq")
-            .map_err(|error| error.to_string())?;
-        let rows = statement
-            .query_map([session], |row| {
-                Ok((
-                    row.get::<_, i64>(0)?,
-                    row.get::<_, i64>(1)?,
-                    row.get::<_, String>(2)?,
-                ))
-            })
-            .map_err(|error| error.to_string())?;
-        let mut events = Vec::new();
-        for row in rows {
-            let (seq, at, text) = row.map_err(|error| error.to_string())?;
-            let body: EventBody = serde_json::from_str(&text)
-                .map_err(|error| format!("session `{session}` event {seq}: {error}"))?;
-            let seq = u64::try_from(seq)
-                .map_err(|_| format!("session `{session}` has an invalid sequence number {seq}"))?;
-            events.push(SessionEvent { seq, at, body });
-        }
-        Ok(events)
+        self.select(session, "ORDER BY seq", &[])
+    }
+
+    fn read_after(
+        &self,
+        session: &str,
+        after: Option<u64>,
+        limit: usize,
+    ) -> Result<Vec<SessionEvent>, String> {
+        let after = after.map_or(-1, |after| i64::try_from(after).unwrap_or(i64::MAX));
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        self.select(
+            session,
+            "AND seq > ?2 ORDER BY seq LIMIT ?3",
+            &[&after, &limit],
+        )
+    }
+
+    fn read_kinds(&self, session: &str, kinds: &[&str]) -> Result<Vec<SessionEvent>, String> {
+        let kinds = serde_json::to_string(kinds).map_err(|error| error.to_string())?;
+        self.select(
+            session,
+            "AND event_type IN (SELECT value FROM json_each(?2)) ORDER BY seq",
+            &[&kinds],
+        )
     }
 }
 
@@ -167,6 +224,37 @@ mod tests {
                 .unwrap_or_else(|error| panic!("{error}"))
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn both_logs_answer_a_part_of_a_session_alike() {
+        let db = kition_store::Db::open_in_memory().unwrap_or_else(|error| panic!("{error}"));
+        for log in [
+            &MemoryLog::default() as &dyn SessionLog,
+            &SqliteLog::new(db),
+        ] {
+            for turn in 1..=3 {
+                for body in [
+                    EventBody::TurnStart { turn },
+                    EventBody::StepStart { turn, step: 1 },
+                ] {
+                    log.append("a", body)
+                        .unwrap_or_else(|error| panic!("{error}"));
+                }
+            }
+            let seqs = |events: Result<Vec<SessionEvent>, String>| {
+                events
+                    .unwrap_or_else(|error| panic!("{error}"))
+                    .iter()
+                    .map(|event| event.seq)
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(seqs(log.read_after("a", None, 2)), [0, 1]);
+            assert_eq!(seqs(log.read_after("a", Some(1), 2)), [2, 3]);
+            assert_eq!(seqs(log.read_after("a", Some(5), 2)), [0; 0]);
+            assert_eq!(seqs(log.read_kinds("a", &["turn/start"])), [0, 2, 4]);
+            assert_eq!(seqs(log.read_kinds("b", &["turn/start"])), [0; 0]);
+        }
     }
 
     #[test]

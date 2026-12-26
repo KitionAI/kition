@@ -505,7 +505,7 @@ pub(crate) async fn finish(run: &Run, mut session: AgentSession, titled: Option<
         session.title = prompts::title_from(&reply, prompt);
     }
     session.active_document_path = run.active_document_path.clone();
-    let events = log::read_session(&run.agent, run.session_id)
+    let events = log::read_turns(&run.agent, run.session_id)
         .await
         .unwrap_or_default();
     let turn = next_turn(&events).saturating_sub(1);
@@ -536,8 +536,7 @@ async fn drive(agent: Agent, user_id: i64, prepared: Prepared, emitter: Emitter)
     let stream = TurnStream::new(emitter.clone(), session.id);
     stream.status(true);
     let active_document = turn_document(&request);
-    // One read of the log before the turn serves the image defaults below.
-    let history = log::read_session(&agent, session.id)
+    let history = log::read_turns(&agent, session.id)
         .await
         .unwrap_or_default();
     session.active_document_path = active_document.clone();

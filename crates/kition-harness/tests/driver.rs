@@ -2099,3 +2099,35 @@ async fn a_reply_cut_off_without_text_is_a_failed_attempt() {
     assert!(kinds.contains(&"assistant/attempt"), "{kinds:?}");
     assert!(!kinds.contains(&"assistant/message"), "{kinds:?}");
 }
+
+/// A long chat is not read whole to number a turn: a damaged event stands for the ones that are
+/// left alone.
+#[test]
+fn a_turn_is_numbered_from_the_turns_before_it_alone() {
+    let db = kition_store::Db::open_in_memory().unwrap_or_else(|error| panic!("{error}"));
+    let log = kition_harness::log::SqliteLog::new(db.clone());
+    for body in [
+        EventBody::TurnStart { turn: 1 },
+        EventBody::StepStart { turn: 1, step: 1 },
+    ] {
+        log.append("s", body)
+            .unwrap_or_else(|error| panic!("{error}"));
+    }
+    let conn = db.conn().unwrap_or_else(|error| panic!("{error}"));
+    let changed = conn.execute(
+        "UPDATE agent_session_events SET body = 'damaged' WHERE seq = 1",
+        [],
+    );
+    assert_eq!(changed.unwrap_or_default(), 1);
+    drop(conn);
+    let sink = Arc::new(|_: Live| {}) as kition_harness::driver::LiveSink;
+    fail_turn(&log, "s", &sink, None, "no tools").unwrap_or_else(|error| panic!("{error}"));
+    let conn = db.conn().unwrap_or_else(|error| panic!("{error}"));
+    let last: Result<String, _> = conn.query_row(
+        "SELECT body FROM agent_session_events ORDER BY seq DESC LIMIT 1",
+        [],
+        |row| row.get(0),
+    );
+    let last = last.unwrap_or_else(|error| panic!("{error}"));
+    assert!(last.contains("\"turn\":2"), "{last}");
+}

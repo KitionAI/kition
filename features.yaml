@@ -616,6 +616,19 @@ features:
     cases:
       - kition.agent.mcp-servers/kept-and-restarted
     since: "2026-12-25"
+  - id: kition.agent.long-chats
+    title: A long chat is read a part at a time, and its requests do not grow for ever
+    dimension: [ai, performance, robustness]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-harness/src/log.rs
+      - crates/kition-harness/src/driver.rs
+      - crates/kition-agent/src/log.rs
+      - crates/kition-ai/src/engine/anthropic.rs
+    cases:
+      - kition.agent.long-chats/read-in-parts
+    since: "2026-12-25"
   - id: kition.agent.model-replies
     title: A model's reply that stops in the middle is never taken for a finished one, on every provider wire
     dimension: [ai, data-safety, robustness]

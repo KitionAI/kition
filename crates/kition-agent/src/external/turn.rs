@@ -80,7 +80,10 @@ pub struct TurnWriter<'a> {
 impl<'a> TurnWriter<'a> {
     /// A turn after the ones in the log; the stream says `running`.
     pub fn new(io: &'a TurnIo, model: &str) -> Self {
-        let events = io.log.read(&io.key).unwrap_or_default();
+        let events = io
+            .log
+            .read_kinds(&io.key, &["turn/start"])
+            .unwrap_or_default();
         (io.live)(Live::Status { running: true });
         Self {
             io,

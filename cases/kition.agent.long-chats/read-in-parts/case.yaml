@@ -1,0 +1,22 @@
+format: 1
+id: kition.agent.long-chats/read-in-parts
+feature: kition.agent.long-chats
+intent: >-
+  A page of a chat's events, and the number of its next turn, are read without the rest of the chat; and
+  what the provider's summary of a chat stands for, its pictures included, is not sent again.
+layer: gate
+dimension: performance
+source:
+  kind: synthetic
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-agent, filter: a_page_reads_its_own_events_only }
+  - cargo-test: { package: kition-harness, test: driver, filter: a_turn_is_numbered_from_the_turns_before_it_alone }
+  - cargo-test: { package: kition-harness, filter: both_logs_answer_a_part_of_a_session_alike }
+  - cargo-test: { package: kition-ai, filter: what_a_summary_stands_for_is_not_sent_again }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-25"

@@ -629,6 +629,21 @@ pub(crate) fn normalize_messages(messages: &[Message]) -> (String, Vec<Value>) {
     (system.join("\n\n"), out)
 }
 
+/// The conversation from the newest summary of it on (a `compaction` block that is not empty).
+/// The provider ignores what comes before one, but takes no request that grows for ever.
+fn since_summary(mut items: Vec<Value>) -> Vec<Value> {
+    let is_summary = |block: &Value| {
+        block["type"] == "compaction" && !content_text(block.get("content")).is_empty()
+    };
+    let newest = items.iter().rposition(|item| {
+        item["content"]
+            .as_array()
+            .is_some_and(|blocks| blocks.iter().any(is_summary))
+    });
+    items.drain(..newest.unwrap_or(0));
+    items
+}
+
 fn prompt_text(items: &[Value], system: &str) -> String {
     let mut parts = Vec::new();
     if !system.is_empty() {
@@ -905,7 +920,8 @@ pub(crate) fn request_body(
     let caps = (model.provider_type.trim() != "deepseek")
         .then(|| claude(&model.model_name))
         .flatten();
-    let (mut system, mut items) = normalize_messages(messages);
+    let (mut system, items) = normalize_messages(messages);
+    let mut items = since_summary(items);
     let mut payload_tools = tools_payload(tools, &model.hosted_web_search_version);
     let reasoning = request_reasoning(model, &items);
     let max_tokens = resolve_max_tokens(model, &reasoning, streaming);
@@ -2008,6 +2024,47 @@ mod tests {
                 .get("cache_control")
                 .is_none()
         );
+    }
+
+    #[test]
+    fn what_a_summary_stands_for_is_not_sent_again() {
+        let model = claude_model("claude-opus-5", "high");
+        let picture = Message {
+            role: "user".into(),
+            parts: vec![MessagePart {
+                kind: "image_url".into(),
+                image_url: "data:image/png;base64,AAAA".into(),
+                ..MessagePart::default()
+            }],
+            ..Message::default()
+        };
+        let reply = |blocks: Value| Message {
+            role: "assistant".into(),
+            content: "Done".into(),
+            raw_items: blocks.as_array().cloned().unwrap_or_default(),
+            ..Message::default()
+        };
+        let summary = json!([{ "type": "compaction", "content": "A picture was drawn." }]);
+        let sent = |last: Value| {
+            let messages = [
+                Message::new("system", "You are Kition."),
+                picture.clone(),
+                reply(summary.clone()),
+                picture.clone(),
+                reply(last),
+                Message::new("user", "Go on"),
+            ];
+            request_body(&messages, &[], "", &model, false)
+        };
+        let (payload, items, _) = sent(summary.clone());
+        assert_eq!(items.len(), 2, "{items:?}");
+        assert_eq!(items[0]["content"][0], summary[0]);
+        assert_eq!(items[1]["content"], "Go on");
+        assert_eq!(payload["system"][0]["text"], "You are Kition.");
+        // A summary that failed is empty: the one before it still counts.
+        let (_, items, _) = sent(json!([{ "type": "compaction", "content": null }]));
+        assert_eq!(items.len(), 4, "{items:?}");
+        assert_eq!(items[0]["content"][0], summary[0]);
     }
 
     #[test]

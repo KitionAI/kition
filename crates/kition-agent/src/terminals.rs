@@ -331,7 +331,7 @@ fn log_kit_call(
     let turn = match open {
         Some(turn) => turn,
         None => {
-            let events = log.read(&key)?;
+            let events = log.read_kinds(&key, &["turn/start", "turn/end"])?;
             if let Some(unended) = unended_turn(&events) {
                 // The turn of a terminal that was restarted, or that ran when the app quit.
                 let reason = if turns.contains_key(&session_id) {
