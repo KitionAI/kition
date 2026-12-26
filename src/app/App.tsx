@@ -1,11 +1,7 @@
 import { useEffect, useRef } from 'react'
 
 import { applyDesktopAppearance, loadDesktopSettings, subscribeDesktopSettingsUpdated } from '@/services/desktopSettings'
-import {
-  dispatchOnQuit,
-  dispatchSessionStarted,
-  ensureNotificationPolicyLoaded,
-} from '@/services/desktopNotifications'
+import { ensureNotificationPolicyLoaded } from '@/services/desktopNotifications'
 import { setAutoCheckUpdates, setBetaChannel, setShareUsageStats } from '@/services/desktopUpdates'
 import { isDesktopRuntime } from '@/services/desktop'
 import type { DesktopSettingsState } from '@/types/desktopSettings'
@@ -32,14 +28,7 @@ export function App() {
       }
     })
 
-    const desktopRuntime = isDesktopRuntime()
-    const handleBeforeUnload = () => dispatchOnQuit()
-    if (desktopRuntime) {
-      void ensureNotificationPolicyLoaded()
-        .then(() => dispatchSessionStarted())
-        .catch(() => undefined)
-      window.addEventListener('beforeunload', handleBeforeUnload)
-    }
+    if (isDesktopRuntime()) void ensureNotificationPolicyLoaded()
 
     const unsubscribe = subscribeDesktopSettingsUpdated((settings) => {
       const nextTheme = settings.general.theme
@@ -58,9 +47,6 @@ export function App() {
 
     return () => {
       mounted = false
-      if (desktopRuntime) {
-        window.removeEventListener('beforeunload', handleBeforeUnload)
-      }
       unsubscribe()
     }
   }, [])

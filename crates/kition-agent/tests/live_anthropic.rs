@@ -90,7 +90,6 @@ fn app(mock: &Path) -> Live {
         workspace_dir: workspace.path().to_path_buf(),
         upload_dir: uploads.path().to_path_buf(),
         policy_path: Some(config.path().join("execpolicy.toml")),
-        hooks: None,
         mcp_path: None,
         kits: Some(kits),
         kition_mcp: None,

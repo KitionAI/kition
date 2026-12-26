@@ -45,41 +45,6 @@ fn rank(permission: &str) -> u8 {
     }
 }
 
-pub fn stage(name: &str) -> &'static str {
-    match name {
-        "document_read"
-        | "document_search"
-        | "document_list"
-        | "fs_read"
-        | "fs_stat"
-        | "fs_list"
-        | "file_search"
-        | "view_image"
-        | kits::SHOW => "context",
-        _ if matches!(
-            kits::parse(name),
-            Some((
-                _,
-                kits::Action::Inspect
-                    | kits::Action::Commands
-                    | kits::Action::DraftReady
-                    | kits::Action::DraftReopen
-                    | kits::Action::Query
-                    | kits::Action::Check
-            ))
-        ) =>
-        {
-            "context"
-        }
-        _ if name.starts_with("source_") => "context",
-        "web_search" | "web_fetch" => "research",
-        "exec_command" => "execute",
-        "update_plan" => "plan",
-        _ if name.contains("__") => "execute",
-        _ => "artifact",
-    }
-}
-
 /// Runs blocking file work off the async executor.
 async fn blocking(
     run: &Arc<Run>,
