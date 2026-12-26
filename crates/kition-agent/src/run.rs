@@ -406,8 +406,6 @@ pub struct Run {
     pub source: &'static str,
     /// The inbox id of the turn's message.
     pub message_id: String,
-    /// Whether the session had turns before this one.
-    pub earlier_turns: bool,
 }
 
 impl Run {

@@ -571,7 +571,6 @@ async fn drive(agent: Agent, user_id: i64, prepared: Prepared, emitter: Emitter)
         language: request.language.trim().to_owned(),
         source: message_source(approval.is_some(), request.hide_user_message),
         message_id,
-        earlier_turns: next_turn(&history) > 1,
     });
     if let Some(approval) = &approval {
         // The decision lands before the turn that resumes the paused call.

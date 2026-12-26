@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-agent-unread-overwrite
+feature: kition.agent.file-writes
+intent: >-
+  The assistant replaces a text file only when it has read it in this chat, also in the chat's
+  first turn; otherwise the call is refused, tells the assistant to read the file first, and the
+  file keeps its text.
+layer: gate
+dimension: data-safety
+source:
+  kind: probe
+  from: review before the launch 2026-12-26
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-agent, filter: document_write_does_not_replace_a_file_it_has_not_read }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+since: "2026-12-26"
