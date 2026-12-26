@@ -303,7 +303,7 @@ fn kition_version(program: &Path) -> Option<String> {
 }
 
 /// The version of npm's `@kition/cli` when `program` is its `kition`: a link into the package, or on
-/// Windows a script beside `node_modules`.
+/// Windows a script beside `node_modules`. npm puts no `.exe` there: that one is somebody else's.
 fn npm_version(program: &Path) -> Option<String> {
     let real = real(program);
     let beside = program
@@ -321,7 +321,10 @@ fn npm_version(program: &Path) -> Option<String> {
         .skip(1)
         .take(4)
         .find_map(package)
-        .or_else(|| package(&beside))
+        .or_else(|| {
+            let script = program.extension().is_none_or(|kind| kind != "exe");
+            script.then(|| package(&beside)).flatten()
+        })
 }
 
 #[cfg(test)]
@@ -847,6 +850,29 @@ mod tests {
         let state = desk.look().await;
         assert_eq!(state["terminal"], Value::Null);
         assert_eq!(state["typed"], "own");
+    }
+
+    /// On Windows npm's `kition.cmd` and a `kition.exe` may be in one folder: npm's version is the
+    /// script's, not the program's.
+    #[test]
+    fn npms_version_is_not_given_to_a_program_beside_it() {
+        let folder = good(tempfile::tempdir());
+        let package = folder.path().join("node_modules").join("@kition/cli");
+        good(fs::create_dir_all(&package));
+        let manifest = json!({ "name": "@kition/cli", "version": "1.2.0" });
+        good(fs::write(
+            package.join("package.json"),
+            manifest.to_string(),
+        ));
+        for (name, version) in [
+            ("kition.cmd", Some("1.2.0")),
+            ("kition", Some("1.2.0")),
+            ("kition.exe", None),
+        ] {
+            let program = folder.path().join(name);
+            good(fs::write(&program, "a program"));
+            assert_eq!(npm_version(&program).as_deref(), version, "{name}");
+        }
     }
 
     /// What typing `kition` starts, told apart: nothing, another one, or one that only some terminals

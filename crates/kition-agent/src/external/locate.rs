@@ -116,13 +116,33 @@ fn names(program: &str) -> Vec<String> {
     }
 }
 
+/// The file names that typing `program` in a terminal starts, in the order it looks for them: Windows
+/// has it in `PATHEXT`, and starts nothing without such an end.
+fn typed_names(program: &str, windows: bool, pathext: &str) -> Vec<String> {
+    if !windows {
+        return vec![program.to_owned()];
+    }
+    let pathext = if pathext.trim().is_empty() {
+        ".com;.exe;.bat;.cmd"
+    } else {
+        pathext
+    };
+    pathext
+        .split(';')
+        .map(str::trim)
+        .filter(|end| end.starts_with('.'))
+        .map(|end| format!("{program}{}", end.to_ascii_lowercase()))
+        .collect()
+}
+
 /// The absolute path of `program`, if it is installed.
 pub fn find(program: &str) -> Option<PathBuf> {
     let home = std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
         .map(PathBuf::from);
     let path = std::env::var("PATH").unwrap_or_default();
-    find_in(search_dirs(home.as_deref(), &path, login_path()), program)
+    let dirs = search_dirs(home.as_deref(), &path, login_path());
+    find_in(dirs, &names(program))
 }
 
 /// The absolute path of what typing `program` in a terminal starts: only the folders of the PATH
@@ -133,11 +153,11 @@ pub fn find_typed(program: &str) -> Option<PathBuf> {
         .chain(std::env::split_paths(&path))
         .filter(|dir| dir.is_absolute())
         .collect();
-    find_in(dirs, program)
+    let pathext = std::env::var("PATHEXT").unwrap_or_default();
+    find_in(dirs, &typed_names(program, cfg!(windows), &pathext))
 }
 
-fn find_in(dirs: Vec<PathBuf>, program: &str) -> Option<PathBuf> {
-    let names = names(program);
+fn find_in(dirs: Vec<PathBuf>, names: &[String]) -> Option<PathBuf> {
     dirs.into_iter()
         .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
         .find(|candidate| is_executable(candidate))
@@ -198,6 +218,47 @@ mod tests {
             .count();
         assert_eq!(local, 1);
         assert!(dirs.contains(&PathBuf::from("/usr/local/bin")));
+    }
+
+    /// A terminal starts the end that `PATHEXT` has first, within one folder.
+    #[test]
+    fn a_terminal_finds_the_end_its_system_puts_first() {
+        let names = |pathext| typed_names("kition", true, pathext);
+        assert_eq!(
+            names(""),
+            ["kition.com", "kition.exe", "kition.bat", "kition.cmd"]
+        );
+        assert_eq!(
+            typed_names("kition", false, ".EXE"),
+            ["kition"],
+            "not on Windows"
+        );
+        let folder = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let dirs = ["one", "two"].map(|name| folder.path().join(name));
+        for file in ["one/kition.cmd", "two/kition.exe", "two/kition.cmd"] {
+            let file = folder.path().join(file);
+            let made = std::fs::create_dir_all(file.parent().unwrap_or(&file))
+                .and_then(|()| std::fs::write(&file, ""));
+            made.unwrap_or_else(|error| panic!("{error}"));
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let run = std::fs::Permissions::from_mode(0o755);
+                std::fs::set_permissions(&file, run).unwrap_or_else(|error| panic!("{error}"));
+            }
+        }
+        let [one, two] = &dirs;
+        for (dirs, pathext, found) in [
+            (
+                vec![two.clone()],
+                ".COM;.EXE;.BAT;.CMD",
+                two.join("kition.exe"),
+            ),
+            (vec![two.clone()], ".CMD;.EXE", two.join("kition.cmd")),
+            (dirs.to_vec(), ".EXE;.CMD", one.join("kition.cmd")),
+        ] {
+            assert_eq!(find_in(dirs, &names(pathext)), Some(found), "{pathext}");
+        }
     }
 
     /// A shell whose settings wait for something that never comes, or start a program that stays, keeps
