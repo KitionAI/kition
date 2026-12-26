@@ -63,6 +63,15 @@ pub(crate) fn close_gaps(conn: &Connection) -> AppResult<()> {
     Ok(())
 }
 
+/// The number of the last event of a chat; none while nothing was said in it.
+pub fn last_event(conn: &Connection, id: i64) -> AppResult<Option<i64>> {
+    Ok(conn.query_row(
+        "SELECT MAX(seq) FROM agent_session_events WHERE session_key = ?1",
+        [log_key(id)],
+        |row| row.get(0),
+    )?)
+}
+
 /// The number of the last event of each chat of a workspace, by the chat's row.
 pub fn last_events(conn: &Connection, workspace_id: &str) -> AppResult<HashMap<i64, i64>> {
     let mut statement = conn.prepare(

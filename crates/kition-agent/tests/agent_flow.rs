@@ -2102,6 +2102,30 @@ async fn the_session_list_has_every_old_pinned_session_once() {
     assert_eq!(after, old, "each once, the oldest last");
 }
 
+/// Another window, or another computer, went on with a chat: whoever has it open reads on from there.
+#[tokio::test]
+async fn the_session_list_says_how_far_each_log_goes() {
+    let Fixture { app, db, .. } = app();
+    let (silent, said) = (new_session(&app).await, new_session(&app).await);
+    for seq in 0..4 {
+        db.conn()
+            .unwrap_or_else(|err| panic!("{err}"))
+            .execute(
+                "INSERT INTO agent_session_events (session_key, seq, event_type, body, created_at) \
+                 VALUES ('agent:' || ?1, ?2, 'turn/start', '{}', 1)",
+                [said, seq],
+            )
+            .unwrap_or_else(|err| panic!("{err}"));
+    }
+    let listed = listed_sessions(&app).await;
+    let last_event = |id: i64| {
+        let session = listed.iter().find(|item| item["id"] == id);
+        session.and_then(|item| item.get("last_event")).cloned()
+    };
+    assert_eq!(last_event(said), Some(json!(3)));
+    assert_eq!(last_event(silent), None);
+}
+
 #[tokio::test]
 async fn a_chat_is_named_and_pinned_through_its_session() {
     let Fixture { app, .. } = app();

@@ -27,6 +27,10 @@ export type AgentSessionsSession = {
    */
   pinned?: boolean
   /**
+   * Only in the list: the number of the last event of the session's log (`agent-session-events.schema.json`), missing while it has none. A page that has read less of the log reads on: a turn of another window, or what another computer said, came with it.
+   */
+  last_event?: number
+  /**
    * The identity of the workspace the chat belongs to (`.kition/workspace.json`), the same wherever its folder is; empty for a session that predates it.
    */
   workspace_id?: string
