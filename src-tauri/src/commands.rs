@@ -162,16 +162,6 @@ pub fn open_runtime_path(
 }
 
 #[tauri::command]
-pub async fn bootstrap_initialize(state: State<'_, Desktop>) -> CommandResult {
-    state.bootstrap.initialize().map_err(io_error)
-}
-
-#[tauri::command]
-pub async fn bootstrap_create_attestation(state: State<'_, Desktop>) -> CommandResult {
-    state.bootstrap.create_attestation().map_err(io_error)
-}
-
-#[tauri::command]
 pub async fn bootstrap_status(state: State<'_, Desktop>) -> CommandResult {
     state.bootstrap.status().map_err(io_error)
 }

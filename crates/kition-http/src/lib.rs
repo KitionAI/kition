@@ -24,11 +24,6 @@ pub fn ok<T: Serialize>(data: T) -> Response {
     }
 }
 
-/// `200` with `{"message": ...}` as data.
-pub fn ok_message(message: &str) -> Response {
-    ok(serde_json::json!({ "message": message }))
-}
-
 /// The response for unknown routes: a plain-text 404.
 pub async fn not_found() -> Response {
     (

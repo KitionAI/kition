@@ -1,8 +1,6 @@
-//! `/desktop`: launch verification, Kition Cloud sign-in, and provider model
-//! discovery.
+//! `/desktop`: Kition Cloud sign-in and provider model discovery.
 
 mod body;
-pub mod bootstrap;
 pub mod discover;
 pub mod instance;
 pub mod portal;
@@ -16,8 +14,7 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use kition_core::{AppError, AppResult, now_millis};
-use kition_http::{AuthConfig, CurrentUser, RequestContext, ok};
-use serde::de::DeserializeOwned;
+use kition_http::{AuthConfig, CurrentUser, ok};
 use serde_json::{Value, json};
 
 pub use portal::PortalAuth;
@@ -66,8 +63,6 @@ impl axum::extract::FromRef<DesktopState> for AuthConfig {
 
 pub fn router(state: DesktopState) -> Router {
     Router::new()
-        .route("/desktop/bootstrap/challenge", post(bootstrap_challenge))
-        .route("/desktop/bootstrap/complete", post(bootstrap_complete))
         .route("/desktop/portal/connect/start", post(portal_connect_start))
         .route("/desktop/portal/callback", get(portal_callback))
         .route(
@@ -81,45 +76,6 @@ pub fn router(state: DesktopState) -> Router {
         .route("/desktop/portal/logout", post(portal_logout))
         .route("/desktop/providers/discover-models", post(discover_models))
         .with_state(state)
-}
-
-/// A JSON object body with `null` members treated as absent; any decoding
-/// failure is a 400 with `message`.
-fn decode<T: DeserializeOwned>(bytes: &[u8], message: &str) -> AppResult<T> {
-    let value: Value = serde_json::from_slice(bytes).map_err(|_| AppError::bad_request(message))?;
-    if !(value.is_object() || value.is_null()) {
-        return Err(AppError::bad_request(message));
-    }
-    portal::decode_lenient(value).map_err(|_| AppError::bad_request(message))
-}
-
-async fn blocking<T: Send + 'static>(
-    state: &DesktopState,
-    work: impl FnOnce(&rusqlite::Connection) -> AppResult<T> + Send + 'static,
-) -> AppResult<T> {
-    state.auth.db.run(move |conn| work(conn)).await
-}
-
-async fn bootstrap_challenge(
-    State(state): State<DesktopState>,
-    ctx: RequestContext,
-    body: Bytes,
-) -> AppResult<Response> {
-    blocking(&state, move |conn| {
-        bootstrap::challenge(conn, &body, &ctx.trace_id)
-    })
-    .await
-}
-
-async fn bootstrap_complete(
-    State(state): State<DesktopState>,
-    ctx: RequestContext,
-    body: Bytes,
-) -> AppResult<Response> {
-    blocking(&state, move |conn| {
-        bootstrap::complete(conn, &body, &ctx.trace_id)
-    })
-    .await
 }
 
 async fn portal_connect_start(State(state): State<DesktopState>) -> AppResult<Response> {

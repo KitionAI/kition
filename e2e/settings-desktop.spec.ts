@@ -20,25 +20,6 @@ async function mockDesktopBridge(page: Page) {
         exports_dir: '/tmp/kition/exports',
         supports_secure_storage: true,
       }),
-      BootstrapInitialize: async () => ({
-        installation_id: 'desktop-test-installation',
-        status: {
-          official_build: false,
-          build_channel: 'community',
-          available: false,
-          state: 'ready',
-          installation_id: 'desktop-test-installation',
-          diagnostics: {
-            code: '',
-            title: '',
-            message: '',
-            detail: '',
-            support_id: '',
-            retryable: false,
-            next_action: '',
-          },
-        },
-      }),
       StoreSecureValue: async (key: string, value: string) => {
         const writer = stateWindow.__desktopWriteSecureValue as undefined | ((storageKey: string, storageValue: string) => Promise<void> | void)
         if (writer) {

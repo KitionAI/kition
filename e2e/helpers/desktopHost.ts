@@ -380,8 +380,6 @@ export async function installDesktopHost(page: Page, options: DesktopHostOptions
     show_notification: () => null,
     window_action: () => null,
     open_runtime_path: () => null,
-    bootstrap_initialize: () => ({ installation_id: 'ins_e2e', status: { official_build: false, build_channel: 'community', available: false, state: 'unavailable', installation_id: 'ins_e2e' } }),
-    bootstrap_create_attestation: () => ({ status: { official_build: false, build_channel: 'community', available: false, state: 'unavailable', installation_id: 'ins_e2e' } }),
     bootstrap_status: () => ({ official_build: false, build_channel: 'community', available: false, state: 'unavailable', installation_id: 'ins_e2e' }),
     // The install-level usage state, a compare-and-swap on its revision as the shell does (src-tauri/src/desktop_state.rs).
     read_desktop_state: () => structuredClone(desktopState),

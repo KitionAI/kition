@@ -441,8 +441,6 @@ pub fn run() {
             commands::window_action,
             quit::answer_quit,
             commands::open_runtime_path,
-            commands::bootstrap_initialize,
-            commands::bootstrap_create_attestation,
             commands::bootstrap_status,
             commands::read_desktop_state,
             commands::update_desktop_state,
