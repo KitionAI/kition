@@ -8,6 +8,9 @@
 //   ... --kits-dir <dir>                          put the editor packages into <dir> instead of public/kits
 //   ... --headless <dir>                          also fetch each pin's platform packages into <dir>/<kit>-<platform>
 //   ... --platform <platform>                     with --headless, only that platform's packages (linux-x64, ...)
+//   node scripts/fetch-kits.mjs --command <dir> --platform <platform>
+//                                                 only bring the kition command line Kition ships, as
+//                                                 kits/cli.lock.json pins it (scripts/lib/kitionCommand.mjs)
 //   node scripts/fetch-kits.mjs --resources       only bring the fonts and other files the packages there list
 //                                                 (with --check: only compare them)
 //
@@ -29,6 +32,7 @@
 // KITION_KEEP_LOCAL_KITS=1 to keep local builds of the pinned version and commit instead.
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { COMMAND_LOCK, commandProblem, fetchCommand, readCommandLock } from './lib/kitionCommand.mjs'
 import { configuredRegistries } from './lib/kitNpm.mjs'
 import { installKitResources, kitResourceProblems } from './lib/kitResources.mjs'
 import { fetchHeadlessPackages, fetchKitPackage, kitPackageProblem, pinnedPackage, readKitLockFile } from './lib/kitPackages.mjs'
@@ -61,20 +65,30 @@ function checkResources(kitsDir) {
 }
 
 async function main() {
-  const lock = readKitLockFile(option('--lock', path.join(repoRoot, 'kits', 'kits.lock.json')))
   const kitsDir = option('--kits-dir', path.join(repoRoot, 'public', 'kits'))
   const headlessDir = option('--headless', null)
   const platform = value('--platform', null, 'a platform')
-  if (platform && !headlessDir) throw new Error('--platform needs --headless')
+  const commandDir = option('--command', null)
+  if (platform && !headlessDir && !commandDir) throw new Error('--platform needs --headless or --command')
+  if (commandDir && !platform) throw new Error('--command needs --platform')
   const list = configuredRegistries()
   const checkOnly = args.includes('--check')
   const keepLocal = process.env.KITION_KEEP_LOCAL_KITS === '1'
   let problems = 0
+  if (commandDir) {
+    const pinned = readCommandLock(option('--lock', path.join(repoRoot, COMMAND_LOCK)))
+    const problem = commandProblem(commandDir, pinned, platform)
+    if (problem && checkOnly) console.error(problem)
+    else if (problem) console.log(`fetched the kition command ${pinned.version} for ${platform} from ${await fetchCommand(pinned, platform, commandDir, list)}`)
+    else console.log(`the kition command ${pinned.version} for ${platform}: up to date`)
+    return problem && checkOnly ? 1 : 0
+  }
   if (args.includes('--resources')) {
     if (checkOnly) return checkResources(kitsDir)
     await bringResources(kitsDir, list)
     return 0
   }
+  const lock = readKitLockFile(option('--lock', path.join(repoRoot, 'kits', 'kits.lock.json')))
   for (const [kit, pinned] of Object.entries(lock)) {
     const problem = kitPackageProblem(kitsDir, kit, pinned)
     if (!problem) {

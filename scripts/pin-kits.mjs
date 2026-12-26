@@ -3,6 +3,8 @@
 //
 //   node scripts/pin-kits.mjs board cad@0.1.0   pin these kits: the version given, else the latest
 //   node scripts/pin-kits.mjs --all             pin the latest of every kit in kits/modules.json
+//   node scripts/pin-kits.mjs cli[@<version>]   pin the kition command line Kition ships, alone, in
+//                                               kits/cli.lock.json (scripts/lib/kitionCommand.mjs)
 //   ... --dry-run                               print the entries instead of writing them
 //   ... --lock <file>                           write (and check) another lock file
 //
@@ -19,6 +21,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { COMMAND_LOCK, pinCommand, writeCommandLock } from './lib/kitionCommand.mjs'
 import { configuredRegistries, npmScope } from './lib/kitNpm.mjs'
 import { pinKit, readKitLockFile, writeKitLockFile } from './lib/kitPackages.mjs'
 
@@ -40,10 +43,22 @@ const dryRun = args.includes('--dry-run')
 const lockAt = args.indexOf('--lock')
 const lockFile = lockAt >= 0 ? path.resolve(args[lockAt + 1] ?? '') : path.join(repoRoot, 'kits', 'kits.lock.json')
 const kitArgs = args.filter((arg, index) => !arg.startsWith('--') && !(lockAt >= 0 && index === lockAt + 1))
+if (kitArgs.length === 1 && kitArgs[0].split('@')[0] === 'cli') {
+  try {
+    const { registry: from, pinned } = await pinCommand(kitArgs[0].split('@')[1], list, { scope })
+    console.error(`the kition command ${pinned.version} of ${scope} from ${from}`)
+    if (dryRun) console.log(JSON.stringify(pinned, null, 2))
+    else writeCommandLock(lockAt >= 0 ? lockFile : path.join(repoRoot, COMMAND_LOCK), pinned)
+    process.exit(0)
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error))
+    process.exit(1)
+  }
+}
 const asked = args.includes('--all') ? Object.keys(registry).map((kit) => ({ kit })) : kitArgs.map((arg) => ({ kit: arg.split('@')[0], version: arg.includes('@') ? arg.split('@')[1] : undefined }))
 const unknown = asked.filter(({ kit }) => !registry[kit]).map(({ kit }) => kit)
 if (!asked.length || unknown.length || (lockAt >= 0 && !args[lockAt + 1])) {
-  console.error(unknown.length ? `kits/modules.json has no kit ${unknown.join(', ')}` : 'usage: node scripts/pin-kits.mjs <kit>[@<version>]... | --all [--dry-run] [--lock <file>]')
+  console.error(unknown.length ? `kits/modules.json has no kit ${unknown.join(', ')}` : 'usage: node scripts/pin-kits.mjs <kit>[@<version>]... | --all | cli[@<version>] [--dry-run] [--lock <file>]')
   process.exit(2)
 }
 const entries = {}

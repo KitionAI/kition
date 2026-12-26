@@ -36,7 +36,7 @@ export const PLATFORMS = HEADLESS_PLATFORMS.map(({ platform }) => platform)
 const isSize = (value) => Number.isSafeInteger(value) && value > 0
 
 /** Why `tarball` (`{ integrity, size }`) is not an npm tarball's pin, or null. */
-function tarballProblem(what, tarball) {
+export function tarballProblem(what, tarball) {
   if (!tarball || typeof tarball !== 'object') return `${what} is not { integrity, size }`
   const problems = []
   const extra = Object.keys(tarball).filter((key) => !['integrity', 'size'].includes(key))
@@ -99,7 +99,7 @@ export function pinnedPackage(kit, pinned) {
 }
 
 /** The pin of an npm tarball's bytes: `{ integrity, size }`. */
-const tarballPin = (bytes) => ({ integrity: integrityOf(bytes), size: bytes.length })
+export const tarballPin = (bytes) => ({ integrity: integrityOf(bytes), size: bytes.length })
 
 /** Problems with the `kition` field of a published package's metadata, as an array. */
 function kitionProblems(kit, metadata, { role, platform }) {
@@ -300,7 +300,7 @@ export function kitPackageProblems(repoRoot, kitsDir) {
 }
 
 /** Extracts the .tgz `tarball` into a new scratch folder and answers it; the caller removes it. */
-function extract(tarball, kit) {
+export function extract(tarball, kit) {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), `kition-kit-${kit}-`))
   fs.writeFileSync(path.join(scratch, 'package.tgz'), tarball)
   // By its bare name, in its own folder: GNU tar reads a drive letter in a path as a remote host.

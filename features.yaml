@@ -357,6 +357,11 @@ features:
       - crates/kition-api/src/kit_programs.rs
       - crates/kition-api/tests/fixtures/host-pins/**
       - crates/kition-command/**
+      - scripts/lib/kitionCommand.mjs
+      - scripts/lib/kitionCommand.spec.ts
+      - scripts/pin-kits.mjs
+      - scripts/fetch-kits.mjs
+      - kits/cli.lock.json
     cases:
       - kition.command.one-install/host-pins
       - kition.command.one-install/in-place
