@@ -8,13 +8,13 @@ use serde_json::{Map, Value, json};
 
 use super::error::{AiError, AiResult};
 use super::transport::{
-    MIB, SseLines, chat_headers, credits_exhausted, header, json_request, log_provider_failure,
-    network_error, normalize_base_url, read_limited, send, status_error, usage_from,
-    validate_endpoint,
+    MIB, SseLines, broken_off, chat_headers, credits_exhausted, header, json_request,
+    log_provider_failure, network_error, normalize_base_url, read_limited, send, status_error,
+    stream_ended_early, stream_failure, usage_from, validate_endpoint,
 };
 use super::types::{
-    ChatResult, HostedWebSearchCall, HostedWebSearchResult, Message, RuntimeModel, StreamEvent,
-    StreamHandler, ToolCall, ToolSpec,
+    ChatResult, HostedWebSearchCall, HostedWebSearchResult, Message, ReplyEnd, RuntimeModel,
+    StreamEvent, StreamHandler, ToolCall, ToolSpec,
 };
 
 pub(crate) fn hosted_web_search_tool() -> Value {
@@ -484,6 +484,9 @@ pub(crate) async fn call(
             .map_err(|_| AiError::msg("failed to read runtime provider response"))?;
         let data: Map<String, Value> = serde_json::from_slice(&body)
             .map_err(|_| AiError::msg("runtime provider returned a non-JSON response"))?;
+        if text_of(data.get("status")) == "failed" {
+            return Err(AiError::msg(error_message(&Value::Object(data))));
+        }
         let output = data
             .get("output")
             .and_then(Value::as_array)
@@ -503,23 +506,34 @@ pub(crate) async fn call(
             content,
             ..ChatResult::default()
         }
+        .ended(reply_end(
+            text_of(data.get("status")),
+            data.get("incomplete_details"),
+        ))
     };
     result.wire_api = "responses".into();
     Ok(result)
 }
 
-/// A failure reported inside a stream that already returned HTTP 200.
-fn stream_failure(message: String) -> AiError {
-    AiError::Provider {
-        message,
-        retryable: true,
-        reason: "stream_error".into(),
-        retry_after: std::time::Duration::ZERO,
+/// How a response with this `status` ended; `details` is its
+/// `incomplete_details`.
+fn reply_end(status: &str, details: Option<&Value>) -> ReplyEnd {
+    if status != "incomplete" {
+        return ReplyEnd::Whole;
+    }
+    match details
+        .and_then(|details| details.get("reason"))
+        .and_then(Value::as_str)
+    {
+        Some("content_filter") => {
+            ReplyEnd::Interrupted("the provider's content filter stopped it".into())
+        }
+        _ => ReplyEnd::OutputLimit,
     }
 }
 
 /// The message of an `error` event or a failed response.
-fn stream_error_message(value: &Value) -> String {
+fn error_message(value: &Value) -> String {
     let error = value.get("error").unwrap_or(value);
     let message = trimmed(error.get("message"));
     if message.is_empty() {
@@ -527,12 +541,6 @@ fn stream_error_message(value: &Value) -> String {
     } else {
         message
     }
-}
-
-fn has_actionable_item(output: &[Value]) -> bool {
-    output
-        .iter()
-        .any(|item| !matches!(text_of(item.get("type")), "" | "reasoning"))
 }
 
 async fn parse_stream(
@@ -547,15 +555,21 @@ async fn parse_stream(
     let mut usage_raw: Option<Value> = None;
     let mut status = String::new();
     let mut events = 0;
-    let mut finished = false;
+    let mut end = None;
+    let mut failure = None;
     // Argument deltas name their output item; the call is logged under its
     // `call_id`, so each function call item maps one to the other.
     let mut calls: std::collections::HashMap<String, (String, String)> =
         std::collections::HashMap::new();
-    while let Some(data) = lines.next_data().await? {
-        if data == "[DONE]" {
-            break;
-        }
+    loop {
+        let data = match lines.next_data().await {
+            Ok(Some(data)) if data != "[DONE]" => data,
+            Ok(_) => break,
+            Err(error) => {
+                failure = Some(error);
+                break;
+            }
+        };
         let Ok(Value::Object(payload)) = serde_json::from_str::<Value>(&data) else {
             continue;
         };
@@ -619,20 +633,26 @@ async fn parse_stream(
             }
             "error" => {
                 let event = Value::Object(payload);
-                return Err(stream_failure(stream_error_message(&event)));
+                failure = Some(stream_failure("stream_error", error_message(&event)));
+                break;
             }
             "response.failed" => {
                 let response = payload.get("response").unwrap_or(&Value::Null);
-                return Err(stream_failure(stream_error_message(response)));
+                failure = Some(stream_failure("stream_error", error_message(response)));
+                break;
             }
-            "response.completed" | "response.incomplete" => {
-                let Some(Value::Object(response)) = payload.get("response") else {
+            kind @ ("response.completed" | "response.incomplete") => {
+                let response = payload.get("response");
+                end = Some(reply_end(
+                    kind.trim_start_matches("response."),
+                    response.and_then(|response| response.get("incomplete_details")),
+                ));
+                let Some(Value::Object(response)) = response else {
                     continue;
                 };
                 if response.is_empty() {
                     continue;
                 }
-                finished = true;
                 if let Some(Value::Array(items)) = response.get("output") {
                     output = items.clone();
                     for (index, item) in items.iter().enumerate() {
@@ -653,7 +673,7 @@ async fn parse_stream(
             _ => {}
         }
     }
-    if events == 0 {
+    if events == 0 && failure.is_none() {
         return Err(AiError::msg(
             "runtime provider did not return any valid stream data",
         ));
@@ -662,14 +682,7 @@ async fn parse_stream(
     if content.is_empty() {
         content = text_from_output(&output);
     }
-    // A stream that stops before its final event, with nothing usable, was
-    // cut off upstream; retrying beats reporting an empty reply.
-    if !finished && content.is_empty() && !has_actionable_item(&output) {
-        return Err(stream_failure(
-            "the model stream ended before the response completed".into(),
-        ));
-    }
-    Ok(ChatResult {
+    let result = ChatResult {
         usage: usage_from(usage_raw.as_ref(), prompt, &content, started, false),
         tool_calls: tool_calls_from_output(&output),
         hosted_web_search_calls: web_search_calls_from_output(&output),
@@ -678,7 +691,11 @@ async fn parse_stream(
         model: model_name.to_owned(),
         content,
         ..ChatResult::default()
-    })
+    };
+    match (failure, end) {
+        (None, Some(end)) => Ok(result.ended(end)),
+        (failure, _) => broken_off(result, failure.unwrap_or_else(stream_ended_early)),
+    }
 }
 
 #[cfg(test)]

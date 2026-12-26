@@ -217,7 +217,10 @@ impl Engine {
         if model.model_name.trim().is_empty() || model.base_url.trim().is_empty() {
             return Err(AiError::msg("runtime provider is not configured"));
         }
-        let result = self.dispatch(messages, &[], "", &model, None).await?;
+        let result = self
+            .dispatch(messages, &[], "", &model, None)
+            .await?
+            .whole()?;
         let model_name = if result.model.trim().is_empty() {
             model.model_name.trim().to_owned()
         } else {
@@ -440,5 +443,209 @@ mod tests {
             .map(|e| e.to_string())
             .unwrap_or_default();
         assert!(error.contains("wire_api=bogus is not supported"));
+    }
+
+    /// A provider that answers every call with `chunks`; a last `None` breaks
+    /// the connection off instead of ending the body.
+    async fn provider(content_type: &'static str, chunks: Vec<Option<String>>) -> String {
+        use axum::body::Body;
+        use axum::http::header::CONTENT_TYPE;
+        use futures::StreamExt;
+        let app = axum::Router::new().fallback(move || {
+            let chunks = chunks.clone();
+            async move {
+                let body = futures::stream::iter(chunks).then(|chunk| async move {
+                    if chunk.is_none() {
+                        // What was sent before reaches the client first.
+                        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                    }
+                    chunk.ok_or_else(|| std::io::Error::other("the connection broke off"))
+                });
+                ([(CONTENT_TYPE, content_type)], Body::from_stream(body))
+            }
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .unwrap_or_else(|error| panic!("{error}"));
+        let address = listener
+            .local_addr()
+            .unwrap_or_else(|error| panic!("{error}"));
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        format!("http://{address}")
+    }
+
+    fn model_on(wire: &str, base_url: String) -> RuntimeModel {
+        RuntimeModel {
+            provider_type: "custom".into(),
+            model_name: "m".into(),
+            wire_api: wire.into(),
+            api_key: "key".into(),
+            base_url,
+            ..RuntimeModel::default()
+        }
+    }
+
+    fn sse(events: &[Value]) -> String {
+        events
+            .iter()
+            .map(|event| format!("data: {event}\n\n"))
+            .collect()
+    }
+
+    /// The events of a reply on `wire`: the text "Half", then one whole tool
+    /// call, without the event that ends the reply.
+    fn half_reply(wire: &str) -> Vec<Value> {
+        match wire {
+            "responses" => vec![
+                json!({ "type": "response.output_text.delta", "delta": "Half" }),
+                json!({ "type": "response.output_item.done", "output_index": 1, "item": {
+                    "type": "function_call", "id": "fc", "call_id": "c1", "name": "document_write",
+                    "arguments": "{\"path\":\"a.txt\",\"content\":\"\"}" } }),
+            ],
+            "chat_completions" => vec![json!({ "choices": [{ "delta": {
+                "content": "Half",
+                "tool_calls": [{ "index": 0, "id": "c1", "function": {
+                    "name": "document_write", "arguments": "{\"path\":\"a.txt\",\"content\":\"\"}" } }]
+            } }] })],
+            _ => vec![
+                json!({ "type": "message_start", "message": { "usage": { "input_tokens": 1 } } }),
+                json!({ "type": "content_block_start", "index": 0, "content_block": { "type": "text", "text": "" } }),
+                json!({ "type": "content_block_delta", "index": 0, "delta": { "type": "text_delta", "text": "Half" } }),
+                json!({ "type": "content_block_stop", "index": 0 }),
+                json!({ "type": "content_block_start", "index": 1, "content_block": {
+                    "type": "tool_use", "id": "c1", "name": "document_write", "input": {} } }),
+                json!({ "type": "content_block_delta", "index": 1, "delta": {
+                    "type": "input_json_delta", "partial_json": "{\"path\":\"a.txt\",\"content\":\"\"}" } }),
+                json!({ "type": "content_block_stop", "index": 1 }),
+            ],
+        }
+    }
+
+    /// The event that ends a reply on `wire`, at the output limit or whole.
+    fn reply_end(wire: &str, limit: bool) -> Vec<Value> {
+        match wire {
+            "responses" => {
+                let output = json!([
+                    { "type": "message", "content": [{ "type": "output_text", "text": "Half" }] },
+                    { "type": "function_call", "call_id": "c1", "name": "document_write", "arguments": "{}" },
+                ]);
+                vec![if limit {
+                    json!({ "type": "response.incomplete", "response": { "status": "incomplete",
+                        "incomplete_details": { "reason": "max_output_tokens" }, "output": output } })
+                } else {
+                    json!({ "type": "response.completed", "response": { "status": "completed", "output": output } })
+                }]
+            }
+            "chat_completions" => vec![json!({ "choices": [{ "delta": {},
+                "finish_reason": if limit { "length" } else { "tool_calls" } }] })],
+            _ => vec![
+                json!({ "type": "message_delta", "delta": {
+                    "stop_reason": if limit { "max_tokens" } else { "tool_use" } } }),
+                json!({ "type": "message_stop" }),
+            ],
+        }
+    }
+
+    const WIRES: [&str; 3] = ["responses", "chat_completions", "anthropic_messages"];
+
+    async fn stream_from(wire: &str, chunks: Vec<Option<String>>) -> AiResult<ChatResult> {
+        let model = model_on(wire, provider("text/event-stream", chunks).await);
+        let stream: StreamHandler = Arc::new(|_| {});
+        engine(false)
+            .chat_with_tools(&[Message::new("user", "Go")], &[], "", &model, Some(stream))
+            .await
+    }
+
+    /// A stream that ends, breaks off or reports an error before the event
+    /// that ends the reply keeps its text and runs none of its calls.
+    #[tokio::test]
+    async fn a_reply_that_breaks_off_keeps_its_text_and_asks_for_no_tool() {
+        for wire in WIRES {
+            let half = sse(&half_reply(wire));
+            let error = sse(&[match wire {
+                "chat_completions" => json!({ "error": { "message": "Overloaded" } }),
+                _ => {
+                    json!({ "type": "error", "error": { "type": "overloaded_error", "message": "Overloaded" } })
+                }
+            }]);
+            for (case, chunks, why) in [
+                ("ends", vec![Some(half.clone())], "ended before"),
+                ("breaks off", vec![Some(half.clone()), None], "broke off"),
+                ("fails", vec![Some(half.clone()), Some(error)], "Overloaded"),
+            ] {
+                let result = stream_from(wire, chunks)
+                    .await
+                    .unwrap_or_else(|error| panic!("{wire} {case}: {error}"));
+                assert_eq!(result.content, "Half", "{wire} {case}");
+                assert!(result.tool_calls.is_empty(), "{wire} {case}: {result:?}");
+                let cut_off = result.end.cut_off().unwrap_or_default();
+                assert!(cut_off.contains(why), "{wire} {case}: {cut_off}");
+            }
+        }
+    }
+
+    /// With no text to keep, the call failed, and a retry may help.
+    #[tokio::test]
+    async fn a_reply_that_breaks_off_without_text_is_a_failed_call() {
+        for wire in WIRES {
+            let events: Vec<Value> = half_reply(wire)
+                .into_iter()
+                .filter(|event| !event.to_string().contains("Half"))
+                .collect();
+            let events = if events.is_empty() {
+                vec![json!({ "choices": [{ "delta": { "reasoning_content": "Hm" } }] })]
+            } else {
+                events
+            };
+            let error = stream_from(wire, vec![Some(sse(&events))])
+                .await
+                .err()
+                .unwrap_or_else(|| panic!("{wire}: a cut-off stream must fail"));
+            assert!(error.retry_info().0, "{wire}: {error}");
+        }
+    }
+
+    /// A reply that reaches the output limit is told apart from a whole one,
+    /// streamed or not, and a caller that needs all of it gets an error.
+    #[tokio::test]
+    async fn a_reply_at_the_output_limit_is_not_whole() {
+        for wire in WIRES {
+            let half = half_reply(wire);
+            let whole = [half.clone(), reply_end(wire, false)].concat();
+            let whole = stream_from(wire, vec![Some(sse(&whole))])
+                .await
+                .unwrap_or_else(|error| panic!("{wire}: {error}"));
+            assert_eq!(whole.tool_calls.len(), 1, "{wire}");
+            assert_eq!(whole.end, ReplyEnd::Whole, "{wire}");
+
+            let cut = [half, reply_end(wire, true)].concat();
+            let cut = stream_from(wire, vec![Some(sse(&cut))])
+                .await
+                .unwrap_or_else(|error| panic!("{wire}: {error}"));
+            assert_eq!(cut.end, ReplyEnd::OutputLimit, "{wire}");
+            assert_eq!(cut.content, "Half", "{wire}");
+            assert!(cut.tool_calls.is_empty(), "{wire}: {cut:?}");
+
+            let buffered = match wire {
+                "responses" => json!({ "status": "incomplete", "output_text": "Half",
+                    "incomplete_details": { "reason": "max_output_tokens" }, "output": [] }),
+                "chat_completions" => {
+                    json!({ "choices": [{ "message": { "content": "Half" }, "finish_reason": "length" }] })
+                }
+                _ => {
+                    json!({ "content": [{ "type": "text", "text": "Half" }], "stop_reason": "max_tokens" })
+                }
+            };
+            let base_url = provider("application/json", vec![Some(buffered.to_string())]).await;
+            let error = engine(false)
+                .chat(&[Message::new("user", "Go")], "", &model_on(wire, base_url))
+                .await
+                .err()
+                .unwrap_or_else(|| panic!("{wire}: half a reply is not an answer"));
+            assert!(
+                error.to_string().contains("output limit"),
+                "{wire}: {error}"
+            );
+        }
     }
 }

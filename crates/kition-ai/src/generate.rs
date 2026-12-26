@@ -26,7 +26,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::chat::{AiGate, require_ai};
-use crate::engine::{AiError, Engine, ImageRequest, Message, MessagePart, RuntimeModel};
+use crate::engine::{
+    AiError, ChatResult, Engine, ImageRequest, Message, MessagePart, RuntimeModel,
+};
 
 /// The defined purposes a kit may generate for (Kit UI protocol section 7j).
 const PURPOSES: &[&str] = &["ai-field", "rewrite"];
@@ -240,6 +242,36 @@ fn image_size(options: &GenerateOptions) -> (i64, i64) {
         .unwrap_or((1024, 1024))
 }
 
+/// The answer to a text request, what it used, and its refusal. A reply that
+/// stops in the middle is a refusal: the kit would write half of it as whole.
+fn text_answer(
+    result: ChatResult,
+    model_name: &str,
+) -> (
+    Option<GenerateAnswer>,
+    crate::engine::Usage,
+    Option<AppError>,
+) {
+    let usage = result.usage;
+    let result = match result.whole() {
+        Ok(result) => result,
+        Err(error) => return (None, usage, Some(from_ai(&error))),
+    };
+    let answer = GenerateAnswer {
+        text: Some(result.content.trim().to_owned()),
+        model: if result.model.is_empty() {
+            model_name.to_owned()
+        } else {
+            result.model
+        },
+        usage: Some(
+            json!({ "inputTokens": usage.prompt_tokens, "outputTokens": usage.completion_tokens }),
+        ),
+        ..GenerateAnswer::default()
+    };
+    (Some(answer), usage, None)
+}
+
 async fn generate(
     State(state): State<GenerateState>,
     user: CurrentUser,
@@ -315,22 +347,7 @@ async fn generate(
             .chat_with_tools(&messages, &[], "", &model, None)
             .await
         {
-            Ok(result) => {
-                let usage = result.usage;
-                let answer = GenerateAnswer {
-                    text: Some(result.content.trim().to_owned()),
-                    model: if result.model.is_empty() {
-                        model.model_name.clone()
-                    } else {
-                        result.model.clone()
-                    },
-                    usage: Some(
-                        json!({ "inputTokens": usage.prompt_tokens, "outputTokens": usage.completion_tokens }),
-                    ),
-                    ..GenerateAnswer::default()
-                };
-                (Some(answer), usage, None)
-            }
+            Ok(result) => text_answer(result, &model.model_name),
             Err(error) => (None, crate::engine::Usage::default(), Some(from_ai(&error))),
         },
         other => return Err(refused(400, "failed", format!("unknown output `{other}`"))),
@@ -382,6 +399,7 @@ async fn generate(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::ReplyEnd;
 
     fn request(value: Value) -> GenerateRequest {
         serde_json::from_value(value).unwrap_or_else(|error| panic!("{error}"))
@@ -486,6 +504,42 @@ mod tests {
             }),
             (1024, 1024)
         );
+    }
+
+    /// Half a reply never fills an AI field as if it were the answer.
+    #[test]
+    fn a_reply_cut_off_is_a_refusal() {
+        let usage = crate::engine::Usage {
+            completion_tokens: 4096,
+            ..crate::engine::Usage::default()
+        };
+        for end in [
+            ReplyEnd::OutputLimit,
+            ReplyEnd::Interrupted("the connection broke off".into()),
+        ] {
+            let result = ChatResult {
+                content: "The first half".into(),
+                usage,
+                end,
+                ..ChatResult::default()
+            };
+            let (answer, used, refusal) = text_answer(result, "m");
+            assert_eq!(answer, None);
+            assert_eq!(used, usage, "the tokens were spent");
+            let refusal = refusal.unwrap_or_else(|| panic!("no refusal"));
+            assert_eq!(refusal.data["reason"], "failed");
+            assert!(refusal.to_string().contains("cut off"), "{refusal}");
+        }
+        let whole = ChatResult {
+            content: " Done ".into(),
+            ..ChatResult::default()
+        };
+        let (answer, _, refusal) = text_answer(whole, "m");
+        assert_eq!(
+            answer.and_then(|answer| answer.text).as_deref(),
+            Some("Done")
+        );
+        assert!(refusal.is_none());
     }
 
     #[test]

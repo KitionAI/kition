@@ -575,6 +575,21 @@ features:
       - kition.agent.file-writes/document-write
       - kition.agent.file-writes/text-encodings
     since: "2026-12-25"
+  - id: kition.agent.model-replies
+    title: A model's reply that stops in the middle is never taken for a finished one, on every provider wire
+    dimension: [ai, data-safety, robustness]
+    priority: P0
+    status: has
+    paths:
+      - crates/kition-ai/src/engine/**
+      - crates/kition-ai/src/generate.rs
+      - crates/kition-harness/src/llm.rs
+      - crates/kition-harness/src/driver.rs
+      - crates/kition-agent/src/model.rs
+      - src/features/agent/lib/agentSessionView.ts
+    cases:
+      - kition.agent.model-replies/cut-off
+    since: "2026-12-25"
   - id: kition.kits.file-writes
     title: Kit editors write files only inside the workspace
     dimension: [security, data-safety]

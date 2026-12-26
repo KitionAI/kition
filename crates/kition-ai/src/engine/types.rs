@@ -7,6 +7,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 
 use super::KITION_CLOUD_PROVIDER;
+use super::error::{AiError, AiResult};
 
 /// One conversation turn. Provider-native items in `raw_items` replay
 /// verbatim on the Responses wire.
@@ -195,10 +196,38 @@ pub struct HostedWebSearchCall {
     pub action: Option<serde_json::Map<String, Value>>,
 }
 
-/// The outcome of one model call.
+/// How a reply ended.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum ReplyEnd {
+    /// The provider said the reply is whole.
+    #[default]
+    Whole,
+    /// The reply reached the output limit and stops in the middle.
+    OutputLimit,
+    /// The reply broke off before its end, and why.
+    Interrupted(String),
+}
+
+impl ReplyEnd {
+    /// Why the reply stops in the middle, or `None` for a whole one.
+    pub fn cut_off(&self) -> Option<String> {
+        match self {
+            Self::Whole => None,
+            Self::OutputLimit => {
+                Some("the reply was cut off: it reached the model's output limit".into())
+            }
+            Self::Interrupted(why) => Some(format!("the reply was cut off: {why}")),
+        }
+    }
+}
+
+/// The outcome of one model call. A reply that stops in the middle keeps its
+/// text and says so in `end`; it asks for no tool, because a call may have
+/// lost its arguments or the calls that belong with it.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ChatResult {
     pub content: String,
+    pub end: ReplyEnd,
     pub tool_calls: Vec<ToolCall>,
     pub hosted_web_search_calls: Vec<HostedWebSearchCall>,
     /// Only the Anthropic wire reports result entries directly.
@@ -209,6 +238,26 @@ pub struct ChatResult {
     pub model: String,
     pub usage: Usage,
     pub wire_api: String,
+}
+
+impl ChatResult {
+    /// The result with how its reply ended.
+    pub(crate) fn ended(mut self, end: ReplyEnd) -> Self {
+        if end != ReplyEnd::Whole {
+            self.tool_calls.clear();
+        }
+        self.end = end;
+        self
+    }
+
+    /// The result, or an error when its reply stops in the middle: for a
+    /// caller that uses the text as the whole answer.
+    pub fn whole(self) -> AiResult<Self> {
+        match self.end.cut_off() {
+            None => Ok(self),
+            Some(why) => Err(AiError::msg(why)),
+        }
+    }
 }
 
 /// Token counts; estimated when the provider reports none.

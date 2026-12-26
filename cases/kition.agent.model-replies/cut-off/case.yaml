@@ -1,0 +1,30 @@
+format: 1
+id: kition.agent.model-replies/cut-off
+feature: kition.agent.model-replies
+intent: >-
+  On every provider wire (Responses, Chat Completions, Anthropic Messages) a reply that ends, breaks off,
+  reports an error or goes silent before the event that ends it, or that reaches the output limit, is never
+  a finished answer: none of its tool calls runs, its text stays in the chat and the log marked as cut off,
+  the turn ends as failed with the reason, and an AI field gets an error instead of half a text. A stream
+  that broke off before any text came is retried.
+layer: gate
+dimension: ai
+source:
+  kind: synthetic
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-ai, filter: "engine::tests::a_reply" }
+  - cargo-test: { package: kition-ai, filter: a_stream_that_goes_silent_times_out }
+  - cargo-test: { package: kition-ai, filter: a_reply_cut_off_is_a_refusal }
+  - cargo-test: { package: kition-ai, filter: max_tokens }
+  - cargo-test: { package: kition-harness, test: driver, filter: a_reply_cut_off }
+  - cargo-test: { package: kition-agent, test: agent_flow, filter: a_reply_cut_off }
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/agent/lib/agentSessionView.spec.ts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [headless]
+since: "2026-12-25"

@@ -23,11 +23,17 @@ pub struct LlmRequest {
     pub tools: Vec<ToolSpec>,
 }
 
+/// The logged `stopReason` of a reply that stops in the middle.
+pub const CUT_OFF: &str = "cut-off";
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct LlmReply {
     pub content: String,
     pub tool_calls: Vec<LoggedCall>,
     pub stop_reason: String,
+    /// Why the reply stops in the middle (the output limit, a broken stream),
+    /// as the person is told; `None` for a whole reply.
+    pub cut_off: Option<String>,
     /// The provider route that answered.
     pub provider: String,
     pub model: String,
@@ -91,6 +97,23 @@ impl LlmReply {
             stop_reason: "stop".into(),
             ..Self::default()
         }
+    }
+
+    /// Only the text of a reply that stops in the middle: nothing it asked for
+    /// runs, and its provider items are not replayed, because either may be
+    /// incomplete. One that has no text is a failed call.
+    pub(crate) fn settled(mut self) -> Result<Self, String> {
+        let Some(why) = &self.cut_off else {
+            return Ok(self);
+        };
+        if self.content.trim().is_empty() {
+            return Err(why.clone());
+        }
+        self.stop_reason = CUT_OFF.into();
+        self.tool_calls.clear();
+        self.raw_items.clear();
+        self.follow_up.clear();
+        Ok(self)
     }
 
     pub fn calls(calls: Vec<LoggedCall>) -> Self {
@@ -310,6 +333,7 @@ impl Llm for EngineLlm {
                 content: result.content.trim().to_owned(),
                 tool_calls,
                 stop_reason: result.stop_reason,
+                cut_off: result.end.cut_off(),
                 provider: self.model.provider_type.clone(),
                 model: result.model,
                 raw_items: result.response_items,

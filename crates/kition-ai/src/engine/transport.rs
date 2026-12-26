@@ -9,10 +9,13 @@ use kition_core::coerce::first_non_empty;
 use serde_json::Value;
 
 use super::error::{AiError, AiResult};
-use super::types::{RuntimeModel, Usage};
+use super::types::{ChatResult, ReplyEnd, RuntimeModel, Usage};
 
 pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 pub(crate) const STREAM_HEADER_TIMEOUT: Duration = Duration::from_secs(300);
+/// How long a stream may stay silent. Providers send events or comments while
+/// a model reasons, but not all do, so the limit is generous.
+pub(crate) const STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(300);
 pub(crate) const IMAGE_REQUEST_TIMEOUT: Duration = Duration::from_secs(600);
 pub(crate) const MIB: usize = 1 << 20;
 
@@ -401,9 +404,38 @@ pub(crate) fn header(response: &reqwest::Response, name: &str) -> String {
         .to_owned()
 }
 
+/// A failure inside a stream that already returned HTTP 200.
+pub(crate) fn stream_failure(reason: &str, message: impl Into<String>) -> AiError {
+    AiError::Provider {
+        message: message.into(),
+        retryable: true,
+        reason: reason.to_owned(),
+        retry_after: Duration::ZERO,
+    }
+}
+
+/// The failure of a stream that stopped without its final event.
+pub(crate) fn stream_ended_early() -> AiError {
+    stream_failure(
+        "connection_closed",
+        "the model stream ended before the response completed",
+    )
+}
+
+/// What a broken stream leaves: the text that came, marked as cut off, or
+/// the failure itself when no text did.
+pub(crate) fn broken_off(result: ChatResult, failure: AiError) -> AiResult<ChatResult> {
+    if result.content.trim().is_empty() {
+        return Err(failure);
+    }
+    Ok(result.ended(ReplyEnd::Interrupted(failure.to_string())))
+}
+
 /// Reads a server-sent-event stream line by line without a line-length cap.
 pub(crate) struct SseLines {
     stream: futures::stream::BoxStream<'static, reqwest::Result<bytes::Bytes>>,
+    /// How long the next bytes may take.
+    idle: Duration,
     buffer: Vec<u8>,
     done: bool,
 }
@@ -414,6 +446,20 @@ impl SseLines {
     pub fn from_text(text: &str) -> Self {
         Self {
             stream: futures::stream::iter([Ok(bytes::Bytes::from(text.to_owned()))]).boxed(),
+            idle: STREAM_IDLE_TIMEOUT,
+            buffer: Vec::new(),
+            done: false,
+        }
+    }
+
+    /// Lines of a stream body that sends `text` and then nothing more, without
+    /// ending, for parser tests.
+    #[cfg(test)]
+    pub fn silent_after(text: &str, idle: Duration) -> Self {
+        let sent = futures::stream::iter([Ok(bytes::Bytes::from(text.to_owned()))]);
+        Self {
+            stream: sent.chain(futures::stream::pending()).boxed(),
+            idle,
             buffer: Vec::new(),
             done: false,
         }
@@ -422,6 +468,7 @@ impl SseLines {
     pub fn new(response: reqwest::Response) -> Self {
         Self {
             stream: response.bytes_stream().boxed(),
+            idle: STREAM_IDLE_TIMEOUT,
             buffer: Vec::new(),
             done: false,
         }
@@ -446,14 +493,27 @@ impl SseLines {
                 let text = String::from_utf8_lossy(&line);
                 return Ok(Some(text.trim_end_matches(['\r', '\n']).to_owned()));
             }
-            match self.stream.next().await {
-                Some(Ok(chunk)) => self.buffer.extend_from_slice(&chunk),
-                Some(Err(error)) => {
-                    return Err(AiError::msg(format!(
-                        "failed to read runtime provider stream response: {error}"
-                    )));
+            match tokio::time::timeout(self.idle, self.stream.next()).await {
+                Ok(Some(Ok(chunk))) => self.buffer.extend_from_slice(&chunk),
+                Ok(Some(Err(error))) => {
+                    return Err(stream_failure(
+                        "connection_closed",
+                        format!(
+                            "the connection to the model broke off: {}",
+                            error_chain(&error)
+                        ),
+                    ));
                 }
-                None => self.done = true,
+                Ok(None) => self.done = true,
+                Err(_) => {
+                    return Err(stream_failure(
+                        "connection_timeout",
+                        format!(
+                            "the connection to the model timed out: nothing came for {} seconds",
+                            self.idle.as_secs()
+                        ),
+                    ));
+                }
             }
         }
     }
@@ -700,5 +760,18 @@ mod tests {
         assert_eq!(sniff_mime(b"\x89PNG\r\n\x1a\nrest"), "image/png");
         assert_eq!(sniff_mime(b"RIFF1234WEBPVP8 "), "image/webp");
         assert_eq!(sniff_mime(b"<svg"), "application/octet-stream");
+    }
+
+    #[tokio::test]
+    async fn a_stream_that_goes_silent_times_out() {
+        let mut lines = SseLines::silent_after("data: 1\n\n", Duration::from_millis(20));
+        assert_eq!(lines.next_data().await.ok().flatten().as_deref(), Some("1"));
+        let error = lines
+            .next_data()
+            .await
+            .err()
+            .unwrap_or_else(|| panic!("a silent stream must fail"));
+        assert_eq!(error.retry_info().1, "connection_timeout");
+        assert!(error.to_string().contains("timed out"), "{error}");
     }
 }

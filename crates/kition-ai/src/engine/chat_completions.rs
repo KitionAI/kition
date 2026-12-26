@@ -10,12 +10,13 @@ use serde_json::{Map, Value, json};
 
 use super::error::{AiError, AiResult};
 use super::transport::{
-    MIB, SseLines, chat_headers, credits_exhausted, header, json_request, log_provider_failure,
-    network_error, normalize_base_url, read_limited, send, status_error, usage_from,
-    validate_endpoint,
+    MIB, SseLines, broken_off, chat_headers, compact_error, credits_exhausted, header,
+    json_request, log_provider_failure, network_error, normalize_base_url, read_limited, send,
+    status_error, stream_ended_early, stream_failure, usage_from, validate_endpoint,
 };
 use super::types::{
-    ChatResult, Message, RuntimeModel, StreamEvent, StreamHandler, ToolCall, ToolSpec, Usage,
+    ChatResult, Message, ReplyEnd, RuntimeModel, StreamEvent, StreamHandler, ToolCall, ToolSpec,
+    Usage,
 };
 
 const WIRE: &str = "chat_completions";
@@ -251,6 +252,8 @@ pub(crate) struct State {
     /// The slot the last fragment went to.
     latest: Option<i64>,
     stop_reason: String,
+    /// `data: [DONE]` came.
+    done: bool,
     usage: Option<Value>,
     announced: bool,
     chunks: usize,
@@ -318,7 +321,10 @@ impl State {
         model_name: &str,
         started: Instant,
     ) -> ChatResult {
-        self.announce(stream);
+        let end = reply_end(&self.stop_reason);
+        if end == ReplyEnd::Whole && self.is_final() {
+            self.announce(stream);
+        }
         let content = self.content.trim().to_owned();
         let usage = match self.usage.as_ref() {
             Some(Value::Object(raw)) => {
@@ -364,6 +370,27 @@ impl State {
             usage,
             ..ChatResult::default()
         }
+        .ended(end)
+    }
+
+    /// Whether the provider said the reply is over.
+    fn is_final(&self) -> bool {
+        self.done || !self.stop_reason.is_empty()
+    }
+}
+
+/// How a completion with this `finish_reason` ended.
+fn reply_end(finish_reason: &str) -> ReplyEnd {
+    match finish_reason {
+        "length" => ReplyEnd::OutputLimit,
+        "content_filter" => {
+            ReplyEnd::Interrupted("the provider's content filter stopped it".into())
+        }
+        // DeepSeek, when its servers run out of capacity in the middle.
+        "insufficient_system_resource" => {
+            ReplyEnd::Interrupted("the provider ran out of capacity".into())
+        }
+        _ => ReplyEnd::Whole,
     }
 }
 
@@ -587,8 +614,18 @@ async fn parse_stream(
     stream: Option<&StreamHandler>,
 ) -> AiResult<ChatResult> {
     let mut state = State::default();
-    while let Some(data) = lines.next_data().await? {
+    let mut failure = None;
+    loop {
+        let data = match lines.next_data().await {
+            Ok(Some(data)) => data,
+            Ok(None) => break,
+            Err(error) => {
+                failure = Some(error);
+                break;
+            }
+        };
         if data == "[DONE]" {
+            state.done = true;
             break;
         }
         let Ok(chunk) = serde_json::from_str::<Value>(&data) else {
@@ -599,21 +636,30 @@ async fn parse_stream(
         }
         if let Some(error) = chunk.get("error").filter(|error| !error.is_null()) {
             let body = json!({ "error": error }).to_string();
-            return Err(status_error(
-                "runtime provider stream failed",
-                0,
-                "",
-                body.as_bytes(),
+            failure = Some(stream_failure(
+                "stream_error",
+                format!(
+                    "runtime provider stream failed: {}",
+                    compact_error(body.as_bytes())
+                ),
             ));
+            break;
         }
         apply_chunk(&chunk, &mut state, stream);
     }
-    if state.chunks == 0 {
+    if state.chunks == 0 && failure.is_none() {
         return Err(AiError::msg(
             "runtime provider did not return any valid stream data",
         ));
     }
-    Ok(state.finish(stream, prompt, model_name, started))
+    if failure.is_none() && !state.is_final() {
+        failure = Some(stream_ended_early());
+    }
+    let result = state.finish(stream, prompt, model_name, started);
+    match failure {
+        None => Ok(result),
+        Some(failure) => broken_off(result, failure),
+    }
 }
 
 #[cfg(test)]

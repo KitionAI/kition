@@ -308,6 +308,22 @@ describe('applyAssistantStream', () => {
     expect(view.turns[0].partialReply).toBe('Half an ans')
   })
 
+  it('keeps the text of a reply that was cut off, after the log is read again too', () => {
+    const cutOff = (reason: 'failed' | 'completed') => reduce([
+      { seq: 0, at: 1, type: 'turn/start', turn: 1 },
+      { seq: 1, at: 2, type: 'step/start', turn: 1, step: 1 },
+      {
+        seq: 2, at: 3, type: 'assistant/message', turn: 1, step: 1, stopReason: reason === 'failed' ? 'cut-off' : 'stop',
+        provider: 'p', model: 'm', content: 'Half an ans',
+      },
+      { seq: 3, at: 4, type: 'step/end', turn: 1, step: 1 },
+      { seq: 4, at: 5, type: 'turn/end', turn: 1, reason, error: reason === 'failed' ? 'the reply was cut off' : undefined },
+    ] as AgentSessionEventsSessionEvent[]).turns[0]
+    expect(cutOff('failed')).toMatchObject({ partialReply: 'Half an ans', end: { reason: 'failed', error: 'the reply was cut off' } })
+    expect(cutOff('failed').reply).toBeUndefined()
+    expect(cutOff('completed').partialReply).toBeUndefined()
+  })
+
   it('clears a partial reply once the turn completes', () => {
     const partial = stream(opened, [start(1), text(2, 0, 'Half'), {
       type: 'end', attemptId: 'agent:7#1.1', revision: 3, index: 1, outcome: { kind: 'abandoned' },

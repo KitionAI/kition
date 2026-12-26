@@ -2027,3 +2027,75 @@ fn a_failed_start_still_claims_its_prompt() {
         ]
     );
 }
+
+/// A reply that stops in the middle keeps its text in the log, runs nothing it asked for, and
+/// ends its turn as failed, so it is never taken for a finished answer.
+#[tokio::test]
+async fn a_reply_cut_off_keeps_its_text_and_fails_the_turn() {
+    let cut = LlmReply {
+        content: "Half an answer".into(),
+        cut_off: Some("the reply was cut off: it reached the model's output limit".into()),
+        raw_items: vec![json!({ "type": "tool_use", "id": "c1", "name": "echo", "input": {} })],
+        ..LlmReply::calls(vec![call("c1", "echo", json!({ "text": "x" }))])
+    };
+    let setup = setup(vec![cut, LlmReply::text("The other half")]);
+    let driver = setup.driver(Pipeline::default());
+    let reason = driver
+        .run_turn(setup.input("Write it", Cancel::default()))
+        .await;
+    assert_ne!(reason.ok(), Some(TurnEndReason::Completed));
+    assert!(!setup.ran.load(Ordering::SeqCst), "no call of it runs");
+    let events = setup.log.read("s").unwrap_or_else(|e| panic!("{e}"));
+    let message = events.iter().find_map(|event| match &event.body {
+        EventBody::AssistantMessage {
+            content,
+            tool_calls,
+            stop_reason,
+            raw_items,
+            ..
+        } => Some((
+            content.as_str(),
+            tool_calls.len(),
+            stop_reason.as_str(),
+            raw_items.len(),
+        )),
+        _ => None,
+    });
+    assert_eq!(message, Some(("Half an answer", 0, "cut-off", 0)));
+    let end = events.last().map(|event| event.body.clone());
+    assert!(
+        matches!(&end, Some(EventBody::TurnEnd { reason: TurnEndReason::Failed, error, .. }) if error.contains("output limit")),
+        "{end:?}"
+    );
+
+    driver
+        .run_turn(setup.input("Go on", Cancel::default()))
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    let messages = &setup.llm.requests()[1].messages;
+    assert!(
+        messages
+            .iter()
+            .any(|message| message.role == "assistant" && message.content == "Half an answer"),
+        "the model sees what it had said: {messages:?}"
+    );
+}
+
+/// With no text to keep, a reply that stops in the middle is a failed call.
+#[tokio::test]
+async fn a_reply_cut_off_without_text_is_a_failed_attempt() {
+    let cut = LlmReply {
+        cut_off: Some("the reply was cut off: the model stream ended".into()),
+        ..LlmReply::calls(vec![call("c1", "echo", json!({ "text": "x" }))])
+    };
+    let setup = setup(vec![cut]);
+    let reason = setup
+        .driver(Pipeline::default())
+        .run_turn(setup.input("Write it", Cancel::default()))
+        .await;
+    assert_ne!(reason.ok(), Some(TurnEndReason::Completed));
+    assert!(!setup.ran.load(Ordering::SeqCst));
+    let kinds = setup.kinds();
+    assert!(kinds.contains(&"assistant/attempt"), "{kinds:?}");
+    assert!(!kinds.contains(&"assistant/message"), "{kinds:?}");
+}

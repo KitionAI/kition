@@ -10,23 +10,29 @@ use serde_json::{Map, Value, json};
 use super::error::{AiError, AiResult};
 use super::responses::content_text;
 use super::transport::{
-    MIB, SseLines, chat_headers, credits_exhausted, header, json_request, log_provider_failure,
-    network_error, normalize_base_url, read_limited, send, set_header, status_error, usage_from,
-    validate_endpoint,
+    MIB, SseLines, broken_off, chat_headers, compact_error, credits_exhausted, header,
+    json_request, log_provider_failure, network_error, normalize_base_url, read_limited, send,
+    set_header, status_error, stream_ended_early, stream_failure, usage_from, validate_endpoint,
 };
 use super::types::{
-    ChatResult, HostedWebSearchCall, HostedWebSearchResult, Message, RuntimeModel, StreamEvent,
-    StreamHandler, ToolCall, ToolSpec, raw_json,
+    ChatResult, HostedWebSearchCall, HostedWebSearchResult, Message, ReplyEnd, RuntimeModel,
+    StreamEvent, StreamHandler, ToolCall, ToolSpec, raw_json,
 };
 
 const DEFAULT_WEB_SEARCH_TYPE: &str = "web_search_20260209";
 const LEGACY_WEB_SEARCH_TYPE: &str = "web_search_20250305";
 const API_VERSION: &str = "2023-06-01";
-const DEFAULT_MAX_TOKENS: i64 = 4096;
-/// `max_tokens` with adaptive thinking on: room for the reasoning and the
-/// answer (the claude-api skill's defaults for non-streaming and streaming).
-const THINKING_MAX_TOKENS: i64 = 16_000;
-const THINKING_STREAM_MAX_TOKENS: i64 = 64_000;
+/// `max_tokens` where the model's own limit is not known here.
+const DEFAULT_MAX_TOKENS: i64 = 8192;
+/// `max_tokens` on Claude: room for the reasoning and a long answer, in a
+/// call that waits for the whole reply and in a streamed one.
+const CLAUDE_MAX_TOKENS: i64 = 16_000;
+const CLAUDE_STREAM_MAX_TOKENS: i64 = 64_000;
+/// `max_tokens` on DeepSeek, whose models give up to 384K: reasoning and
+/// the answer share it.
+const DEEPSEEK_MAX_TOKENS: i64 = 32_768;
+/// Tokens for the answer on top of a thinking budget.
+const ANSWER_HEADROOM: i64 = 4096;
 /// The budget for `xhigh`/`max` on models that still take `budget_tokens`.
 const DEEP_THINKING_BUDGET: i64 = 32_000;
 /// Server-side compaction at a token threshold (beta).
@@ -329,59 +335,82 @@ fn request_reasoning(model: &RuntimeModel, items: &[Value]) -> Vec<(&'static str
     reasoning
 }
 
-/// `max_tokens` large enough for the configured reasoning. Anthropic
-/// requires `max_tokens` to exceed `thinking.budget_tokens`, so the budget
-/// gets headroom on top; adaptive thinking gets the skill's defaults
-/// (16,000, or 64,000 when streaming); DeepSeek's Messages API needs a
-/// generous ceiling whenever thinking is enabled, regardless of effort. An
-/// explicit `max_output_tokens` from the model wins when it is already
-/// larger.
+/// The most output a Claude model gives.
+fn claude_output_limit(model_name: &str) -> i64 {
+    let lower = model_name.trim().to_lowercase();
+    let is = |families: &[&str]| families.iter().any(|family| lower.contains(family));
+    if is(&["claude-3-opus", "claude-3-sonnet", "claude-3-haiku"]) {
+        4096
+    } else if is(&["claude-3-5"]) {
+        8192
+    } else if is(&[
+        "claude-opus-4-1",
+        "claude-opus-4-0",
+        "claude-opus-4-2025",
+        "claude-opus-4@",
+    ]) || lower.ends_with("claude-opus-4")
+    {
+        32_000
+    } else {
+        // 64K or 128K.
+        CLAUDE_STREAM_MAX_TOKENS
+    }
+}
+
+/// `max_tokens` of a request. A reply that reaches it is cut off, so the
+/// default leaves room for a long document: what the model gives, up to
+/// 16,000 tokens, or 64,000 when streaming. Reasoning counts against it;
+/// where it takes a budget, Anthropic requires `max_tokens` to exceed
+/// `thinking.budget_tokens`, so the budget gets headroom on top. An explicit
+/// `max_output_tokens` from the model replaces the default, unless reasoning
+/// needs more.
 fn resolve_max_tokens(
     model: &RuntimeModel,
     reasoning: &[(&'static str, Value)],
     streaming: bool,
 ) -> i64 {
-    let base = if model.max_output_tokens > 0 {
-        model.max_output_tokens
-    } else {
-        DEFAULT_MAX_TOKENS
-    };
-    if model.provider_type.trim() == "deepseek" {
-        let thinking_enabled = reasoning.iter().any(|(key, _)| *key == "output_config");
-        return if thinking_enabled {
-            base.max(32768)
-        } else {
-            base
-        };
-    }
+    let explicit = (model.max_output_tokens > 0).then_some(model.max_output_tokens);
     let thinking = reasoning
         .iter()
         .find(|(key, _)| *key == "thinking")
-        .map(|(_, value)| value["type"].as_str().unwrap_or_default());
-    let thinks = model.provider_type.trim() != "deepseek"
-        && claude(&model.model_name).is_some_and(|caps| {
-            caps.adaptive
-                && match thinking {
-                    Some(kind) => kind == "adaptive",
-                    None => caps.thinks_by_default,
-                }
-        });
-    if thinks {
-        let floor = if streaming {
-            THINKING_STREAM_MAX_TOKENS
+        .map(|(_, value)| value);
+    let kind = thinking.map(|value| value["type"].as_str().unwrap_or_default());
+    if model.provider_type.trim() == "deepseek" {
+        return if kind == Some("enabled") {
+            explicit.unwrap_or_default().max(DEEPSEEK_MAX_TOKENS)
+        } else if kind == Some("disabled") && !streaming {
+            explicit.unwrap_or(DEFAULT_MAX_TOKENS)
         } else {
-            THINKING_MAX_TOKENS
+            explicit.unwrap_or(DEEPSEEK_MAX_TOKENS)
         };
-        return base.max(floor);
     }
-    let budget = reasoning
-        .iter()
-        .find(|(key, _)| *key == "thinking")
-        .and_then(|(_, value)| value.get("budget_tokens"))
+    let caps = claude(&model.model_name);
+    let room = if streaming {
+        CLAUDE_STREAM_MAX_TOKENS
+    } else {
+        CLAUDE_MAX_TOKENS
+    };
+    let default = match caps {
+        Some(_) => room.min(claude_output_limit(&model.model_name)),
+        None => DEFAULT_MAX_TOKENS,
+    };
+    let thinks = caps.is_some_and(|caps| {
+        caps.adaptive
+            && match kind {
+                Some(kind) => kind == "adaptive",
+                None => caps.thinks_by_default,
+            }
+    });
+    if thinks {
+        return explicit.unwrap_or_default().max(room);
+    }
+    let budget = thinking
+        .and_then(|value| value.get("budget_tokens"))
         .and_then(Value::as_i64)
         .unwrap_or(0);
+    let base = explicit.unwrap_or(default);
     if budget > 0 {
-        base.max(budget + 4096)
+        base.max(budget + ANSWER_HEADROOM)
     } else {
         base
     }
@@ -684,6 +713,18 @@ impl ResultState {
         }
     }
 
+    /// How a message with this `stop_reason` ended.
+    fn reply_end(stop_reason: &str) -> ReplyEnd {
+        match stop_reason {
+            "max_tokens" | "model_context_window_exceeded" => ReplyEnd::OutputLimit,
+            // The calls of such a message do not match their tools' schemas.
+            "schema_enforcement_failed" => ReplyEnd::Interrupted(
+                "what the model wrote did not match the form asked for".into(),
+            ),
+            _ => ReplyEnd::Whole,
+        }
+    }
+
     fn finish(
         mut self,
         stop_reason: String,
@@ -692,6 +733,7 @@ impl ResultState {
         prompt: &str,
         started: Instant,
     ) -> ChatResult {
+        let end = Self::reply_end(&stop_reason);
         if stop_reason == "refusal" {
             // A declined request runs no tools; the person reads why.
             self.tool_calls.clear();
@@ -710,6 +752,7 @@ impl ResultState {
             model: model.to_owned(),
             ..ChatResult::default()
         }
+        .ended(end)
     }
 }
 
@@ -839,6 +882,7 @@ fn merge_results(mut first: ChatResult, next: ChatResult) -> ChatResult {
         .extend(next.hosted_web_search_results);
     first.response_items.extend(next.response_items);
     first.stop_reason = next.stop_reason;
+    first = first.ended(next.end);
     let (a, b) = (&mut first.usage, next.usage);
     a.prompt_tokens += b.prompt_tokens;
     a.completion_tokens += b.completion_tokens;
@@ -1324,19 +1368,37 @@ async fn parse_stream(
     let mut stop_reason = String::new();
     let mut usage_raw: Option<Value> = None;
     let mut events = 0;
+    let mut finished = false;
+    let mut failure = None;
     let emit = |event: StreamEvent| {
         if let Some(stream) = stream {
             stream(event);
         }
     };
-    while let Some(data) = lines.next_data().await? {
-        if data == "[DONE]" {
-            continue;
-        }
+    loop {
+        let data = match lines.next_data().await {
+            Ok(Some(data)) => data,
+            Ok(None) => break,
+            Err(error) => {
+                failure = Some(error);
+                break;
+            }
+        };
         let Ok(Value::Object(payload)) = serde_json::from_str::<Value>(&data) else {
             continue;
         };
         events += 1;
+        match text_of(payload.get("type")) {
+            "error" => {
+                failure = Some(stream_failure(
+                    "stream_error",
+                    compact_error(data.as_bytes()),
+                ));
+                break;
+            }
+            "message_stop" => finished = true,
+            _ => {}
+        }
         apply_stream_event(
             &payload,
             &mut state,
@@ -1346,12 +1408,19 @@ async fn parse_stream(
             &emit,
         );
     }
-    if events == 0 {
+    if events == 0 && failure.is_none() {
         return Err(AiError::msg(
             "runtime provider did not return any valid stream data",
         ));
     }
-    Ok(state.finish(stop_reason, model_name, usage_raw.as_ref(), prompt, started))
+    if failure.is_none() && !finished && stop_reason.is_empty() {
+        failure = Some(stream_ended_early());
+    }
+    let result = state.finish(stop_reason, model_name, usage_raw.as_ref(), prompt, started);
+    match failure {
+        None => Ok(result),
+        Some(failure) => broken_off(result, failure),
+    }
 }
 
 #[cfg(test)]
@@ -1672,6 +1741,40 @@ mod tests {
         assert_eq!(resolved("deepseek", "high", 0), 32768);
         assert_eq!(resolved("deepseek", "off", 0), DEFAULT_MAX_TOKENS);
         assert_eq!(resolved("anthropic", "high", 50000), 50000);
+    }
+
+    /// A long document fits the default `max_tokens` wherever the model gives that much, with
+    /// thinking on or off.
+    #[test]
+    fn default_max_tokens_leave_room_for_a_long_answer() {
+        let resolved = |provider: &str, name: &str, effort: &str, streaming: bool| {
+            let model = RuntimeModel {
+                provider_type: provider.into(),
+                ..claude_model(name, effort)
+            };
+            resolve_max_tokens(&model, &reasoning_fields(&model), streaming)
+        };
+        for (name, effort, streamed, buffered) in [
+            ("claude-opus-4-8", "", 64_000, 16_000),
+            ("claude-opus-5", "off", 64_000, 16_000),
+            ("claude-haiku-4-5", "", 64_000, 16_000),
+            ("claude-opus-4-1", "", 32_000, 16_000),
+            ("claude-3-5-haiku-latest", "", 8192, 8192),
+            ("claude-3-haiku-20240307", "", 4096, 4096),
+        ] {
+            assert_eq!(
+                resolved("anthropic", name, effort, true),
+                streamed,
+                "{name}"
+            );
+            assert_eq!(
+                resolved("anthropic", name, effort, false),
+                buffered,
+                "{name}"
+            );
+        }
+        assert_eq!(resolved("deepseek", "deepseek-v4-pro", "", true), 32_768);
+        assert_eq!(resolved("deepseek", "deepseek-v4-pro", "off", true), 32_768);
     }
 
     #[test]

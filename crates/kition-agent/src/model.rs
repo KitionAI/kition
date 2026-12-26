@@ -116,6 +116,7 @@ impl Llm for AgentLlm {
                 content: result.content.trim().to_owned(),
                 tool_calls: normalize_calls(&result.tool_calls, &id_prefix),
                 stop_reason: result.stop_reason.clone(),
+                cut_off: result.end.cut_off(),
                 provider: run.provider_route.clone(),
                 model: result.model.clone(),
                 raw_items: result.response_items.clone(),

@@ -18,7 +18,7 @@ use crate::events::{
     QueuedMessage, RetryMode, SessionEvent, TurnEndReason,
 };
 use crate::history::{HistoryBudget, bound_history};
-use crate::llm::{HostedCall, Llm, LlmRequest, LlmSink, RetryInfo, StreamChunk};
+use crate::llm::{HostedCall, Llm, LlmReply, LlmRequest, LlmSink, RetryInfo, StreamChunk};
 use crate::log::SessionLog;
 use crate::policy::{CallInfo, Decision, Pipeline};
 use crate::stop::StopCheck;
@@ -502,7 +502,7 @@ impl Driver {
                 stream.end(StreamOutcome::Abandoned);
                 return Err(error);
             }
-            let reply = match reply {
+            let reply = match reply.and_then(LlmReply::settled) {
                 Ok(reply) => reply,
                 Err(error) => {
                     // A failed `assistant/attempt` append must not shadow
@@ -554,6 +554,10 @@ impl Driver {
             appended?;
             for hosted in reply.hosted {
                 self.record_hosted(input, events, (turn, step), hosted)?;
+            }
+            if let Some(why) = reply.cut_off {
+                self.append(input, events, EventBody::StepEnd { turn, step })?;
+                return Err(why);
             }
             if wrap_up {
                 for call in &reply.tool_calls {

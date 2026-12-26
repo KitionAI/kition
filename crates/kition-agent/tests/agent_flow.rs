@@ -821,6 +821,43 @@ async fn a_document_write_presents_the_document_after_its_result() {
     assert_eq!(presented["files"][0]["path"], "Notes/plan.txt");
 }
 
+/// A stream that ends before the reply does fails the turn: its text stays in the log, marked as
+/// cut off, and the write it had asked for does not run.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reply_cut_off_fails_the_turn_and_writes_nothing() {
+    let Fixture { app, workspace, .. } = app();
+    let path = workspace.path().join("plan.txt");
+    std::fs::write(&path, "old").unwrap_or_else(|err| panic!("{err}"));
+    let session_id = new_session(&app).await;
+    let arguments = json!({ "path": "plan.txt", "content": "" }).to_string();
+    let base_url = fake_provider(vec![sse(&[
+        json!({ "type": "response.output_text.delta", "delta": "Writing the plan" }),
+        json!({ "type": "response.output_item.done", "output_index": 1, "item": {
+            "type": "function_call", "id": "fc_1", "call_id": "call_1", "name": "document_write",
+            "arguments": arguments,
+        } }),
+    ])])
+    .await;
+    let lines = stream(&app, session_id, &base_url, json!({})).await;
+    let end = turn_end(&lines);
+    assert_eq!(end["reason"], "failed", "{end}");
+    let error = end["error"].as_str().unwrap_or_default();
+    assert!(error.contains("cut off"), "{error}");
+    let events = session_events(&app, session_id).await;
+    let reply = events
+        .iter()
+        .find(|event| event["type"] == "assistant/message")
+        .unwrap_or_else(|| panic!("the text is not in the log: {events:?}"));
+    assert_eq!(reply["content"], "Writing the plan");
+    assert_eq!(reply["stopReason"], "cut-off");
+    assert!(
+        !events.iter().any(|event| event["type"] == "tool/call"),
+        "{events:?}"
+    );
+    let kept = std::fs::read_to_string(&path).unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(kept, "old");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn an_update_plan_call_logs_the_todo_list() {
     let Fixture { app, .. } = app();

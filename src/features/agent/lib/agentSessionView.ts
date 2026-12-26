@@ -84,7 +84,7 @@ export type AgentTurnView = {
   approval?: AgentApproval
   /** The last assistant text of a completed turn, without its table plan block. */
   reply?: string
-  /** Streamed text that never reached the log (interrupted or failed attempt). */
+  /** The text of a reply that did not finish: streamed and never logged, or logged as cut off. */
   partialReply?: string
   end?: { reason: AgentSessionEventsTurnEndReason; error: string; at: number }
   interrupted?: boolean
@@ -225,10 +225,17 @@ function stepLimitReply(turn: AgentTurnView): string | undefined {
   return content || undefined
 }
 
+/** The text of the reply that failed its turn by stopping in the middle (the model's output limit, a broken stream). */
+function cutOffReply(turn: AgentTurnView): string | undefined {
+  const message = turn.steps.at(-1)?.message
+  return message?.stopReason === 'cut-off' ? message.content.trim() || undefined : undefined
+}
+
 function endTurn(turn: AgentTurnView, event: Extract<AgentSessionEventsSessionEvent, { type: 'turn/end' }>): AgentTurnView {
   const completed = event.reason === 'completed'
   const reply = completed ? lastReply(turn) : event.reason === 'step-limit' ? stepLimitReply(turn) : undefined
-  const base = { ...turn }
+  const cutOff = event.reason === 'failed' ? cutOffReply(turn) : undefined
+  const base = { ...turn, ...(cutOff === undefined ? {} : { partialReply: cutOff }) }
   // A completed turn's reply is in the log; streamed text from an earlier attempt is stale.
   if (completed || reply !== undefined) delete base.partialReply
   return {
