@@ -7,10 +7,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/services/desktop', () => ({
   showDesktopNotification: mocks.showDesktopNotification,
-  resolveApiURL: (path: string) => path,
 }))
-vi.mock('@/services/runtimeAuth', () => ({ runtimeFetch: vi.fn() }))
-vi.mock('@/api/desktopNotifications', () => ({ dispatchLifecycleHook: vi.fn() }))
 vi.mock('@/services/desktopSettings', async () => {
   const actual: any = await vi.importActual('@/services/desktopSettings')
   return { ...actual, loadDesktopSettings: vi.fn(async () => mocks.settings) }

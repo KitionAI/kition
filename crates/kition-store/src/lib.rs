@@ -188,13 +188,13 @@ mod tests {
         });
         let conn = db.conn().unwrap_or_else(|err| panic!("{err}"));
         conn.execute(
-            "INSERT INTO desktop_hooks (user_id, name, event, command) VALUES (1, 'a', 'task_completed', 'echo')",
+            "INSERT INTO agent_session_events (session_key, seq, event_type, body, created_at) VALUES ('agent:1', 0, 'turn/start', '{}', 0)",
             [],
         )
         .unwrap_or_else(|err| panic!("{err}"));
         assert_eq!(
             seen.lock().map(|v| v.clone()).unwrap_or_default(),
-            vec!["desktop_hooks".to_owned()]
+            vec!["agent_session_events".to_owned()]
         );
     }
 }

@@ -204,9 +204,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn stages_and_ranks() {
-        assert_eq!(stage("source_read"), "context");
-        assert_eq!(stage("exec_command"), "execute");
+    fn ranks_and_descriptions() {
         assert!(rank(WORKSPACE_WRITE) > rank(READ_ONLY));
         assert_eq!(describe("not_a_tool"), "not_a_tool");
         assert!(describe("document_read").len() > "document_read".len());
