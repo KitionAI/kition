@@ -148,13 +148,8 @@ pub async fn write(run: &Run, input: &Value) -> ToolResult {
         .into());
     }
     let current = std::fs::read(&absolute).map_err(|_| "failed to read document".to_owned())?;
-    reads.check(
-        &path,
-        &absolute,
-        reads::version(&current),
-        run.earlier_turns,
-    )?;
     let (_, encoding) = text::decode(&current).ok_or_else(|| encoding_refusal(&path))?;
+    reads.check(&path, &absolute, reads::version(&current))?;
     let bytes = text::encode(content, encoding)?;
     workspace.write_existing(&path, &bytes)?;
     reads.whole(&absolute, reads::version(&bytes));
@@ -368,6 +363,9 @@ mod tests {
             "old"
         );
 
+        read(&fixture.run, &json!({ "path": "plan.txt" }))
+            .await
+            .unwrap_or_else(|err| panic!("{}", err.message));
         let written = write(
             &fixture.run,
             &json!({ "path": "plan.txt", "content": "new" }),
@@ -426,6 +424,9 @@ mod tests {
             assert!(message.contains("missing document"), "{input}: {message}");
         }
         assert_eq!(bytes(&fixture.run, "plan.txt"), b"old");
+        read(&fixture.run, &json!({ "path": "plan.txt" }))
+            .await
+            .unwrap_or_else(|error| panic!("{}", error.message));
         let emptied = json!({ "path": "plan.txt", "content": "" });
         assert_eq!(refusal(&fixture.run, emptied).await, "");
         assert_eq!(bytes(&fixture.run, "plan.txt"), b"");
@@ -495,11 +496,24 @@ mod tests {
         assert_eq!(refusal(&fixture.run, revised.clone()).await, "");
         assert_eq!(refusal(&fixture.run, revised.clone()).await, "");
 
-        // A later turn that has not read the file in this process reads it first.
+        // A chat that has not read the file in this process reads it first.
         fixture.run.session_id += 1;
-        fixture.run.earlier_turns = true;
         let message = refusal(&fixture.run, revised).await;
         assert!(message.contains("document_read before"), "{message}");
+    }
+
+    #[tokio::test]
+    async fn document_write_does_not_replace_a_file_it_has_not_read() {
+        let fixture = setup(&[("notes.txt", b"the person's text")]);
+        let revised = json!({ "path": "notes.txt", "content": "new" });
+        let message = refusal(&fixture.run, revised.clone()).await;
+        assert!(message.contains("document_read before"), "{message}");
+        assert_eq!(bytes(&fixture.run, "notes.txt"), b"the person's text");
+
+        read(&fixture.run, &json!({ "path": "notes.txt" }))
+            .await
+            .unwrap_or_else(|error| panic!("{}", error.message));
+        assert_eq!(refusal(&fixture.run, revised).await, "");
     }
 
     #[tokio::test]

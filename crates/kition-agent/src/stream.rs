@@ -9,11 +9,9 @@ use axum::body::Body;
 use axum::response::{IntoResponse, Response};
 use bytes::Bytes;
 use kition_harness::driver::{Live, LiveSink};
-use kition_harness::events::{EventBody, TurnEndReason};
+use kition_harness::events::EventBody;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
-
-use crate::run::HookDispatch;
 
 /// The sending half of a streamed response. Cheap to clone.
 #[derive(Clone)]
@@ -123,11 +121,10 @@ impl TurnStream {
 
     /// The sink the turn's durable events and assistant-stream frames go
     /// through. Events are sent as `session.event` (provider-native items
-    /// left out, as `GET /session-events` serves them) and fire the user's
-    /// desktop hooks. The harness's own status updates are dropped: the
-    /// stream says `running` before the turn and `idle` once the session row
-    /// is saved after it (`close`).
-    pub fn live_sink(&self, hooks: Option<HookDispatch>, user_id: i64) -> LiveSink {
+    /// left out, as `GET /session-events` serves them). The harness's own
+    /// status updates are dropped: the stream says `running` before the turn
+    /// and `idle` once the session row is saved after it (`close`).
+    pub fn live_sink(&self) -> LiveSink {
         let stream = self.clone();
         Arc::new(move |live: Live| match live {
             Live::Status { .. } => {}
@@ -139,9 +136,6 @@ impl TurnStream {
             }
             Live::Event(event) => {
                 let event = crate::log::public(*event);
-                if let Some(hooks) = &hooks {
-                    fire_hook(hooks, user_id, &event.body);
-                }
                 if matches!(event.body, EventBody::TurnEnd { .. }) {
                     stream.ended.store(true, Ordering::SeqCst);
                 }
@@ -154,43 +148,10 @@ impl TurnStream {
     }
 }
 
-/// The desktop hook an event fires: `(hook, tool_name, stage, status)`.
-fn hook_of(body: &EventBody) -> Option<(&'static str, String, &'static str, &'static str)> {
-    match body {
-        EventBody::TurnStart { .. } => Some(("task_started", String::new(), "intent", "running")),
-        EventBody::TurnEnd {
-            reason: TurnEndReason::Completed,
-            ..
-        } => Some(("task_completed", String::new(), "final", "completed")),
-        EventBody::TurnEnd {
-            reason: TurnEndReason::Failed | TurnEndReason::Cancelled | TurnEndReason::StepLimit,
-            ..
-        } => Some(("task_failed", String::new(), "final", "failed")),
-        EventBody::ToolCall { name, .. } => Some((
-            "tool_called",
-            name.clone(),
-            crate::tools::stage(name),
-            "running",
-        )),
-        EventBody::ApprovalAsked { tool_name, .. } => {
-            Some(("user_input_needed", tool_name.clone(), "execute", "pending"))
-        }
-        _ => None,
-    }
-}
-
-fn fire_hook(hooks: &HookDispatch, user_id: i64, body: &EventBody) {
-    if let Some((name, tool, stage, status)) = hook_of(body) {
-        hooks(user_id, name, &tool, stage, status);
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use std::sync::Mutex;
-
     use http_body_util::BodyExt;
-    use kition_harness::events::SessionEvent;
+    use kition_harness::events::{SessionEvent, TurnEndReason};
 
     use super::*;
 
@@ -212,7 +173,7 @@ mod tests {
         let (emitter, response) = Emitter::channel();
         let stream = TurnStream::new(emitter.clone(), 42);
         stream.status(true);
-        let sink = stream.live_sink(None, 1);
+        let sink = stream.live_sink();
         sink(Live::Status { running: true });
         sink(Live::Event(Box::new(SessionEvent {
             seq: 1,
@@ -250,7 +211,7 @@ mod tests {
     async fn a_logged_turn_end_closes_with_idle() {
         let (emitter, response) = Emitter::channel();
         let stream = TurnStream::new(emitter, 7);
-        let sink = stream.live_sink(None, 1);
+        let sink = stream.live_sink();
         sink(Live::Event(Box::new(SessionEvent {
             seq: 2,
             at: 5,
@@ -264,57 +225,5 @@ mod tests {
         let lines = lines(response).await;
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[1]["params"]["status"], "idle");
-    }
-
-    #[test]
-    fn events_fire_the_desktop_hooks() {
-        let fired: Arc<Mutex<Vec<String>>> = Arc::default();
-        let seen = fired.clone();
-        let hooks: HookDispatch = Arc::new(move |user, name, tool, stage, _status| {
-            seen.lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .push(format!("{user}:{name}:{tool}:{stage}"));
-        });
-        let end = |reason| EventBody::TurnEnd {
-            turn: 1,
-            reason,
-            error: String::new(),
-        };
-        for body in [
-            EventBody::TurnStart { turn: 1 },
-            EventBody::ToolCall {
-                turn: 1,
-                step: 1,
-                hosted: false,
-                call_id: "c1".into(),
-                name: "exec_command".into(),
-                arguments: json!({}),
-            },
-            EventBody::ApprovalAsked {
-                id: "approval:c1".into(),
-                tool_name: "exec_command".into(),
-                call_id: "c1".into(),
-                reason: String::new(),
-                options: Vec::new(),
-            },
-            end(TurnEndReason::AwaitingApproval),
-            end(TurnEndReason::Completed),
-            end(TurnEndReason::StepLimit),
-            EventBody::StepStart { turn: 1, step: 1 },
-        ] {
-            fire_hook(&hooks, 3, &body);
-        }
-        assert_eq!(
-            *fired
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner),
-            [
-                "3:task_started::intent",
-                "3:tool_called:exec_command:execute",
-                "3:user_input_needed:exec_command:execute",
-                "3:task_completed::final",
-                "3:task_failed::final",
-            ]
-        );
     }
 }

@@ -1,11 +1,11 @@
 /**
  * What AI Chat keeps about a chat's own history on this computer: the turns an edited or regenerated message
  * replaced, and, for a chat branched from another, the conversation up to the branch point. The runtime keeps every
- * turn of a session and cannot copy a session, so both live here, by workspace, in this browser profile's storage.
+ * turn of a session and cannot copy a session, so both live here, in this browser profile's storage.
  */
+import { agentChatStorage } from './agentChatStorage'
 import type { AgentSessionView, AgentTurnView } from './agentSessionView'
 
-const storageKey = 'kition.agent.chat-history.v1'
 /** The longest transcript a branch carries; older messages give way first. */
 const TRANSCRIPT_LIMIT = 40_000
 /** How much of each replaced message the agent is reminded of. */
@@ -22,63 +22,24 @@ export type AgentChatHistory = {
   branch?: { title: string; transcript: AgentTranscriptMessage[] }
 }
 
-type Stored = Record<string, Record<string, AgentChatHistory>>
-
-function readStored(): Stored {
-  if (typeof window === 'undefined') return {}
-  try {
-    const parsed: unknown = JSON.parse(window.localStorage.getItem(storageKey) || '{}')
-    return parsed && typeof parsed === 'object' ? parsed as Stored : {}
-  } catch {
-    return {}
-  }
-}
-
 function isTranscript(value: unknown): value is AgentTranscriptMessage[] {
   return Array.isArray(value) && value.every((message) => (
     message && (message.role === 'user' || message.role === 'assistant') && typeof message.text === 'string'
   ))
 }
 
-function validHistory(value: unknown): AgentChatHistory | null {
-  if (!value || typeof value !== 'object') return null
+function validHistory(value: unknown): AgentChatHistory | undefined {
+  if (!value || typeof value !== 'object') return undefined
   const { replaced, branch } = value as Partial<AgentChatHistory>
   const runs = Array.isArray(replaced)
     ? replaced.filter((run) => Number.isInteger(run?.from) && Number.isInteger(run?.to) && run.from <= run.to)
     : []
   const origin = branch && typeof branch.title === 'string' && isTranscript(branch.transcript) ? branch : undefined
-  return runs.length || origin ? { replaced: runs, ...(origin ? { branch: origin } : {}) } : null
+  return runs.length || origin ? { replaced: runs, ...(origin ? { branch: origin } : {}) } : undefined
 }
 
-/** The chat histories of a workspace's chats, by session id. */
-export function readAgentChatHistoriesForWorkspace(rootPath: string): Record<number, AgentChatHistory> {
-  const workspaceKey = String(rootPath || '').trim()
-  if (!workspaceKey) return {}
-  const histories: Record<number, AgentChatHistory> = {}
-  for (const [sessionId, value] of Object.entries(readStored()[workspaceKey] || {})) {
-    const id = Number(sessionId)
-    const history = validHistory(value)
-    if (Number.isFinite(id) && id > 0 && history) histories[id] = history
-  }
-  return histories
-}
-
-/** Keeps one chat's history; `undefined` forgets it. */
-export function writeAgentChatHistoryForSession(rootPath: string, sessionId: number, history: AgentChatHistory | undefined) {
-  const workspaceKey = String(rootPath || '').trim()
-  if (!workspaceKey || typeof window === 'undefined') return
-  const stored = readStored()
-  const chats = { ...(stored[workspaceKey] || {}) }
-  if (history) chats[String(sessionId)] = history
-  else delete chats[String(sessionId)]
-  if (Object.keys(chats).length) stored[workspaceKey] = chats
-  else delete stored[workspaceKey]
-  try {
-    window.localStorage.setItem(storageKey, JSON.stringify(stored))
-  } catch {
-    // Without storage the history lasts until the app closes.
-  }
-}
+/** Each chat's own history. */
+export const keptAgentChatHistories = agentChatStorage('kition.agent.chat-history.v2', validHistory)
 
 /** The history with turns `from` to the session's latest turn replaced. */
 export function replaceAgentTurns(history: AgentChatHistory | undefined, from: number, to: number): AgentChatHistory {

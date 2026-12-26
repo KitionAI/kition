@@ -4,8 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   applyDesktopAppearance: vi.fn(),
-  dispatchOnQuit: vi.fn(),
-  dispatchSessionStarted: vi.fn().mockResolvedValue(true),
   ensureNotificationPolicyLoaded: vi.fn().mockResolvedValue({}),
   isDesktopRuntime: vi.fn().mockReturnValue(false),
   setAutoCheckUpdates: vi.fn().mockResolvedValue(undefined),
@@ -28,8 +26,6 @@ vi.mock('@/services/desktopSettings', () => ({
   subscribeDesktopSettingsUpdated: mocks.subscribeDesktopSettingsUpdated,
 }))
 vi.mock('@/services/desktopNotifications', () => ({
-  dispatchOnQuit: mocks.dispatchOnQuit,
-  dispatchSessionStarted: mocks.dispatchSessionStarted,
   ensureNotificationPolicyLoaded: mocks.ensureNotificationPolicyLoaded,
 }))
 vi.mock('@/services/desktopUpdates', () => ({
@@ -53,7 +49,6 @@ let root: Root | null = null
 
 beforeEach(() => {
   vi.clearAllMocks()
-  mocks.dispatchSessionStarted.mockResolvedValue(true)
   mocks.ensureNotificationPolicyLoaded.mockResolvedValue({})
   mocks.isDesktopRuntime.mockReturnValue(false)
   mocks.setAutoCheckUpdates.mockResolvedValue(undefined)
@@ -81,27 +76,17 @@ async function renderApp() {
 }
 
 describe('App desktop-only lifecycle', () => {
-  it('does not call desktop notification or Hook lifecycle APIs in web preview', async () => {
+  it('does not load the notification policy in web preview', async () => {
     await renderApp()
 
     expect(mocks.ensureNotificationPolicyLoaded).not.toHaveBeenCalled()
-    expect(mocks.dispatchSessionStarted).not.toHaveBeenCalled()
-    window.dispatchEvent(new Event('beforeunload'))
-    expect(mocks.dispatchOnQuit).not.toHaveBeenCalled()
   })
 
-  it('loads notification policy and dispatches lifecycle Hooks in desktop', async () => {
+  it('loads the notification policy in desktop', async () => {
     mocks.isDesktopRuntime.mockReturnValue(true)
     await renderApp()
 
     expect(mocks.ensureNotificationPolicyLoaded).toHaveBeenCalledTimes(1)
-    await act(async () => {
-      await Promise.resolve()
-    })
-    expect(mocks.dispatchSessionStarted).toHaveBeenCalledTimes(1)
-
-    window.dispatchEvent(new Event('beforeunload'))
-    expect(mocks.dispatchOnQuit).toHaveBeenCalledTimes(1)
   })
 
   it('tells the desktop whether usage statistics may be shared, at launch and after each save', async () => {

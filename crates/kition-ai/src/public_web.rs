@@ -2,10 +2,12 @@
 //! that what a page, a model or a kit names cannot steer Kition into its own API or the person's
 //! network. Redirects are followed by hand to check every hop.
 
-use std::net::IpAddr;
-use std::sync::LazyLock;
+use std::collections::HashMap;
+use std::net::{IpAddr, SocketAddr};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 
+use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::header;
 use url::Url;
 
@@ -14,14 +16,40 @@ pub const LOCAL_ADDRESSES: &str = "local network addresses are not allowed";
 pub const NOT_HTTP: &str = "only http/https URLs are supported";
 pub const INVALID_URL: &str = "invalid URL";
 
-/// A client for [`get_public`]: it leaves the redirects to it.
+/// The client for [`get_public`]: it leaves the redirects to it, and connects to the addresses
+/// that [`check_public_url`] saw.
 pub static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
     reqwest::Client::builder()
+        .dns_resolver(Arc::new(Checked))
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(10))
         .build()
         .unwrap_or_default()
 });
+
+/// The public addresses each name had when it was last checked.
+static CHECKED: LazyLock<Mutex<HashMap<String, Vec<SocketAddr>>>> = LazyLock::new(Mutex::default);
+
+/// Answers a name with the addresses that were checked: looked up again for the connection, it
+/// could name an address of the local network. Only a proxy's own name is looked up here.
+struct Checked;
+
+impl Resolve for Checked {
+    fn resolve(&self, name: Name) -> Resolving {
+        let checked = CHECKED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(name.as_str())
+            .cloned();
+        Box::pin(async move {
+            let addresses = match checked {
+                Some(addresses) => addresses,
+                None => tokio::net::lookup_host((name.as_str(), 0)).await?.collect(),
+            };
+            Ok(Box::new(addresses.into_iter()) as Addrs)
+        })
+    }
+}
 
 /// Whether `ip` is an address of the public internet.
 pub fn is_public(ip: IpAddr) -> bool {
@@ -64,16 +92,23 @@ pub async fn check_public_url(url: &Url) -> Result<(), String> {
     if host.eq_ignore_ascii_case("localhost") || host.to_lowercase().ends_with(".localhost") {
         return Err(LOCAL_ADDRESSES.into());
     }
-    let port = url.port_or_known_default().unwrap_or(80);
     let public = match host.parse::<IpAddr>() {
         Ok(ip) => is_public(ip),
         Err(_) => {
-            let addresses: Vec<IpAddr> = tokio::net::lookup_host((host, port))
+            let addresses: Vec<IpAddr> = tokio::net::lookup_host((host, 0))
                 .await
                 .map_err(|_| format!("could not resolve {host}"))?
                 .map(|addr| addr.ip())
                 .collect();
-            resolves_public(host, &addresses)
+            let public = resolves_public(host, &addresses);
+            if public {
+                let addresses = addresses.into_iter().map(|ip| (ip, 0).into()).collect();
+                CHECKED
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .insert(host.to_owned(), addresses);
+            }
+            public
         }
     };
     if !public {
@@ -116,7 +151,7 @@ pub struct Fetched {
     pub body: Vec<u8>,
 }
 
-/// GETs a public URL, following up to five checked redirects.
+/// GETs a public URL with [`CLIENT`], following up to five checked redirects.
 pub async fn get_public(
     http: &reqwest::Client,
     raw: &str,
@@ -177,4 +212,37 @@ pub async fn get_public(
         });
     }
     Err("too many redirects".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Read as _, Write as _};
+
+    use super::*;
+
+    #[tokio::test]
+    async fn a_connection_goes_to_the_address_that_was_checked() {
+        let server =
+            std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap_or_else(|err| panic!("{err}"));
+        let address = server.local_addr().unwrap_or_else(|err| panic!("{err}"));
+        std::thread::spawn(move || {
+            for stream in server.incoming().flatten() {
+                let mut stream = stream;
+                let _ = stream.read(&mut [0; 1024]);
+                let _ = stream.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok");
+            }
+        });
+        // No name server knows the name, so an answer comes from the address noted for it.
+        let host = "checked.invalid";
+        CHECKED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(host.to_owned(), vec![(address.ip(), 0).into()]);
+        let response = CLIENT
+            .get(format!("http://{host}:{}/", address.port()))
+            .send()
+            .await
+            .unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!(response.status(), 200);
+    }
 }

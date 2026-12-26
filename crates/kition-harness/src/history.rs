@@ -29,7 +29,8 @@ impl Default for HistoryBudget {
 /// [`crate::events::MessageSource::is_client_input`]; recovery context and tool follow-ups
 /// are dropped) and assistant text replies without tool calls. At most
 /// `older_messages` of them are kept, newest first, plus the newest older
-/// system message.
+/// system message. The answers whose question is not among them go too, so what is sent begins with
+/// the person's words.
 pub fn bound_history(events: &[SessionEvent], budget: HistoryBudget) -> Vec<SessionEvent> {
     let starts: Vec<usize> = events
         .iter()
@@ -64,6 +65,11 @@ pub fn bound_history(events: &[SessionEvent], budget: HistoryBudget) -> Vec<Sess
         .collect();
     let skip = conversation.len().saturating_sub(budget.older_messages);
     let conversation = conversation.get(skip..).unwrap_or_default();
+    let asked = conversation
+        .iter()
+        .position(|index| matches!(older[*index].body, EventBody::UserMessage { .. }))
+        .unwrap_or(conversation.len());
+    let conversation = &conversation[asked..];
     let system = older
         .iter()
         .rposition(|event| matches!(event.body, EventBody::SystemMessage { .. }));
@@ -225,6 +231,33 @@ mod tests {
             })
             .collect();
         assert_eq!(older_users, ["ask 8", "ask 9"]);
+    }
+
+    #[test]
+    fn an_answer_whose_question_is_cut_off_goes_with_it() {
+        let mut seq = 0;
+        let mut events = Vec::new();
+        for number in 1..=4 {
+            events.extend(turn(&mut seq, number, &number.to_string()));
+        }
+        let budget = HistoryBudget {
+            full_turns: 1,
+            older_messages: 3,
+        };
+        let kept = bound_history(&events, budget);
+        let texts: Vec<String> = kept
+            .iter()
+            .take_while(|event| !matches!(event.body, EventBody::TurnStart { .. }))
+            .filter_map(|event| match &event.body {
+                EventBody::UserMessage { content, .. } => match &content[0] {
+                    ContentBlock::Text { text } => Some(text.clone()),
+                    ContentBlock::Image { .. } => None,
+                },
+                EventBody::AssistantMessage { content, .. } => Some(content.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(texts, ["ask 3", "answer 3"]);
     }
 
     #[test]

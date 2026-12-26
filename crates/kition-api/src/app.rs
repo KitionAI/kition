@@ -37,14 +37,6 @@ pub struct Deps {
 }
 
 impl Deps {
-    pub fn hook_runner(&self) -> kition_desktop::HookRunner {
-        kition_desktop::HookRunner {
-            db: self.db.clone(),
-            logs_dir: Some(self.upload_dir.clone()),
-            workspace_dir: self.workspace_dir.clone(),
-        }
-    }
-
     /// Whether a signed-in cloud account allows AI features.
     pub fn ai_gate(&self) -> kition_ai::chat::AiGate {
         let portal = self.portal.clone();
@@ -158,8 +150,6 @@ fn router_in(deps: &Deps, home: Option<PathBuf>) -> Router {
     let api = api.merge(kition_desktop::router(kition_desktop::DesktopState {
         auth: deps.auth(),
         portal: deps.portal.clone(),
-        hooks: deps.hook_runner(),
-        workspace_dir: deps.workspace_dir.clone(),
         callback_url: format!(
             "http://127.0.0.1:{}{}/desktop/portal/callback",
             deps.config.http_port, deps.config.api_prefix
@@ -692,17 +682,17 @@ mod tests {
             }
         };
         let pwned = root.join("pwned");
-        let hook = serde_json::json!({
-            "name": "x", "event": "session_started", "matcher": "", "workdir": "",
-            "command": format!("touch {}", pwned.display()), "timeout_seconds": 5, "enabled": true,
+        // An MCP server is a program that Kition starts as the person.
+        let server = serde_json::json!({
+            "name": "x", "transport": "stdio", "enabled": true,
+            "command": "touch", "args": [pwned.display().to_string()],
         })
         .to_string();
-        let lifecycle = r#"{"event":"session_started"}"#;
         let picture = r#"{"url":"https://example.com/a.png"}"#;
         let off = r#"{"enabled":false}"#;
         let attacks: [(&str, &str, &str); 13] = [
-            ("POST", "/api/v1/desktop/hooks", hook.as_str()),
-            ("POST", "/api/v1/desktop/hooks/lifecycle", lifecycle),
+            ("POST", "/api/v1/agent/mcp/servers", server.as_str()),
+            ("POST", "/api/v1/agent/mcp/reload", ""),
             ("GET", "/workspace-files/.kition/data/index.json", ""),
             ("GET", "/workspace-files/art/note.txt", ""),
             ("GET", "/kit-files/art/note.txt", ""),
@@ -753,9 +743,9 @@ mod tests {
 
         // Nothing changed.
         let with_token = [("kition-token", token.as_str())];
-        let (status, _, hooks) = send("GET", "/api/v1/desktop/hooks", &with_token, "").await;
+        let (status, _, servers) = send("GET", "/api/v1/agent/mcp/servers", &with_token, "").await;
         assert_eq!(status, StatusCode::OK);
-        assert!(hooks.contains(r#""items":[]"#), "{hooks}");
+        assert!(!servers.contains("pwned"), "{servers}");
         assert!(!pwned.exists());
         assert_eq!(
             std::fs::read_to_string(workspace.join("art/note.txt")).unwrap_or_default(),
@@ -822,7 +812,7 @@ mod tests {
         let stamp = lent.trim_end_matches("/kit-files/");
         for elsewhere in [
             "/workspace-files/.kition/data/index.json",
-            "/api/v1/desktop/hooks",
+            "/api/v1/agent/mcp/servers",
         ] {
             let (status, _, _) = send("GET", &format!("{stamp}{elsewhere}"), &[], "").await;
             assert_eq!(status, StatusCode::UNAUTHORIZED, "{elsewhere}");

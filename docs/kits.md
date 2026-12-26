@@ -447,7 +447,7 @@ build menu tabs).
   host-capabilities proposal). `/workspace-files/` stays Kition's own.
 - The runtime answers only callers holding this launch's API token
   (kit frame isolation, phase 1; `contracts/runtime/transport.schema.json`),
-  because it can run commands as the person (desktop hooks). The desktop
+  because it can run commands as the person (the agent's). The desktop
   shell makes the token at launch and gives it to the main frame's bootstrap
   script only; `src/services/runtimeAuth.ts` takes it off `window` as the
   renderer loads and sends it as `Kition-Token` on every runtime request.
@@ -812,8 +812,7 @@ system says no, and with another error when there is no microphone; the kit says
 
 The microphone is the only device Kition asks for. On macOS it ships no usage sentence for the
 camera, and on Linux it leaves every other request to WebKitGTK, which refuses the camera and the
-screen. The hidden window that prints a PDF export never gets the microphone.
-`pnpm check:desktop-assets` fails when the macOS sentence or the entitlement is missing. A
+screen. `pnpm check:desktop-assets` fails when the macOS sentence or the entitlement is missing. A
 recording has not been made in a built app yet. The Linux app does not ship GStreamer's plugins,
 which WebKitGTK records with; it uses the system's.
 

@@ -18536,8 +18536,8 @@ SOFTWARE.
 
 Rust Crate Inventory
 
-634 third-party crates are compiled into the Kition desktop app for aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu.
-Licences used: MIT: 575, Unicode-3.0: 20, Apache-2.0: 15, MPL-2.0: 8, BSD-3-Clause: 7, ISC: 6, Zlib: 4, BSL-1.0: 2, CC0-1.0: 2, CDLA-Permissive-2.0: 1, MIT-0: 1.
+632 third-party crates are compiled into the Kition desktop app for aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu.
+Licences used: MIT: 573, Unicode-3.0: 20, Apache-2.0: 15, MPL-2.0: 8, BSD-3-Clause: 7, ISC: 6, Zlib: 4, BSL-1.0: 2, CC0-1.0: 2, CDLA-Permissive-2.0: 1, MIT-0: 1.
 
 adler2 2.0.1
 License: 0BSD OR MIT OR Apache-2.0
@@ -20383,35 +20383,23 @@ Used under: MIT
 Repository: https://github.com/madsmtm/objc2
 License text: R228
 
-objc2-javascript-core 0.3.2
+objc2-osa-kit 0.3.2
 License: Zlib OR Apache-2.0 OR MIT
 Used under: MIT
 Repository: https://github.com/madsmtm/objc2
 License text: R229
 
-objc2-osa-kit 0.3.2
+objc2-quartz-core 0.3.2
 License: Zlib OR Apache-2.0 OR MIT
 Used under: MIT
 Repository: https://github.com/madsmtm/objc2
 License text: R230
 
-objc2-quartz-core 0.3.2
-License: Zlib OR Apache-2.0 OR MIT
-Used under: MIT
-Repository: https://github.com/madsmtm/objc2
-License text: R231
-
-objc2-security 0.3.2
-License: Zlib OR Apache-2.0 OR MIT
-Used under: MIT
-Repository: https://github.com/madsmtm/objc2
-License text: R232
-
 objc2-web-kit 0.3.2
 License: Zlib OR Apache-2.0 OR MIT
 Used under: MIT
 Repository: https://github.com/madsmtm/objc2
-License text: R233
+License text: R231
 
 once_cell 1.21.4
 License: MIT OR Apache-2.0
@@ -20428,7 +20416,7 @@ License text: R15, R16
 open 5.4.5
 License: MIT
 Repository: https://github.com/Byron/open-rs
-License text: R234
+License text: R232
 
 openssl-probe 0.2.2
 License: MIT OR Apache-2.0
@@ -20440,12 +20428,12 @@ option-ext 0.2.0
 License: MPL-2.0
 Repository: https://github.com/soc/option-ext.git
 Source: used unmodified; its source code is available from crates.io at https://crates.io/crates/option-ext/0.2.0
-License text: R235
+License text: R233
 
 ordered-multimap 0.7.3
 License: MIT
 Repository: https://github.com/sgodwincs/ordered-multimap-rs
-License text: R236
+License text: R234
 
 ordered-stream 0.2.0
 License: MIT OR Apache-2.0
@@ -20456,18 +20444,18 @@ License text: R7, R3
 os_pipe 1.2.3
 License: MIT
 Repository: https://github.com/oconnor663/os_pipe.rs
-License text: R237
+License text: R235
 
 osakit 0.3.1
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/mdevils/rust-osakit
-License text: R14, R238
+License text: R14, R236
 
 outref 0.5.2
 License: MIT
 Repository: https://github.com/Nugine/outref
-License text: R239
+License text: R237
 
 pango 0.18.3
 License: MIT
@@ -20483,7 +20471,7 @@ parking 2.2.1
 License: Apache-2.0 OR MIT
 Used under: MIT
 Repository: https://github.com/smol-rs/parking
-License text: R240, R7, R3
+License text: R238, R7, R3
 
 parking_lot 0.12.5
 License: MIT OR Apache-2.0
@@ -20524,37 +20512,37 @@ petgraph 0.8.3
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/petgraph/petgraph
-License text: R7, R241
+License text: R7, R239
 
 phf 0.11.3
 License: MIT
 Repository: https://github.com/rust-phf/rust-phf
-License text: R242
+License text: R240
 
 phf 0.13.1
 License: MIT
 Repository: https://github.com/rust-phf/rust-phf
-License text: R242
+License text: R240
 
 phf_generator 0.13.1
 License: MIT
 Repository: https://github.com/rust-phf/rust-phf
-License text: R242
+License text: R240
 
 phf_macros 0.13.1
 License: MIT
 Repository: https://github.com/rust-phf/rust-phf
-License text: R242
+License text: R240
 
 phf_shared 0.11.3
 License: MIT
 Repository: https://github.com/rust-phf/rust-phf
-License text: R242
+License text: R240
 
 phf_shared 0.13.1
 License: MIT
 Repository: https://github.com/rust-phf/rust-phf
-License text: R242
+License text: R240
 
 pin-project-lite 0.2.17
 License: Apache-2.0 OR MIT
@@ -20571,13 +20559,13 @@ License text: R7, R3
 plist 1.10.3
 License: MIT
 Repository: https://github.com/ebarnard/rust-plist/
-License text: R243
+License text: R241
 
 png 0.18.1
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/image-rs/image-png
-License text: R7, R244
+License text: R7, R242
 
 polling 3.11.0
 License: Apache-2.0 OR MIT
@@ -20605,7 +20593,7 @@ postscript 0.14.1
 License: Apache-2.0/MIT
 Used under: MIT
 Repository: https://github.com/bodoni/postscript
-License text: R245
+License text: R243
 
 potential_utf 0.1.6
 License: Unicode-3.0
@@ -20616,18 +20604,18 @@ powerfmt 0.2.1
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/jhpratt/powerfmt
-License text: R246, R247
+License text: R244, R245
 
 ppv-lite86 0.2.21
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/cryptocorrosion/cryptocorrosion
-License text: R248, R249
+License text: R246, R247
 
 precomputed-hash 0.1.1
 License: MIT
 Repository: https://github.com/emilio/precomputed-hash
-License text: R250
+License text: R248
 
 proc-macro-crate 1.3.1
 License: MIT OR Apache-2.0
@@ -20651,13 +20639,13 @@ proc-macro-error 1.0.4
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://gitlab.com/CreepySkeleton/proc-macro-error
-License text: R251, R252
+License text: R249, R250
 
 proc-macro-error-attr 1.0.4
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://gitlab.com/CreepySkeleton/proc-macro-error
-License text: R251, R252
+License text: R249, R250
 
 proc-macro2 1.0.107
 License: MIT OR Apache-2.0
@@ -20675,40 +20663,40 @@ quick-error 2.0.1
 License: MIT/Apache-2.0
 Used under: MIT
 Repository: http://github.com/tailhook/quick-error
-License text: R15, R253
+License text: R15, R251
 
 quick-xml 0.37.5
 License: MIT
 Repository: https://github.com/tafia/quick-xml
-License text: R254
+License text: R252
 
 quick-xml 0.41.0
 License: MIT
 Repository: https://github.com/tafia/quick-xml
-License text: R254
+License text: R252
 
 quick-xml 0.42.0
 License: MIT
 Repository: https://github.com/tafia/quick-xml
-License text: R254
+License text: R252
 
 quinn 0.11.12
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/quinn-rs/quinn
-License text: R91, R255
+License text: R91, R253
 
 quinn-proto 0.11.19
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/quinn-rs/quinn
-License text: R91, R255
+License text: R91, R253
 
 quinn-udp 0.5.16
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/quinn-rs/quinn
-License text: R91, R255
+License text: R91, R253
 
 quote 1.0.47
 License: MIT OR Apache-2.0
@@ -20720,60 +20708,60 @@ r2d2 0.8.10
 License: MIT/Apache-2.0
 Used under: MIT
 Repository: https://github.com/sfackler/r2d2
-License text: R15, R256
+License text: R15, R254
 
 r2d2_sqlite 0.32.0
 License: MIT
 Repository: https://github.com/ivanceras/r2d2-sqlite
-License text: R257
+License text: R255
 
 rand 0.10.3
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/rust-random/rand
-License text: R258, R259, R260
+License text: R256, R257, R258
 
 rand 0.9.5
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/rust-random/rand
-License text: R258, R259, R260
+License text: R256, R257, R258
 
 rand_chacha 0.9.0
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/rust-random/rand
-License text: R258, R259, R260
+License text: R256, R257, R258
 
 rand_core 0.10.1
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/rust-random/rand_core
-License text: R261, R262, R263
+License text: R259, R260, R261
 
 rand_core 0.9.5
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/rust-random/rand
-License text: R261, R259, R260
+License text: R259, R257, R258
 
 rand_pcg 0.10.2
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/rust-random/rngs
-License text: R261, R264, R260
+License text: R259, R262, R258
 
 rangemap 1.8.0
 License: MIT/Apache-2.0
 Used under: MIT
 Repository: https://github.com/jeffparsons/rangemap
-License text: R265, R266
+License text: R263, R264
 
 raw-window-handle 0.6.2
 License: MIT OR Apache-2.0 OR Zlib
 Used under: MIT
 Repository: https://github.com/rust-windowing/raw-window-handle
-License text: R17, R267, R268
+License text: R17, R265, R266
 
 ref-cast 1.0.27
 License: MIT OR Apache-2.0
@@ -20814,29 +20802,29 @@ reqwest 0.12.28
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/seanmonstar/reqwest
-License text: R269, R270
+License text: R267, R268
 
 reqwest 0.13.5
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/seanmonstar/reqwest
-License text: R269, R271
+License text: R267, R269
 
 rfd 0.17.2
 License: MIT
 Repository: https://github.com/PolyMeilex/rfd
-License text: R272
+License text: R270
 
 ring 0.17.14
 License: Apache-2.0 AND ISC
 Repository: https://github.com/briansmith/ring
-License text: R273, R274, R275
+License text: R271, R272, R273
 
 roxmltree 0.21.3
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/RazrFalcon/roxmltree
-License text: R7, R276
+License text: R7, R274
 
 rusqlite 0.38.0
 License: MIT
@@ -20846,7 +20834,7 @@ License text: R176
 rust-ini 0.21.3
 License: MIT
 Repository: https://github.com/zonyitoo/rust-ini
-License text: R277
+License text: R275
 
 rustc-hash 2.1.3
 License: Apache-2.0 OR MIT
@@ -20858,7 +20846,7 @@ rustix 1.1.6
 License: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
 Used under: MIT
 Repository: https://github.com/bytecodealliance/rustix
-License text: R177, R7, R3, R278
+License text: R177, R7, R3, R276
 
 rustls 0.23.46
 License: Apache-2.0 OR ISC OR MIT
@@ -20870,24 +20858,24 @@ rustls-native-certs 0.8.5
 License: Apache-2.0 OR ISC OR MIT
 Used under: MIT
 Repository: https://github.com/rustls/rustls-native-certs
-License text: R7, R143, R144, R279
+License text: R7, R143, R144, R277
 
 rustls-pki-types 1.15.1
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/rustls/pki-types
-License text: R280, R281
+License text: R278, R279
 
 rustls-platform-verifier 0.7.1
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/rustls/rustls-platform-verifier
-License text: R91, R282
+License text: R91, R280
 
 rustls-webpki 0.103.16
 License: ISC
 Repository: https://github.com/rustls/webpki
-License text: R283
+License text: R281
 
 ryu 1.0.23
 License: Apache-2.0 OR BSL-1.0
@@ -20899,69 +20887,69 @@ same-file 1.0.6
 License: Unlicense/MIT
 Used under: MIT
 Repository: https://github.com/BurntSushi/same-file
-License text: R284, R10, R11
+License text: R282, R10, R11
 
 scheduled-thread-pool 0.2.8
 License: MIT/Apache-2.0
 Used under: MIT
 Repository: https://github.com/sfackler/scheduled-thread-pool
-License text: R15, R285
+License text: R15, R283
 
 schemars 0.8.22
 License: MIT
 Repository: https://github.com/GREsau/schemars
-License text: R286
+License text: R284
 
 schemars 0.9.0
 License: MIT
 Repository: https://github.com/GREsau/schemars
-License text: R286
+License text: R284
 
 schemars 1.2.3
 License: MIT
 Repository: https://github.com/GREsau/schemars
-License text: R286
+License text: R284
 
 schemars_derive 0.8.22
 License: MIT
 Repository: https://github.com/GREsau/schemars
-License text: R286
+License text: R284
 
 scopeguard 1.2.0
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/bluss/scopeguard
-License text: R7, R287
+License text: R7, R285
 
 seccompiler 0.4.0
 License: Apache-2.0 OR BSD-3-Clause
 Used under: Apache-2.0
 Repository: https://github.com/rust-vmm/seccompiler
-License text: R91, R288
+License text: R91, R286
 
 security-framework 3.7.0
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/kornelski/rust-security-framework
-License text: R7, R289
+License text: R7, R287
 
 security-framework-sys 2.17.0
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/kornelski/rust-security-framework
-License text: R7, R289
+License text: R7, R287
 
 selectors 0.37.0
 License: MPL-2.0
 Repository: https://github.com/servo/stylo
 Source: used unmodified; its source code is available from crates.io at https://crates.io/crates/selectors/0.37.0
-License text: R235
+License text: R233
 
 selectors 0.38.0
 License: MPL-2.0
 Repository: https://github.com/servo/stylo
 Source: used unmodified; its source code is available from crates.io at https://crates.io/crates/selectors/0.38.0
-License text: R235
+License text: R233
 
 semver 1.0.28
 License: MIT OR Apache-2.0
@@ -21033,37 +21021,37 @@ serde_urlencoded 0.7.1
 License: MIT/Apache-2.0
 Used under: MIT
 Repository: https://github.com/nox/serde_urlencoded
-License text: R14, R290
+License text: R14, R288
 
 serde_with 3.24.0
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/jonasbb/serde_with/
-License text: R7, R241
+License text: R7, R239
 
 serde_with_macros 3.24.0
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/jonasbb/serde_with/
-License text: R7, R241
+License text: R7, R239
 
 serial2 0.2.41
 License: BSD-2-Clause OR Apache-2.0
 Used under: Apache-2.0
 Repository: https://github.com/de-vri-es/serial2-rs
-License text: R291, R292
+License text: R289, R290
 
 serialize-to-javascript 0.1.2
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/chippers/serialize-to-javascript
-License text: R91, R293
+License text: R91, R291
 
 serialize-to-javascript-impl 0.1.2
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/chippers/serialize-to-javascript
-License text: R91, R293
+License text: R91, R291
 
 servo_arc 0.4.3
 License: MIT OR Apache-2.0
@@ -21080,30 +21068,30 @@ License text: R5, R190
 sharded-slab 0.1.7
 License: MIT
 Repository: https://github.com/hawkw/sharded-slab
-License text: R294
+License text: R292
 
 shared_library 0.1.9
 License: Apache-2.0/MIT
 Used under: MIT
 Repository: https://github.com/tomaka/shared_library/
-License text: R29, R295
+License text: R29, R293
 
 shell-words 1.1.1
 License: MIT/Apache-2.0
 Used under: MIT
 Repository: https://github.com/tmiasko/shell-words
-License text: R296, R297
+License text: R294, R295
 
 signal-hook-registry 1.4.8
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/vorner/signal-hook
-License text: R7, R298
+License text: R7, R296
 
 simd-adler32 0.3.10
 License: MIT
 Repository: https://github.com/mcountryman/simd-adler32
-License text: R299
+License text: R297
 
 simdutf8 0.1.5
 License: MIT OR Apache-2.0
@@ -21115,23 +21103,23 @@ siphasher 1.0.4
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/jedisct1/rust-siphash
-License text: R91, R300, R22
+License text: R91, R298, R22
 
 slab 0.4.12
 License: MIT
 Repository: https://github.com/tokio-rs/slab
-License text: R301
+License text: R299
 
 slotmap 1.1.1
 License: Zlib
 Repository: https://github.com/orlp/slotmap
-License text: R302
+License text: R300
 
 smallvec 1.16.6
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/smallvec/smallvec
-License text: R7, R303
+License text: R7, R301
 
 socket2 0.6.5
 License: MIT OR Apache-2.0
@@ -21143,7 +21131,7 @@ softbuffer 0.4.8
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/rust-windowing/softbuffer
-License text: R304, R305
+License text: R302, R303
 
 soup3 0.5.0
 License: MIT
@@ -21158,13 +21146,13 @@ License text: R160
 spin 0.9.9
 License: MIT
 Repository: https://github.com/mvdnes/spin-rs.git
-License text: R306
+License text: R304
 
 stable_deref_trait 1.2.1
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/storyyeller/stable_deref_trait
-License text: R7, R307
+License text: R7, R305
 
 string_cache 0.8.9
 License: MIT OR Apache-2.0
@@ -21182,33 +21170,33 @@ stringprep 0.1.5
 License: MIT/Apache-2.0
 Used under: MIT
 Repository: https://github.com/sfackler/rust-stringprep
-License text: R15, R308
+License text: R15, R306
 
 strsim 0.11.1
 License: MIT
 Repository: https://github.com/rapidfuzz/strsim-rs
-License text: R309
+License text: R307
 
 strum 0.28.0
 License: MIT
 Repository: https://github.com/Peternator7/strum
-License text: R310
+License text: R308
 
 strum_macros 0.28.0
 License: MIT
 Repository: https://github.com/Peternator7/strum
-License text: R310
+License text: R308
 
 subtle 2.6.1
 License: BSD-3-Clause
 Repository: https://github.com/dalek-cryptography/subtle
-License text: R311
+License text: R309
 
 swift-rs 1.0.9
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/Brendonovich/swift-rs
-License text: R312, R313
+License text: R310, R311
 
 syn 1.0.109
 License: MIT OR Apache-2.0
@@ -21236,126 +21224,126 @@ License text: R17
 synstructure 0.14.0
 License: MIT
 Repository: https://github.com/mystor/synstructure
-License text: R314
+License text: R312
 
 system-configuration 0.7.0
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/mullvad/system-configuration-rs
-License text: R7, R315
+License text: R7, R313
 
 system-configuration-sys 0.6.0
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/mullvad/system-configuration-rs
-License text: R7, R315
+License text: R7, R313
 
 tao 0.37.2
 License: Apache-2.0
 Repository: https://github.com/tauri-apps/tao
-License text: R15, R316
+License text: R15, R314
 
 tar 0.4.46
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/composefs/tar-rs
-License text: R7, R317
+License text: R7, R315
 
 tauri 2.12.5
 License: Apache-2.0 OR MIT
 Used under: MIT
 Repository: https://github.com/tauri-apps/tauri
-License text: R17, R318
+License text: R17, R316
 
 tauri-codegen 2.7.4
 License: Apache-2.0 OR MIT
 Used under: MIT
 Repository: https://github.com/tauri-apps/tauri
-License text: R17, R318
+License text: R17, R316
 
 tauri-macros 2.7.4
 License: Apache-2.0 OR MIT
 Used under: MIT
 Repository: https://github.com/tauri-apps/tauri
-License text: R17, R318
+License text: R17, R316
 
 tauri-plugin-clipboard-manager 2.5.0
 License: Apache-2.0 OR MIT
 Used under: MIT
 Repository: https://github.com/tauri-apps/plugins-workspace
-License text: R17, R318, R319
+License text: R17, R316, R317
 
 tauri-plugin-deep-link 2.6.3
 License: Apache-2.0 OR MIT
 Used under: MIT
 Repository: https://github.com/tauri-apps/plugins-workspace
-License text: R17, R318, R319
+License text: R17, R316, R317
 
 tauri-plugin-dialog 2.8.4
 License: Apache-2.0 OR MIT
 Used under: MIT
 Repository: https://github.com/tauri-apps/plugins-workspace
-License text: R17, R318, R319
+License text: R17, R316, R317
 
 tauri-plugin-fs 2.7.1
 License: Apache-2.0 OR MIT
 Used under: MIT
 Repository: https://github.com/tauri-apps/plugins-workspace
-License text: R17, R318, R319
+License text: R17, R316, R317
 
 tauri-plugin-notification 2.8.0
 License: Apache-2.0 OR MIT
 Used under: MIT
 Repository: https://github.com/tauri-apps/plugins-workspace
-License text: R17, R318, R319
+License text: R17, R316, R317
 
 tauri-plugin-opener 2.7.2
 License: Apache-2.0 OR MIT
 Used under: MIT
 Repository: https://github.com/tauri-apps/plugins-workspace
-License text: R17, R318, R319
+License text: R17, R316, R317
 
 tauri-plugin-single-instance 2.5.5
 License: Apache-2.0 OR MIT
 Used under: MIT
 Repository: https://github.com/tauri-apps/plugins-workspace
-License text: R17, R320, R319
+License text: R17, R318, R317
 
 tauri-plugin-updater 2.14.1
 License: Apache-2.0 OR MIT
 Used under: MIT
 Repository: https://github.com/tauri-apps/plugins-workspace
-License text: R17, R318, R319
+License text: R17, R316, R317
 
 tauri-runtime 2.12.2
 License: Apache-2.0 OR MIT
 Used under: MIT
 Repository: https://github.com/tauri-apps/tauri
-License text: R17, R318
+License text: R17, R316
 
 tauri-runtime-wry 2.12.3
 License: Apache-2.0 OR MIT
 Used under: MIT
 Repository: https://github.com/tauri-apps/tauri
-License text: R17, R318
+License text: R17, R316
 
 tauri-utils 2.10.2
 License: Apache-2.0 OR MIT
 Used under: MIT
 Repository: https://github.com/tauri-apps/tauri
-License text: R17, R318
+License text: R17, R316
 
 tauri-winrt-notification 0.8.1
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/tauri-apps/winrt-notification
-License text: R17, R318, R321
+License text: R17, R316, R319
 
 tempfile 3.27.0
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/Stebalien/tempfile
-License text: R7, R322
+License text: R7, R320
 
 tendril 0.4.3
 License: MIT/Apache-2.0
@@ -21402,25 +21390,25 @@ License text: R7, R179
 tiff 0.11.3
 License: MIT
 Repository: https://github.com/image-rs/image-tiff
-License text: R323
+License text: R321
 
 time 0.3.55
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/time-rs/time
-License text: R17, R324
+License text: R17, R322
 
 time-core 0.1.9
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/time-rs/time
-License text: R17, R324
+License text: R17, R322
 
 time-macros 0.2.32
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/time-rs/time
-License text: R17, R324
+License text: R17, R322
 
 tiny-keccak 2.0.2
 License: CC0-1.0
@@ -21440,28 +21428,28 @@ License text: R91, R40, R68
 tokio 1.54.1
 License: MIT
 Repository: https://github.com/tokio-rs/tokio
-License text: R325
+License text: R323
 
 tokio-macros 2.7.2
 License: MIT
 Repository: https://github.com/tokio-rs/tokio
-License text: R326
+License text: R324
 
 tokio-rustls 0.26.6
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/rustls/tokio-rustls
-License text: R327, R328
+License text: R325, R326
 
 tokio-stream 0.1.19
 License: MIT
 Repository: https://github.com/tokio-rs/tokio
-License text: R325
+License text: R323
 
 tokio-util 0.7.20
 License: MIT
 Repository: https://github.com/tokio-rs/tokio
-License text: R325
+License text: R323
 
 toml 0.8.2
 License: MIT OR Apache-2.0
@@ -21520,68 +21508,68 @@ License text: R50, R16
 tower 0.5.3
 License: MIT
 Repository: https://github.com/tower-rs/tower
-License text: R329
+License text: R327
 
 tower-http 0.6.11
 License: MIT
 Repository: https://github.com/tower-rs/tower-http
-License text: R330
+License text: R328
 
 tower-layer 0.3.3
 License: MIT
 Repository: https://github.com/tower-rs/tower
-License text: R329
+License text: R327
 
 tower-service 0.3.3
 License: MIT
 Repository: https://github.com/tower-rs/tower
-License text: R329
+License text: R327
 
 tracing 0.1.44
 License: MIT
 Repository: https://github.com/tokio-rs/tracing
-License text: R331
+License text: R329
 
 tracing-attributes 0.1.31
 License: MIT
 Repository: https://github.com/tokio-rs/tracing
-License text: R331
+License text: R329
 
 tracing-core 0.1.36
 License: MIT
 Repository: https://github.com/tokio-rs/tracing
-License text: R331
+License text: R329
 
 tracing-log 0.2.0
 License: MIT
 Repository: https://github.com/tokio-rs/tracing
-License text: R331
+License text: R329
 
 tracing-subscriber 0.3.23
 License: MIT
 Repository: https://github.com/tokio-rs/tracing
-License text: R331
+License text: R329
 
 trash 5.2.9
 License: MIT
 Repository: https://github.com/ArturKovacs/trash
-License text: R332
+License text: R330
 
 tray-icon 0.25.1
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/tauri-apps/tray-icon
-License text: R7, R204, R333
+License text: R7, R204, R331
 
 tree_magic_mini 3.2.2
 License: MIT
 Repository: https://github.com/mbrubeck/tree_magic/
-License text: R334
+License text: R332
 
 try-lock 0.2.5
 License: MIT
 Repository: https://github.com/seanmonstar/try-lock
-License text: R335
+License text: R333
 
 ttf-parser 0.25.1
 License: MIT OR Apache-2.0
@@ -21610,7 +21598,7 @@ typenum 1.20.1
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/paholg/typenum
-License text: R336, R337, R338
+License text: R334, R335, R336
 
 unicase 2.10.0
 License: MIT OR Apache-2.0
@@ -21622,7 +21610,7 @@ unicode-bidi 0.3.18
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/servo/unicode-bidi
-License text: R7, R131, R339
+License text: R7, R131, R337
 
 unicode-general-category 1.1.0
 License: Apache-2.0
@@ -21633,42 +21621,42 @@ unicode-ident 1.0.27
 License: (MIT OR Apache-2.0) AND Unicode-3.0
 Used under: MIT AND Unicode-3.0
 Repository: https://github.com/dtolnay/unicode-ident
-License text: R14, R3, R340
+License text: R14, R3, R338
 
 unicode-normalization 0.1.26
 License: (MIT OR Apache-2.0) AND Unicode-3.0
 Used under: MIT AND Unicode-3.0
 Repository: https://github.com/unicode-rs/unicode-normalization
-License text: R7, R131, R341, R340
+License text: R7, R131, R339, R338
 
 unicode-properties 0.1.4
 License: MIT/Apache-2.0
 Used under: MIT
 Repository: https://github.com/unicode-rs/unicode-properties
-License text: R7, R131, R341
+License text: R7, R131, R339
 
 unicode-segmentation 1.13.3
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/unicode-rs/unicode-segmentation
-License text: R7, R131, R341
+License text: R7, R131, R339
 
 untrusted 0.9.0
 License: ISC
 Repository: https://github.com/briansmith/untrusted
-License text: R342
+License text: R340
 
 ureq 3.5.2
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/algesten/ureq
-License text: R91, R343
+License text: R91, R341
 
 ureq-proto 0.7.2
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/algesten/ureq-proto
-License text: R91, R344
+License text: R91, R342
 
 url 2.5.8
 License: MIT OR Apache-2.0
@@ -21679,12 +21667,12 @@ License text: R7, R150
 urlencoding 2.1.3
 License: MIT
 Repository: https://github.com/kornelski/rust_urlencoding
-License text: R345
+License text: R343
 
 urlpattern 0.6.0
 License: MIT
 Repository: https://github.com/denoland/rust-urlpattern
-License text: R346
+License text: R344
 
 utf-8 0.7.6
 License: MIT OR Apache-2.0
@@ -21702,29 +21690,29 @@ utf8_iter 1.0.4
 License: Apache-2.0 OR MIT
 Used under: MIT
 Repository: https://github.com/hsivonen/utf8_iter
-License text: R91, R347, R93
+License text: R91, R345, R93
 
 utf8parse 0.2.2
 License: Apache-2.0 OR MIT
 Used under: MIT
 Repository: https://github.com/alacritty/vte
-License text: R14, R348
+License text: R14, R346
 
 uuid 1.29.0
 License: Apache-2.0 OR MIT
 Used under: MIT
 Repository: https://github.com/uuid-rs/uuid
-License text: R7, R349
+License text: R7, R347
 
 uuid-simd 0.8.0
 License: MIT
 Repository: https://github.com/Nugine/simd
-License text: R350
+License text: R348
 
 vsimd 0.8.0
 License: MIT
 Repository: https://github.com/Nugine/simd
-License text: R351
+License text: R349
 
 walkdir 2.5.0
 License: Unlicense/MIT
@@ -21735,43 +21723,43 @@ License text: R9, R10, R11
 want 0.3.2
 License: MIT
 Repository: https://github.com/seanmonstar/want
-License text: R352
+License text: R350
 
 wayland-backend 0.3.17
 License: MIT
 Repository: https://github.com/smithay/wayland-rs
-License text: R353
+License text: R351
 
 wayland-client 0.31.15
 License: MIT
 Repository: https://github.com/smithay/wayland-rs
-License text: R353
+License text: R351
 
 wayland-protocols 0.32.13
 License: MIT
 Repository: https://github.com/smithay/wayland-rs
-License text: R353
+License text: R351
 
 wayland-protocols-wlr 0.3.12
 License: MIT
 Repository: https://github.com/smithay/wayland-rs
-License text: R353
+License text: R351
 
 wayland-scanner 0.31.11
 License: MIT
 Repository: https://github.com/smithay/wayland-rs
-License text: R353
+License text: R351
 
 wayland-sys 0.31.11
 License: MIT
 Repository: https://github.com/smithay/wayland-rs
-License text: R353
+License text: R351
 
 web-time 1.1.0
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/daxpedda/web-time
-License text: R354, R355
+License text: R352, R353
 
 web_atoms 0.1.3
 License: MIT OR Apache-2.0
@@ -21788,38 +21776,38 @@ License text: R7, R134
 webkit2gtk 2.0.2
 License: MIT
 Repository: https://github.com/tauri-apps/webkit2gtk-rs
-License text: R356
+License text: R354
 
 webkit2gtk-sys 2.0.2
 License: MIT
 Repository: https://github.com/tauri-apps/webkit2gtk-rs
-License text: R357
+License text: R355
 
 webpki-roots 1.0.11
 License: CDLA-Permissive-2.0
 Repository: https://github.com/rustls/webpki-roots
-License text: R358
+License text: R356
 
 webview2-com 0.39.1
 License: MIT
 Repository: https://github.com/wravery/webview2-rs
-License text: R359
+License text: R357
 
 webview2-com-macros 0.8.1
 License: MIT
 Repository: https://github.com/wravery/webview2-rs
-License text: R360
+License text: R358
 
 webview2-com-sys 0.39.1
 License: MIT
 Repository: https://github.com/wravery/webview2-rs
-License text: R361
+License text: R359
 
 weezl 0.1.12
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/image-rs/weezl
-License text: R7, R362
+License text: R7, R360
 
 whoami 1.6.1
 License: Apache-2.0 OR BSL-1.0 OR MIT
@@ -21831,124 +21819,124 @@ winapi 0.3.9
 License: MIT/Apache-2.0
 Used under: MIT
 Repository: https://github.com/retep998/winapi-rs
-License text: R15, R363
+License text: R15, R361
 
 winapi-util 0.1.11
 License: Unlicense OR MIT
 Used under: MIT
 Repository: https://github.com/BurntSushi/winapi-util
-License text: R284, R10, R11
+License text: R282, R10, R11
 
 window-vibrancy 0.8.1
 License: Apache-2.0 OR MIT
 Used under: MIT
 Repository: https://github.com/tauri-apps/tauri-plugin-vibrancy
-License text: R7, R364, R365
+License text: R7, R362, R363
 
 windows 0.62.2
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/microsoft/windows-rs
-License text: R366, R367
+License text: R364, R365
 
 windows-collections 0.3.2
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/microsoft/windows-rs
-License text: R366, R367
+License text: R364, R365
 
 windows-core 0.62.2
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/microsoft/windows-rs
-License text: R366, R367
+License text: R364, R365
 
 windows-future 0.3.2
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/microsoft/windows-rs
-License text: R366, R367
+License text: R364, R365
 
 windows-implement 0.60.2
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/microsoft/windows-rs
-License text: R366, R367
+License text: R364, R365
 
 windows-interface 0.59.3
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/microsoft/windows-rs
-License text: R366, R367
+License text: R364, R365
 
 windows-link 0.2.1
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/microsoft/windows-rs
-License text: R366, R367
+License text: R364, R365
 
 windows-numerics 0.3.1
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/microsoft/windows-rs
-License text: R366, R367
+License text: R364, R365
 
 windows-registry 0.6.1
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/microsoft/windows-rs
-License text: R366, R367
+License text: R364, R365
 
 windows-result 0.4.1
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/microsoft/windows-rs
-License text: R366, R367
+License text: R364, R365
 
 windows-strings 0.5.1
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/microsoft/windows-rs
-License text: R366, R367
+License text: R364, R365
 
 windows-sys 0.61.2
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/microsoft/windows-rs
-License text: R366, R367
+License text: R364, R365
 
 windows-threading 0.2.1
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/microsoft/windows-rs
-License text: R366, R367
+License text: R364, R365
 
 windows-version 0.1.7
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/microsoft/windows-rs
-License text: R366, R367
+License text: R364, R365
 
 winnow 0.5.40
 License: MIT
 Repository: https://github.com/winnow-rs/winnow
-License text: R368
+License text: R366
 
 winnow 1.0.4
 License: MIT
 Repository: https://github.com/winnow-rs/winnow
-License text: R368
+License text: R366
 
 winreg 0.10.1
 License: MIT
 Repository: https://github.com/gentoo90/winreg-rs
-License text: R369
+License text: R367
 
 wl-clipboard-rs 0.9.5
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/YaLTeR/wl-clipboard-rs
-License text: R7, R370
+License text: R7, R368
 
 writeable 0.6.4
 License: Unicode-3.0
@@ -21959,7 +21947,7 @@ wry 0.57.1
 License: Apache-2.0 OR MIT
 Used under: MIT
 Repository: https://github.com/tauri-apps/wry
-License text: R7, R371, R372
+License text: R7, R369, R370
 
 x11 2.21.0
 License: MIT
@@ -21975,19 +21963,19 @@ x11rb 0.13.2
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/psychon/x11rb
-License text: R91, R373
+License text: R91, R371
 
 x11rb-protocol 0.13.2
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/psychon/x11rb
-License text: R91, R373
+License text: R91, R371
 
 xattr 1.7.0
 License: MIT OR Apache-2.0
 Used under: MIT
 Repository: https://github.com/Stebalien/xattr
-License text: R7, R322
+License text: R7, R320
 
 xml5ever 0.22.1
 License: MIT OR Apache-2.0
@@ -22008,34 +21996,34 @@ License text: R149
 zbus 5.19.0
 License: MIT
 Repository: https://github.com/z-galaxy/zbus/
-License text: R374
+License text: R372
 
 zbus_macros 5.19.0
 License: MIT
 Repository: https://github.com/z-galaxy/zbus/
-License text: R374
+License text: R372
 
 zbus_names 4.3.5
 License: MIT
 Repository: https://github.com/z-galaxy/zbus/
-License text: R374
+License text: R372
 
 zcheapstr 1.1.0
 License: MIT
 Repository: https://github.com/z-galaxy/zcheapstr/
-License text: R375
+License text: R373
 
 zerocopy 0.8.63
 License: BSD-2-Clause OR Apache-2.0 OR MIT
 Used under: MIT
 Repository: https://github.com/google/zerocopy
-License text: R376, R377, R378
+License text: R374, R375, R376
 
 zerocopy-derive 0.8.63
 License: BSD-2-Clause OR Apache-2.0 OR MIT
 Used under: MIT
 Repository: https://github.com/google/zerocopy
-License text: R376, R377, R378
+License text: R374, R375, R376
 
 zerofrom 0.1.8
 License: Unicode-3.0
@@ -22051,7 +22039,7 @@ zeroize 1.9.1
 License: Apache-2.0 OR MIT
 Used under: MIT
 Repository: https://github.com/RustCrypto/utils
-License text: R91, R379
+License text: R91, R377
 
 zerotrie 0.2.5
 License: Unicode-3.0
@@ -22071,17 +22059,17 @@ License text: R149
 zip 4.6.1
 License: MIT
 Repository: https://github.com/zip-rs/zip2.git
-License text: R380
+License text: R378
 
 zip 9.1.3
 License: MIT
 Repository: https://github.com/zip-rs/zip2
-License text: R306
+License text: R304
 
 zlib-rs 0.6.8
 License: Zlib
 Repository: https://github.com/trifectatechfoundation/zlib-rs
-License text: R381
+License text: R379
 
 zmij 1.0.23
 License: MIT
@@ -22091,29 +22079,29 @@ License text: R3
 zopfli 0.8.4
 License: Apache-2.0
 Repository: https://github.com/zopfli-rs/zopfli
-License text: R382
+License text: R380
 
 zune-core 0.5.3
 License: MIT OR Apache-2.0 OR Zlib
 Used under: MIT
 Repository: https://github.com/etemesi254/zune-image
-License text: R91, R383, R384
+License text: R91, R381, R382
 
 zune-jpeg 0.5.15
 License: MIT OR Apache-2.0 OR Zlib
 Used under: MIT
 Repository: https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg
-License text: R91, R383, R384
+License text: R91, R381, R382
 
 zvariant 5.15.1
 License: MIT
 Repository: https://github.com/z-galaxy/zbus/
-License text: R374
+License text: R372
 
 zvariant_derive 5.15.1
 License: MIT
 Repository: https://github.com/z-galaxy/zbus/
-License text: R374
+License text: R372
 
 zvariant_utils 4.2.0
 License: MIT
@@ -34976,30 +34964,6 @@ USE OR OTHER DEALINGS IN THE SOFTWARE.
 ================================================================================
 
 License text R229
-Crates: objc2-javascript-core 0.3.2
-
-MIT License
-
-Copyright (c) The objc2-javascript-core authors
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
-associated documentation files (the "Software"), to deal in the Software without restriction, including
-without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the
-following conditions:
-
-The above copyright notice and this permission notice shall be included in all copies or substantial
-portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT
-LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO
-EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
-IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE
-USE OR OTHER DEALINGS IN THE SOFTWARE.
-
-================================================================================
-
-License text R230
 Crates: objc2-osa-kit 0.3.2
 
 MIT License
@@ -35023,7 +34987,7 @@ USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text R231
+License text R230
 Crates: objc2-quartz-core 0.3.2
 
 MIT License
@@ -35047,31 +35011,7 @@ USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text R232
-Crates: objc2-security 0.3.2
-
-MIT License
-
-Copyright (c) The objc2-security authors
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
-associated documentation files (the "Software"), to deal in the Software without restriction, including
-without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the
-following conditions:
-
-The above copyright notice and this permission notice shall be included in all copies or substantial
-portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT
-LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO
-EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
-IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE
-USE OR OTHER DEALINGS IN THE SOFTWARE.
-
-================================================================================
-
-License text R233
+License text R231
 Crates: objc2-web-kit 0.3.2
 
 MIT License
@@ -35095,7 +35035,7 @@ USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text R234
+License text R232
 Crates: open 5.4.5
 
 The MIT License (MIT)
@@ -35126,7 +35066,7 @@ OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text R235
+License text R233
 Crates: option-ext 0.2.0; selectors 0.37.0; selectors 0.38.0
 
 Mozilla Public License Version 2.0
@@ -35505,7 +35445,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
 
 ================================================================================
 
-License text R236
+License text R234
 Crates: ordered-multimap 0.7.3
 
 MIT License
@@ -35532,7 +35472,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text R237
+License text R235
 Crates: os_pipe 1.2.3
 
 The MIT License (MIT)
@@ -35557,7 +35497,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text R238
+License text R236
 Crates: osakit 0.3.1
 
 Copyright (c) 2024 Marat Dulin
@@ -35588,7 +35528,7 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text R239
+License text R237
 Crates: outref 0.5.2
 
 MIT License
@@ -35615,7 +35555,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text R240
+License text R238
 Crates: parking 2.2.1
 
 ===============================================================================
@@ -35630,7 +35570,7 @@ copied, modified, or distributed except according to those terms.
 
 ================================================================================
 
-License text R241
+License text R239
 Crates: petgraph 0.8.3; serde_with 3.24.0; serde_with_macros 3.24.0
 
 Copyright (c) 2015
@@ -35661,7 +35601,7 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text R242
+License text R240
 Crates: phf 0.11.3; phf 0.13.1; phf_generator 0.13.1; phf_macros 0.13.1; phf_shared 0.11.3; phf_shared 0.13.1
 
 The MIT License (MIT)
@@ -35687,7 +35627,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text R243
+License text R241
 Crates: plist 1.10.3
 
 Copyright (c) 2015 Edward Barnard
@@ -35712,7 +35652,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text R244
+License text R242
 Crates: png 0.18.1
 
 Copyright (c) 2015 nwin
@@ -35743,7 +35683,7 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text R245
+License text R243
 Crates: postscript 0.14.1
 
 # License
@@ -35798,7 +35738,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text R246
+License text R244
 Crates: powerfmt 0.2.1
 
 Apache License
@@ -36005,7 +35945,7 @@ Apache License
 
 ================================================================================
 
-License text R247
+License text R245
 Crates: powerfmt 0.2.1
 
 Copyright (c) 2023 Jacob Pratt et al.
@@ -36030,7 +35970,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text R248
+License text R246
 Crates: ppv-lite86 0.2.21
 
 Apache License
@@ -36237,7 +36177,7 @@ limitations under the License.
 
 ================================================================================
 
-License text R249
+License text R247
 Crates: ppv-lite86 0.2.21
 
 Copyright (c) 2019 The CryptoCorrosion Contributors
@@ -36268,7 +36208,7 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text R250
+License text R248
 Crates: precomputed-hash 0.1.1
 
 MIT License
@@ -36295,7 +36235,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text R251
+License text R249
 Crates: proc-macro-error 1.0.4; proc-macro-error-attr 1.0.4
 
 Apache License
@@ -36502,7 +36442,7 @@ limitations under the License.
 
 ================================================================================
 
-License text R252
+License text R250
 Crates: proc-macro-error 1.0.4; proc-macro-error-attr 1.0.4
 
 MIT License
@@ -36529,7 +36469,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text R253
+License text R251
 Crates: quick-error 2.0.1
 
 Copyright (c) 2015 The quick-error Developers
@@ -36554,7 +36494,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text R254
+License text R252
 Crates: quick-xml 0.37.5; quick-xml 0.41.0; quick-xml 0.42.0
 
 The MIT License (MIT)
@@ -36583,7 +36523,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text R255
+License text R253
 Crates: quinn 0.11.12; quinn-proto 0.11.19; quinn-udp 0.5.16
 
 Copyright (c) 2018 The quinn Developers
@@ -36596,7 +36536,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ================================================================================
 
-License text R256
+License text R254
 Crates: r2d2 0.8.10
 
 The MIT License (MIT)
@@ -36623,7 +36563,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text R257
+License text R255
 Crates: r2d2_sqlite 0.32.0
 
 The MIT License (MIT)
@@ -36650,7 +36590,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text R258
+License text R256
 Crates: rand 0.10.3; rand 0.9.5; rand_chacha 0.9.0
 
 Apache License
@@ -36832,7 +36772,7 @@ END OF TERMS AND CONDITIONS
 
 ================================================================================
 
-License text R259
+License text R257
 Crates: rand 0.10.3; rand 0.9.5; rand_chacha 0.9.0; rand_core 0.9.5
 
 Copyright 2018 Developers of the Rand project
@@ -36864,7 +36804,7 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text R260
+License text R258
 Crates: rand 0.10.3; rand 0.9.5; rand_chacha 0.9.0; rand_core 0.9.5; rand_pcg 0.10.2
 
 Copyrights in the Rand project are retained by their contributors. No
@@ -36882,7 +36822,7 @@ published under these same licenses.
 
 ================================================================================
 
-License text R261
+License text R259
 Crates: rand_core 0.10.1; rand_core 0.9.5; rand_pcg 0.10.2
 
 Apache License
@@ -37075,7 +37015,7 @@ APPENDIX: How to apply the Apache License to your work.
 
 ================================================================================
 
-License text R262
+License text R260
 Crates: rand_core 0.10.1
 
 Copyright (c) 2018-2026 The Rand Project Developers
@@ -37106,7 +37046,7 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text R263
+License text R261
 Crates: rand_core 0.10.1
 
 Copyrights in the Rand project are retained by their contributors. No
@@ -37121,7 +37061,7 @@ licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
 
 ================================================================================
 
-License text R264
+License text R262
 Crates: rand_pcg 0.10.2
 
 Copyright (c) 2014-2017 Melissa O'Neill and PCG Project contributors
@@ -37153,7 +37093,7 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text R265
+License text R263
 Crates: rangemap 1.8.0
 
 Apache License
@@ -37349,7 +37289,7 @@ Apache License
 
 ================================================================================
 
-License text R266
+License text R264
 Crates: rangemap 1.8.0
 
 Copyright 2019 Jeffrey Parsons
@@ -37362,7 +37302,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ================================================================================
 
-License text R267
+License text R265
 Crates: raw-window-handle 0.6.2
 
 Copyright (c) 2020 Osspial
@@ -37379,7 +37319,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 
 ================================================================================
 
-License text R268
+License text R266
 Crates: raw-window-handle 0.6.2
 
 MIT License
@@ -37406,7 +37346,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text R269
+License text R267
 Crates: reqwest 0.12.28; reqwest 0.13.5
 
 Apache License
@@ -37613,7 +37553,7 @@ limitations under the License.
 
 ================================================================================
 
-License text R270
+License text R268
 Crates: reqwest 0.12.28
 
 Copyright (c) 2016-2025 Sean McArthur
@@ -37638,7 +37578,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text R271
+License text R269
 Crates: reqwest 0.13.5
 
 Copyright (c) 2016-2026 Sean McArthur
@@ -37663,7 +37603,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text R272
+License text R270
 Crates: rfd 0.17.2
 
 MIT License
@@ -37690,7 +37630,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text R273
+License text R271
 Crates: ring 0.17.14
 
 *ring* uses an "ISC" license, like BoringSSL used to use, for new code
@@ -37705,7 +37645,7 @@ for the license to code that was sourced from the once_cell project.
 
 ================================================================================
 
-License text R274
+License text R272
 Crates: ring 0.17.14
 
 Apache License
@@ -37982,7 +37922,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
 
-License text R275
+License text R273
 Crates: ring 0.17.14
 
 Copyright 2015-2025 Brian Smith.
@@ -38001,7 +37941,7 @@ CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ================================================================================
 
-License text R276
+License text R274
 Crates: roxmltree 0.21.3
 
 The MIT License (MIT)
@@ -38028,7 +37968,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text R277
+License text R275
 Crates: rust-ini 0.21.3
 
 The MIT License (MIT)
@@ -38043,7 +37983,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ================================================================================
 
-License text R278
+License text R276
 Crates: rustix 1.1.6
 
 Short version for non-lawyers:
@@ -38078,7 +38018,7 @@ at your option.
 
 ================================================================================
 
-License text R279
+License text R277
 Crates: rustls-native-certs 0.8.5
 
 Rustls is distributed under the following three licenses:
@@ -38093,7 +38033,7 @@ of these licenses, at your option.
 
 ================================================================================
 
-License text R280
+License text R278
 Crates: rustls-pki-types 1.15.1
 
 Apache License
@@ -38300,7 +38240,7 @@ limitations under the License.
 
 ================================================================================
 
-License text R281
+License text R279
 Crates: rustls-pki-types 1.15.1
 
 Copyright (c) 2023 Dirkjan Ochtman <dirkjan@ochtman.nl>
@@ -38331,7 +38271,7 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text R282
+License text R280
 Crates: rustls-platform-verifier 0.7.1
 
 MIT License
@@ -38358,7 +38298,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text R283
+License text R281
 Crates: rustls-webpki 0.103.16
 
 Except as otherwise noted, this project is licensed under the following
@@ -38383,7 +38323,7 @@ third-party/chromium/LICENSE.
 
 ================================================================================
 
-License text R284
+License text R282
 Crates: same-file 1.0.6; winapi-util 0.1.11
 
 The MIT License (MIT)
@@ -38410,7 +38350,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text R285
+License text R283
 Crates: scheduled-thread-pool 0.2.8
 
 The MIT License (MIT)
@@ -38437,7 +38377,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text R286
+License text R284
 Crates: schemars 0.8.22; schemars 0.9.0; schemars 1.2.3; schemars_derive 0.8.22
 
 MIT License
@@ -38464,7 +38404,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text R287
+License text R285
 Crates: scopeguard 1.2.0
 
 Copyright (c) 2016-2019 Ulrik Sverdrup "bluss" and scopeguard developers
@@ -38495,7 +38435,7 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text R288
+License text R286
 Crates: seccompiler 0.4.0
 
 Copyright 2021 Amazon.com, Inc. or its affiliates. All Rights Reserved.
@@ -38527,7 +38467,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
 
-License text R289
+License text R287
 Crates: security-framework 3.7.0; security-framework-sys 2.17.0
 
 The MIT License (MIT)
@@ -38553,7 +38493,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text R290
+License text R288
 Crates: serde_urlencoded 0.7.1
 
 Copyright (c) 2016 Anthony Ramine
@@ -38584,7 +38524,7 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text R291
+License text R289
 Crates: serial2 0.2.41
 
 BSD 2-Clause License
@@ -38614,7 +38554,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
 
-License text R292
+License text R290
 Crates: serial2 0.2.41
 
 Copyright 2021, Maarten de Vries <maarten@de-vri.es>
@@ -38633,7 +38573,7 @@ limitations under the License.
 
 ================================================================================
 
-License text R293
+License text R291
 Crates: serialize-to-javascript 0.1.2; serialize-to-javascript-impl 0.1.2
 
 MIT License
@@ -38660,7 +38600,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text R294
+License text R292
 Crates: sharded-slab 0.1.7
 
 Copyright (c) 2019 Eliza Weisman
@@ -38685,7 +38625,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text R295
+License text R293
 Crates: shared_library 0.1.9
 
 Copyright (c) 2017 Pierre Krieger
@@ -38716,7 +38656,7 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text R296
+License text R294
 Crates: shell-words 1.1.1
 
 Apache License
@@ -38923,7 +38863,7 @@ limitations under the License.
 
 ================================================================================
 
-License text R297
+License text R295
 Crates: shell-words 1.1.1
 
 Copyright (c) 2016 Tomasz Miąsko
@@ -38954,7 +38894,7 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text R298
+License text R296
 Crates: signal-hook-registry 1.4.8
 
 Copyright (c) 2017 tokio-jsonrpc developers
@@ -38985,7 +38925,7 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text R299
+License text R297
 Crates: simd-adler32 0.3.10
 
 MIT License
@@ -39012,7 +38952,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text R300
+License text R298
 Crates: siphasher 1.0.4
 
 Copyright 2012-2016 The Rust Project Developers.
@@ -39025,7 +38965,7 @@ option.
 
 ================================================================================
 
-License text R301
+License text R299
 Crates: slab 0.4.12
 
 Copyright (c) 2019 Carl Lerche
@@ -39056,7 +38996,7 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text R302
+License text R300
 Crates: slotmap 1.1.1
 
 Copyright (c) 2021 Orson Peters <orsonpeters@gmail.com>
@@ -39081,7 +39021,7 @@ the following restrictions:
 
 ================================================================================
 
-License text R303
+License text R301
 Crates: smallvec 1.16.6
 
 Copyright (c) 2018 The Servo Project Developers
@@ -39112,7 +39052,7 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text R304
+License text R302
 Crates: softbuffer 0.4.8
 
 Apache License
@@ -39319,7 +39259,7 @@ Apache License
 
 ================================================================================
 
-License text R305
+License text R303
 Crates: softbuffer 0.4.8
 
 Copyright 2022 Kirill Chibisov
@@ -39344,7 +39284,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text R306
+License text R304
 Crates: spin 0.9.9; zip 9.1.3
 
 The MIT License (MIT)
@@ -39371,7 +39311,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text R307
+License text R305
 Crates: stable_deref_trait 1.2.1
 
 Copyright (c) 2017 Robert Grosse
@@ -39402,7 +39342,7 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text R308
+License text R306
 Crates: stringprep 0.1.5
 
 Copyright (c) 2017 The rust-stringprep Developers
@@ -39427,7 +39367,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text R309
+License text R307
 Crates: strsim 0.11.1
 
 The MIT License (MIT)
@@ -39456,7 +39396,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text R310
+License text R308
 Crates: strum 0.28.0; strum_macros 0.28.0
 
 MIT License
@@ -39483,7 +39423,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text R311
+License text R309
 Crates: subtle 2.6.1
 
 Copyright (c) 2016-2017 Isis Agora Lovecruft, Henry de Valence. All rights reserved.
@@ -39518,7 +39458,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
 
-License text R312
+License text R310
 Crates: swift-rs 1.0.9
 
 Apache License
@@ -39725,7 +39665,7 @@ Apache License
 
 ================================================================================
 
-License text R313
+License text R311
 Crates: swift-rs 1.0.9
 
 Copyright (c) 2023 The swift-rs Developers
@@ -39750,7 +39690,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text R314
+License text R312
 Crates: synstructure 0.14.0
 
 Copyright 2016 Nika Layzell
@@ -39763,7 +39703,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ================================================================================
 
-License text R315
+License text R313
 Crates: system-configuration 0.7.0; system-configuration-sys 0.6.0
 
 Copyright (c) 2024 Mullvad VPN AB
@@ -39794,7 +39734,7 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text R316
+License text R314
 Crates: tao 0.37.2
 
 SPDXVersion: SPDX-2.1
@@ -39818,7 +39758,7 @@ Creator: Person: Daniel Thompson-Yvetot
 
 ================================================================================
 
-License text R317
+License text R315
 Crates: tar 0.4.46
 
 Copyright (c) The tar-rs Project Contributors
@@ -39849,7 +39789,7 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text R318
+License text R316
 Crates: tauri 2.12.5; tauri-codegen 2.7.4; tauri-macros 2.7.4; tauri-plugin-clipboard-manager 2.5.0; tauri-plugin-deep-link 2.6.3; tauri-plugin-dialog 2.8.4; tauri-plugin-fs 2.7.1; tauri-plugin-notification 2.8.0; tauri-plugin-opener 2.7.2; tauri-plugin-updater 2.14.1; tauri-runtime 2.12.2; tauri-runtime-wry 2.12.3; tauri-utils 2.10.2; tauri-winrt-notification 0.8.1
 
 MIT License
@@ -39876,7 +39816,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text R319
+License text R317
 Crates: tauri-plugin-clipboard-manager 2.5.0; tauri-plugin-deep-link 2.6.3; tauri-plugin-dialog 2.8.4; tauri-plugin-fs 2.7.1; tauri-plugin-notification 2.8.0; tauri-plugin-opener 2.7.2; tauri-plugin-single-instance 2.5.5; tauri-plugin-updater 2.14.1
 
 SPDXVersion: SPDX-2.1
@@ -39902,7 +39842,7 @@ Creator: Person: Daniel Thompson-Yvetot
 
 ================================================================================
 
-License text R320
+License text R318
 Crates: tauri-plugin-single-instance 2.5.5
 
 MIT License
@@ -39929,7 +39869,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text R321
+License text R319
 Crates: tauri-winrt-notification 0.8.1
 
 SPDXVersion: SPDX-2.1
@@ -39954,7 +39894,7 @@ Creator: Person: Daniel Thompson-Yvetot
 
 ================================================================================
 
-License text R322
+License text R320
 Crates: tempfile 3.27.0; xattr 1.7.0
 
 Copyright (c) 2015 Steven Allen
@@ -39985,7 +39925,7 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text R323
+License text R321
 Crates: tiff 0.11.3
 
 MIT License
@@ -40012,7 +39952,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text R324
+License text R322
 Crates: time 0.3.55; time-core 0.1.9; time-macros 0.2.32
 
 Copyright (c) Jacob Pratt et al.
@@ -40037,7 +39977,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text R325
+License text R323
 Crates: tokio 1.54.1; tokio-stream 0.1.19; tokio-util 0.7.20
 
 MIT License
@@ -40064,7 +40004,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text R326
+License text R324
 Crates: tokio-macros 2.7.2
 
 MIT License
@@ -40092,7 +40032,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text R327
+License text R325
 Crates: tokio-rustls 0.26.6
 
 Apache License
@@ -40299,7 +40239,7 @@ limitations under the License.
 
 ================================================================================
 
-License text R328
+License text R326
 Crates: tokio-rustls 0.26.6
 
 Copyright (c) 2017 quininer kel
@@ -40330,7 +40270,7 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text R329
+License text R327
 Crates: tower 0.5.3; tower-layer 0.3.3; tower-service 0.3.3
 
 Copyright (c) 2019 Tower Contributors
@@ -40361,7 +40301,7 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text R330
+License text R328
 Crates: tower-http 0.6.11
 
 Copyright (c) 2019-2021 Tower Contributors
@@ -40392,7 +40332,7 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text R331
+License text R329
 Crates: tracing 0.1.44; tracing-attributes 0.1.31; tracing-core 0.1.36; tracing-log 0.2.0; tracing-subscriber 0.3.23
 
 Copyright (c) 2019 Tokio Contributors
@@ -40423,7 +40363,7 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text R332
+License text R330
 Crates: trash 5.2.9
 
 Copyright 2019 Artúr Barnabás Kovács
@@ -40445,7 +40385,7 @@ OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWA
 
 ================================================================================
 
-License text R333
+License text R331
 Crates: tray-icon 0.25.1
 
 SPDXVersion: SPDX-2.1
@@ -40470,7 +40410,7 @@ Creator: Person: Daniel Thompson-Yvetot
 
 ================================================================================
 
-License text R334
+License text R332
 Crates: tree_magic_mini 3.2.2
 
 MIT License
@@ -40497,7 +40437,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text R335
+License text R333
 Crates: try-lock 0.2.5
 
 Copyright (c) 2018-2023 Sean McArthur
@@ -40523,7 +40463,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text R336
+License text R334
 Crates: typenum 1.20.1
 
 Apache License
@@ -40730,14 +40670,14 @@ limitations under the License.
 
 ================================================================================
 
-License text R337
+License text R335
 Crates: typenum 1.20.1
 
 MIT OR Apache-2.0
 
 ================================================================================
 
-License text R338
+License text R336
 Crates: typenum 1.20.1
 
 The MIT License (MIT)
@@ -40764,7 +40704,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text R339
+License text R337
 Crates: unicode-bidi 0.3.18
 
 This project is copyright 2015, The Servo Project Developers (given in the
@@ -40778,7 +40718,7 @@ according to those terms.
 
 ================================================================================
 
-License text R340
+License text R338
 Crates: unicode-ident 1.0.27; unicode-normalization 0.1.26
 
 UNICODE LICENSE V3
@@ -40823,7 +40763,7 @@ authorization of the copyright holder.
 
 ================================================================================
 
-License text R341
+License text R339
 Crates: unicode-normalization 0.1.26; unicode-properties 0.1.4; unicode-segmentation 1.13.3
 
 Licensed under the Apache License, Version 2.0
@@ -40836,7 +40776,7 @@ according to those terms.
 
 ================================================================================
 
-License text R342
+License text R340
 Crates: untrusted 0.9.0
 
 // Copyright 2015-2016 Brian Smith.
@@ -40855,7 +40795,7 @@ Crates: untrusted 0.9.0
 
 ================================================================================
 
-License text R343
+License text R341
 Crates: ureq 3.5.2
 
 MIT License
@@ -40882,7 +40822,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text R344
+License text R342
 Crates: ureq-proto 0.7.2
 
 Copyright 2022 Martin Algesten
@@ -40895,7 +40835,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ================================================================================
 
-License text R345
+License text R343
 Crates: urlencoding 2.1.3
 
 © 2016 Bertram Truong
@@ -40921,7 +40861,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text R346
+License text R344
 Crates: urlpattern 0.6.0
 
 MIT License
@@ -40948,7 +40888,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text R347
+License text R345
 Crates: utf8_iter 1.0.4
 
 Copyright Mozilla Foundation
@@ -40996,7 +40936,7 @@ licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
 
 ================================================================================
 
-License text R348
+License text R346
 Crates: utf8parse 0.2.2
 
 Copyright (c) 2016 Joe Wilm
@@ -41027,7 +40967,7 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text R349
+License text R347
 Crates: uuid 1.29.0
 
 Copyright (c) 2014 The Rust Project Developers
@@ -41059,7 +40999,7 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text R350
+License text R348
 Crates: uuid-simd 0.8.0
 
 MIT License
@@ -41083,7 +41023,7 @@ USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text R351
+License text R349
 Crates: vsimd 0.8.0
 
 MIT License
@@ -41107,7 +41047,7 @@ USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text R352
+License text R350
 Crates: want 0.3.2
 
 Copyright (c) 2018-2019 Sean McArthur
@@ -41132,7 +41072,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text R353
+License text R351
 Crates: wayland-backend 0.3.17; wayland-client 0.31.15; wayland-protocols 0.32.13; wayland-protocols-wlr 0.3.12; wayland-scanner 0.31.11; wayland-sys 0.31.11
 
 Copyright (c) 2015 Elinor Berger
@@ -41157,7 +41097,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text R354
+License text R352
 Crates: web-time 1.1.0
 
 Apache License
@@ -41364,7 +41304,7 @@ Apache License
 
 ================================================================================
 
-License text R355
+License text R353
 Crates: web-time 1.1.0
 
 MIT License
@@ -41391,7 +41331,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text R356
+License text R354
 Crates: webkit2gtk 2.0.2
 
 Copyright (c) 2016 Boucher, Antoni <bouanto@zoho.com>
@@ -41417,7 +41357,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text R357
+License text R355
 Crates: webkit2gtk-sys 2.0.2
 
 Copyright (c) 2016 Boucher, Antoni <bouanto@zoho.com>
@@ -41441,7 +41381,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text R358
+License text R356
 Crates: webpki-roots 1.0.11
 
 # Community Data License Agreement - Permissive - Version 2.0
@@ -41508,7 +41448,7 @@ insights.
 
 ================================================================================
 
-License text R359
+License text R357
 Crates: webview2-com 0.39.1
 
 MIT License
@@ -41532,7 +41472,7 @@ USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text R360
+License text R358
 Crates: webview2-com-macros 0.8.1
 
 MIT License
@@ -41556,7 +41496,7 @@ USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text R361
+License text R359
 Crates: webview2-com-sys 0.39.1
 
 MIT License
@@ -41580,7 +41520,7 @@ USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text R362
+License text R360
 Crates: weezl 0.1.12
 
 The MIT License (MIT)
@@ -41607,7 +41547,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text R363
+License text R361
 Crates: winapi 0.3.9
 
 Copyright (c) 2015-2018 The winapi-rs Developers
@@ -41632,7 +41572,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text R364
+License text R362
 Crates: window-vibrancy 0.8.1
 
 MIT License
@@ -41659,7 +41599,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text R365
+License text R363
 Crates: window-vibrancy 0.8.1
 
 SPDXVersion: SPDX-2.1
@@ -41684,7 +41624,7 @@ Creator: Person: Daniel Thompson-Yvetot
 
 ================================================================================
 
-License text R366
+License text R364
 Crates: windows 0.62.2; windows-collections 0.3.2; windows-core 0.62.2; windows-future 0.3.2; windows-implement 0.60.2; windows-interface 0.59.3; windows-link 0.2.1; windows-numerics 0.3.1; windows-registry 0.6.1; windows-result 0.4.1; windows-strings 0.5.1; windows-sys 0.61.2; windows-threading 0.2.1; windows-version 0.1.7
 
 Apache License
@@ -41891,7 +41831,7 @@ Apache License
 
 ================================================================================
 
-License text R367
+License text R365
 Crates: windows 0.62.2; windows-collections 0.3.2; windows-core 0.62.2; windows-future 0.3.2; windows-implement 0.60.2; windows-interface 0.59.3; windows-link 0.2.1; windows-numerics 0.3.1; windows-registry 0.6.1; windows-result 0.4.1; windows-strings 0.5.1; windows-sys 0.61.2; windows-threading 0.2.1; windows-version 0.1.7
 
 MIT License
@@ -41918,7 +41858,7 @@ MIT License
 
 ================================================================================
 
-License text R368
+License text R366
 Crates: winnow 0.5.40; winnow 1.0.4
 
 Permission is hereby granted, free of charge, to any person obtaining
@@ -41942,7 +41882,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text R369
+License text R367
 Crates: winreg 0.10.1
 
 Copyright (c) 2015 Igor Shaula
@@ -41967,7 +41907,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text R370
+License text R368
 Crates: wl-clipboard-rs 0.9.5
 
 Copyright (c) 2019 Ivan Molodetskikh
@@ -41998,7 +41938,7 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text R371
+License text R369
 Crates: wry 0.57.1
 
 MIT License
@@ -42025,7 +41965,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text R372
+License text R370
 Crates: wry 0.57.1
 
 SPDXVersion: SPDX-2.1
@@ -42051,7 +41991,7 @@ Creator: Person: Daniel Thompson-Yvetot
 
 ================================================================================
 
-License text R373
+License text R371
 Crates: x11rb 0.13.2; x11rb-protocol 0.13.2
 
 Copyright 2019 x11rb Contributers
@@ -42082,7 +42022,7 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text R374
+License text R372
 Crates: zbus 5.19.0; zbus_macros 5.19.0; zbus_names 4.3.5; zvariant 5.15.1; zvariant_derive 5.15.1
 
 Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
@@ -42113,7 +42053,7 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text R375
+License text R373
 Crates: zcheapstr 1.1.0
 
 Copyright (c) 2026 Zeeshan Ali Khan & zcheapstr contributors
@@ -42144,7 +42084,7 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text R376
+License text R374
 Crates: zerocopy 0.8.63; zerocopy-derive 0.8.63
 
 Apache License
@@ -42351,7 +42291,7 @@ Apache License
 
 ================================================================================
 
-License text R377
+License text R375
 Crates: zerocopy 0.8.63; zerocopy-derive 0.8.63
 
 Copyright 2019 The Fuchsia Authors.
@@ -42381,7 +42321,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
 
-License text R378
+License text R376
 Crates: zerocopy 0.8.63; zerocopy-derive 0.8.63
 
 Copyright 2023 The Fuchsia Authors
@@ -42412,7 +42352,7 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text R379
+License text R377
 Crates: zeroize 1.9.1
 
 Copyright (c) 2018-2026 The RustCrypto Project Developers
@@ -42443,7 +42383,7 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text R380
+License text R378
 Crates: zip 4.6.1
 
 The MIT License (MIT)
@@ -42473,7 +42413,7 @@ licences; see files named LICENSE.*.txt for details.
 
 ================================================================================
 
-License text R381
+License text R379
 Crates: zlib-rs 0.6.8
 
 (C) 2024 Trifecta Tech Foundation
@@ -42498,7 +42438,7 @@ freely, subject to the following restrictions:
 
 ================================================================================
 
-License text R382
+License text R380
 Crates: zopfli 0.8.4
 
 Apache License
@@ -42705,7 +42645,7 @@ Apache License
 
 ================================================================================
 
-License text R383
+License text R381
 Crates: zune-core 0.5.3; zune-jpeg 0.5.15
 
 MIT License
@@ -42732,7 +42672,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text R384
+License text R382
 Crates: zune-core 0.5.3; zune-jpeg 0.5.15
 
 zlib License

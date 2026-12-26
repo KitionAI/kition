@@ -2,19 +2,13 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { expect, test } from '@playwright/test'
 import { keepKitChannels, noteGesture, requestFromNote } from './helpers/kitChannel'
-import { caretAfter, openNote, pressCommand, waitForNoteText } from './helpers/noteKit'
+import { caretAfter, changeNoteFiles, openNote, pressCommand, waitForNoteText } from './helpers/noteKit'
 
 test('an export reveals its returned path even when the kit requests no file grants', async ({ page, baseURL }) => {
   await keepKitChannels(page)
   const { host, kit } = await openNote(page, baseURL!, 'Plan.md', '# Plan', {}, {
     persist: true,
-    routes: async () => {
-      await page.route('**/kits/note-ui/kit.json', async (route) => {
-        const manifest = await (await route.fetch()).json()
-        delete manifest.files
-        await route.fulfill({ json: manifest })
-      })
-    },
+    routes: () => changeNoteFiles(page, baseURL!, () => undefined),
   })
   try {
     const written = await requestFromNote(page, 'host/write', { path: 'Plan.html', mode: 'export' }, '<p>Plan</p>')

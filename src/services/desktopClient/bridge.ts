@@ -33,9 +33,9 @@ type KitionDesktopBridge = {
   OpenExternalURL?: (url: string) => Promise<void>
   ShowNotification?: (title: string, message: string) => Promise<void>
   WindowAction?: (action: string) => Promise<void>
+  /** The page's word on a Quit the shell sent it: it asks (sent at once), or Kition stays open. */
+  AnswerQuit?: (answer: 'asking' | 'stay') => Promise<void>
   OpenRuntimePath?: (kind: string) => Promise<void>
-  BootstrapInitialize?: () => Promise<BootstrapInitializeResult>
-  BootstrapCreateAttestation?: (request: BootstrapAttestationRequest) => Promise<BootstrapAttestationResult>
   BootstrapStatus?: () => Promise<BootstrapStatus>
   /** The install-level usage state (`src/services/desktopState.ts`), `null` before the first write, and its revision. */
   ReadDesktopState?: () => Promise<DesktopStateRead>
@@ -46,7 +46,6 @@ type KitionDesktopBridge = {
   UpdateDesktopState?: (request: { expected_revision: number; state: Record<string, unknown> }) => Promise<DesktopStateUpdate>
   /** This run of the app (`src/services/desktopState.ts` `appSession`): one id for every window and reload until it quits. */
   DesktopSession?: () => Promise<{ id: string; startedAt: number }>
-  SavePdfFile?: (request: SavePdfFileRequest) => Promise<string>
   CopyImage?: (request: { url: string }) => Promise<boolean>
   /** The image files the person copied in the file manager, read from the system clipboard. */
   CopiedImageFiles?: () => Promise<{ files: CopiedImageFile[] }>
@@ -653,64 +652,6 @@ export type BootstrapStatus = {
   state: string
   installation_id: string
   diagnostics: BootstrapDiagnostics
-}
-
-export type BootstrapInitializeResult = {
-  installation_id: string
-  status: BootstrapStatus
-}
-
-export type BootstrapAttestationRequest = {
-  startup_id: string
-  challenge_id: string
-  challenge: string
-  expires_at: string
-}
-
-export type BootstrapAttestationPayload = {
-  schema_version: string
-  module_version: string
-  integrity: {
-    packaged: boolean
-    signature_present: boolean
-    debugger_detected: boolean
-    tamper_flags: string[]
-  }
-  hardware: {
-    hardware_uuid_hash: string
-    serial_hash: string
-    board_serial_hash: string
-    mac_hashes: string[]
-  }
-  proof: {
-    challenge_binding: string
-    attestation_signature: string
-  }
-}
-
-export type BootstrapAttestationResult = {
-  status: BootstrapStatus
-  attestation?: BootstrapAttestationPayload
-}
-
-type SaveFileRequest = {
-  dialog_title: string
-  default_filename: string
-  base64_content: string
-}
-
-export type SavePdfFileRequest = {
-  dialog_title: string
-  default_filename: string
-  html: string
-  page_format?: string
-  document_path?: string
-  landscape?: boolean
-  margins_type?: 0 | 1 | 2
-  scale_factor?: number
-  /** Custom page size in CSS pixels; wins over page_format. */
-  page_width_px?: number
-  page_height_px?: number
 }
 
 export type FeedbackReportSubmissionRequest = {

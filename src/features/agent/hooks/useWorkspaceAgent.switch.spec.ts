@@ -6,6 +6,7 @@
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { chatIdentity } from '@/features/agent/lib/__fixtures__/chatIdentity'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -58,7 +59,7 @@ const settings = {
 const ROOT = '/test/workspace'
 
 function chat(id: number, agent = 'kition') {
-  return { id, user_id: 1, title: 'New chat', agent, created_at: 1, updated_at: 1 }
+  return { id, ...chatIdentity(id), user_id: 1, title: 'New chat', agent, created_at: 1, updated_at: 1 }
 }
 
 async function flushAsyncWork() {
@@ -154,7 +155,7 @@ describe('useWorkspaceAgent switching agents', () => {
     expect(latest.current.agentPastedTexts[1]).toBeUndefined()
     expect(latest.current.agentLocalSources[1]).toBeUndefined()
     // What this computer keeps of the new chat came along too.
-    expect(window.localStorage.getItem('kition.agent.local-sources.v1')).toContain('/Users/me/Research')
+    expect(window.localStorage.getItem('kition.agent.local-sources.v2')).toContain('/Users/me/Research')
     await unmount()
   })
 
@@ -327,9 +328,8 @@ describe('useWorkspaceAgent switching agents', () => {
       await flushAsyncWork()
     })
     expect(latest.current.agentDrafts[2]).toBeUndefined()
-    const { readAgentDraftsForWorkspace } = await import('../lib/agentComposerStore')
-    expect(readAgentDraftsForWorkspace('/test/other')).toEqual({})
-    expect(readAgentDraftsForWorkspace(ROOT)[1]).toBe('For the first workspace')
+    const { keptAgentDrafts } = await import('../lib/agentComposerStore')
+    expect(keptAgentDrafts.readAll([1, 2])).toEqual({ 1: 'For the first workspace' })
 
     // While the old chat's log is read.
     await openWorkspace(ROOT)

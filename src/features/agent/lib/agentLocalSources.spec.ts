@@ -3,22 +3,26 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import {
   appendAgentLocalSource,
   extractAgentLocalPathReference,
-  readAgentLocalSourcesForWorkspace,
-  writeAgentLocalSourcesForSession,
+  keptAgentLocalSources,
 } from './agentLocalSources'
+import { nameAgentChats } from './agentChatStorage'
+import { chatIdentity } from './__fixtures__/chatIdentity'
 
 describe('agent local source persistence', () => {
-  beforeEach(() => window.localStorage.clear())
+  beforeEach(() => {
+    window.localStorage.clear()
+    nameAgentChats([{ id: 7, ...chatIdentity(7, 'alpha') }, { id: 8, ...chatIdentity(7, 'beta') }])
+  })
 
   it('keeps local paths device-local and scoped by workspace and session', () => {
-    writeAgentLocalSourcesForSession('/workspaces/alpha', 7, [{
+    keptAgentLocalSources.write(7, [{
       id: 'source-project',
       label: 'project',
       root_path: '/Users/alice/code/project',
       access: 'read',
     }])
 
-    expect(readAgentLocalSourcesForWorkspace('/workspaces/alpha')).toEqual({
+    expect(keptAgentLocalSources.readAll([7, 8])).toEqual({
       7: [{
         id: 'source-project',
         label: 'project',
@@ -26,19 +30,18 @@ describe('agent local source persistence', () => {
         access: 'read',
       }],
     })
-    expect(readAgentLocalSourcesForWorkspace('/workspaces/beta')).toEqual({})
   })
 
   it('removes the device-local grant when the session has no sources', () => {
-    writeAgentLocalSourcesForSession('/workspaces/alpha', 7, [{
+    keptAgentLocalSources.write(7, [{
       id: 'source-project',
       label: 'project',
       root_path: '/home/test-user/project',
       access: 'read',
     }])
-    writeAgentLocalSourcesForSession('/workspaces/alpha', 7, [])
+    keptAgentLocalSources.write(7, [])
 
-    expect(readAgentLocalSourcesForWorkspace('/workspaces/alpha')).toEqual({})
+    expect(keptAgentLocalSources.readAll([7])).toEqual({})
   })
 })
 

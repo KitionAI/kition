@@ -203,6 +203,10 @@ pub fn window_action<R: Runtime>(app: &AppHandle<R>, action: &str) -> Result<(),
             Ok(())
         }
         "center" => window.center(),
+        "front" => {
+            let app = app.clone();
+            window.run_on_main_thread(move || crate::app_focus::bring_to_front(&app))
+        }
         "quit" => {
             app.exit(0);
             Ok(())

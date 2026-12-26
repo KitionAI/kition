@@ -824,7 +824,7 @@ impl StateMirror {
             return Ok(());
         };
         let row = Row {
-            last_event: last_event(conn, session.id)?,
+            last_event: store::last_event(conn, session.id)?,
             session,
         };
         if seen.get(folder) == Some(&row) {
@@ -1103,14 +1103,6 @@ fn said_of(known: &[Known], chat: &history::Chat) -> About {
     }
 }
 
-fn last_event(conn: &Connection, session_id: i64) -> AppResult<Option<i64>> {
-    Ok(conn.query_row(
-        "SELECT MAX(seq) FROM agent_session_events WHERE session_key = ?1",
-        [store::log_key(session_id)],
-        |row| row.get(0),
-    )?)
-}
-
 /// A row's events as the workspace keeps them, in order.
 fn logged(conn: &Connection, session_id: i64) -> AppResult<Vec<Event>> {
     let mut statement = conn.prepare(
@@ -1135,7 +1127,7 @@ fn logged(conn: &Connection, session_id: i64) -> AppResult<Vec<Event>> {
 /// Adds events to a row's log, numbered on from its last one without a hole (who reads the log
 /// waits for a number that is missing), and returns them so.
 fn append(conn: &Connection, session_id: i64, events: &[Event]) -> AppResult<Vec<Event>> {
-    let next = last_event(conn, session_id)?.map_or(0, |last| last + 1);
+    let next = store::last_event(conn, session_id)?.map_or(0, |last| last + 1);
     let mut added = Vec::with_capacity(events.len());
     for (seq, event) in (next..).zip(events) {
         let event = Event {

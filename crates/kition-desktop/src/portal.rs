@@ -193,9 +193,7 @@ pub(crate) fn compact_remote_error(body: &[u8]) -> String {
 }
 
 /// Decodes leniently: `null` members keep their defaults.
-pub(crate) fn decode_lenient<T: DeserializeOwned>(
-    mut value: Value,
-) -> Result<T, serde_json::Error> {
+fn decode_lenient<T: DeserializeOwned>(mut value: Value) -> Result<T, serde_json::Error> {
     fn strip(value: &mut Value) {
         match value {
             Value::Object(map) => {

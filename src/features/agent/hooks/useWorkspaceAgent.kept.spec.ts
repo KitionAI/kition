@@ -7,6 +7,7 @@
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { chatIdentity } from '@/features/agent/lib/__fixtures__/chatIdentity'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -63,7 +64,7 @@ const WORKSPACE_A = '/test/workspace-a'
 const WORKSPACE_B = '/test/workspace-b'
 
 function chat(id: number, agent = 'kition') {
-  return { id, user_id: 1, title: 'Launch plan', agent, created_at: 1, updated_at: 1 }
+  return { id, ...chatIdentity(id), user_id: 1, title: 'Launch plan', agent, created_at: 1, updated_at: 1 }
 }
 
 /** One finished turn of a chat's log, from `seq` on: the person's message and the agent's reply. */
@@ -144,7 +145,7 @@ describe('useWorkspaceAgent keeps what a send did not use', () => {
   })
 
   it('keeps a message whose workspace was left before it went out in that workspace\'s composer, not the one shown', async () => {
-    const { readAgentDraftsForWorkspace } = await import('@/features/agent/lib/agentComposerStore')
+    const { keptAgentDrafts } = await import('@/features/agent/lib/agentComposerStore')
     const { latest, render, unmount } = await mountHook()
     await newChat(latest, 1)
     await act(async () => { latest.current.setAgentDraft(1, 'Draft the launch note') })
@@ -163,8 +164,7 @@ describe('useWorkspaceAgent keeps what a send did not use', () => {
 
     expect(mocks.streamAgentMessage).not.toHaveBeenCalled()
     expect(latest.current.agentDrafts[1]).toBeUndefined()
-    expect(readAgentDraftsForWorkspace(WORKSPACE_B)[1]).toBeUndefined()
-    expect(readAgentDraftsForWorkspace(WORKSPACE_A)[1]).toBe('Draft the launch note')
+    expect(keptAgentDrafts.read(1)).toBe('Draft the launch note')
     await unmount()
   })
 
@@ -186,6 +186,7 @@ describe('useWorkspaceAgent keeps what a send did not use', () => {
     })
     await act(async () => { latest.current.setAgentDraft(1, 'Half a thought') })
     await render(WORKSPACE_B)
+    mocks.listAgentSessions.mockResolvedValue({ items: [chat(1)] })
     await render(WORKSPACE_A)
     await act(async () => {
       account.resolve(true)
@@ -193,6 +194,36 @@ describe('useWorkspaceAgent keeps what a send did not use', () => {
     })
     expect(mocks.streamAgentMessage).not.toHaveBeenCalled()
     expect(latest.current.agentDrafts[1]).toBe('Draft the launch note\n\nThen a summary\n\nHalf a thought')
+    await unmount()
+  })
+
+  it('sends nothing a chat queued once its workspace is left, and keeps it in that chat\'s composer', async () => {
+    const account = deferred<boolean>()
+    const { latest, render, unmount } = await mountHook({
+      settings: hostedSettings, ensureHostedAccountReady: () => account.promise,
+    })
+    await newChat(latest, 1)
+    await act(async () => { latest.current.setAgentDraft(1, 'Draft the launch note') })
+    await act(async () => {
+      latest.current.sendAiComposerMessage(1)
+      await flushAsyncWork()
+    })
+    await act(async () => { latest.current.setAgentDraft(1, 'Then a summary') })
+    await act(async () => {
+      latest.current.queueAgentDraft(1)
+      await flushAsyncWork()
+    })
+    await render(WORKSPACE_B)
+    // The account answers while the other workspace is shown.
+    await act(async () => {
+      account.resolve(true)
+      await flushAsyncWork()
+    })
+    expect(mocks.streamAgentMessage).not.toHaveBeenCalled()
+    expect(latest.current.agentPendingUserText[1]).toBeUndefined()
+    mocks.listAgentSessions.mockResolvedValue({ items: [chat(1)] })
+    await render(WORKSPACE_A)
+    expect(latest.current.agentDrafts[1]).toBe('Draft the launch note\n\nThen a summary')
     await unmount()
   })
 

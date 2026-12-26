@@ -67,16 +67,6 @@ impl CommunityBootstrap {
         Ok(id)
     }
 
-    pub fn initialize(&self) -> io::Result<Value> {
-        let id = self.installation_id()?;
-        Ok(json!({ "installation_id": id, "status": status(&id) }))
-    }
-
-    pub fn create_attestation(&self) -> io::Result<Value> {
-        let id = self.installation_id()?;
-        Ok(json!({ "status": status(&id) }))
-    }
-
     pub fn status(&self) -> io::Result<Value> {
         Ok(status(&self.installation_id()?))
     }
@@ -90,7 +80,7 @@ mod tests {
     fn keeps_one_installation_id() {
         let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
         let bootstrap = CommunityBootstrap::new(dir.path());
-        let first = bootstrap.initialize().unwrap_or_else(|err| panic!("{err}"));
+        let first = bootstrap.status().unwrap_or_else(|err| panic!("{err}"));
         let id = first["installation_id"]
             .as_str()
             .unwrap_or_default()

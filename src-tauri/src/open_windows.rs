@@ -186,7 +186,7 @@ pub fn process_of_row(id: &str) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use std::sync::mpsc;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     use super::*;
 
@@ -265,6 +265,11 @@ mod tests {
         // The operating system lets go of the lock when the process ends; its file stays.
         drop(crashed);
         assert!(dir.path().join(DIRECTORY).join("12").exists());
+        // A program that another test starts at this moment holds the lock as well, until it runs.
+        let until = Instant::now() + Duration::from_secs(10);
+        while notes.list().len() == 2 && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(1));
+        }
         assert_eq!(labels(&notes), [(11, "notes".to_owned())]);
         assert!(!dir.path().join(DIRECTORY).join("12").exists());
         Ok(())

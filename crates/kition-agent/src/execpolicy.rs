@@ -376,7 +376,7 @@ impl Policy {
             return self.evaluate_tokens(argv);
         }
         let line = argv.join(" ");
-        let segments = match split_shell(&line) {
+        let segments = match split_line(&line) {
             Ok(segments) => segments,
             Err(reason) => {
                 return Evaluation {
@@ -403,7 +403,7 @@ impl Policy {
     /// the person saved.
     pub fn reads_with_git(&self, argv: &[String], shell: bool) -> bool {
         let segments = if shell {
-            split_shell(&argv.join(" ")).unwrap_or_default()
+            split_line(&argv.join(" ")).unwrap_or_default()
         } else {
             vec![argv.to_vec()]
         };
@@ -495,25 +495,92 @@ fn runs_anything(program: &str) -> bool {
     )
 }
 
-/// The first argv token as a suggested `allow` rule; none for a program that runs anything.
+/// The rule offered as "always allow": the program and its subcommand (`npm install`) for a program
+/// known to have them, else the whole command; as every rule, it also covers more arguments after
+/// it. None for a program that runs anything, nor where a `|` would read as alternatives.
 pub fn suggested_prefix(argv: &[String], shell: bool) -> Vec<String> {
-    let program = if shell {
-        split_shell(&argv.join(" "))
+    let tokens = if shell {
+        split_line(&argv.join(" "))
             .ok()
             .and_then(|segments| segments.into_iter().next())
-            .and_then(|tokens| tokens.into_iter().next())
+            .unwrap_or_default()
     } else {
-        argv.first().cloned()
+        argv.to_vec()
     };
-    program
-        .filter(|program| !runs_anything(program))
-        .into_iter()
-        .collect()
+    let Some(program) = tokens.first() else {
+        return Vec::new();
+    };
+    if runs_anything(program) || tokens.iter().any(|token| token.contains('|')) {
+        return Vec::new();
+    }
+    let length = if tokens
+        .get(1)
+        .is_some_and(|word| has_subcommand(program, word))
+    {
+        2
+    } else {
+        tokens.len()
+    };
+    tokens.into_iter().take(length).collect()
+}
+
+/// Whether `word` is a subcommand of `program` that says what the command does. One that runs or
+/// sets what comes after it (`npm run`, `git config`) says nothing by itself.
+fn has_subcommand(program: &str, word: &str) -> bool {
+    matches!(
+        program,
+        "git" | "npm" | "pnpm" | "yarn" | "cargo" | "go" | "dotnet" | "brew"
+    ) && word
+        .bytes()
+        .all(|byte| byte.is_ascii_lowercase() || byte == b'-')
+        && !word.starts_with('-')
+        && !matches!(
+            word,
+            "run"
+                | "run-script"
+                | "exec"
+                | "x"
+                | "dlx"
+                | "create"
+                | "init"
+                | "node"
+                | "config"
+                | "tool"
+                | "submodule"
+                | "bisect"
+                | "rebase"
+                | "filter-branch"
+        )
+}
+
+/// The simple commands of a line as this computer's shell reads it: `/bin/sh`, or `cmd.exe` on
+/// Windows (`tools/exec.rs`).
+fn split_line(line: &str) -> Result<Vec<Vec<String>>, String> {
+    if cfg!(windows) {
+        split_cmd(line)
+    } else {
+        split_shell(line)
+    }
+}
+
+/// Splits a line for `cmd.exe`. A single quote quotes nothing there, a double one does not end at
+/// the same place, `%` and `!` name variables, `^` escapes, and `;` and a new line end no command:
+/// a line with one of them is not split, and asks. Any other line reads as in `/bin/sh`.
+fn split_cmd(line: &str) -> Result<Vec<Vec<String>>, String> {
+    if let Some(c) = line
+        .chars()
+        .find(|c| matches!(c, '\'' | '"' | '\\' | '^' | '%' | '!' | ';' | '\n' | '\r'))
+    {
+        return Err(format!(
+            "Command uses {c:?}, which cmd.exe reads in its own way and the policy cannot inspect; user approval required."
+        ));
+    }
+    split_shell(line)
 }
 
 /// Splits a shell command line into simple commands on `;`, `&&`, `||`,
 /// `|`, and newlines. Anything the policy cannot see through is an error.
-pub fn split_shell(line: &str) -> Result<Vec<Vec<String>>, String> {
+fn split_shell(line: &str) -> Result<Vec<Vec<String>>, String> {
     let unsafe_syntax = |what: &str| {
         Err(format!(
             "Command uses {what}, which the policy cannot inspect; user approval required."
@@ -675,7 +742,46 @@ mod tests {
         assert_eq!(shell(&policy, "echo \"`id`\""), Decision::Prompt);
         assert_eq!(shell(&policy, "cat a > b"), Decision::Prompt);
         assert_eq!(shell(&policy, "ls & rm -r x"), Decision::Prompt);
-        assert_eq!(shell(&policy, "echo 'a; b | c'"), Decision::Allow);
+        // cmd.exe sees no quote in `'`.
+        let quoted = if cfg!(windows) {
+            Decision::Prompt
+        } else {
+            Decision::Allow
+        };
+        assert_eq!(shell(&policy, "echo 'a; b | c'"), quoted);
+    }
+
+    #[test]
+    fn a_line_for_cmd_that_quotes_or_escapes_asks() {
+        // cmd.exe does not see a quote in `'`: the second command here runs.
+        for line in [
+            "echo 'a & calc.exe & '",
+            "echo \"a\\\" & calc.exe & \"",
+            "echo %SECRET%",
+            "echo !SECRET!",
+            "echo a^",
+            "type ..\\secret.txt",
+            "ls; calc.exe",
+            "ls\ncalc.exe",
+        ] {
+            assert!(split_cmd(line).is_err(), "{line}");
+        }
+        assert_eq!(
+            split_cmd("git status && ls -al | wc -l"),
+            Ok(vec![argv("git status"), argv("ls -al"), argv("wc -l")])
+        );
+        assert!(split_cmd("ls & calc.exe").is_err());
+    }
+
+    #[test]
+    fn a_line_is_split_as_this_computers_shell_reads_it() {
+        let decision = shell(&Policy::default(), "echo 'a & calc.exe & '");
+        let expected = if cfg!(windows) {
+            Decision::Prompt
+        } else {
+            Decision::Allow
+        };
+        assert_eq!(decision, expected);
     }
 
     #[test]
@@ -745,12 +851,40 @@ mod tests {
 
     #[test]
     fn suggests_the_program_name() {
-        assert_eq!(suggested_prefix(&argv("npm install x"), false), ["npm"]);
+        assert_eq!(
+            suggested_prefix(&argv("npm install x"), false),
+            ["npm", "install"]
+        );
         assert_eq!(
             suggested_prefix(&["make test && ls".to_owned()], true),
-            ["make"]
+            ["make", "test"]
         );
         assert_eq!(blocked_pattern("sudo rm -rf /"), Some("rm -rf /"));
+    }
+
+    #[test]
+    fn always_allow_covers_no_more_than_the_command_needs() {
+        for (command, prefix) in [
+            ("git push origin main", "git push"),
+            ("npm run build", "npm run build"),
+            ("pnpm exec eslint .", "pnpm exec eslint ."),
+            ("git -C notes push", "git -C notes push"),
+            ("git config user.name x", "git config user.name x"),
+            ("rm draft.md", "rm draft.md"),
+            ("rg a|b notes", ""),
+        ] {
+            assert_eq!(suggested_prefix(&argv(command), false), argv(prefix));
+        }
+        // What was allowed for good is this command, not every command of the program.
+        let mut policy = Policy::default();
+        let prefix = suggested_prefix(&["rm draft.md".to_owned()], true);
+        policy.add_rule(Rule {
+            prefix,
+            decision: Decision::Allow,
+            justification: String::new(),
+        });
+        assert_eq!(shell(&policy, "rm draft.md"), Decision::Allow);
+        assert_eq!(shell(&policy, "rm -r notes"), Decision::Prompt);
     }
 
     #[test]
@@ -770,7 +904,10 @@ mod tests {
             let line = [command.to_owned()];
             assert_eq!(suggested_prefix(&line, true), none, "{command}");
         }
-        assert_eq!(suggested_prefix(&argv("cargo build"), false), ["cargo"]);
+        assert_eq!(
+            suggested_prefix(&argv("cargo build"), false),
+            ["cargo", "build"]
+        );
     }
 
     #[test]

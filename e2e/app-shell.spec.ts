@@ -195,25 +195,6 @@ async function mockDesktopWorkspaceBridge(page: Page) {
           workspace_dir: vaultPath,
           supports_secure_storage: true,
         }),
-        BootstrapInitialize: async () => ({
-          installation_id: 'system-theme-test-installation',
-          status: {
-            official_build: false,
-            build_channel: 'community',
-            available: false,
-            state: 'ready',
-            installation_id: 'system-theme-test-installation',
-            diagnostics: {
-              code: '',
-              title: '',
-              message: '',
-              detail: '',
-              support_id: '',
-              retryable: false,
-              next_action: '',
-            },
-          },
-        }),
         StoreSecureValue: async (key: string, value: string) => {
           secureStore.set(key, value)
         },
@@ -399,14 +380,9 @@ test.describe('app shell navigation', () => {
 
   test('keeps backendless web preview free of optional startup errors', async ({ page }) => {
     let notificationPolicyCalls = 0
-    let lifecycleHookCalls = 0
 
     await page.route('**/api/v1/desktop/notifications', async (route) => {
       notificationPolicyCalls += 1
-      await route.fulfill({ status: 502, body: '' })
-    })
-    await page.route('**/api/v1/desktop/hooks/lifecycle', async (route) => {
-      lifecycleHookCalls += 1
       await route.fulfill({ status: 502, body: '' })
     })
     await page.route('**/api/v1/agent/sessions', async (route) => {
@@ -419,7 +395,6 @@ test.describe('app shell navigation', () => {
 
     await expect(page.locator('.kui-toast[data-level="error"]')).toHaveCount(0)
     expect(notificationPolicyCalls).toBe(0)
-    expect(lifecycleHookCalls).toBe(0)
   })
 
   for (const [section, expected] of [

@@ -63,6 +63,15 @@ pub(crate) fn close_gaps(conn: &Connection) -> AppResult<()> {
     Ok(())
 }
 
+/// The number of the last event of a chat; none while nothing was said in it.
+pub fn last_event(conn: &Connection, id: i64) -> AppResult<Option<i64>> {
+    Ok(conn.query_row(
+        "SELECT MAX(seq) FROM agent_session_events WHERE session_key = ?1",
+        [log_key(id)],
+        |row| row.get(0),
+    )?)
+}
+
 /// The number of the last event of each chat of a workspace, by the chat's row.
 pub fn last_events(conn: &Connection, workspace_id: &str) -> AppResult<HashMap<i64, i64>> {
     let mut statement = conn.prepare(
@@ -99,21 +108,29 @@ pub fn set_pinned(conn: &Connection, id: i64, pinned: bool, at: Millis) -> AppRe
 
 /// Gives a chat the title and the pin that an earlier version kept outside the database, without a
 /// time: any that the person gave it since counts, here and on every other computer. A title that
-/// says what the chat is called anyway is none of the person's.
+/// says what the chat is called anyway is none of the person's. That version kept them by the
+/// chat's row, and the id its chats have got since ends in that number: a row of another chat, in
+/// a database made anew from the workspaces, takes nothing.
 pub fn set_earlier(
     conn: &Connection,
     id: i64,
     title: Option<&str>,
     pinned: Option<bool>,
 ) -> AppResult<()> {
+    let same =
+        format!("id = ?1 AND substr({ORIGIN}, 17) = printf('%016x', id) AND deleted_at IS NULL");
     conn.execute(
-        "UPDATE agent_sessions SET own_title = ?2, own_title_at = 1 WHERE id = ?1 AND deleted_at IS NULL \
-         AND COALESCE(own_title_at, 0) = 0 AND title <> ?2",
+        &format!(
+            "UPDATE agent_sessions SET own_title = ?2, own_title_at = 1 WHERE {same} \
+             AND COALESCE(own_title_at, 0) = 0 AND title <> ?2"
+        ),
         params![id, title],
     )?;
     conn.execute(
-        "UPDATE agent_sessions SET pinned = ?2, pinned_at = 1 WHERE id = ?1 AND deleted_at IS NULL \
-         AND COALESCE(pinned_at, 0) = 0 AND ?2 IS NOT NULL",
+        &format!(
+            "UPDATE agent_sessions SET pinned = ?2, pinned_at = 1 WHERE {same} \
+             AND COALESCE(pinned_at, 0) = 0 AND ?2 IS NOT NULL"
+        ),
         params![id, pinned],
     )?;
     Ok(())
@@ -428,7 +445,7 @@ mod tests {
     fn an_earlier_versions_title_and_pin_are_given_to_a_chat_that_has_none() {
         let db = Db::open_in_memory().unwrap_or_else(|err| panic!("{err}"));
         let conn = db.conn().unwrap_or_else(|err| panic!("{err}"));
-        let id = chat(&conn, "Plan", "a1");
+        let id = chat(&conn, "Plan", &format!("{:032x}", 1));
         let earlier = |title: Option<&str>, pinned: Option<bool>| {
             set_earlier(&conn, id, title, pinned).unwrap_or_else(|err| panic!("{err}"));
             let row = rows::find::<AgentSession>(&conn, id).ok().flatten();
@@ -446,6 +463,47 @@ mod tests {
         assert_eq!(
             earlier(Some("Harbour"), Some(true)),
             ("Mine".to_owned(), 5, false, 6)
+        );
+    }
+
+    /// It kept them by the chat's row, which is another chat's in a database made anew.
+    #[test]
+    fn an_earlier_versions_title_and_pin_are_never_given_to_another_chat() {
+        let db = Db::open_in_memory().unwrap_or_else(|err| panic!("{err}"));
+        let conn = db.conn().unwrap_or_else(|err| panic!("{err}"));
+        let of_row = |row: i64| format!("{:016x}{row:016x}", 1_791_518_226_000_i64);
+        let ids = [
+            // The chat that was row 2, in a database made anew.
+            of_row(2),
+            // The chat this row always was.
+            of_row(2),
+            // One made since.
+            "9f0c1d2e3a4b5c6d7e8f901a2b3c4d5e".to_owned(),
+            // One this row always was, that has parted from what another computer went on with.
+            "0a1b2c3d4e5f60718293a4b5c6d7e8f9".to_owned(),
+        ]
+        .map(|chat_id| chat(&conn, "Plan", &chat_id));
+        conn.execute(
+            "UPDATE agent_sessions SET origin_id = ?2 WHERE id = ?1",
+            params![ids[3], of_row(4)],
+        )
+        .unwrap_or_else(|err| panic!("{err}"));
+        let given = ids.map(|id| {
+            set_earlier(&conn, id, Some("Harbour"), Some(true))
+                .unwrap_or_else(|err| panic!("{err}"));
+            let row = rows::find::<AgentSession>(&conn, id).ok().flatten();
+            let row = row.unwrap_or_default();
+            (row.id, row.own_title, row.pinned)
+        });
+        let (none, name) = (String::new(), "Harbour".to_owned());
+        assert_eq!(
+            given,
+            [
+                (1, none.clone(), false),
+                (2, name.clone(), true),
+                (3, none, false),
+                (4, name, true)
+            ]
         );
     }
 

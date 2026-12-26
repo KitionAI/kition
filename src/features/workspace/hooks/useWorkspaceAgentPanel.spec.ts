@@ -164,3 +164,34 @@ describe('useWorkspaceAgentPanel new chats (issue #90)', () => {
     expect(followAgentOpenDocument.mock.calls).toEqual([['Draft.md'], ['Docs/Other.md'], ['']])
   })
 })
+
+describe('useWorkspaceAgentPanel follows the chats', () => {
+  afterEach(() => vi.useRealTimers())
+
+  it('lists the chats again while it is open, every half a minute and when the window comes to the front', async () => {
+    vi.useFakeTimers()
+    const refreshAgentSessions = vi.fn().mockResolvedValue(undefined)
+    await mount({ refreshAgentSessions, agentSessions: [{ id: 1, title: 'Launch plan' }] as any })
+    vi.advanceTimersByTime(90_000)
+    window.dispatchEvent(new Event('focus'))
+    expect(refreshAgentSessions).not.toHaveBeenCalled()
+
+    await act(async () => latest!.setOpen(true))
+    expect(refreshAgentSessions).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(60_000)
+    expect(refreshAgentSessions).toHaveBeenCalledTimes(3)
+    window.dispatchEvent(new Event('focus'))
+    expect(refreshAgentSessions).toHaveBeenCalledTimes(4)
+    // Nobody asked for these, so one that fails says nothing.
+    expect(refreshAgentSessions).toHaveBeenLastCalledWith(undefined, { silent: true })
+
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    vi.advanceTimersByTime(60_000)
+    expect(refreshAgentSessions).toHaveBeenCalledTimes(4)
+    hidden.mockRestore()
+
+    await act(async () => latest!.setOpen(false))
+    vi.advanceTimersByTime(60_000)
+    expect(refreshAgentSessions).toHaveBeenCalledTimes(4)
+  })
+})

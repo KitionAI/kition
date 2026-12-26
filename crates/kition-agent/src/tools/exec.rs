@@ -34,6 +34,22 @@ fn shell_of(input: &Value) -> Result<Option<String>, String> {
     }
 }
 
+#[cfg(not(windows))]
+fn shell_command(shell: &str, line: &str) -> tokio::process::Command {
+    let mut command = tokio::process::Command::new(format!("/bin/{shell}"));
+    command.arg("-c").arg(line);
+    command
+}
+
+/// The line reaches cmd.exe as the person approved it: with `/S` it takes away the outer two quotes
+/// and nothing else. An argument quoted the usual way has backslashes that cmd.exe does not know.
+#[cfg(windows)]
+fn shell_command(_shell: &str, line: &str) -> tokio::process::Command {
+    let mut command = tokio::process::Command::new("cmd");
+    command.arg("/S").arg("/C").raw_arg(format!("\"{line}\""));
+    command
+}
+
 fn spawn(
     argv: &[String],
     shell: Option<&str>,
@@ -41,17 +57,7 @@ fn spawn(
     environment: Vec<(String, String)>,
 ) -> std::io::Result<tokio::process::Child> {
     let mut command = match shell {
-        Some(shell) if cfg!(windows) => {
-            let _ = shell;
-            let mut command = tokio::process::Command::new("cmd");
-            command.arg("/C").arg(argv.join(" "));
-            command
-        }
-        Some(shell) => {
-            let mut command = tokio::process::Command::new(format!("/bin/{shell}"));
-            command.arg("-c").arg(argv.join(" "));
-            command
-        }
+        Some(shell) => shell_command(shell, &argv.join(" ")),
         None => {
             let mut command = tokio::process::Command::new(&argv[0]);
             command.args(&argv[1..]);
@@ -488,6 +494,19 @@ mod tests {
             pending_approval(&paused("fs_remove"), "c1"),
             Err("tool call is not a shell command or a web fetch".to_owned())
         );
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn cmd_gets_the_line_as_it_was_approved() {
+        let line = ["echo \"a & b\"".to_owned()];
+        let child = spawn(&line, Some("sh"), &std::env::temp_dir(), Vec::new())
+            .unwrap_or_else(|error| panic!("{error}"));
+        let output = child
+            .wait_with_output()
+            .await
+            .unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "\"a & b\"");
     }
 
     #[cfg(unix)]

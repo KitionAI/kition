@@ -11,7 +11,7 @@ import { FileNotice } from '@/components/states'
 import { notify } from '@/lib/notify'
 import { kitCommentIdentity } from '@/services/documentComments'
 import { useDocumentSchemaNotice } from '@/services/documentSchema'
-import { mountKit, type KitConnection, type KitHostHandlers, type KitLinksPickParams, type KitOpenParams, type KitOpenResult, type KitUiConfig } from '@kition/sdk/host'
+import { fileError, mountKit, type KitConnection, type KitHostHandlers, type KitLinksPickParams, type KitOpenParams, type KitOpenResult, type KitUiConfig } from '@kition/sdk/host'
 import { KITION_CAPABILITY_SETS } from './capabilitySets'
 import { kitSchemaNotices } from './kitSchemaNotices'
 import { COMPUTER_FONTS } from './computerFonts'
@@ -285,11 +285,14 @@ async function stampForKit(document: string, { path: wanted }: { path: string },
 /**
  * `host/describe`: whether a workspace file the kit may read (`readableFile`) exists, from its
  * stamp as `host/stamp` gives it, and which kit of this build opens it, so the kit can show a file
- * its document links as a card without reading it (capability `describe-file`).
+ * its document links as a card without reading it (capability `describe-file`). Of a document outside
+ * the workspace, a file the workspace has not may be beside the document, where Kition does not look:
+ * the question is refused, as one about any path outside the workspace is.
  */
 async function describeForKit(document: string, { path: wanted }: { path: string }, made: UntitledKitDocument | null) {
   const file = readableFile(wanted, document)
   const { version } = await stampForKit(document, { path: file.path }, made)
+  if (made?.external && version == null) throw fileError('not-allowed', `${wanted} is not in the workspace, nor is the document`)
   const entry = kitForWorkspaceFormat(inferWorkspaceItemFormat(file.path))
   return { exists: version != null, ...(entry ? { kit: { name: entry.name, title: entry.title } } : {}) }
 }

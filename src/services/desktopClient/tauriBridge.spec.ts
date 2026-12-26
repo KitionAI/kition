@@ -2,10 +2,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
 
+import { setDesktopLeaveGuard } from '@/services/desktopLeave'
 import { createTauriBridge, installTauriBridge, isWindowDragTarget } from './tauriBridge'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn().mockResolvedValue(undefined) }))
+vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn().mockResolvedValue(() => undefined) }))
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ onCloseRequested: vi.fn().mockResolvedValue(() => undefined) }) }))
 
 const globals = { shell: 'tauri' as const, backendOrigin: 'http://127.0.0.1:18101', platform: 'darwin' }
@@ -42,7 +45,6 @@ describe('createTauriBridge', () => {
     const call = vi.fn().mockResolvedValue(null)
     const bridge = createTauriBridge(globals, call)
     const requestCommands = {
-      SavePdfFile: 'save_pdf_file',
       CopyImage: 'copy_image',
       SubmitFeedback: 'submit_feedback',
       ReadWorkspaceDocument: 'read_workspace_document',
@@ -99,8 +101,6 @@ describe('createTauriBridge', () => {
       DesktopInfo: 'desktop_info',
       BackendStatus: 'backend_status',
       RetryBackendStart: 'retry_backend_start',
-      BootstrapInitialize: 'bootstrap_initialize',
-      BootstrapCreateAttestation: 'bootstrap_create_attestation',
       BootstrapStatus: 'bootstrap_status',
       ReadDesktopState: 'read_desktop_state',
       ListWorkspaceDocuments: 'list_workspace_documents',
@@ -264,6 +264,40 @@ describe('installTauriBridge', () => {
     document.dispatchEvent(press)
     expect(press.defaultPrevented).toBe(true)
     expect(windowAction).toHaveBeenCalledWith('window_action', { action: 'toggle-devtools' })
+  })
+})
+
+describe('a Quit the shell sends the page', () => {
+  /** Installs the bridge, sends its page the menu action `quit`, and answers the commands it called. */
+  async function quit() {
+    window.__KITION_DESKTOP__ = globals
+    vi.mocked(listen).mockClear()
+    installTauriBridge()
+    const heard = vi.mocked(listen).mock.calls.find(([event]) => event === 'desktop:menu')?.[1]
+    vi.mocked(invoke).mockClear()
+    heard?.({ event: 'desktop:menu', id: 1, payload: { action: 'quit' } })
+    const calls = () => vi.mocked(invoke).mock.calls.filter(([command]) => command === 'answer_quit' || command === 'window_action')
+    await vi.waitFor(() => expect(calls()).toHaveLength(2))
+    return calls()
+  }
+
+  it('is answered: the page asks, and Kition stays when the person does', async () => {
+    const withdraw = setDesktopLeaveGuard(async () => false)
+    try {
+      expect(await quit()).toEqual([
+        ['answer_quit', { answer: 'asking' }],
+        ['answer_quit', { answer: 'stay' }],
+      ])
+    } finally {
+      withdraw()
+    }
+  })
+
+  it('quits when nothing keeps the window', async () => {
+    expect(await quit()).toEqual([
+      ['answer_quit', { answer: 'asking' }],
+      ['window_action', { action: 'quit' }],
+    ])
   })
 })
 

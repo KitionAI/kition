@@ -3,6 +3,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { forgetUntitledDocument, openUntitledDocument, registerUntitledSave, UNTITLED_OPEN_EVENT } from '@/features/kits/kition/untitledDocuments'
 import type { UnsavedCloseChoice } from '@/features/workspace/components/UnsavedCloseDialog'
+import { mayLeaveDesktop } from '@/services/desktopLeave'
 import { installUpdate } from '@/services/desktopUpdates'
 import { useUnsavedLeaveGuard } from './useUnsavedLeaveGuard'
 
@@ -50,6 +51,20 @@ function openKitMadeDocument(name: string) {
   opened.push(...ids)
   return ids[0]!
 }
+
+describe('quitting from outside the window with a document not saved', () => {
+  it('brings the window to the front with the question, and only then', async () => {
+    const WindowAction = vi.fn(async () => undefined)
+    Object.assign(globalThis, { kitionDesktop: { WindowAction } })
+    const ask = await guard('cancel')
+    await expect(mayLeaveDesktop('quit')).resolves.toBe(true)
+    expect(WindowAction).not.toHaveBeenCalled()
+    openKitMadeDocument('Report.pdf')
+    await expect(mayLeaveDesktop('quit')).resolves.toBe(false)
+    expect(ask).toHaveBeenCalledOnce()
+    expect(WindowAction.mock.calls).toEqual([['front']])
+  })
+})
 
 describe('restarting into an update with documents not saved', () => {
   it('asks about a document a kit made and never saved, and installs nothing when the person stays', async () => {

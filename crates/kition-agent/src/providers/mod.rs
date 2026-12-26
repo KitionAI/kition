@@ -162,7 +162,6 @@ pub(crate) mod testing {
             workspace_dir: dirs[0].path().to_path_buf(),
             upload_dir: dirs[1].path().to_path_buf(),
             policy_path: Some(dirs[2].path().join("execpolicy.toml")),
-            hooks: None,
             mcp_path: None,
             kits,
             kition_mcp: None,
@@ -187,7 +186,6 @@ pub(crate) mod testing {
             language: String::new(),
             source: "user",
             message_id: "m".into(),
-            earlier_turns: false,
         };
         Fixture { run, _dirs: dirs }
     }

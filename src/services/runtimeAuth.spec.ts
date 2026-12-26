@@ -29,7 +29,7 @@ describe('runtimeAuth', () => {
 
   it('sends the token to the runtime only', async () => {
     const auth = await loadWithDesktopToken('launch-token')
-    expect(auth.runtimeTokenHeaders('http://127.0.0.1:18101/api/v1/desktop/hooks')).toEqual({ 'Kition-Token': 'launch-token' })
+    expect(auth.runtimeTokenHeaders('http://127.0.0.1:18101/api/v1/agent/sessions')).toEqual({ 'Kition-Token': 'launch-token' })
     for (const elsewhere of ['https://kition.ai/api/x', 'http://127.0.0.1:18102/api/v1/x', 'http://localhost:18101/api/v1/x', '/api/v1/x']) {
       expect(auth.runtimeTokenHeaders(elsewhere), elsewhere).toEqual({})
     }

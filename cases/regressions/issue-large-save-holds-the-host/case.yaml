@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-large-save-holds-the-host
+feature: kition.kits.file-originals
+intent: >-
+  A save copies, writes, flushes and hashes a whole file on a thread of its own: Kition goes on
+  answering other requests while a large document or a slow disk takes its time, and the save is
+  answered only when the file is on the disk.
+layer: gate
+dimension: data-safety
+source:
+  kind: probe
+  from: review before the launch 2026-12-26
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-kits-http, test: kits, filter: a_save_that_waits_for_the_disk_holds_up_no_other_request }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+since: "2026-12-26"

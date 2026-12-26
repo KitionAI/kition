@@ -150,7 +150,6 @@ fn fixture() -> Option<Fixture> {
         workspace_dir: workspace.path().to_path_buf(),
         upload_dir: uploads.path().to_path_buf(),
         policy_path: None,
-        hooks: None,
         mcp_path: None,
         kits: Some(KitManager::new(
             Some(workspace.path().to_path_buf()),

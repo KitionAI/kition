@@ -199,7 +199,7 @@ pub async fn start(agent: Agent, user_id: i64, prepared: Prepared) -> Response {
     if prepared.is_builtin() {
         tokio::spawn(async move { drive(agent, user_id, prepared, emitter).await });
     } else {
-        tokio::spawn(async move { drive_external(agent, user_id, prepared, emitter).await });
+        tokio::spawn(async move { drive_external(agent, prepared, emitter).await });
     }
     response
 }
@@ -380,7 +380,7 @@ async fn start_external(
 }
 
 /// One turn of an external agent.
-async fn drive_external(agent: Agent, user_id: i64, prepared: Prepared, emitter: Emitter) {
+async fn drive_external(agent: Agent, prepared: Prepared, emitter: Emitter) {
     let Prepared {
         request,
         mut session,
@@ -392,7 +392,7 @@ async fn drive_external(agent: Agent, user_id: i64, prepared: Prepared, emitter:
     } = prepared;
     let stream = TurnStream::new(emitter.clone(), session.id);
     stream.status(true);
-    let live = stream.live_sink(agent.hooks(), user_id);
+    let live = stream.live_sink();
     let active_document = turn_document(&request);
     let attachments = attachments::resolve(agent.workspace(), &request.attachment_paths).await;
     let mut blocks = vec![ContentBlock::text(external_prompt(
@@ -546,7 +546,7 @@ async fn drive(agent: Agent, user_id: i64, prepared: Prepared, emitter: Emitter)
     let run = Arc::new(Run {
         agent: agent.clone(),
         emitter: emitter.clone(),
-        live: stream.live_sink(agent.hooks(), user_id),
+        live: stream.live_sink(),
         user_id,
         session_id: session.id,
         active_document_path: active_document.clone(),
@@ -571,7 +571,6 @@ async fn drive(agent: Agent, user_id: i64, prepared: Prepared, emitter: Emitter)
         language: request.language.trim().to_owned(),
         source: message_source(approval.is_some(), request.hide_user_message),
         message_id,
-        earlier_turns: next_turn(&history) > 1,
     });
     if let Some(approval) = &approval {
         // The decision lands before the turn that resumes the paused call.

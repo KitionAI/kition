@@ -612,6 +612,8 @@ features:
       - regressions/issue-security-shell-reads
       - regressions/issue-security-web-fetch
       - regressions/issue-security-url-tools
+      - regressions/issue-windows-shell-line
+      - regressions/issue-always-allow-width
     since: "2026-11-06"
   - id: kition.agent.web-reach
     title: The agent's web tools reach public sites, behind a local proxy too, and no address of the local network
@@ -625,6 +627,7 @@ features:
     cases:
       - kition.agent.web-reach/local-proxy
       - kition.agent.web-reach/reference-pictures
+      - regressions/issue-web-page-address
     since: "2026-12-25"
   - id: kition.agent.git-reads
     title: The agent looks at a Git folder without starting a program the folder names, and never writes into its .git folder
@@ -660,6 +663,7 @@ features:
       - kition.agent.file-writes/patch
       - kition.agent.file-writes/patch-taken-back
       - kition.agent.file-writes/text-encodings
+      - regressions/issue-agent-unread-overwrite
     since: "2026-12-25"
   - id: kition.agent.mcp-servers
     title: The agent's MCP servers are found and started as in a terminal, are started again when they end, and their settings are never lost
@@ -684,6 +688,8 @@ features:
       - crates/kition-ai/src/engine/anthropic.rs
     cases:
       - kition.agent.long-chats/read-in-parts
+      - regressions/issue-long-chat-first-message
+      - regressions/issue-deepseek-long-answer
     since: "2026-12-25"
   - id: kition.workspace.opening
     title: A workspace opens although a file Kition keeps in it is damaged
@@ -1140,6 +1146,7 @@ features:
       - regressions/issue-save-as-replaces-comments
       - kition.kits.common-host/system-print
       - regressions/issue-outside-file-comments
+      - regressions/issue-outside-file-beside
     since: "2026-12-01"
   - id: kition.kits.file-originals
     title: A file another program made is kept as it was before Kition first writes over it, in the workspace and outside it, and saved as a copy beside the document from the tab's menu or the version history
@@ -1149,6 +1156,7 @@ features:
     paths:
       - crates/kition-document-store/src/originals.rs
       - crates/kition-kits/src/originals.rs
+      - crates/kition-kits-http/src/lib.rs
       - src-tauri/src/originals.rs
       - src-tauri/src/open_files.rs
       - src/features/history/FileOriginals.tsx
@@ -1157,6 +1165,7 @@ features:
       - src/services/desktopClient/fileOriginals.ts
     cases:
       - kition.kits.file-originals/kept-and-copied
+      - regressions/issue-large-save-holds-the-host
     since: "2026-12-25"
   - id: kition.kits.file-menu
     title: A kit editor's File menu runs the workspace's New, Rename, Move to, Show in Finder and Delete for its document, and its Ask Agent replaces Open AI Chat in the topbar
@@ -1213,10 +1222,12 @@ features:
       - src/features/workspace/hooks/useWorkspaceTabControllers.ts
       - src/features/workspace/hooks/useWorkspaceTabControllers.spec.tsx
       - src/features/workspace/hooks/useUnsavedLeaveGuard.ts
+      - src-tauri/src/quit.rs
       - docs/kits.md
     gap: "No end-to-end test closes a real kit's tab with a hook; the hook registry, the run through ai/run and the tab controller are unit-tested."
     cases:
       - kition.kits.host-before-close/runs-before-close
+      - regressions/issue-quit-from-the-dock
     since: "2026-11-28"
   - id: kition.kits.host-sign
     title: A kit signs with the macOS keychain or Windows certificate store identities through Kition Desktop, the host lists identities and signs the kit's digest after the person confirms, the private key never leaving the store
@@ -1269,7 +1280,6 @@ features:
       - src-tauri/entitlements.mac.plist
       - src-tauri/src/web_permissions.rs
       - src-tauri/src/window.rs
-      - src-tauri/src/pdf/mod.rs
       - src-tauri/scripts/validate-desktop-assets.mjs
       - src-tauri/scripts/validate-desktop-assets.spec.ts
       - docs/kits.md
@@ -1488,6 +1498,7 @@ features:
       - kition.agent.composer-queue/late-answers
       - kition.agent.composer-queue/messages-kept
       - regressions/issue-queued-messages-lost
+      - regressions/issue-queued-message-in-another-workspace
     since: "2026-12-18"
   - id: kition.agent.message-actions
     title: AI Chat replies have Copy, Regenerate and Branch, the person's messages Copy and Edit; Markdown renders as React components with code blocks that show their language, copy and highlight in view, tables that scroll and diagrams drawn in view
@@ -1502,6 +1513,7 @@ features:
       - src/features/agent/components/AgentConversation.tsx
       - src/features/agent/components/AgentChatPanel.tsx
       - src/features/agent/lib/agentChatHistory.ts
+      - src/features/agent/hooks/useAgentChatHistories.ts
       - src/features/agent/lib/agentCodeHighlight.ts
       - src/features/agent/hooks/useWorkspaceAgent.ts
       - src/features/agent/hooks/useAgent*.ts
@@ -1577,6 +1589,8 @@ features:
       - src/features/agent/lib/agentChatDelete.ts
       - src/features/agent/lib/agentNewContent.ts
       - src/features/agent/hooks/useAgentChatIndex.ts
+      - src/features/agent/lib/agentChatStorage.ts
+      - src/features/agent/hooks/useAgentListedChats.ts
       - src/features/agent/components/AgentChatPanel.tsx
       - src/features/agent/components/AgentConversation.tsx
       - src/features/workspace/components/WorkspaceAgentHistory.tsx
@@ -1586,7 +1600,6 @@ features:
       - crates/kition-workspacestorage/**
       - crates/kition-store/src/chats.rs
       - crates/kition-agent/src/store.rs
-    gap: "What another computer did with a chat shows when the page reads the list of chats again, not while it is open."
     cases:
       - kition.agent.chat-history/search-rename-delete
       - kition.agent.chat-history/new-messages
@@ -1599,6 +1612,9 @@ features:
       - regressions/issue-chat-names-and-pins
       - regressions/issue-chats-of-a-moved-workspace
       - regressions/issue-chat-folder-of-a-newer-version
+      - regressions/issue-draft-of-another-chat
+      - regressions/issue-name-of-another-chat
+      - regressions/issue-open-chat-goes-on-elsewhere
     since: "2026-12-20"
   - id: kition.onboarding.checklist
     title: The Getting Started checklist checks off six milestones when the person does each one, shows on the workspace home (hideable), in Settings › Help & feedback and in the Help menu, and each item takes the person where it is done

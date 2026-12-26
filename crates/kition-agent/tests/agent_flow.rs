@@ -256,7 +256,6 @@ fn app_with(kits: impl FnOnce(&std::path::Path) -> Option<kition_kits::KitManage
         workspace_dir: workspace.path().to_path_buf(),
         upload_dir: uploads.path().to_path_buf(),
         policy_path: Some(config.path().join("execpolicy.toml")),
-        hooks: None,
         mcp_path: None,
         kits: kits(workspace.path()),
         kition_mcp: None,
@@ -807,7 +806,9 @@ async fn a_document_write_presents_the_document_after_its_result() {
     std::fs::write(workspace.path().join("Notes/plan.txt"), "old")
         .unwrap_or_else(|err| panic!("{err}"));
     let session_id = new_session(&app).await;
+    let read = tool_call("document_read", json!({ "path": "Notes/plan.txt" }));
     let base_url = fake_provider(vec![
+        read.replace("_1", "_0"),
         tool_call(
             "document_write",
             json!({ "path": "Notes/plan.txt", "content": "# Plan" }),
@@ -2101,6 +2102,30 @@ async fn the_session_list_has_every_old_pinned_session_once() {
     assert_eq!(after, old, "each once, the oldest last");
 }
 
+/// Another window, or another computer, went on with a chat: whoever has it open reads on from there.
+#[tokio::test]
+async fn the_session_list_says_how_far_each_log_goes() {
+    let Fixture { app, db, .. } = app();
+    let (silent, said) = (new_session(&app).await, new_session(&app).await);
+    for seq in 0..4 {
+        db.conn()
+            .unwrap_or_else(|err| panic!("{err}"))
+            .execute(
+                "INSERT INTO agent_session_events (session_key, seq, event_type, body, created_at) \
+                 VALUES ('agent:' || ?1, ?2, 'turn/start', '{}', 1)",
+                [said, seq],
+            )
+            .unwrap_or_else(|err| panic!("{err}"));
+    }
+    let listed = listed_sessions(&app).await;
+    let last_event = |id: i64| {
+        let session = listed.iter().find(|item| item["id"] == id);
+        session.and_then(|item| item.get("last_event")).cloned()
+    };
+    assert_eq!(last_event(said), Some(json!(3)));
+    assert_eq!(last_event(silent), None);
+}
+
 #[tokio::test]
 async fn a_chat_is_named_and_pinned_through_its_session() {
     let Fixture { app, .. } = app();
@@ -2152,12 +2177,21 @@ async fn a_chat_is_named_and_pinned_through_its_session() {
 /// The page gives the runtime what it kept itself once, and may be late with it.
 #[tokio::test]
 async fn an_earlier_versions_name_and_pin_replace_nothing_the_person_gave_since() {
-    let Fixture { app, .. } = app();
+    let Fixture { app, db, .. } = app();
     let earlier = json!({ "own_title": " Harbour ", "pinned": true, "earlier": true });
     check_sessions_contract("update", &earlier);
     let since = json!({ "own_title": "Lantern", "pinned": false });
     for (before, name, pinned) in [(None, "Harbour", true), (Some(since), "Lantern", false)] {
-        let uri = format!("/agent/sessions/{}", new_session(&app).await);
+        let session_id = new_session(&app).await;
+        // As a chat of that version has it: the id ends in its number.
+        db.conn()
+            .unwrap_or_else(|err| panic!("{err}"))
+            .execute(
+                "UPDATE agent_sessions SET chat_id = printf('%032x', id) WHERE id = ?1",
+                [session_id],
+            )
+            .unwrap_or_else(|err| panic!("{err}"));
+        let uri = format!("/agent/sessions/{session_id}");
         for update in before.into_iter().chain([earlier.clone(), earlier.clone()]) {
             let (status, _) = call(&app, "PATCH", &uri, update).await;
             assert_eq!(status, 200);

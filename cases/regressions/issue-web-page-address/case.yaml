@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-web-page-address
+feature: kition.agent.web-reach
+intent: >-
+  Reading a web page or a picture connects to the address that was checked. The name is not looked
+  up a second time for the connection, so a name server that answers with a public address first
+  and a local one after it cannot lead Kition into its own API or the person's network.
+layer: gate
+dimension: security
+source:
+  kind: probe
+  from: review before the launch 2026-12-26
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-ai, filter: a_connection_goes_to_the_address_that_was_checked }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+since: "2026-12-26"

@@ -46,8 +46,6 @@ export type DesktopHost = {
   directoryPath: string | null
   calls: Array<{ command: string; args: Args }>
   clipboard: { html: string; text: string; imageSource: string; image: { mime_type: string; base64_content: string } | null }
-  /** Answers the next save dialog with this path, or cancels with `null`. */
-  saveDialogPath: string | null
   /** The PDFs printed with the system's print panel (`print_pdf`, macOS), and what the panel answers next. */
   prints: Array<{ bytes: Buffer; title: string }>
   printAnswer: boolean
@@ -128,7 +126,6 @@ export async function installDesktopHost(page: Page, options: DesktopHostOptions
     directoryPath: null,
     calls: [],
     clipboard: { html: '', text: '', imageSource: '', image: null },
-    saveDialogPath: null,
     prints: [],
     printAnswer: true,
     importPaths: [],
@@ -349,14 +346,6 @@ export async function installDesktopHost(page: Page, options: DesktopHostOptions
     return { entries, version: sha256(bytes) }
   }
 
-  async function saveTo(defaultName: string, write: (target: string) => Promise<void>) {
-    const target = host.saveDialogPath === null ? '' : host.saveDialogPath || path.join(dataDir, 'exports', defaultName)
-    if (!target) return ''
-    await fs.mkdir(path.dirname(target), { recursive: true })
-    await write(target)
-    return target
-  }
-
   const appSession = { id: `${Date.now()}-e2e`, startedAt: Date.now() }
   /** The uploads being received, in pieces, by token; a request takes one once. */
   const uploads = new Map<string, Buffer[]>()
@@ -391,8 +380,6 @@ export async function installDesktopHost(page: Page, options: DesktopHostOptions
     show_notification: () => null,
     window_action: () => null,
     open_runtime_path: () => null,
-    bootstrap_initialize: () => ({ installation_id: 'ins_e2e', status: { official_build: false, build_channel: 'community', available: false, state: 'unavailable', installation_id: 'ins_e2e' } }),
-    bootstrap_create_attestation: () => ({ status: { official_build: false, build_channel: 'community', available: false, state: 'unavailable', installation_id: 'ins_e2e' } }),
     bootstrap_status: () => ({ official_build: false, build_channel: 'community', available: false, state: 'unavailable', installation_id: 'ins_e2e' }),
     // The install-level usage state, a compare-and-swap on its revision as the shell does (src-tauri/src/desktop_state.rs).
     read_desktop_state: () => structuredClone(desktopState),
@@ -405,8 +392,6 @@ export async function installDesktopHost(page: Page, options: DesktopHostOptions
       return { written: true, ...structuredClone(desktopState) }
     },
     submit_feedback: () => ({ ticket_id: 'TICKET-E2E', accepted_at: new Date().toISOString() }),
-    save_binary_file: ({ request }) => saveTo(String(request?.default_filename || 'export.bin'), (target) => fs.writeFile(target, Buffer.from(String(request?.base64_content || ''), 'base64'))),
-    save_pdf_file: ({ request }) => saveTo(String(request?.default_filename || 'document.pdf'), (target) => fs.writeFile(target, `%PDF-1.7\n% e2e export\n${String(request?.html || '').length}\n`)),
     copy_image: ({ request }) => {
       const source = String(request?.url || '').trim()
       if (!source) throw new Error('image URL is required')

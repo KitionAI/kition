@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-draft-of-another-chat
+feature: kition.agent.chat-history
+intent: >-
+  The runtime's database is lost and the chats come back from the workspace folder with other
+  numbers, or the folder of the workspace is moved: the unsent draft, the replaced messages, the
+  conversation a chat was branched from, its local folders and its documents stay with their own
+  chat. A draft an earlier version kept goes to its chat once, and never to another one.
+layer: gate
+dimension: data-safety
+source:
+  kind: probe
+  from: review of the chats kept in a workspace 2026-12-26
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/agent/hooks/useWorkspaceAgent.identity.spec.ts, src/features/agent/lib/agentChatCarryOver.spec.ts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-26"
+timeout_s: 900

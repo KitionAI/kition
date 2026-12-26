@@ -19,17 +19,12 @@ use crate::sources::LocalSource;
 use crate::stream::Emitter;
 use crate::workspace::Workspace;
 
-/// Runs the user's desktop hooks for an agent event:
-/// `(user_id, hook_event, tool_name, stage, status)`.
-pub type HookDispatch = Arc<dyn Fn(i64, &str, &str, &str, &str) + Send + Sync>;
-
 pub struct AgentConfig {
     pub db: Db,
     pub engine: Engine,
     pub workspace_dir: PathBuf,
     pub upload_dir: PathBuf,
     pub policy_path: Option<PathBuf>,
-    pub hooks: Option<HookDispatch>,
     pub mcp_path: Option<PathBuf>,
     /// Kits the agent can drive, such as the photo editor.
     pub kits: Option<kition_kits::KitManager>,
@@ -96,7 +91,6 @@ struct Inner {
     workspace: Workspace,
     upload_dir: PathBuf,
     policy: RwLock<Policy>,
-    hooks: Option<HookDispatch>,
     mcp: crate::mcp::Manager,
     kits: Option<kition_kits::KitManager>,
     /// One lock per session for its turns; session ids are unique only
@@ -133,7 +127,6 @@ impl Agent {
                 workspace: Workspace::new(config.workspace_dir),
                 upload_dir: config.upload_dir,
                 policy: RwLock::new(Policy::load(config.policy_path)),
-                hooks: config.hooks,
                 mcp: crate::mcp::Manager::new(config.mcp_path),
                 kits: config.kits,
                 turns: SessionLocks::default(),
@@ -143,11 +136,7 @@ impl Agent {
                 kition_mcp: config.kition_mcp,
                 mcp_tokens: Mutex::default(),
                 reads: crate::reads::Reads::default(),
-                web: reqwest::Client::builder()
-                    .redirect(reqwest::redirect::Policy::none())
-                    .connect_timeout(std::time::Duration::from_secs(10))
-                    .build()
-                    .unwrap_or_default(),
+                web: kition_ai::public_web::CLIENT.clone(),
             }),
         }
     }
@@ -168,19 +157,14 @@ impl Agent {
         &self.inner.upload_dir
     }
 
-    /// An HTTP client for public web reads; redirects are left to the
-    /// caller so each hop can be checked.
+    /// The HTTP client for public web reads: redirects are left to the caller so each hop can be
+    /// checked, and a connection goes to the address that was checked.
     pub fn web(&self) -> &reqwest::Client {
         &self.inner.web
     }
 
     pub fn kits(&self) -> Option<&kition_kits::KitManager> {
         self.inner.kits.as_ref()
-    }
-
-    /// The user's desktop hooks, fired from the events of a turn.
-    pub fn hooks(&self) -> Option<HookDispatch> {
-        self.inner.hooks.clone()
     }
 
     /// The session's turn guard, or `None` while another turn of it runs. From here on
@@ -422,8 +406,6 @@ pub struct Run {
     pub source: &'static str,
     /// The inbox id of the turn's message.
     pub message_id: String,
-    /// Whether the session had turns before this one.
-    pub earlier_turns: bool,
 }
 
 impl Run {
@@ -576,7 +558,6 @@ mod tests {
             workspace_dir: dirs[1].path().to_path_buf(),
             upload_dir: dirs[0].path().to_path_buf(),
             policy_path: None,
-            hooks: None,
             mcp_path: None,
             kits: None,
             kition_mcp: Some(KitionMcp {
@@ -669,7 +650,6 @@ mod tests {
             workspace_dir: dirs[1].path().to_path_buf(),
             upload_dir: dirs[0].path().to_path_buf(),
             policy_path: None,
-            hooks: None,
             mcp_path: None,
             kits: None,
             kition_mcp: None,
