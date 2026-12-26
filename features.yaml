@@ -346,7 +346,7 @@ features:
       - kition.settings.kits/programs
     since: "2026-12-25"
   - id: kition.command.one-install
-    title: "Kition brings its own kition command line for other AI apps: the command installs the same version of a kit as Kition, which leaves the versions it wants in the Kition home when it starts (kits/host.json)"
+    title: "Kition brings its own kition command line for other AI apps: the command installs the same version of a kit as Kition, which leaves the versions it wants in the Kition home when it starts (kits/host.json), and it is put at a path in the Kition home that stays the same over updates"
     dimension: [platform, function]
     priority: P1
     status: partial
@@ -355,8 +355,10 @@ features:
       - crates/kition-core/src/config.rs
       - crates/kition-api/src/kit_programs.rs
       - crates/kition-api/tests/fixtures/host-pins/**
+      - crates/kition-command/**
     cases:
       - kition.command.one-install/host-pins
+      - kition.command.one-install/in-place
     since: "2026-12-26"
   - id: kition.settings.shortcuts
     title: Settings lists every keyboard shortcut; a shortcut is changed by pressing its new keys, reset to its default, refused when another has it, and applies at once, also inside an open document unless its editor uses the key

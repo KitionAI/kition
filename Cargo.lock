@@ -3024,6 +3024,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "kition-command"
+version = "0.0.0"
+dependencies = [
+ "semver",
+ "tempfile",
+ "windows",
+]
+
+[[package]]
 name = "kition-core"
 version = "0.0.0"
 dependencies = [

@@ -1,0 +1,26 @@
+format: 1
+id: kition.command.one-install/in-place
+feature: kition.command.one-install
+intent: >-
+  The kition command line Kition brings is put in the Kition home at a path that stays the same
+  over updates, on macOS, Linux and Windows, also when Kition is on another drive. The new version
+  is copied, compared and started once before the path starts it; when any of that is refused, the
+  command that was there still works and the system's reason is kept. Two Kitions starting at once
+  leave one whole command, a version in use is not deleted, and turning the command off takes away
+  everything but what is in use. On Windows the program at that path passes input, output and the
+  exit code through and takes the real one with it when it is stopped.
+layer: gate
+source:
+  kind: issue
+  from: KitionAI/kition#110
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-command }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+tags: [headless]
+since: "2026-12-26"
+timeout_s: 300
