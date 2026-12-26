@@ -1271,7 +1271,6 @@ features:
       - src-tauri/entitlements.mac.plist
       - src-tauri/src/web_permissions.rs
       - src-tauri/src/window.rs
-      - src-tauri/src/pdf/mod.rs
       - src-tauri/scripts/validate-desktop-assets.mjs
       - src-tauri/scripts/validate-desktop-assets.spec.ts
       - docs/kits.md

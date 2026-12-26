@@ -10,20 +10,9 @@ use tauri::webview::{PermissionKind, PermissionResponse};
 /// app allows the microphone. The request does not say which page asks; only Kition's own page and
 /// the kit frames in it can (`allow` in `KitFrame.tsx`). Everything else keeps WebKitGTK's answer,
 /// and with it a request for the camera and the microphone together.
-#[cfg(any(target_os = "linux", test))]
 pub fn linux_main_window(kind: PermissionKind) -> PermissionResponse {
     match kind {
         PermissionKind::Microphone => PermissionResponse::Allow,
-        _ => PermissionResponse::Default,
-    }
-}
-
-/// The hidden window a PDF export prints from. It runs a document's own HTML where nobody sees it,
-/// so it never records. Without an answer here wry allows it on macOS, and the system asks only
-/// once for the whole app.
-pub fn print_window(kind: PermissionKind) -> PermissionResponse {
-    match kind {
-        PermissionKind::Microphone => PermissionResponse::Deny,
         _ => PermissionResponse::Default,
     }
 }
@@ -63,17 +52,6 @@ mod tests {
                 PermissionResponse::Default,
                 "{kind:?}"
             );
-        }
-    }
-
-    #[test]
-    fn never_records_in_the_print_window() {
-        assert_eq!(
-            print_window(PermissionKind::Microphone),
-            PermissionResponse::Deny
-        );
-        for kind in OTHERS {
-            assert_eq!(print_window(kind), PermissionResponse::Default, "{kind:?}");
         }
     }
 }

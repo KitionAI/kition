@@ -15,7 +15,7 @@ use tokio::sync::oneshot;
 
 use crate::desktop::{Desktop, MAIN_WINDOW, blocking, io_error};
 use crate::external::normalize_external_url;
-use crate::images::{ExportImages, image_bytes};
+use crate::images::image_bytes;
 use crate::proxy::ProxyManager;
 use crate::request::Request;
 use crate::supervisor::portal_base_url;
@@ -45,7 +45,6 @@ async fn save_dialog(
     app: &AppHandle,
     title: &str,
     default_path: &Path,
-    pdf_filter: bool,
 ) -> CommandResult<Option<PathBuf>> {
     let (sender, receiver) = oneshot::channel();
     let mut builder = app.dialog().file().set_title(title);
@@ -54,9 +53,6 @@ async fn save_dialog(
     }
     if let Some(name) = default_path.file_name() {
         builder = builder.set_file_name(name.to_string_lossy());
-    }
-    if pdf_filter {
-        builder = builder.add_filter("PDF", &["pdf"]);
     }
     if let Some(window) = main_window(app) {
         builder = builder.set_parent(&window);
@@ -228,58 +224,6 @@ pub async fn local_display_name() -> CommandResult<String> {
 }
 
 // --- Files and clipboard ------------------------------------------------
-
-fn backend_public_base_url(state: &Desktop) -> String {
-    let base = state.env().backend_base_url();
-    base.strip_suffix("/api").unwrap_or(&base).to_owned()
-}
-
-async fn inline_images(state: &Desktop, html: &str, document_path: &str) -> String {
-    let client = state.http();
-    let root = state.workspace_root();
-    let base = backend_public_base_url(state);
-    ExportImages {
-        backend_public_base_url: &base,
-        workspace_root: &root,
-        client: &client,
-    }
-    .inline(html, document_path)
-    .await
-}
-
-#[tauri::command]
-pub async fn save_pdf_file(
-    app: AppHandle,
-    state: State<'_, Desktop>,
-    request: Option<Value>,
-) -> CommandResult<String> {
-    let request = req(request);
-    let filename = pdf::pdf_filename(&request.str("default_filename"));
-    let title = match request.str("dialog_title") {
-        value if value.is_empty() => "Export PDF".to_owned(),
-        value => value,
-    };
-    let default_path = state.env().exports_dir.join(filename);
-    let Some(path) = save_dialog(&app, &title, &default_path, true).await? else {
-        return Ok(String::new());
-    };
-    let html = inline_images(&state, &request.str("html"), &request.str("document_path")).await;
-    let temporary = path.with_file_name(format!(
-        ".{}.{}.tmp",
-        path.file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default(),
-        uuid::Uuid::new_v4().simple()
-    ));
-    let rendered = pdf::render(&app, html, pdf::options(&request), &temporary).await;
-    let result = rendered.and_then(|()| std::fs::rename(&temporary, &path).map_err(io_error));
-    if result.is_err() {
-        let _ = std::fs::remove_file(&temporary);
-    }
-    result?;
-    let _ = app.opener().open_path(path.to_string_lossy(), None::<&str>);
-    Ok(path.to_string_lossy().into_owned())
-}
 
 /// Prints the PDF in the request's raw body with the system's print dialog
 /// (KitFiles `files/print`); the `kition-print-title` header names the job,
@@ -513,7 +457,7 @@ pub async fn send_workspace_copy(app: AppHandle, request: Option<Value>) -> Comm
     .await?;
     let (packed, linked, unlinked) = packed;
     let default_path = app.state::<Desktop>().env().exports_dir.join(&packed.name);
-    let Some(path) = save_dialog(&app, &title, &default_path, false).await? else {
+    let Some(path) = save_dialog(&app, &title, &default_path).await? else {
         return Ok(
             json!({ "path": null, "name": packed.name, "assets": packed.assets.len(), "missing": packed.missing, "linked": linked, "unlinked": unlinked }),
         );

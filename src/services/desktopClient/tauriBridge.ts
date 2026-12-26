@@ -77,7 +77,6 @@ export function createTauriBridge(
     ReadDesktopState: () => command('read_desktop_state'),
     UpdateDesktopState: request('update_desktop_state'),
     DesktopSession: () => command('desktop_session'),
-    SavePdfFile: request('save_pdf_file'),
     CopyImage: request('copy_image'),
     CopiedImageFiles: () => command('copied_image_files'),
     // The PDF as the raw body; its title in a header.

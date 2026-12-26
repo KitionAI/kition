@@ -1,7 +1,7 @@
 /**
  * Files around documents: opening and importing files, copying images, and saving exports to disk.
  */
-import { type SavePdfFileRequest, type WorkspaceFileChooseResponse, type WorkspaceFileImportRequest, getDesktopBridge } from './bridge'
+import { type WorkspaceFileChooseResponse, type WorkspaceFileImportRequest, getDesktopBridge } from './bridge'
 import { normalizeWorkspaceDocumentPath } from './workspaceDocuments'
 import { runtimeFetch } from '../runtimeAuth'
 import { withCarriedBytes } from './transfers'
@@ -55,48 +55,6 @@ async function blobToDataURL(blob: Blob) {
     reader.onerror = () => reject(reader.error || new Error('failed to read image blob'))
     reader.readAsDataURL(blob)
   })
-}
-
-export async function savePdfFile(options: {
-  dialogTitle: string
-  defaultFilename: string
-  html: string
-  pageFormat?: string
-  documentPath?: string
-  landscape?: boolean
-  marginsType?: 0 | 1 | 2
-  scaleFactor?: number
-  pageSizePx?: { width: number; height: number }
-}) {
-  const bridge = getDesktopBridge()
-  if (!bridge?.SavePdfFile) {
-    throw new Error('desktop PDF export is unavailable')
-  }
-
-  const request: SavePdfFileRequest = {
-    dialog_title: options.dialogTitle,
-    default_filename: options.defaultFilename,
-    html: options.html,
-    page_format: options.pageFormat,
-  }
-  if (options.documentPath) {
-    request.document_path = options.documentPath
-  }
-  if (typeof options.landscape === 'boolean') {
-    request.landscape = options.landscape
-  }
-  if (options.marginsType === 0 || options.marginsType === 1 || options.marginsType === 2) {
-    request.margins_type = options.marginsType
-  }
-  if (typeof options.scaleFactor === 'number' && Number.isFinite(options.scaleFactor)) {
-    request.scale_factor = options.scaleFactor
-  }
-  if (options.pageSizePx && options.pageSizePx.width > 0 && options.pageSizePx.height > 0) {
-    request.page_width_px = options.pageSizePx.width
-    request.page_height_px = options.pageSizePx.height
-  }
-
-  return bridge.SavePdfFile(request)
 }
 
 async function imageBlobToPng(blob: Blob) {

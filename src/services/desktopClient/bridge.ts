@@ -48,7 +48,6 @@ type KitionDesktopBridge = {
   UpdateDesktopState?: (request: { expected_revision: number; state: Record<string, unknown> }) => Promise<DesktopStateUpdate>
   /** This run of the app (`src/services/desktopState.ts` `appSession`): one id for every window and reload until it quits. */
   DesktopSession?: () => Promise<{ id: string; startedAt: number }>
-  SavePdfFile?: (request: SavePdfFileRequest) => Promise<string>
   CopyImage?: (request: { url: string }) => Promise<boolean>
   /** The image files the person copied in the file manager, read from the system clipboard. */
   CopiedImageFiles?: () => Promise<{ files: CopiedImageFile[] }>
@@ -693,26 +692,6 @@ export type BootstrapAttestationPayload = {
 export type BootstrapAttestationResult = {
   status: BootstrapStatus
   attestation?: BootstrapAttestationPayload
-}
-
-type SaveFileRequest = {
-  dialog_title: string
-  default_filename: string
-  base64_content: string
-}
-
-export type SavePdfFileRequest = {
-  dialog_title: string
-  default_filename: string
-  html: string
-  page_format?: string
-  document_path?: string
-  landscape?: boolean
-  margins_type?: 0 | 1 | 2
-  scale_factor?: number
-  /** Custom page size in CSS pixels; wins over page_format. */
-  page_width_px?: number
-  page_height_px?: number
 }
 
 export type FeedbackReportSubmissionRequest = {
