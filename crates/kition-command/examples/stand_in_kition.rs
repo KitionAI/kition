@@ -1,10 +1,12 @@
 //! Stands in for the `kition` program in the tests of `kition-command`. Its version is the name of
-//! the folder it is in; one that ends in `-refused` does not start.
+//! the folder it is in; one that ends in `-refused` does not start, `-noisy` says much before it
+//! states its version, `-slow` never states it and `-other` states another.
 //!
 //! ```text
 //! kition --version          states the version
 //! kition hold               holds the version, as a running command does, until its input ends
 //! kition echo <words>       input to output, the words to the error output, ends with code 7
+//! kition agent <words>      leaves the words in `said` beside the program
 //! ```
 
 use std::fs::File;
@@ -36,7 +38,18 @@ fn act(words: &[String]) -> io::Result<u8> {
             eprintln!("this system does not allow it");
             Ok(3)
         }
+        Some("--version") if version.ends_with("-slow") => {
+            std::thread::sleep(std::time::Duration::from_secs(120));
+            Ok(0)
+        }
+        Some("--version") if version.ends_with("-other") => {
+            println!("kition 9.9.9 (kit protocol 3, index format 1)");
+            Ok(0)
+        }
         Some("--version") => {
+            if version.ends_with("-noisy") {
+                eprintln!("{}", "a warning\n".repeat(100_000));
+            }
             println!("kition {version} (kit protocol 3, index format 1)");
             Ok(0)
         }
@@ -51,6 +64,10 @@ fn act(words: &[String]) -> io::Result<u8> {
             io::copy(&mut io::stdin(), &mut io::stdout())?;
             eprintln!("{}", words[1..].join("|"));
             Ok(7)
+        }
+        Some("agent") => {
+            std::fs::write(folder.join("said"), words.join("|"))?;
+            Ok(0)
         }
         _ => Ok(2),
     }

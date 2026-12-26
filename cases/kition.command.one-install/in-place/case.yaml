@@ -3,12 +3,15 @@ id: kition.command.one-install/in-place
 feature: kition.command.one-install
 intent: >-
   The kition command line Kition brings is put in the Kition home at a path that stays the same
-  over updates, on macOS, Linux and Windows, also when Kition is on another drive. The new version
-  is copied, compared and started once before the path starts it; when any of that is refused, the
-  command that was there still works and the system's reason is kept. Two Kitions starting at once
-  leave one whole command, a version in use is not deleted, and turning the command off takes away
-  everything but what is in use. On Windows the program at that path passes input, output and the
-  exit code through and takes the real one with it when it is stopped.
+  over updates, on macOS, Linux and Windows, also when Kition is on another drive, with what it is
+  told of the kits, whole or not at all. The new version is copied, compared and started once before
+  the path starts it; when any of that is refused, or takes too long, the command that was there
+  still works, is told what it was told, and the system's reason is kept. Two Kitions starting at
+  once leave one whole command, a version in use is neither deleted nor replaced by one that does
+  not run, and turning the command off takes away everything but what is in use and what the person
+  put there, stays that way, and is an error when the system does not let it go. On Windows the
+  program at that path passes input, output and the exit code through and takes the real one with it
+  when it is stopped. The line the person pastes starts the command in the terminals of the system.
 layer: gate
 source:
   kind: issue

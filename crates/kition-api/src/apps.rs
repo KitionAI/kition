@@ -13,13 +13,12 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
-use std::time::Duration;
 
 use axum::Router;
 use axum::extract::{FromRef, State};
 use axum::response::Response;
 use axum::routing::{get, post, put};
-use kition_command::{DesktopCommand, Off, PlaceError};
+use kition_command::{DesktopCommand, Off, PlaceError, line};
 use kition_core::{AppError, AppResult};
 use kition_http::{AuthConfig, JsonBody, ok};
 use semver::Version;
@@ -34,9 +33,6 @@ const APPS: [(&str, &str); 3] = [
     ("codex", "Codex"),
     ("cursor", "Cursor"),
 ];
-
-/// How long the `kition` a terminal finds may take to state its version.
-const PATIENCE: Duration = Duration::from_secs(3);
 
 /// The `kition` command of the running Kition. Its methods may take seconds and are called off the
 /// runtime's threads.
@@ -191,11 +187,8 @@ impl AppsState {
             return None;
         }
         let npm = npm_version(&path);
-        // npm's needs Node, which a program started from the desktop may not find.
-        let version = match &npm {
-            Some(version) => Some(version.clone()),
-            None => kition_command::version_of(&path, PATIENCE).ok(),
-        };
+        // It is another's program, and is not started to say its version.
+        let version = npm.clone();
         let parsed = |version: Option<&str>| version.and_then(|text| Version::parse(text).ok());
         let older = matches!(
             (parsed(version.as_deref()), parsed(placed)),
@@ -272,30 +265,15 @@ fn problem(error: &PlaceError) -> Value {
         PlaceError::NotWritten { path, why } => {
             json!({ "kind": "write", "path": text(path), "why": why })
         }
-        PlaceError::NotRun { program, why } => {
+        PlaceError::NotRun { program, why } | PlaceError::Wrong { program, why } => {
             json!({ "kind": "run", "path": text(program), "why": why })
         }
-        PlaceError::Busy => json!({ "kind": "busy", "path": null, "why": null }),
-    }
-}
-
-/// The line that connects the app `id`, as a person pastes it into a terminal: a path with only
-/// plain characters as it is, any other quoted. On Windows that is cmd or PowerShell, and a quoted
-/// program starts in the first and is mere text in the second, so PowerShell is asked to start it.
-fn line(entry: &Path, id: &str, windows: bool) -> String {
-    let words = format!("agent add {id} --scope user --app {id}");
-    let path = text(entry);
-    let separators = if windows { ":\\" } else { "/" };
-    let plain =
-        |one: char| one.is_alphanumeric() || "._-".contains(one) || separators.contains(one);
-    if path.chars().all(plain) {
-        format!("{path} {words}")
-    } else if windows {
-        let path = path.replace('\'', "''");
-        format!("powershell -NoProfile -Command \"& '{path}' {words}\"")
-    } else {
-        let path = path.replace('\'', r"'\''");
-        format!("'{path}' {words}")
+        PlaceError::Silent { program } => {
+            json!({ "kind": "run", "path": text(program), "why": error.to_string() })
+        }
+        PlaceError::Busy | PlaceError::TurnedOff => {
+            json!({ "kind": "busy", "path": null, "why": null })
+        }
     }
 }
 
@@ -378,14 +356,23 @@ mod tests {
 
     /// A command of `version` in place, as files.
     fn put(command: &DesktopCommand, version: &str) {
-        let program = command.program(version);
+        let (program, entry) = (command.program(version), command.entry());
         good(fs::create_dir_all(program.parent().unwrap_or(&program)));
         good(fs::write(&program, "a program"));
-        good(fs::write(command.entry(), "the entry"));
-        good(fs::write(
-            command.entry().with_file_name("current"),
-            version,
-        ));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            good(fs::set_permissions(
+                &program,
+                fs::Permissions::from_mode(0o755),
+            ));
+            let _ = fs::remove_file(&entry);
+            let link = Path::new(version).join("kition");
+            good(std::os::unix::fs::symlink(link, &entry));
+        }
+        #[cfg(windows)]
+        good(fs::write(&entry, "the entry"));
+        good(fs::write(entry.with_file_name("current"), version));
     }
 
     struct Desk {

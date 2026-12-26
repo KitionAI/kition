@@ -9,7 +9,7 @@ use std::sync::{Arc, Barrier};
 use std::thread;
 use std::time::Duration;
 
-use kition_command::{Brought, DesktopCommand, PlaceError, Placed};
+use kition_command::{Brought, DesktopCommand, PlaceError, Placed, line};
 
 const ENTRY: &str = env!("CARGO_BIN_EXE_kition-entry");
 
@@ -51,6 +51,11 @@ impl Computer {
         self.folder.path().join("Ana Li").join(".kition")
     }
 
+    /// What the command is told of the kits.
+    fn told(&self) -> Option<String> {
+        fs::read_to_string(self.home().join("kits").join("host.json")).ok()
+    }
+
     /// The names in `desktop/bin`, sorted.
     fn names(&self) -> Vec<String> {
         let mut names: Vec<String> = ok(fs::read_dir(self.bin()))
@@ -67,8 +72,9 @@ fn brought_in(folder: &Path, version: &str) -> Brought {
     ok(fs::copy(stand_in(), folder.join(named("kition"))));
     ok(fs::copy(ENTRY, folder.join(named("kition-entry"))));
     Brought {
-        folder: folder.to_path_buf(),
+        program: folder.join(named("kition")),
         version: version.to_owned(),
+        kits: format!("the kits of {version}"),
     }
 }
 
@@ -184,13 +190,15 @@ fn a_copy_that_fails_leaves_the_command_as_it_was() {
     assert_eq!(version_of(&entry), "1.0.0");
 
     // The installed Kition has no command in it.
+    let nothing = computer.folder.path().join("nothing");
     let missing = Brought {
-        folder: computer.folder.path().join("nothing"),
+        program: nothing.join(named("kition")),
         version: "3.0.0".into(),
+        kits: String::new(),
     };
     assert!(matches!(
         computer.command.place(&missing),
-        Err(PlaceError::NotWritten { path, .. }) if path.starts_with(&missing.folder)
+        Err(PlaceError::NotWritten { path, .. }) if path.starts_with(&nothing)
     ));
     assert_eq!(version_of(&entry), "1.0.0");
 }
@@ -258,6 +266,299 @@ fn a_damaged_program_is_put_right() {
     ));
     ok(computer.command.place(&brought));
     assert_eq!(version_of(&entry), "1.0.0");
+}
+
+/// The command and what it is told of the kits change together or not at all.
+#[test]
+fn the_command_keeps_the_kits_of_the_kition_it_came_with() {
+    let computer = Computer::new();
+    let mut first = computer.brought("1.0.0");
+    let entry = ok(computer.command.place(&first)).entry;
+    assert_eq!(computer.told().as_deref(), Some("the kits of 1.0.0"));
+
+    // The same command, other kits.
+    let before = modified(&computer.command.program("1.0.0"));
+    first.kits = "other kits".into();
+    ok(computer.command.place(&first));
+    assert_eq!(computer.told().as_deref(), Some("other kits"));
+    let kits = ok(fs::read_dir(computer.home().join("kits"))).count();
+    assert_eq!(kits, 1, "no half-written file stays");
+    assert_eq!(modified(&computer.command.program("1.0.0")), before);
+
+    // The new command does not run.
+    let refused = computer.command.place(&computer.brought("2.0.0-refused"));
+    assert!(matches!(refused, Err(PlaceError::NotRun { .. })));
+    assert_eq!(computer.told().as_deref(), Some("other kits"));
+
+    // The kits cannot be told.
+    let told = computer.home().join("kits").join("host.json");
+    ok(fs::remove_file(&told));
+    ok(fs::create_dir_all(told.join("a folder")));
+    let refused = computer.command.place(&computer.brought("2.0.0"));
+    assert!(
+        matches!(&refused, Err(PlaceError::NotWritten { path, .. }) if *path == told),
+        "{refused:?}"
+    );
+    assert_eq!(version_of(&entry), "1.0.0");
+    ok(fs::remove_dir_all(&told));
+    ok(computer.command.place(&first));
+
+    // The command cannot be switched to.
+    let marker = computer.bin().join("current");
+    ok(fs::remove_file(&marker));
+    ok(fs::create_dir_all(marker.join("a folder")));
+    assert!(computer.command.place(&computer.brought("2.0.0")).is_err());
+    assert_eq!(computer.told().as_deref(), Some("other kits"));
+    if cfg!(unix) {
+        assert_eq!(computer.command.current().as_deref(), Some("1.0.0"));
+        assert_eq!(version_of(&entry), "1.0.0");
+    }
+
+    // The next start puts it right.
+    ok(fs::remove_dir_all(&marker));
+    ok(computer.command.place(&computer.brought("2.0.0")));
+    assert_eq!(version_of(&entry), "2.0.0");
+    assert_eq!(computer.told().as_deref(), Some("the kits of 2.0.0"));
+}
+
+/// macOS and Linux: Kition was stopped, or refused, between `current` and the link.
+#[cfg(unix)]
+#[test]
+fn the_link_says_what_runs() {
+    let computer = Computer::new();
+    let first = computer.brought("1.0.0");
+    let entry = ok(computer.command.place(&first)).entry;
+    let marker = computer.bin().join("current");
+    ok(fs::write(&marker, "2.0.0\n"));
+    assert_eq!(computer.command.current().as_deref(), Some("1.0.0"));
+    assert_eq!(computer.command.in_place().as_deref(), Some("1.0.0"));
+    ok(computer.command.place(&first));
+    assert_eq!(ok(fs::read_to_string(&marker)), "1.0.0\n");
+
+    ok(fs::remove_file(&entry));
+    ok(fs::create_dir_all(entry.join("a folder")));
+    let refused = computer.command.place(&computer.brought("2.0.0"));
+    assert!(
+        matches!(&refused, Err(PlaceError::NotWritten { path, .. }) if *path == entry),
+        "{refused:?}"
+    );
+    assert_eq!(ok(fs::read_to_string(&marker)), "1.0.0\n");
+    assert_eq!(computer.told().as_deref(), Some("the kits of 1.0.0"));
+    assert_eq!(computer.command.current(), None);
+}
+
+/// Bytes of the same length, and another build that calls itself the same version.
+#[test]
+fn the_version_in_use_is_replaced_only_by_one_that_runs() {
+    let computer = Computer::new();
+    let brought = computer.brought("1.0.0");
+    let entry = ok(computer.command.place(&brought)).entry;
+    let program = computer.command.program("1.0.0");
+    let good = ok(fs::read(&program));
+    ok(fs::write(&program, vec![0; good.len()]));
+    ok(computer.command.place(&brought));
+    assert_eq!(version_of(&entry), "1.0.0");
+
+    let shipped = brought.program.clone();
+    ok(fs::write(&shipped, vec![0; good.len()]));
+    for _ in 0..2 {
+        let refused = computer.command.place(&brought);
+        assert!(
+            matches!(refused, Err(PlaceError::NotRun { .. })),
+            "{refused:?}"
+        );
+        assert_eq!(version_of(&entry), "1.0.0");
+    }
+
+    // An app runs it: it stays, for it works.
+    let running = hold(&program);
+    ok(computer.command.place(&brought));
+    assert_eq!(version_of(&entry), "1.0.0");
+    let_go(running);
+
+    // A build that runs takes the place. (macOS wants a changed program signed again.)
+    if !cfg!(target_os = "macos") {
+        let rebuilt = [good.as_slice(), b"built again"].concat();
+        ok(fs::write(&shipped, &rebuilt));
+        ok(computer.command.place(&brought));
+        assert_eq!(ok(fs::read(&program)), rebuilt);
+        assert_eq!(version_of(&entry), "1.0.0");
+        let left: Vec<_> = ok(fs::read_dir(program.parent().unwrap_or(&program))).collect();
+        assert_eq!(left.len(), 1, "{left:?}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_program_that_lost_its_permission_to_run_gets_it_back() {
+    use std::os::unix::fs::PermissionsExt;
+    let computer = Computer::new();
+    let brought = computer.brought("1.0.0");
+    let entry = ok(computer.command.place(&brought)).entry;
+    ok(fs::set_permissions(
+        computer.command.program("1.0.0"),
+        fs::Permissions::from_mode(0o644),
+    ));
+    assert_eq!(computer.command.in_place(), None);
+    ok(computer.command.place(&brought));
+    assert_eq!(version_of(&entry), "1.0.0");
+    assert_eq!(computer.command.in_place().as_deref(), Some("1.0.0"));
+}
+
+/// Windows: the program at the path that stays is damaged, or another Kition's.
+#[cfg(windows)]
+#[test]
+fn the_entry_is_renewed_when_no_app_runs_it() {
+    let computer = Computer::new();
+    let first = computer.brought("1.0.0");
+    let entry = ok(computer.command.place(&first)).entry;
+    let shipped = ok(fs::read(&entry));
+    ok(fs::write(&entry, vec![0; shipped.len()]));
+    ok(computer.command.place(&first));
+    assert_eq!(version_of(&entry), "1.0.0");
+
+    // The next Kition's entry is another one, and an app keeps this one running.
+    let running = hold(&entry);
+    let newer = computer.brought("2.0.0");
+    let changed = [shipped.as_slice(), b"changed"].concat();
+    ok(fs::write(
+        newer.program.with_file_name("kition-entry.exe"),
+        &changed,
+    ));
+    ok(computer.command.place(&newer));
+    assert_eq!(version_of(&entry), "2.0.0");
+    assert_eq!(ok(fs::read(&entry)), shipped);
+    let_go(running);
+    ok(computer.command.place(&newer));
+    assert_eq!(version_of(&entry), "2.0.0");
+    assert_eq!(ok(fs::read(&entry)), changed);
+
+    // One that does not run takes nobody's place.
+    ok(fs::write(
+        newer.program.with_file_name("kition-entry.exe"),
+        "damaged",
+    ));
+    ok(computer.command.place(&newer));
+    assert_eq!(version_of(&entry), "2.0.0");
+}
+
+/// An app keeps the command running while Kition is updated.
+#[test]
+fn an_update_leaves_the_command_an_app_runs() {
+    let computer = Computer::new();
+    let entry = ok(computer.command.place(&computer.brought("1.0.0"))).entry;
+    let running = hold(&entry);
+    let newer = computer.brought("2.0.0");
+    ok(computer.command.place(&newer));
+    assert_eq!(version_of(&entry), "2.0.0");
+    assert!(computer.command.program("1.0.0").is_file());
+    let_go(running);
+    ok(computer.command.place(&newer));
+    assert!(!computer.command.program("1.0.0").exists());
+}
+
+#[test]
+fn a_program_that_says_much_or_nothing_is_not_waited_for_without_end() {
+    let computer = Computer::new();
+    let noisy = ok(computer.command.place(&computer.brought("1.0.0-noisy")));
+    assert_eq!(version_of(&noisy.entry), "1.0.0-noisy");
+
+    let start = std::time::Instant::now();
+    let silent = computer
+        .command
+        .place_within(Duration::from_secs(2), &computer.brought("2.0.0-slow"));
+    assert!(
+        matches!(&silent, Err(PlaceError::Silent { .. })),
+        "{silent:?}"
+    );
+    assert!(start.elapsed() < Duration::from_secs(30));
+    assert_eq!(version_of(&noisy.entry), "1.0.0-noisy");
+
+    // The installed Kition has another version of the command than it says.
+    let wrong = computer.command.place(&computer.brought("3.0.0-other"));
+    assert!(
+        matches!(&wrong, Err(PlaceError::Wrong { why, .. }) if why.contains("3.0.0-other")),
+        "{wrong:?}"
+    );
+    assert_eq!(version_of(&noisy.entry), "1.0.0-noisy");
+}
+
+/// The line of an app is pasted into a terminal: each of this system starts the command with the
+/// words it names, whatever characters the person's folder has.
+#[test]
+fn the_line_starts_the_command_in_the_terminals_of_this_system() {
+    let names: &[&str] = if cfg!(windows) {
+        &[
+            "ana",
+            "Ana Li",
+            "O'Neil",
+            "O\u{2019}Brien \u{2018}x",
+            "$HOME $x `n",
+            "%TEMP% 100%",
+            "\u{201c}q\u{201d} \u{201e}z",
+            "\u{738b}\u{82b3}",
+            "a & b ^ (c) {0}",
+        ]
+    } else {
+        &[
+            "ana",
+            "Ana Li",
+            "O'Neil",
+            "$HOME `x` %y% \\ \"z\"",
+            "\u{738b}\u{82b3}",
+        ]
+    };
+    for name in names {
+        let folder = ok(tempfile::tempdir());
+        let bin = folder.path().join(name);
+        ok(fs::create_dir(&bin));
+        let entry = bin.join(named("kition"));
+        ok(fs::copy(stand_in(), &entry));
+        let line = line(&entry, "cursor", cfg!(windows));
+        for (terminal, mut paste) in terminals(folder.path(), &line) {
+            let output = loop {
+                match paste.output() {
+                    Err(error) if error.kind() == ErrorKind::ExecutableFileBusy => {}
+                    output => break ok(output),
+                }
+            };
+            let said = fs::read_to_string(bin.join("said")).unwrap_or_default();
+            assert_eq!(
+                said, "agent|add|cursor|--scope|user|--app|cursor",
+                "{terminal}: {line}\n{output:?}"
+            );
+            ok(fs::remove_file(bin.join("said")));
+        }
+    }
+}
+
+/// The terminals of this system, each about to read `line`.
+#[cfg(unix)]
+fn terminals(_folder: &Path, line: &str) -> Vec<(&'static str, Command)> {
+    ["/bin/sh", "/bin/bash", "/bin/zsh"]
+        .into_iter()
+        .filter(|shell| Path::new(shell).exists())
+        .map(|shell| {
+            let mut paste = Command::new(shell);
+            paste.args(["-c", line]);
+            (shell, paste)
+        })
+        .collect()
+}
+
+#[cfg(windows)]
+fn terminals(folder: &Path, line: &str) -> Vec<(&'static str, Command)> {
+    use std::os::windows::process::CommandExt;
+    let mut cmd = Command::new("cmd");
+    cmd.raw_arg(format!("/D /S /C \"{line}\""));
+    // PowerShell reads a file with this mark as it reads what is typed, in every language.
+    let script = folder.join("line.ps1");
+    ok(fs::write(&script, format!("\u{feff}{line}\r\n")));
+    let mut powershell = Command::new("powershell");
+    powershell
+        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+        .arg(script);
+    vec![("cmd", cmd), ("PowerShell", powershell)]
 }
 
 #[test]
@@ -330,6 +631,62 @@ fn the_command_is_taken_away_but_for_what_is_in_use() {
     assert!(!computer.bin().exists());
 }
 
+/// Another Kition was about to put its command there when the person turned it off.
+#[test]
+fn a_command_that_is_turned_off_is_not_put_back() {
+    let computer = Computer::new();
+    let brought = computer.brought("1.0.0");
+    ok(computer.command.place(&brought));
+    ok(computer.command.turn_off());
+    assert_eq!(computer.command.place(&brought), Err(PlaceError::TurnedOff));
+    assert!(!computer.bin().exists());
+    assert_eq!(computer.told(), None);
+    ok(computer.command.turn_on());
+    let entry = ok(computer.command.place(&brought)).entry;
+    assert_eq!(version_of(&entry), "1.0.0");
+}
+
+/// What cannot be taken away stays turned on, so that the switch says what is there.
+#[cfg(unix)]
+#[test]
+fn a_command_that_cannot_be_taken_away_stays() {
+    use std::os::unix::fs::PermissionsExt;
+    let computer = Computer::new();
+    let entry = ok(computer.command.place(&computer.brought("1.0.0"))).entry;
+    let mode = |mode| {
+        ok(fs::set_permissions(
+            computer.bin(),
+            fs::Permissions::from_mode(mode),
+        ))
+    };
+    mode(0o555);
+    let refused = computer.command.turn_off();
+    mode(0o755);
+    assert!(refused.is_err());
+    assert!(!computer.home().join("desktop").join("off").exists());
+    assert_eq!(version_of(&entry), "1.0.0");
+    assert_eq!(computer.told().as_deref(), Some("the kits of 1.0.0"));
+}
+
+/// Only the program Kition put there goes with a version, and what a stopped Kition left.
+#[test]
+fn a_file_of_the_person_in_an_old_version_stays() {
+    let computer = Computer::new();
+    ok(computer.command.place(&computer.brought("1.0.0")));
+    let note = computer.bin().join("1.0.0").join("a note.txt");
+    ok(fs::write(&note, "mine"));
+    ok(fs::write(computer.bin().join("0.9.0.use"), ""));
+    ok(computer.command.place(&computer.brought("2.0.0")));
+    assert!(!computer.command.program("1.0.0").exists());
+    assert_eq!(ok(fs::read_to_string(&note)), "mine");
+    assert_eq!(
+        computer.names(),
+        ["1.0.0", "2.0.0", "current", &named("kition")].map(String::from)
+    );
+    ok(computer.command.remove());
+    assert_eq!(computer.names(), ["1.0.0"].map(String::from));
+}
+
 #[test]
 fn the_entry_passes_words_input_output_and_code_through() {
     let folder = ok(tempfile::tempdir());
@@ -362,6 +719,17 @@ fn the_entry_passes_words_input_output_and_code_through() {
     let output = run(&entry, &["--version"], "");
     assert_eq!(output.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&output.stderr).contains("Open Kition"));
+
+    // What is no version starts nothing: not itself again and again, and nothing elsewhere.
+    for damaged in ["", "\n", ".", "..", "1.0.0/../2.0.0"] {
+        ok(fs::write(folder.path().join("current"), damaged));
+        let output = run(&entry, &["--version"], "");
+        assert_eq!(output.status.code(), Some(1), "{damaged:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("Open Kition"),
+            "{damaged:?}"
+        );
+    }
 }
 
 /// An app that stops the command it was given stops the program that does the work.
@@ -391,16 +759,18 @@ fn the_program_ends_with_the_entry() {
 fn kition_on_another_drive_brings_its_command() {
     let computer = Computer::new();
     let version = "1.0.0";
-    let installed = computer.brought(version).folder;
+    let installed = computer.brought(version).program;
     let subst = |words: &[&str]| ok(Command::new("subst").args(words).status()).success();
-    let folder = installed.to_string_lossy().into_owned();
+    let folder = installed.parent().unwrap_or(&installed);
+    let folder = folder.to_string_lossy().into_owned();
     let drive = ["X:", "W:", "V:", "U:", "T:"]
         .into_iter()
         .find(|drive| !Path::new(&format!("{drive}\\")).exists() && subst(&[*drive, &folder]))
         .unwrap_or_else(|| panic!("no drive letter could be given to {folder}"));
     let placed = computer.command.place(&Brought {
-        folder: PathBuf::from(format!("{drive}\\")),
+        program: PathBuf::from(format!("{drive}\\kition.exe")),
         version: version.into(),
+        kits: String::new(),
     });
     subst(&[drive, "/D"]);
     assert_eq!(version_of(&ok(placed).entry), version);

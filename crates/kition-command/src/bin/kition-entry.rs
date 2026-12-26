@@ -54,7 +54,11 @@ fn start(folder: &Path) -> Result<Child, String> {
     let current = folder.join("current");
     let version =
         fs::read_to_string(&current).map_err(|error| format!("{}: {error}", current.display()))?;
-    let program = folder.join(version.trim()).join(PROGRAM);
+    let version = version.trim();
+    // Anything else could name another program, or this one, which would start itself without end.
+    semver::Version::parse(version)
+        .map_err(|_| format!("{} names no version", current.display()))?;
+    let program = folder.join(version).join(PROGRAM);
     Command::new(&program)
         .args(std::env::args_os().skip(1))
         .spawn()

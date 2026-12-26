@@ -7,17 +7,21 @@
 //! <Kition home>/desktop/bin/current        the version it starts, one line
 //! <Kition home>/desktop/bin/<version>/     the program of one version
 //! <Kition home>/desktop/bin/<version>.use  held by a running command of that version
+//! <Kition home>/kits/host.json             the kits of the Kition that put the command there
 //! ```
 //!
-//! The path that stays is a symbolic link on macOS and Linux and the small program `kition-entry` on
-//! Windows, where a running program cannot be replaced. Kition works without any of it: a system
-//! that refuses the copy or the program is reported ([`PlaceError`]) and never waited for.
+//! The path that stays is a symbolic link on macOS and Linux, which alone says what runs, and the
+//! small program `kition-entry` on Windows, where a running program cannot be replaced; it reads
+//! `current`. The command and `host.json` are one state: both change under the lock, and a Kition that
+//! cannot put its own there leaves both as they were. Kition works without any of it: a system that
+//! refuses the copy or the program is reported ([`PlaceError`]) and never waited for without end.
 
 use std::fmt;
 use std::fs::{self, File, OpenOptions, TryLockError};
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -29,22 +33,36 @@ const PROGRAM: &str = if cfg!(windows) {
     "kition"
 };
 const CURRENT: &str = "current";
+/// The end of the name of the file a running command holds.
+const USED: &str = ".use";
+/// What Windows has at the path that stays, as an installed Kition has it.
+#[cfg(windows)]
+const ENTRY: &str = "kition-entry.exe";
 /// Files being written. One left behind by a Kition that was stopped goes at the next cleaning.
 const TEMPORARY: &str = ".kition-";
-/// How long another Kition may be at it, and how long the program may take to state its version: a
-/// virus scanner reads a new program first.
+/// Another build of a version that is there already, asked for its version before it takes the place.
+const TRIAL: &str = if cfg!(windows) {
+    ".kition-trial.exe"
+} else {
+    ".kition-trial"
+};
+/// How long it may take in all: another Kition may be at it, and a virus scanner reads a new program
+/// before the program can state its version.
 const PATIENCE: Duration = Duration::from_secs(20);
 const PAUSE: Duration = Duration::from_millis(25);
 
 /// The environment variable that keeps the command away: `KITION_NO_COMMAND=1`.
 pub const NO_COMMAND: &str = "KITION_NO_COMMAND";
 
-/// What this Kition ships: a folder with `kition` and, on Windows, `kition-entry.exe`.
+/// What this Kition ships.
 #[derive(Clone, Debug)]
 pub struct Brought {
-    pub folder: PathBuf,
+    /// The program, whatever its file is called; on Windows `kition-entry.exe` is beside it.
+    pub program: PathBuf,
     /// The version `kition --version` states.
     pub version: String,
+    /// What the command is told of this Kition's kits: the text of `kits/host.json`.
+    pub kits: String,
 }
 
 /// The command is in place: `entry` starts `version`.
@@ -62,8 +80,14 @@ pub enum PlaceError {
     /// `program` is there and does not run, which a system's rules or a virus scanner may forbid.
     /// It stays, so the person can allow it.
     NotRun { program: PathBuf, why: String },
+    /// `program` started and had not stated its version in time: a virus scanner may be at it.
+    Silent { program: PathBuf },
+    /// `program` runs and is not the command this Kition brings; `why` says what it is.
+    Wrong { program: PathBuf, why: String },
     /// Another Kition was putting its command there all along.
     Busy,
+    /// The person turned the command off, perhaps in another Kition a moment ago.
+    TurnedOff,
 }
 
 impl fmt::Display for PlaceError {
@@ -73,7 +97,14 @@ impl fmt::Display for PlaceError {
             Self::NotRun { program, why } => {
                 write!(f, "{} does not run: {why}", program.display())
             }
+            Self::Silent { program } => {
+                write!(f, "{} did not answer in time", program.display())
+            }
+            Self::Wrong { program, why } => {
+                write!(f, "{} is not the kition command: {why}", program.display())
+            }
             Self::Busy => f.write_str("another Kition is putting its kition command in place"),
+            Self::TurnedOff => f.write_str("the kition command is turned off"),
         }
     }
 }
@@ -113,17 +144,33 @@ impl DesktopCommand {
     }
 
     /// The version the path that stays starts; `None` when no command is in place.
+    #[cfg(unix)]
     pub fn current(&self) -> Option<String> {
+        let link = fs::read_link(self.entry()).ok()?;
+        let version = link.parent()?.to_str()?;
+        (link.file_name()? == PROGRAM && Version::parse(version).is_ok())
+            .then(|| version.to_owned())
+    }
+
+    /// The version the path that stays starts; `None` when no command is in place.
+    #[cfg(windows)]
+    pub fn current(&self) -> Option<String> {
+        self.marked()
+    }
+
+    /// The version in place: the path that stays and the program it starts are both there and the
+    /// program may be run. A virus scanner may have taken one away since.
+    pub fn in_place(&self) -> Option<String> {
+        self.current()
+            .filter(|version| may_run(&self.program(version)) && self.entry().exists())
+    }
+
+    /// The version in the file `current`: what `kition-entry` starts, and how `kition` knows that
+    /// the path that stays is there.
+    fn marked(&self) -> Option<String> {
         let line = fs::read_to_string(self.folder().join(CURRENT)).ok()?;
         let version = line.trim();
         Version::parse(version).is_ok().then(|| version.to_owned())
-    }
-
-    /// The version in place: the path that stays and the program it starts are both there. A virus
-    /// scanner may have taken one away since.
-    pub fn in_place(&self) -> Option<String> {
-        self.current()
-            .filter(|version| self.program(version).is_file() && self.entry().exists())
     }
 
     /// Whether this Kition puts its command there.
@@ -136,7 +183,8 @@ impl DesktopCommand {
         self.off_in(cfg!(debug_assertions), env)
     }
 
-    fn off_in(&self, debug: bool, env: &dyn Fn(&str) -> Option<String>) -> Option<Off> {
+    /// [`off`](Self::off) for a build that is one for developing Kition when `debug` is true.
+    pub fn off_in(&self, debug: bool, env: &dyn Fn(&str) -> Option<String>) -> Option<Off> {
         if debug {
             Some(Off::Build)
         } else if env(NO_COMMAND).is_some_and(|value| value.trim() == "1") {
@@ -147,12 +195,28 @@ impl DesktopCommand {
     }
 
     /// Puts `brought` in place: the program is copied beside the version in use, compared with the
-    /// original and asked for its version, and only then does the path that stays start it. Nothing
-    /// is written or started when all of it is there already.
+    /// original and asked for its version, and only then is the command told this Kition's kits and
+    /// does the path that stays start it. Nothing is written or started when all of it is there
+    /// already.
     pub fn place(&self, brought: &Brought) -> Result<Placed, PlaceError> {
-        self.with_lock(PATIENCE, || {
-            self.put(brought)?;
-            self.clean(Some(&brought.version));
+        self.place_within(PATIENCE, brought)
+    }
+
+    /// [`place`](Self::place), waiting for another Kition and for the program no longer than
+    /// `patience` in all.
+    pub fn place_within(
+        &self,
+        patience: Duration,
+        brought: &Brought,
+    ) -> Result<Placed, PlaceError> {
+        let deadline = Instant::now() + patience;
+        self.with_lock(patience, || {
+            if self.turned_off().exists() {
+                return Err(PlaceError::TurnedOff);
+            }
+            self.put(brought, deadline)?;
+            // What cannot go now goes the next time.
+            let _ = self.clean(Some(&brought.version));
             Ok(Placed {
                 entry: self.entry(),
                 version: brought.version.clone(),
@@ -160,50 +224,36 @@ impl DesktopCommand {
         })
     }
 
-    /// Takes away what [`place`](Self::place) put there, and the versions of the kits it was to
-    /// install (`kits/host.json`). A version in use stays until the next time.
+    /// Takes away what [`place`](Self::place) put there. A version in use stays until the next time,
+    /// and on Windows the path that stays with it, which then starts nothing.
     pub fn remove(&self) -> Result<(), PlaceError> {
-        let (folder, pins) = (self.folder(), self.home.join("kits").join("host.json"));
-        if !folder.exists() && !pins.exists() {
+        // Whoever puts something there has made the lock first.
+        if !self.lock().exists() && !self.folder().exists() && !self.told().exists() {
             return Ok(());
         }
-        self.with_lock(PATIENCE, || {
-            for path in [pins, folder.join(CURRENT)] {
-                match fs::remove_file(&path) {
-                    Err(error) if error.kind() != io::ErrorKind::NotFound => {
-                        return Err(not_written(&path, &error));
-                    }
-                    _ => {}
-                }
-            }
-            // On Windows it cannot go while an app runs the command.
-            let _ = fs::remove_file(self.entry());
-            self.clean(None);
-            let _ = fs::remove_dir(&folder);
-            Ok(())
-        })
+        self.with_lock(PATIENCE, || self.take_away())
     }
 
     /// The person wants no command: it is taken away, and stays away until
-    /// [`turn_on`](Self::turn_on).
+    /// [`turn_on`](Self::turn_on). One that cannot be taken away stays turned on.
     pub fn turn_off(&self) -> Result<(), PlaceError> {
         let mark = self.turned_off();
-        self.write(
-            &mark,
-            b"The kition command was turned off in Kition's settings.\n",
-        )?;
-        self.remove()
+        self.with_lock(PATIENCE, || {
+            self.write(
+                &mark,
+                b"The kition command was turned off in Kition's settings.\n",
+            )?;
+            let done = self.take_away();
+            if done.is_err() && self.in_place().is_some() {
+                let _ = fs::remove_file(&mark);
+            }
+            done
+        })
     }
 
     /// The person wants the command again; [`place`](Self::place) puts it there.
     pub fn turn_on(&self) -> Result<(), PlaceError> {
-        let mark = self.turned_off();
-        match fs::remove_file(&mark) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => {
-                Err(not_written(&mark, &error))
-            }
-            _ => Ok(()),
-        }
+        self.with_lock(PATIENCE, || gone(&self.turned_off()))
     }
 
     fn folder(&self) -> PathBuf {
@@ -214,14 +264,23 @@ impl DesktopCommand {
         self.home.join("desktop").join("off")
     }
 
-    /// Runs `work` while no other Kition is at it. The lock is outside `bin`, which
-    /// [`remove`](Self::remove) deletes: a lock file that is deleted locks nobody out.
+    fn told(&self) -> PathBuf {
+        self.home.join("kits").join("host.json")
+    }
+
+    /// The lock is outside `bin`, which [`remove`](Self::remove) deletes: a lock file that is deleted
+    /// locks nobody out.
+    fn lock(&self) -> PathBuf {
+        self.home.join("desktop").join(".lock")
+    }
+
+    /// Runs `work` while no other Kition is at it.
     fn with_lock<T>(
         &self,
         patience: Duration,
         work: impl FnOnce() -> Result<T, PlaceError>,
     ) -> Result<T, PlaceError> {
-        let path = self.home.join("desktop").join(".lock");
+        let path = self.lock();
         let lock = lock_file(&path).map_err(|error| not_written(&path, &error))?;
         let deadline = Instant::now() + patience;
         loop {
@@ -234,7 +293,7 @@ impl DesktopCommand {
         }
     }
 
-    fn put(&self, brought: &Brought) -> Result<(), PlaceError> {
+    fn put(&self, brought: &Brought, deadline: Instant) -> Result<(), PlaceError> {
         let version = brought.version.as_str();
         let program = self.program(version);
         // The folder's name: `kition` knows its home by it.
@@ -242,63 +301,158 @@ impl DesktopCommand {
             path: program.clone(),
             why: format!("{version} is not a version: {error}"),
         })?;
-        let source = brought.folder.join(PROGRAM);
-        if !same_bytes(&source, &program)? {
-            self.copy(&source, &program)?;
-            if !same_bytes(&source, &program)? {
-                return Err(PlaceError::NotWritten {
-                    path: program,
-                    why: "the copy is not the same as the original".to_owned(),
-                });
-            }
-        } else if self.current().as_deref() == Some(version) && self.starts(version) {
+        let source = &brought.program;
+        if program.is_file() {
+            let_run(&program).map_err(|error| not_written(&program, &error))?;
+        }
+        let same = same_bytes(source, &program)?;
+        let there = same && self.starts(brought)?;
+        if !there {
+            self.prove(source, version, same, deadline)?;
+        }
+        let told = self.told();
+        let before = fs::read(&told).ok();
+        if before.as_deref() != Some(brought.kits.as_bytes()) {
+            self.write(&told, brought.kits.as_bytes())?;
+        }
+        if there {
             return Ok(());
         }
-        answers(&program, version).map_err(|why| PlaceError::NotRun { program, why })?;
-        self.switch(brought)
+        // The command that stays keeps the kits it was told.
+        self.switch(brought, deadline)
+            .inspect_err(|_| self.put_back(&told, before.as_deref()))
     }
 
-    /// Whether the path that stays is there and starts the version in `current`.
+    /// The program of `version` is there and has stated its version. `same`: the bytes of `source`
+    /// are there already.
+    fn prove(
+        &self,
+        source: &Path,
+        version: &str,
+        same: bool,
+        deadline: Instant,
+    ) -> Result<(), PlaceError> {
+        let program = self.program(version);
+        if same || !program.is_file() {
+            if !same {
+                self.copy(source, &program)?;
+            }
+            return ask(&program, version, deadline);
+        }
+        // Another build of a version that is there, or a damaged one. An app may be running it: one
+        // that works stays until nothing does. Any other is replaced by bytes that ran beside it.
+        if self.in_use(version) && ask(&program, version, deadline).is_ok() {
+            return Ok(());
+        }
+        let trial = program.with_file_name(TRIAL);
+        self.copy(source, &trial)?;
+        ask(&trial, version, deadline)?;
+        self.copy(source, &program)
+    }
+
+    /// Whether everything that starts `brought` is there, the program aside.
     #[cfg(unix)]
-    fn starts(&self, version: &str) -> bool {
-        fs::read_link(self.entry()).is_ok_and(|link| link == Path::new(version).join(PROGRAM))
+    fn starts(&self, brought: &Brought) -> Result<bool, PlaceError> {
+        let version = Some(brought.version.as_str());
+        Ok(self.current().as_deref() == version && self.marked().as_deref() == version)
     }
 
+    /// Whether everything that starts `brought` is there, the program aside.
     #[cfg(windows)]
-    fn starts(&self, _version: &str) -> bool {
-        self.entry().is_file()
+    fn starts(&self, brought: &Brought) -> Result<bool, PlaceError> {
+        Ok(self.marked().as_deref() == Some(brought.version.as_str())
+            && same_bytes(&brought.program.with_file_name(ENTRY), &self.entry())?)
     }
 
-    /// Makes the path that stays start `brought`, in one step.
+    /// Makes the path that stays start `brought`, in one step: the link. `current` is written before it,
+    /// for `kition` knows by it that the path is there.
     #[cfg(unix)]
-    fn switch(&self, brought: &Brought) -> Result<(), PlaceError> {
+    fn switch(&self, brought: &Brought, _deadline: Instant) -> Result<(), PlaceError> {
         let (entry, version) = (self.entry(), brought.version.as_str());
+        let marker = self.folder().join(CURRENT);
+        let before = fs::read(&marker).ok();
+        self.write_current(version)?;
         let link = self.folder().join(format!("{TEMPORARY}entry"));
         let _ = fs::remove_file(&link);
         std::os::unix::fs::symlink(Path::new(version).join(PROGRAM), &link)
             .and_then(|()| fs::rename(&link, &entry))
-            .map_err(|error| not_written(&entry, &error))?;
-        self.write_current(version)
+            .map_err(|error| {
+                self.put_back(&marker, before.as_deref());
+                not_written(&entry, &error)
+            })
     }
 
     /// Makes the path that stays start `brought`, in one step: `kition-entry` reads `current`. The
-    /// program itself is put there once and never replaced, for apps keep it running.
+    /// program itself is put there once, for apps keep it running. Another one that is there, of
+    /// another Kition or a damaged one, is replaced by one that ran beside it; one an app runs cannot
+    /// be, and need not be while it works.
     #[cfg(windows)]
-    fn switch(&self, brought: &Brought) -> Result<(), PlaceError> {
+    fn switch(&self, brought: &Brought, deadline: Instant) -> Result<(), PlaceError> {
         let (entry, version) = (self.entry(), brought.version.as_str());
-        let proven = entry.is_file() && self.current().is_some();
-        if !entry.is_file() {
-            self.copy(&brought.folder.join("kition-entry.exe"), &entry)?;
+        let shipped = brought.program.with_file_name(ENTRY);
+        let there = entry.is_file();
+        let same = same_bytes(&shipped, &entry)?;
+        let proven = same && self.marked().is_some();
+        if !there {
+            self.copy(&shipped, &entry)?;
         }
+        let marker = self.folder().join(CURRENT);
+        let before = fs::read(&marker).ok();
         self.write_current(version)?;
-        if !proven && let Err(why) = answers(&entry, version) {
-            let _ = fs::remove_file(self.folder().join(CURRENT));
-            return Err(PlaceError::NotRun {
-                program: entry,
-                why,
-            });
+        if proven {
+            return Ok(());
         }
-        Ok(())
+        let started = if there && !same {
+            let trial = self.folder().join(TRIAL);
+            let renewed = self
+                .copy(&shipped, &trial)
+                .and_then(|()| ask(&trial, version, deadline))
+                .and_then(|()| self.copy(&shipped, &entry));
+            let _ = fs::remove_file(&trial);
+            renewed.or_else(|refused| ask(&entry, version, deadline).map_err(|_| refused))
+        } else {
+            ask(&entry, version, deadline)
+        };
+        started.inspect_err(|_| self.put_back(&marker, before.as_deref()))
+    }
+
+    /// Takes the command away. First what makes the path that stays start a program: when that cannot
+    /// go, everything stays as it was.
+    fn take_away(&self) -> Result<(), PlaceError> {
+        let (starts, other) = if cfg!(windows) {
+            (self.folder().join(CURRENT), self.entry())
+        } else {
+            (self.entry(), self.folder().join(CURRENT))
+        };
+        gone(&starts)?;
+        let told = gone(&self.told());
+        let versions = self.clean(None);
+        // Windows keeps the file of a program that runs, as apps keep the path that stays.
+        let other = gone(&other).or_else(|error| match versions {
+            Ok(Left::InUse) if cfg!(windows) => Ok(()),
+            _ => Err(error),
+        });
+        let _ = fs::remove_dir(self.folder());
+        told.and(versions.map(|_| ())).and(other)
+    }
+
+    /// Whether a running command holds `version`.
+    fn in_use(&self, version: &str) -> bool {
+        File::open(self.used(version))
+            .is_ok_and(|used| matches!(used.try_lock(), Err(TryLockError::WouldBlock)))
+    }
+
+    /// The file a running command of `version` holds.
+    fn used(&self, version: &str) -> PathBuf {
+        self.folder().join(format!("{version}{USED}"))
+    }
+
+    /// `path` as it was before: these bytes, or nothing.
+    fn put_back(&self, path: &Path, before: Option<&[u8]>) {
+        let _ = match before {
+            Some(bytes) => self.write(path, bytes),
+            None => gone(path),
+        };
     }
 
     fn write_current(&self, version: &str) -> Result<(), PlaceError> {
@@ -314,12 +468,18 @@ impl DesktopCommand {
             .map_err(|error| not_written(path, &error))
     }
 
-    /// Copies a program whole or not at all. Its bytes only: what a browser noted on the installer
-    /// (macOS's quarantine) is not the copy's.
+    /// Copies a program whole or not at all, and only when the copy is the same. Its bytes only: what
+    /// a browser noted on the installer (macOS's quarantine) is not the copy's.
     fn copy(&self, source: &Path, target: &Path) -> Result<(), PlaceError> {
-        let mut original = File::open(source).map_err(|error| not_written(source, &error))?;
+        let open = || File::open(source).map_err(|error| not_written(source, &error));
+        let (mut original, again) = (open()?, open()?);
         self.whole(target, |file| {
             io::copy(&mut original, file)?;
+            file.sync_all()?;
+            file.seek(SeekFrom::Start(0))?;
+            if !equal(again, file.try_clone()?)? {
+                return Err(io::Error::other("the copy is not the same as the original"));
+            }
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
@@ -331,14 +491,18 @@ impl DesktopCommand {
     }
 
     fn whole(&self, path: &Path, fill: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
-        let folder = self.folder();
-        fs::create_dir_all(&folder)?;
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-        }
+        let parent = path.parent().unwrap_or(&self.home);
+        fs::create_dir_all(parent)?;
+        // The new file is made where it can be renamed from: the kits may be on another disk.
+        let beside = if path == self.told() {
+            parent.to_path_buf()
+        } else {
+            self.folder()
+        };
+        fs::create_dir_all(&beside)?;
         let mut file = tempfile::Builder::new()
             .prefix(TEMPORARY)
-            .tempfile_in(&folder)?;
+            .tempfile_in(&beside)?;
         fill(file.as_file_mut())?;
         file.as_file().sync_all()?;
         let mut attempt = 1;
@@ -355,31 +519,123 @@ impl DesktopCommand {
         }
     }
 
-    /// Deletes every version but `keep` that no command runs, and files a stopped Kition left.
-    fn clean(&self, keep: Option<&str>) {
-        let Ok(entries) = fs::read_dir(self.folder()) else {
-            return;
+    /// Deletes every version but `keep` that no command runs, and files a stopped Kition left. The
+    /// first that could not be deleted is the error; the others are.
+    fn clean(&self, keep: Option<&str>) -> Result<Left, PlaceError> {
+        let (mut in_use, mut failed) = (false, None);
+        let mut note = |result: Result<Left, PlaceError>| match result {
+            Ok(Left::Nothing) => {}
+            Ok(Left::InUse) => in_use = true,
+            Err(error) => {
+                failed.get_or_insert(error);
+            }
         };
-        for entry in entries.flatten() {
-            let (path, name) = (entry.path(), entry.file_name());
+        for path in half_written(&self.home.join("kits")) {
+            note(gone(&path).map(|()| Left::Nothing));
+        }
+        for path in half_written(&self.folder()) {
+            note(gone(&path).map(|()| Left::Nothing));
+        }
+        for entry in fs::read_dir(self.folder()).into_iter().flatten().flatten() {
+            let name = entry.file_name();
             let Some(name) = name.to_str() else { continue };
-            if name.starts_with(TEMPORARY) {
-                let _ = fs::remove_file(path);
-            } else if path.is_dir() && Some(name) != keep && Version::parse(name).is_ok() {
-                let _ = remove_version(&path, &self.folder().join(format!("{name}.use")));
+            let is_version = |name: &str| Version::parse(name).is_ok();
+            // A link to a folder is not one Kition made.
+            if entry.file_type().is_ok_and(|kind| kind.is_dir()) && is_version(name) {
+                if Some(name) == keep {
+                    for path in half_written(&entry.path()) {
+                        note(gone(&path).map(|()| Left::Nothing));
+                    }
+                } else {
+                    note(self.remove_version(name));
+                }
+            } else if let Some(version) = name.strip_suffix(USED)
+                && is_version(version)
+                && !self.folder().join(version).exists()
+            {
+                // Its version went, and Kition was stopped before this file did.
+                note(self.remove_version(version));
             }
         }
+        match failed {
+            Some(error) => Err(error),
+            None if in_use => Ok(Left::InUse),
+            None => Ok(Left::Nothing),
+        }
+    }
+
+    /// Deletes the program of one version, and its folder when a person put nothing else there. A
+    /// command that runs holds the version: it stays.
+    fn remove_version(&self, version: &str) -> Result<Left, PlaceError> {
+        let used = self.used(version);
+        let hold = lock_file(&used).map_err(|error| not_written(&used, &error))?;
+        match hold.try_lock() {
+            Ok(()) => {}
+            Err(TryLockError::WouldBlock) => return Ok(Left::InUse),
+            Err(TryLockError::Error(error)) => return Err(not_written(&used, &error)),
+        }
+        let folder = self.folder().join(version);
+        for path in half_written(&folder) {
+            gone(&path)?;
+        }
+        gone(&self.program(version))?;
+        let _ = fs::remove_dir(&folder);
+        gone(&used)?;
+        Ok(Left::Nothing)
     }
 }
 
-/// Deletes one version. A command that runs holds `used`: its version stays.
-fn remove_version(folder: &Path, used: &Path) -> io::Result<()> {
-    let hold = lock_file(used)?;
-    if hold.try_lock().is_err() {
-        return Ok(());
+/// What a cleaning left of the versions it was to delete.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Left {
+    Nothing,
+    /// At least one that a command runs.
+    InUse,
+}
+
+/// The files in `folder` that a stopped Kition was writing.
+fn half_written(folder: &Path) -> Vec<PathBuf> {
+    fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with(TEMPORARY))
+        .filter(|entry| entry.file_type().is_ok_and(|kind| !kind.is_dir()))
+        .map(|entry| entry.path())
+        .collect()
+}
+
+/// Deletes a file, which may not be there.
+fn gone(path: &Path) -> Result<(), PlaceError> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(not_written(path, &error)),
+        _ => Ok(()),
     }
-    fs::remove_dir_all(folder)?;
-    fs::remove_file(used)
+}
+
+/// Whether the system lets the file `program` be run.
+fn may_run(program: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::metadata(program)
+            .is_ok_and(|file| file.is_file() && file.permissions().mode() & 0o500 == 0o500)
+    }
+    #[cfg(not(unix))]
+    {
+        program.is_file()
+    }
+}
+
+/// Gives `program` back the permission to run, when something took it away.
+fn let_run(program: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    if !may_run(program) {
+        use std::os::unix::fs::PermissionsExt;
+        return fs::set_permissions(program, fs::Permissions::from_mode(0o755));
+    }
+    let _ = program;
+    Ok(())
 }
 
 fn lock_file(path: &Path) -> io::Result<File> {
@@ -431,17 +687,13 @@ fn equal(left: File, right: File) -> io::Result<bool> {
     }
 }
 
-/// Whether `program` runs and is `version`; the error is why not.
-fn answers(program: &Path, version: &str) -> Result<(), String> {
-    match version_of(program, PATIENCE)? {
-        stated if stated == version => Ok(()),
-        stated => Err(format!("it is version {stated}, not {version}")),
-    }
-}
-
-/// The version the `kition` at `program` states (`kition --version`: `kition 1.2.3 ...`), waiting
-/// for it no longer than `patience`. The error is the system's reason or what the program said.
-pub fn version_of(program: &Path, patience: Duration) -> Result<String, String> {
+/// Starts `program`, which is to state by `deadline` that it is `kition` `version`
+/// (`kition --version`: `kition 1.2.3 ...`).
+fn ask(program: &Path, version: &str, deadline: Instant) -> Result<(), PlaceError> {
+    let refused = |why: String| PlaceError::NotRun {
+        program: program.to_path_buf(),
+        why,
+    };
     let mut command = Command::new(program);
     command
         .arg("--version")
@@ -454,7 +706,6 @@ pub fn version_of(program: &Path, patience: Duration) -> Result<String, String> 
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         command.creation_flags(CREATE_NO_WINDOW);
     }
-    let deadline = Instant::now() + patience;
     let mut child = loop {
         match command.spawn() {
             // Linux: Kition is starting another program at this very moment, and that one still has
@@ -465,9 +716,11 @@ pub fn version_of(program: &Path, patience: Duration) -> Result<String, String> 
             {
                 thread::sleep(PAUSE);
             }
-            started => break started.map_err(|error| error.to_string())?,
+            started => break started.map_err(|error| refused(error.to_string()))?,
         }
     };
+    let said = first_line(child.stdout.take());
+    let complaint = first_line(child.stderr.take());
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
@@ -475,33 +728,96 @@ pub fn version_of(program: &Path, patience: Duration) -> Result<String, String> 
             Ok(None) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(format!("no answer within {} seconds", patience.as_secs()));
+                return Err(PlaceError::Silent {
+                    program: program.to_path_buf(),
+                });
             }
-            Err(error) => return Err(error.to_string()),
+            Err(error) => return Err(refused(error.to_string())),
         }
     };
-    let (said, complaint) = (text(child.stdout.take()), text(child.stderr.take()));
+    // What the program started may still have its output open and say nothing.
+    let line = |output: &Receiver<String>| {
+        let left = deadline.saturating_duration_since(Instant::now());
+        output.recv_timeout(left.max(PAUSE)).unwrap_or_default()
+    };
     if !status.success() {
-        return Err(
-            match complaint.lines().find(|line| !line.trim().is_empty()) {
-                Some(line) => format!("{status}: {}", line.trim()),
-                None => status.to_string(),
-            },
-        );
+        let complaint = line(&complaint);
+        return Err(refused(if complaint.is_empty() {
+            status.to_string()
+        } else {
+            format!("{status}: {complaint}")
+        }));
     }
-    said.strip_prefix("kition ")
-        .and_then(|rest| rest.split_whitespace().next())
-        .filter(|version| Version::parse(version).is_ok())
-        .map(str::to_owned)
-        .ok_or_else(|| format!("it is not the kition command: {}", said.trim()))
+    let said = line(&said);
+    let stated = said
+        .strip_prefix("kition ")
+        .and_then(|rest| rest.split_whitespace().next());
+    if stated == Some(version) {
+        return Ok(());
+    }
+    Err(PlaceError::Wrong {
+        program: program.to_path_buf(),
+        why: format!("it says \"{said}\" and not that it is version {version}"),
+    })
 }
 
-fn text(output: Option<impl Read>) -> String {
-    let mut bytes = Vec::new();
-    if let Some(output) = output {
-        let _ = output.take(4096).read_to_end(&mut bytes);
+/// The first line of `output` with something on it, or nothing; the rest is read and dropped, so that a
+/// program that says much is not kept waiting.
+fn first_line(output: Option<impl Read + Send + 'static>) -> Receiver<String> {
+    const LONGEST: u64 = 4096;
+    let (send, receive) = mpsc::channel();
+    thread::spawn(move || {
+        let Some(output) = output else { return };
+        let mut output = BufReader::new(output);
+        let mut line = Vec::new();
+        while line.trim_ascii().is_empty() {
+            line.clear();
+            match output.by_ref().take(LONGEST).read_until(b'\n', &mut line) {
+                Ok(1..) => {}
+                _ => break,
+            }
+        }
+        let _ = send.send(String::from_utf8_lossy(&line).trim().to_owned());
+        let _ = io::copy(&mut output, &mut io::sink());
+    });
+    receive
+}
+
+/// The line that connects the app `id`, as a person pastes it into a terminal: a path with only
+/// plain characters as it is, any other quoted. On Windows that is cmd or PowerShell. A quoted
+/// program starts in the first and is mere text in the second, so PowerShell is asked to start it;
+/// what either would replace inside the quotes is named by its number.
+pub fn line(entry: &Path, id: &str, windows: bool) -> String {
+    let words = format!("agent add {id} --scope user --app {id}");
+    let path = entry.to_string_lossy();
+    let separators = if windows { ":\\" } else { "/" };
+    let plain =
+        |one: char| one.is_alphanumeric() || "._-".contains(one) || separators.contains(one);
+    if path.chars().all(plain) {
+        return format!("{path} {words}");
     }
-    String::from_utf8_lossy(&bytes).into_owned()
+    if !windows {
+        let path = path.replace('\'', r"'\''");
+        return format!("'{path}' {words}");
+    }
+    let mut quoted = String::from("'");
+    let mut named = false;
+    for one in path.chars() {
+        match one {
+            // Each ends a text in single quotes, and stands for itself when it is there twice.
+            '\'' | '\u{2018}'..='\u{201b}' => quoted.extend([one, one]),
+            '$' | '`' | '%' | '\u{201c}'..='\u{201e}' => {
+                named = true;
+                quoted.push_str(&format!("'+[char]{}+'", u32::from(one)));
+            }
+            _ => quoted.push(one),
+        }
+    }
+    quoted.push('\'');
+    if named {
+        quoted = format!("({quoted})");
+    }
+    format!("powershell -NoProfile -Command \"& {quoted} {words}\"")
 }
 
 #[cfg(test)]
@@ -533,6 +849,17 @@ mod tests {
             Ok(command.with_lock(Duration::from_millis(80), || Ok(())))
         });
         assert_eq!(busy, Ok(Err(PlaceError::Busy)));
+        let brought = Brought {
+            program: home.path().join("nothing"),
+            version: "1.0.0".into(),
+            kits: String::new(),
+        };
+        let start = Instant::now();
+        let busy = command.with_lock(PATIENCE, || {
+            Ok(command.place_within(Duration::from_millis(80), &brought))
+        });
+        assert_eq!(busy, Ok(Err(PlaceError::Busy)));
+        assert!(start.elapsed() < Duration::from_secs(10));
         assert_eq!(command.with_lock(PATIENCE, || Ok(())), Ok(()));
     }
 }
