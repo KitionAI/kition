@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
+import { parse } from 'yaml'
 // @ts-expect-error: a plain Node script without type declarations.
 import { checkFiles, formatProblem, generatedCallers, readGithubFiles } from './check-workflows.mjs'
 
@@ -196,6 +197,15 @@ describe('check-workflows', () => {
     expect(gone).toEqual(['caller:6: job `ci` calls .github/workflows/kit-ci.yml, which does not exist'])
     const nothing = check(repo(), { caller: CALLER.replace('KitionAI/kition/.github/workflows/reusable.yml@main', 'octo/other/.github/workflows/x.yml@main') })
     expect(nothing).toEqual(['caller:1: calls no reusable workflow of KitionAI/kition, so there is nothing to check'])
+  })
+
+  // An overflow ends the test's process, and every test of its file with it (crates/kition-api/src/server.rs).
+  it('every job of CI that runs Rust tests gives their threads the stack a kit\'s tool call takes', () => {
+    const { env, jobs } = parse(readGithubFiles(repositoryDir)['.github/workflows/ci.yml'])
+    const testing = Object.entries<{ env?: object; steps: { run?: string }[] }>(jobs)
+      .filter(([, job]) => job.steps.some(({ run }) => run?.includes('cargo test')))
+      .map(([name, job]) => [name, { ...env, ...job.env }.RUST_MIN_STACK])
+    expect(Object.fromEntries(testing)).toEqual({ 'desktop-shell': '8388608', 'kit-tests': '8388608' })
   })
 
   it('the callers this repository writes are checked against kit-ci.yml: a renamed input fails every one', () => {
