@@ -5,6 +5,11 @@
 //! this machine (`http://localhost:<any port>`) among them, so no other page
 //! can read an answer or send the API token. Preflights end with `204` before
 //! any other middleware runs, the API token gate included.
+//!
+//! Every answer says that it depends on the request's `Origin`, one to a request without any too.
+//! WebKit asks for a page's font (`@font-face`, `new FontFace('url(…)')`) without an `Origin` and
+//! keeps the answer; without `Vary` it would give that answer, which allows no origin, to a `fetch`
+//! of the same address, and refuse it.
 
 use std::sync::Arc;
 
@@ -67,6 +72,14 @@ fn is_loopback_host(host: &str) -> bool {
 }
 
 pub async fn cors(State(policy): State<CorsPolicy>, request: Request, next: Next) -> Response {
+    let mut response = answer(&policy, request, next).await;
+    response
+        .headers_mut()
+        .append(header::VARY, HeaderValue::from_static("Origin"));
+    response
+}
+
+async fn answer(policy: &CorsPolicy, request: Request, next: Next) -> Response {
     let host_allowed = request
         .headers()
         .get(header::HOST)
@@ -114,7 +127,6 @@ pub async fn cors(State(policy): State<CorsPolicy>, request: Request, next: Next
             header::ACCESS_CONTROL_ALLOW_HEADERS,
             HeaderValue::from_static(ALLOW_HEADERS),
         );
-        headers.append(header::VARY, HeaderValue::from_static("Origin"));
         headers.append(
             header::VARY,
             HeaderValue::from_static("Access-Control-Request-Method"),
@@ -141,7 +153,6 @@ fn apply_normal(headers: &mut HeaderMap, origin: HeaderValue) {
         header::ACCESS_CONTROL_EXPOSE_HEADERS,
         HeaderValue::from_static(EXPOSE_HEADERS),
     );
-    headers.insert(header::VARY, HeaderValue::from_static("Origin"));
     headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin);
 }
 
@@ -300,5 +311,43 @@ mod tests {
         assert!(header_text(&same, "access-control-allow-origin").is_empty());
         let none = send(Request::get("/x")).await;
         assert_eq!(none.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn every_answer_depends_on_the_origin() {
+        // WebKit keeps the answer to a font's request, which has no origin: a later `fetch` of the
+        // same address must not get it.
+        for origin in [
+            None,
+            Some("tauri://localhost"),
+            Some("http://127.0.0.1:18101"),
+            Some("null"),
+        ] {
+            let mut request = Request::get("/x").header("Host", "127.0.0.1:18101");
+            if let Some(origin) = origin {
+                request = request.header("Origin", origin);
+            }
+            let response = send(request).await;
+            assert_eq!(header_text(&response, "vary"), ["Origin"], "{origin:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_answer_keeps_what_else_it_depends_on() {
+        let app = Router::new()
+            .route("/x", get(|| async { ([(header::VARY, "Accept")], "ok") }))
+            .layer(axum::middleware::from_fn_with_state(
+                CorsPolicy::default(),
+                cors,
+            ));
+        for origin in ["tauri://localhost", ""] {
+            let request = Request::get("/x").header("Origin", origin);
+            let response = app
+                .clone()
+                .oneshot(request.body(Body::empty()).unwrap_or_default())
+                .await
+                .unwrap_or_else(|err| match err {});
+            assert_eq!(header_text(&response, "vary"), ["Accept", "Origin"]);
+        }
     }
 }

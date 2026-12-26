@@ -1,0 +1,20 @@
+format: 1
+id: kition.kits.shared-resources/page-font-then-engine
+feature: kition.kits.shared-resources
+intent: >-
+  A kit's page and its engine read the same font at one address. WebKit asks for the page's without
+  an origin and keeps the answer, so every answer of the runtime says that it depends on the origin:
+  the engine then gets one of its own, and not the kept one, which allows it nothing.
+layer: unit
+dimension: function
+source:
+  kind: synthetic
+  from: crates/kition-http/src/cors.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-http, filter: "cors::tests::" }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-25"

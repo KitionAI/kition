@@ -680,6 +680,12 @@ mod tests {
             headers.get("x-content-type-options").map(|v| v.as_bytes()),
             Some(&b"nosniff"[..])
         );
+        // A request without an origin, as WebKit sends for a page's font: kept, it must not answer a
+        // `fetch`, which has one.
+        assert_eq!(
+            headers.get("vary").map(|v| v.as_bytes()),
+            Some(&b"Origin"[..])
+        );
         assert!(headers.get("content-security-policy").is_none());
         for uri in ["/workspace-files/art/page.html", "/kit-files/art/page.html"] {
             let (status, headers, _) = send("GET", uri, &with_token, "").await;

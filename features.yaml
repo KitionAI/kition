@@ -655,6 +655,7 @@ features:
     status: has
     paths:
       - crates/kition-api/src/kit_resources.rs
+      - crates/kition-http/src/cors.rs
       - crates/kition-resources/**
       - scripts/fetch-kits.mjs
       - scripts/lib/kitResources.mjs
@@ -668,6 +669,7 @@ features:
     cases:
       - kition.kits.shared-resources/runtime
       - kition.kits.shared-resources/page
+      - kition.kits.shared-resources/page-font-then-engine
     since: "2026-12-24"
   - id: kition.kits.computer-fonts
     title: A document that names a font installed on the computer is drawn with it, in its editor and in a file Kition makes of it; a kit is lent only the faces the document names, and never a path
