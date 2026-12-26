@@ -627,6 +627,7 @@ features:
     cases:
       - kition.agent.web-reach/local-proxy
       - kition.agent.web-reach/reference-pictures
+      - regressions/issue-web-page-address
     since: "2026-12-25"
   - id: kition.agent.git-reads
     title: The agent looks at a Git folder without starting a program the folder names, and never writes into its .git folder
