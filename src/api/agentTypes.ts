@@ -40,6 +40,8 @@ export type AgentSession = {
   workspace_root?: string
   active_document_path?: string
   model_id?: string
+  /** The number of the last event of the session's log, in the list only. */
+  last_event?: number
   /** Who answers the session for its whole life: `kition` or an external agent. */
   agent?: AgentId
   created_at: ApiTimestamp

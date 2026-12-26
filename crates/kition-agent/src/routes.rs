@@ -7,7 +7,8 @@ use axum::routing::{get, post};
 use kition_ai::chat::{AiGate, require_ai};
 use kition_core::{AppError, AppResult};
 use kition_http::{AuthConfig, CurrentUser, JsonBody, ok};
-use serde::Deserialize;
+use kition_store::chats;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::catalog;
@@ -15,7 +16,7 @@ use crate::execpolicy::{Decision, Policy, Rule};
 use crate::mcp::ServerConfig;
 use crate::run::Agent;
 use crate::session::{self, StreamRequest};
-use crate::store;
+use crate::store::{self, AgentSession};
 
 #[derive(Clone)]
 pub struct AgentState {
@@ -124,6 +125,16 @@ async fn skills(State(state): State<AgentState>, _user: CurrentUser) -> Response
     ok(json!({ "items": catalog::public_skills(&catalog::skills(state.agent.workspace().root())) }))
 }
 
+/// A session as the list says it.
+#[derive(Serialize)]
+struct Listed {
+    #[serde(flatten)]
+    session: AgentSession,
+    /// The number of its log's last event: what the page reads on from when it has fewer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last_event: Option<i64>,
+}
+
 /// The workspace's latest 100 sessions, then the pinned ones that are older
 /// (`contracts/runtime/agent-sessions.schema.json`).
 async fn list_sessions(State(state): State<AgentState>, user: CurrentUser) -> AppResult<Response> {
@@ -136,7 +147,16 @@ async fn list_sessions(State(state): State<AgentState>, user: CurrentUser) -> Ap
             let mut older = store::pinned_sessions(conn, user_id, &root)?;
             older.retain(|pinned| items.iter().all(|session| session.id != pinned.id));
             items.extend(older);
-            Ok(items)
+            items
+                .into_iter()
+                .map(|session| {
+                    let last_event = chats::last_event(conn, session.id)?;
+                    Ok(Listed {
+                        session,
+                        last_event,
+                    })
+                })
+                .collect::<AppResult<Vec<_>>>()
         })
         .await
         .map_err(|_| AppError::internal("Failed to load agent sessions"))?;

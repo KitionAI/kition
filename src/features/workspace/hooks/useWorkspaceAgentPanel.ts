@@ -6,6 +6,9 @@ import {
   writeWorkspaceAgentActiveSessionId,
 } from '@/features/workspace/lib/workspacePersistence'
 
+/** How often the open panel lists the chats again: another window or another computer may have gone on with one. */
+const CHATS_LISTED_EVERY_MS = 30_000
+
 type WorkspaceAgent = ReturnType<typeof useWorkspaceAgent>
 type NewChatOptions = Parameters<WorkspaceAgent['createNewAgentChat']>[0]
 
@@ -89,6 +92,15 @@ export function useWorkspaceAgentPanel({
       return
     }
     void refreshAgentSessions()
+    const listAgain = () => {
+      if (!document.hidden) void refreshAgentSessions(undefined, { silent: true })
+    }
+    const timer = window.setInterval(listAgain, CHATS_LISTED_EVERY_MS)
+    window.addEventListener('focus', listAgain)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', listAgain)
+    }
   }, [refreshAgentSessions, open])
 
   // Opening the panel on a workspace with no chats starts one, once per open and workspace. A workspace emptied by a

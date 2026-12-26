@@ -60,7 +60,7 @@ export function useWorkspaceAgent({
   const documents = useAgentDocumentContexts({ workspaceTreeItems, getTurnContext })
   const composer = useAgentComposerDrafts({ workspace, takeAgentTurn: documents.takeAgentTurn })
   const histories = useAgentChatHistories()
-  const onListed = useAgentListedChats({ workspace, composer, documents, histories })
+  const onListed = useAgentListedChats({ workspace, receipts, composer, documents, histories })
   const chats = useAgentChats({
     workspace,
     settings,
