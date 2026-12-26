@@ -278,6 +278,22 @@ jobs:
           console.log(JSON.stringify({ outputs }))
           NODE
 
+      - name: Verify the kition command in the app
+        # The version kits/cli.lock.json pins; `Kition --kition-place-command`, which the Windows
+        # installer runs, puts it in a Kition home while a Kition is open.
+        shell: bash
+        env:
+          TRIPLE: ${{ matrix.triple }}
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          check=(node src-tauri/scripts/check-bundled-command.mjs --target "$TRIPLE")
+          if [[ "$RUNNER_OS" == "Linux" ]]; then
+            xvfb-run -a dbus-run-session -- "${check[@]}"
+          else
+            "${check[@]}"
+          fi
+
       - name: Verify the layout of the macOS installer window
         # Finder keeps the window's size, the icons' places and the background in .DS_Store.
         if: runner.os == 'macOS'
@@ -308,9 +324,12 @@ jobs:
           set -euo pipefail
           app="target/$TRIPLE/release/bundle/macos/Kition.app"
           codesign --verify --deep --strict --verbose=2 "$app"
-          details="$(codesign --display --verbose=4 "$app" 2>&1)"
-          grep -Fq "Authority=$MACOS_SIGN_IDENTITY" <<<"$details"
-          grep -Fq "TeamIdentifier=$MACOS_TEAM_ID" <<<"$details"
+          # The app, and the kition command in it, which other apps start from the Kition home.
+          for signed in "$app/Contents/MacOS/kition-cli" "$app"; do
+            details="$(codesign --display --verbose=4 "$signed" 2>&1)"
+            grep -Fq "Authority=$MACOS_SIGN_IDENTITY" <<<"$details"
+            grep -Fq "TeamIdentifier=$MACOS_TEAM_ID" <<<"$details"
+          done
           printf '%s\n' "$details" | grep -E '^(Authority|TeamIdentifier)='
 
       - name: Upload desktop build outputs

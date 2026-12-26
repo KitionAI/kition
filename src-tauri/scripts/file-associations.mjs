@@ -2,6 +2,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { HOST_FORMATS } from '../../src/services/hostFormats.ts'
+import { PLACE_COMMAND_HOOK } from './bundled-command.mjs'
 
 // These formats have a preview without a kit. Office files require a reader for the exact
 // extension, even when the workspace tree gives them the same label as a newer format.
@@ -53,7 +54,8 @@ function macAssociation([extension, { role, mime }]) {
 }
 
 // Tauri's NSIS fileAssociations macro writes the default file class. OpenWithProgids only
-// adds Kition to the list, leaving the person's choice and every other handler untouched.
+// adds Kition to the list, leaving the person's choice and every other handler untouched. The
+// installer takes one file of hooks: the kition command's is here too.
 function installerHooks(extensions) {
   const keys = extensions.map((ext) => `"Software\\Classes\\.${ext}\\OpenWithProgids" "Kition.Document"`)
   const changed = "  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'"
@@ -64,6 +66,7 @@ function installerHooks(extensions) {
     '  WriteRegStr SHCTX "Software\\Classes\\Kition.Document\\shell\\open\\command" "" \'"$INSTDIR\\${MAINBINARYNAME}.exe" "%1"\'',
     ...keys.map((key) => `  WriteRegStr SHCTX ${key} ""`),
     changed,
+    ...PLACE_COMMAND_HOOK,
     '!macroend',
     '!macro NSIS_HOOK_POSTUNINSTALL',
     ...keys.map((key) => `  DeleteRegValue SHCTX ${key}`),

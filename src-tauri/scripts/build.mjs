@@ -10,11 +10,14 @@ import path from 'node:path'
 import process from 'node:process'
 import { execFileSync, spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { bringCommand, commandBundle, commandPlatform } from './bundled-command.mjs'
 import { portalBaseURLForBuildIdentity, resolveBuildIdentity } from './build-identity.mjs'
 import { desktopFileAssociations } from './file-associations.mjs'
 import { collectArtifacts, describeTarget } from './release-artifacts.mjs'
 import { macAppIconProblems } from './validate-desktop-assets.mjs'
 import { validateDesktopRenderer } from './validate-desktop-renderer.mjs'
+import { COMMAND_LOCK, readCommandLock } from '../../scripts/lib/kitionCommand.mjs'
+import { configuredRegistries } from '../../scripts/lib/kitNpm.mjs'
 import { kitPackageProblems } from '../../scripts/lib/kitPackages.mjs'
 import { kitResourceProblems } from '../../scripts/lib/kitResources.mjs'
 
@@ -74,7 +77,8 @@ function requireOfficialSecrets() {
 
 const options = parseArgs(process.argv.slice(2))
 const triple = options.target || hostTriple()
-const { os } = describeTarget(triple)
+const target = describeTarget(triple)
+const { os } = target
 requireOfficialSecrets()
 
 await run(process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm', ['exec', 'vite', 'build', '--config', 'tooling/vite.config.ts'], { cwd: appDir })
@@ -96,7 +100,24 @@ fs.mkdirSync(configDir, { recursive: true })
 const configOverride = path.join(configDir, 'build.conf.json')
 const updaterPubkey = (process.env.KITION_UPDATER_PUBKEY || '').trim()
 const associations = desktopFileAssociations({ os, kitsDir, configDir })
-const override = { bundle: { createUpdaterArtifacts: signed, ...associations } }
+
+// Kition brings the kition command line for other AI apps: the pinned one, from npm.
+async function bundledCommand() {
+  const platform = commandPlatform(target)
+  const program = await bringCommand({
+    pinned: readCommandLock(path.join(appDir, COMMAND_LOCK)),
+    platform,
+    folder: path.join(configDir, 'command', platform),
+    registries: configuredRegistries(),
+  })
+  if (os === 'windows') {
+    await run('cargo', ['build', '--release', '--locked', '-p', 'kition-command', '--bin', 'kition-entry', '--target', triple], { cwd: appDir })
+  }
+  return commandBundle({ os, triple, program, entry: path.join(appDir, 'target', triple, 'release', 'kition-entry.exe') })
+}
+const command = await bundledCommand()
+
+const override = { bundle: { createUpdaterArtifacts: signed, ...associations, ...command } }
 // The bundler verifies the update signatures it writes against this key.
 if (updaterPubkey) override.plugins = { updater: { pubkey: updaterPubkey } }
 fs.writeFileSync(configOverride, JSON.stringify(override))

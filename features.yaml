@@ -351,13 +351,18 @@ features:
     dimension: [platform, function]
     priority: P1
     status: partial
-    gap: Off until the installers carry the command; KITION_ONE_INSTALL=1 turns on what is there
+    gap: Off until the published command line starts the kits Kition names; KITION_ONE_INSTALL=1 turns on what is there
     paths:
       - crates/kition-core/src/config.rs
       - crates/kition-api/src/command.rs
       - crates/kition-api/src/kit_programs.rs
       - crates/kition-api/tests/fixtures/host-pins/**
       - crates/kition-command/**
+      - src-tauri/src/command.rs
+      - src-tauri/scripts/build.mjs
+      - src-tauri/scripts/bundled-command.mjs
+      - src-tauri/scripts/bundled-command.spec.ts
+      - src-tauri/scripts/check-bundled-command.mjs
       - scripts/lib/kitionCommand.mjs
       - scripts/lib/kitionCommand.spec.ts
       - scripts/pin-kits.mjs
@@ -366,6 +371,7 @@ features:
     cases:
       - kition.command.one-install/host-pins
       - kition.command.one-install/in-place
+      - kition.command.one-install/in-the-installers
       - kition.command.one-install/with-the-kits
     since: "2026-12-26"
   - id: kition.settings.apps
@@ -373,7 +379,7 @@ features:
     dimension: [function, security]
     priority: P1
     status: partial
-    gap: Not shown until the installers carry the command; KITION_ONE_INSTALL=1 turns on what is there
+    gap: Not shown until the published command line starts the kits Kition names; KITION_ONE_INSTALL=1 turns on what is there
     paths:
       - crates/kition-api/src/apps.rs
       - crates/kition-agent/src/external/locate.rs

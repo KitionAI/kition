@@ -1,0 +1,25 @@
+format: 1
+id: kition.command.one-install/in-the-installers
+feature: kition.command.one-install
+intent: >-
+  Every installer carries the kition command line that kits/cli.lock.json pins for its system: its
+  version, size and integrity are checked when it is downloaded, and anything else leaves the build
+  without it. It is where the app looks for it; macOS's packager signs it with the app, and the
+  Windows installer has Kition put it in place and does not wait longer than ten seconds. (The
+  packaged app itself: check-bundled-command.mjs in the desktop build workflow.)
+layer: gate
+source:
+  kind: issue
+  from: KitionAI/kition#110
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, scripts/lib/kitionCommand.spec.ts, src-tauri/scripts/bundled-command.spec.ts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [headless]
+since: "2026-12-26"
+timeout_s: 60

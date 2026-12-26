@@ -3,6 +3,7 @@
 
 mod app_focus;
 mod bootstrap;
+mod command;
 mod commands;
 mod copied_files;
 mod desktop;
@@ -241,6 +242,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         workspace::formats::install_kits(&manifests);
         kition_api::register_kit_packages(kit_packages(app.asset_resolver()));
     }
+    let is_workspace_window = desktop.workspace_window_request.is_some();
+    command::start(app.package_info(), &manifests, is_workspace_window);
     desktop.supervisor.set_kit_manifests(manifests);
     desktop.restore_workspace();
     // A Kition that takes the store lock over, or loses it, tells the renderer.
@@ -252,7 +255,6 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             status,
         );
     });
-    let is_workspace_window = desktop.workspace_window_request.is_some();
     app.state::<UpdateManager>().set_proxy(
         desktop
             .proxy
@@ -375,9 +377,13 @@ fn init_logging(log_file: &std::path::Path) {
 }
 
 pub fn run() {
+    let args: Vec<String> = std::env::args().collect();
+    let context = tauri::generate_context!();
+    if args.iter().any(|arg| arg == command::PLACE_FLAG) {
+        return command::place(&context, &args);
+    }
     // The app session begins with the process (or is the opener's, for a workspace window).
     desktop_state::session();
-    let args: Vec<String> = std::env::args().collect();
     let workspace_request = workspace_window::read_request(&args);
     let env = match DesktopEnv::resolve(&args) {
         Ok(env) => env,
@@ -391,7 +397,6 @@ pub fn run() {
         _ => env.data_dir.clone(),
     };
     let is_workspace_window = workspace_request.is_some();
-    let context = tauri::generate_context!();
     let app_version = context.package_info().version.to_string();
     let desktop = Desktop::new(env, shared_data_dir, workspace_request, &app_version);
     apply_proxy_environment(&desktop);
