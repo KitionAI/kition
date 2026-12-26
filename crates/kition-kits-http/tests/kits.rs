@@ -502,6 +502,63 @@ async fn an_in_page_save_writes_only_the_document_it_names() {
     assert_eq!(read("art/new.mocktext"), "made");
 }
 
+/// This runtime has one thread: it goes on while a save waits, and the save answers when it is done.
+#[tokio::test]
+async fn a_save_that_waits_for_the_disk_holds_up_no_other_request() {
+    const NOTE: &str = "art/note.mocktext";
+    let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+    std::fs::create_dir_all(dir.path().join("art")).unwrap_or_else(|err| panic!("{err}"));
+    std::fs::write(dir.path().join(NOTE), "original").unwrap_or_else(|err| panic!("{err}"));
+    let kits = KitManager::new(Some(dir.path().to_path_buf()), vec![(&MOCK, None)]);
+    let db = Db::open_in_memory().unwrap_or_else(|err| panic!("{err}"));
+    let auth = AuthConfig { db };
+    let app =
+        router(KitsState { auth, kits }).layer(axum::Extension(kition_http::gate::Access::Token));
+    let save = format!("/kits/files?path={NOTE}&document={NOTE}");
+    assert_eq!(put_file(&app, &save, "first").await, StatusCode::OK);
+
+    let files = json!({ "read": ["mocktext"], "create": ["mocktext"] });
+    let session = json!({ "kit": "kit.mock", "document": NOTE, "files": files });
+    let (status, opened) = call(&app, "POST", "/kits/grants/sessions", Some(session)).await;
+    assert_eq!(status, StatusCode::OK, "{opened}");
+    let session = opened["data"]["session"].as_str().unwrap_or_default();
+    let write = json!({ "session": session, "path": NOTE, "kind": "file", "rights": ["read", "write"], "flow": "pick" });
+    let (status, granted) = call(&app, "POST", "/kits/grants", Some(write)).await;
+    assert_eq!(status, StatusCode::OK, "{granted}");
+    let text = |key: &str| granted["data"][key].as_str().unwrap_or_default().to_owned();
+    let granted = format!(
+        "/kits/grants/{}/content?session={session}&offset=0&final=true&expected={}",
+        text("handle"),
+        text("version").replace('"', "%22")
+    );
+
+    // The last step of a save records the file as Kition's own, under this lock.
+    let originals = std::fs::read_dir(dir.path().join(".kition/data"))
+        .unwrap_or_else(|err| panic!("{err}"))
+        .flatten()
+        .map(|entry| entry.path())
+        .find(|path| path.join("originals.json").is_file())
+        .unwrap_or_else(|| panic!("the first save recorded nothing"));
+    let lock = std::path::PathBuf::from(format!("{}.originals.lock", originals.display()));
+    for (uri, bytes) in [(granted, "second"), (save, "third")] {
+        let held = std::fs::File::create(&lock).unwrap_or_else(|err| panic!("{err}"));
+        held.lock().unwrap_or_else(|err| panic!("{err}"));
+        let saving = tokio::spawn({
+            let app = app.clone();
+            let uri = uri.clone();
+            async move { put_file(&app, &uri, bytes).await }
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        assert!(!saving.is_finished(), "{uri} was answered before its end");
+        drop(held);
+        std::fs::remove_file(&lock).unwrap_or_else(|err| panic!("{err}"));
+        let status = saving.await.unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!(status, StatusCode::OK, "{uri}");
+        let saved = std::fs::read_to_string(dir.path().join(NOTE)).unwrap_or_default();
+        assert_eq!(saved, bytes);
+    }
+}
+
 #[tokio::test]
 async fn rejects_paths_outside_the_workspace_and_unknown_kits() {
     let Some(f) = fixture() else { return };
