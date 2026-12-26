@@ -376,7 +376,7 @@ impl Policy {
             return self.evaluate_tokens(argv);
         }
         let line = argv.join(" ");
-        let segments = match split_shell(&line) {
+        let segments = match split_line(&line) {
             Ok(segments) => segments,
             Err(reason) => {
                 return Evaluation {
@@ -403,7 +403,7 @@ impl Policy {
     /// the person saved.
     pub fn reads_with_git(&self, argv: &[String], shell: bool) -> bool {
         let segments = if shell {
-            split_shell(&argv.join(" ")).unwrap_or_default()
+            split_line(&argv.join(" ")).unwrap_or_default()
         } else {
             vec![argv.to_vec()]
         };
@@ -498,7 +498,7 @@ fn runs_anything(program: &str) -> bool {
 /// The first argv token as a suggested `allow` rule; none for a program that runs anything.
 pub fn suggested_prefix(argv: &[String], shell: bool) -> Vec<String> {
     let program = if shell {
-        split_shell(&argv.join(" "))
+        split_line(&argv.join(" "))
             .ok()
             .and_then(|segments| segments.into_iter().next())
             .and_then(|tokens| tokens.into_iter().next())
@@ -511,9 +511,34 @@ pub fn suggested_prefix(argv: &[String], shell: bool) -> Vec<String> {
         .collect()
 }
 
+/// The simple commands of a line as this computer's shell reads it: `/bin/sh`, or `cmd.exe` on
+/// Windows (`tools/exec.rs`).
+fn split_line(line: &str) -> Result<Vec<Vec<String>>, String> {
+    if cfg!(windows) {
+        split_cmd(line)
+    } else {
+        split_shell(line)
+    }
+}
+
+/// Splits a line for `cmd.exe`. A single quote quotes nothing there, a double one does not end at
+/// the same place, `%` and `!` name variables, `^` escapes, and `;` and a new line end no command:
+/// a line with one of them is not split, and asks. Any other line reads as in `/bin/sh`.
+fn split_cmd(line: &str) -> Result<Vec<Vec<String>>, String> {
+    if let Some(c) = line
+        .chars()
+        .find(|c| matches!(c, '\'' | '"' | '\\' | '^' | '%' | '!' | ';' | '\n' | '\r'))
+    {
+        return Err(format!(
+            "Command uses {c:?}, which cmd.exe reads in its own way and the policy cannot inspect; user approval required."
+        ));
+    }
+    split_shell(line)
+}
+
 /// Splits a shell command line into simple commands on `;`, `&&`, `||`,
 /// `|`, and newlines. Anything the policy cannot see through is an error.
-pub fn split_shell(line: &str) -> Result<Vec<Vec<String>>, String> {
+fn split_shell(line: &str) -> Result<Vec<Vec<String>>, String> {
     let unsafe_syntax = |what: &str| {
         Err(format!(
             "Command uses {what}, which the policy cannot inspect; user approval required."
@@ -676,6 +701,39 @@ mod tests {
         assert_eq!(shell(&policy, "cat a > b"), Decision::Prompt);
         assert_eq!(shell(&policy, "ls & rm -r x"), Decision::Prompt);
         assert_eq!(shell(&policy, "echo 'a; b | c'"), Decision::Allow);
+    }
+
+    #[test]
+    fn a_line_for_cmd_that_quotes_or_escapes_asks() {
+        // cmd.exe does not see a quote in `'`: the second command here runs.
+        for line in [
+            "echo 'a & calc.exe & '",
+            "echo \"a\\\" & calc.exe & \"",
+            "echo %SECRET%",
+            "echo !SECRET!",
+            "echo a^",
+            "type ..\\secret.txt",
+            "ls; calc.exe",
+            "ls\ncalc.exe",
+        ] {
+            assert!(split_cmd(line).is_err(), "{line}");
+        }
+        assert_eq!(
+            split_cmd("git status && ls -al | wc -l"),
+            Ok(vec![argv("git status"), argv("ls -al"), argv("wc -l")])
+        );
+        assert!(split_cmd("ls & calc.exe").is_err());
+    }
+
+    #[test]
+    fn a_line_is_split_as_this_computers_shell_reads_it() {
+        let decision = shell(&Policy::default(), "echo 'a & calc.exe & '");
+        let expected = if cfg!(windows) {
+            Decision::Prompt
+        } else {
+            Decision::Allow
+        };
+        assert_eq!(decision, expected);
     }
 
     #[test]

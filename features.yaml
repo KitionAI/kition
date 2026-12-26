@@ -612,6 +612,7 @@ features:
       - regressions/issue-security-shell-reads
       - regressions/issue-security-web-fetch
       - regressions/issue-security-url-tools
+      - regressions/issue-windows-shell-line
     since: "2026-11-06"
   - id: kition.agent.web-reach
     title: The agent's web tools reach public sites, behind a local proxy too, and no address of the local network
