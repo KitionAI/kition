@@ -95,4 +95,49 @@ describe('the kition command line Kition ships', () => {
       expect(commandProblem(folder, pin(good), 'linux-x64')).toBeNull()
     }
   })
+
+  it('is not fetched into a folder that holds anything else', async () => {
+    const good = tarball('linux-x64')
+    const pinned = { scope: '@kition', version: '1.2.0', platforms: { 'linux-x64': { integrity: integrityOf(good), size: good.length } } }
+    const fetchImpl = fetching(registry(A, { 'linux-x64': good }))
+    const bin = path.join(work, 'bin')
+    fs.mkdirSync(bin)
+    fs.writeFileSync(path.join(bin, 'kition'), 'a person built this one')
+    fs.writeFileSync(path.join(bin, 'other'), 'another program')
+    await expect(fetchCommand(pinned, 'linux-x64', bin, [A], fetchImpl)).rejects.toThrow(/not empty and was not made for the kition command/)
+    // A stamp that is a link is not its own.
+    fs.symlinkSync(path.join(work, 'stamp'), path.join(bin, '.kition-package.json'))
+    fs.writeFileSync(path.join(work, 'stamp'), JSON.stringify({ platform: 'linux-x64', version: '1.0.0' }))
+    await expect(fetchCommand(pinned, 'linux-x64', bin, [A], fetchImpl)).rejects.toThrow(/not empty/)
+    expect(fs.readFileSync(path.join(bin, 'kition'), 'utf8')).toBe('a person built this one')
+    expect(fs.readFileSync(path.join(bin, 'other'), 'utf8')).toBe('another program')
+    const link = path.join(work, 'link')
+    fs.symlinkSync(bin, link)
+    await expect(fetchCommand(pinned, 'linux-x64', link, [A], fetchImpl)).rejects.toThrow(/is no folder/)
+    fs.mkdirSync(path.join(work, 'empty'))
+    await fetchCommand(pinned, 'linux-x64', path.join(work, 'empty'), [A], fetchImpl)
+    expect(commandProblem(path.join(work, 'empty'), pinned, 'linux-x64')).toBeNull()
+  })
+
+  it('exchanges only its own files, and any that was changed', async () => {
+    const [good, windows] = [tarball('linux-x64'), tarball('win32-x64')]
+    const pin = (version: string) => ({ scope: '@kition', version, platforms: Object.fromEntries([['linux-x64', good], ['win32-x64', windows]].map(([platform, bytes]) => [platform, { integrity: integrityOf(bytes as Buffer), size: (bytes as Buffer).length }])) })
+    const fetchImpl = fetching(registry(A, { 'linux-x64': good, 'win32-x64': windows }))
+    const folder = path.join(work, 'command')
+    const pinned = pin('1.2.0')
+    await fetchCommand(pinned, 'linux-x64', folder, [A], fetchImpl)
+    fs.writeFileSync(path.join(folder, 'a note.txt'), 'mine')
+    fs.writeFileSync(path.join(folder, 'kition'), 'other bytes')
+    expect(commandProblem(folder, pinned, 'linux-x64')).toContain('was changed since')
+    await fetchCommand(pinned, 'linux-x64', folder, [A], fetchImpl)
+    expect(commandProblem(folder, pinned, 'linux-x64')).toBeNull()
+    // Another platform's, for which the file has another name.
+    await fetchCommand(pinned, 'win32-x64', folder, [A], fetchImpl)
+    expect(fs.readdirSync(folder).sort()).toEqual(['.kition-package.json', 'a note.txt', 'kition.exe'])
+    expect(fs.readdirSync(work).filter((name) => name.includes('.new-'))).toEqual([])
+    // Stopped after the stamp: the folder is still its own.
+    fs.rmSync(path.join(folder, 'kition.exe'))
+    await fetchCommand(pinned, 'win32-x64', folder, [A], fetchImpl)
+    expect(commandProblem(folder, pinned, 'win32-x64')).toBeNull()
+  })
 })

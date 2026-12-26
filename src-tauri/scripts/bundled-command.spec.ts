@@ -49,15 +49,24 @@ describe('the kition command in the installers', () => {
     expect([count('Push'), count('Pop')]).toEqual([1, 2])
   })
 
-  it('is not downloaded again', async () => {
-    const pinned = { scope: '@kition', version: '1.2.0', platforms: { 'linux-x64': { integrity: integrityOf(Buffer.from('')), size: 1 } } }
-    fs.writeFileSync(path.join(work, 'kition'), 'the program')
-    fs.writeFileSync(path.join(work, '.kition-package.json'), JSON.stringify({ scope: '@kition', version: '1.2.0', platform: 'linux-x64', integrity: pinned.platforms['linux-x64'].integrity }))
+  it('is not downloaded again while it is the program that was downloaded', async () => {
+    const pinned = { scope: '@kition', version: '1.2.0', platforms: { 'linux-x64': { integrity: integrityOf(Buffer.from('the package')), size: 1 } } }
+    const [program, stamp] = [path.join(work, 'kition'), path.join(work, '.kition-package.json')]
+    fs.writeFileSync(program, 'the program')
+    fs.writeFileSync(stamp, JSON.stringify({ scope: '@kition', version: '1.2.0', platform: 'linux-x64', integrity: pinned.platforms['linux-x64'].integrity, program: integrityOf(Buffer.from('the program')) }))
     const asked: string[] = []
     const fetchImpl = async (url: string) => { asked.push(url); return new Response('', { status: 404 }) }
     const at = { pinned, platform: 'linux-x64', folder: work, registries: ['https://a.example.test/'], fetchImpl }
-    expect(await bringCommand(at)).toBe(path.join(work, 'kition'))
+    expect(await bringCommand(at)).toBe(program)
     expect(asked).toEqual([])
     await expect(bringCommand({ ...at, pinned: { ...pinned, version: '1.3.0' } })).rejects.toThrow(/no registry has it/)
+
+    // Other bytes under the same stamp, and the right ones behind a link: neither goes into an installer.
+    fs.writeFileSync(program, 'the program?')
+    await expect(bringCommand(at)).rejects.toThrow(/no registry has it/)
+    fs.writeFileSync(path.join(work, 'elsewhere'), 'the program')
+    fs.rmSync(program)
+    fs.symlinkSync(path.join(work, 'elsewhere'), program)
+    await expect(bringCommand(at)).rejects.toThrow(/no registry has it/)
   })
 })

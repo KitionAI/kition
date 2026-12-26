@@ -8,14 +8,14 @@
 // the pin, pinning a version from the registry, and downloading a platform's program, checked.
 import fs from 'node:fs'
 import path from 'node:path'
-import { checkScope, downloadTarball, firstRegistry, INTEGRITY, npmScope, readVersion, registryVersion, VERSION } from './kitNpm.mjs'
+import { checkScope, downloadTarball, firstRegistry, INTEGRITY, integrityOf, npmScope, readVersion, registryVersion, VERSION } from './kitNpm.mjs'
 import { extract, PLATFORMS, tarballPin, tarballProblem } from './kitPackages.mjs'
 
 const LOCK_COMMENT =
   'The kition command line Kition Desktop ships, pinned by scripts/pin-kits.mjs cli[@<version>] and downloaded by scripts/fetch-kits.mjs --command. Its packages are <scope>/cli-<platform>.'
 /** The pin, in the repository. */
 export const COMMAND_LOCK = path.join('kits', 'cli.lock.json')
-/** Beside the program: what it was fetched by. */
+/** Beside the program: what it was fetched by, and the digest of the program itself. A folder with it is this script's. */
 const STAMP = '.kition-package.json'
 
 /** The program's file name on `platform`. */
@@ -66,24 +66,48 @@ export async function pinCommand(version, list, { scope = npmScope(), fetchImpl 
 
 const stampOf = (pinned, platform) => ({ scope: pinned.scope, version: pinned.version, platform, integrity: pinned.platforms[platform].integrity })
 
+/** What `file` is itself, not what a link there leads to; undefined when nothing is there. */
+const itself = (file) => fs.lstatSync(file, { throwIfNoEntry: false })
+
+/** The stamp in `folder`, or null when it has none of its own. */
+function readStamp(folder) {
+  const file = path.join(folder, STAMP)
+  if (!itself(folder)?.isDirectory() || !itself(file)?.isFile()) return null
+  try {
+    const stamp = JSON.parse(fs.readFileSync(file, 'utf8'))
+    return typeof stamp?.platform === 'string' && typeof stamp.version === 'string' ? stamp : null
+  } catch {
+    return null
+  }
+}
+
 /** Why the program in `folder` is not the pinned one for `platform`, or null when it is. */
 export function commandProblem(folder, pinned, platform) {
-  let stamp
-  try {
-    stamp = JSON.parse(fs.readFileSync(path.join(folder, STAMP), 'utf8'))
-  } catch {
-    return `the kition command is not in ${folder}; run node scripts/fetch-kits.mjs --command ${folder} --platform ${platform}`
-  }
-  if (!fs.existsSync(path.join(folder, commandFile(platform)))) return `no ${commandFile(platform)} in ${folder}`
+  const stamp = readStamp(folder)
+  if (!stamp) return `the kition command is not in ${folder}; run node scripts/fetch-kits.mjs --command ${folder} --platform ${platform}`
+  const program = path.join(folder, commandFile(platform))
+  if (!itself(program)?.isFile()) return `no ${commandFile(platform)} in ${folder}`
   const differs = Object.entries(stampOf(pinned, platform)).filter(([key, value]) => stamp[key] !== value)
-  return differs.length ? `the kition command in ${folder} is not the pinned one (${differs.map(([key, value]) => `${key} ${stamp[key]} instead of ${value}`).join(', ')})` : null
+  if (differs.length) return `the kition command in ${folder} is not the pinned one (${differs.map(([key, value]) => `${key} ${stamp[key]} instead of ${value}`).join(', ')})`
+  // The stamp says what was downloaded, not what is there now.
+  return integrityOf(fs.readFileSync(program)) === stamp.program ? null : `${program} is not the program that was downloaded: it was changed since`
+}
+
+/** Refuses a folder that holds what this script did not put there: it may be a person's. */
+function checkFolder(folder) {
+  const there = itself(folder)
+  if (!there) return
+  if (!there.isDirectory()) throw new Error(`${folder} is no folder: name another for the kition command`)
+  if (fs.readdirSync(folder).length && !readStamp(folder)) throw new Error(`${folder} is not empty and was not made for the kition command: name a new folder`)
 }
 
 /**
  * Downloads the pinned program for `platform` into `folder` from the first registry that serves the
- * pinned bytes, and answers that registry. What is not the pinned package leaves `folder` as it was.
+ * pinned bytes, and answers that registry. What is not the pinned package leaves `folder` as it was, and
+ * of a folder that has files only those it put there are exchanged.
  */
 export async function fetchCommand(pinned, platform, folder, list, fetchImpl = globalThis.fetch) {
+  checkFolder(folder)
   const tarball = pinned.platforms[platform]
   if (!tarball) throw new Error(`no kition command for ${platform}: one of ${Object.keys(pinned.platforms).join(', ')}`)
   const name = `${pinned.scope}/cli-${platform}`
@@ -95,12 +119,21 @@ export async function fetchCommand(pinned, platform, folder, list, fetchImpl = g
     if (manifest.name !== name || manifest.version !== pinned.version) throw new Error(`${name}@${pinned.version}: the package is ${manifest.name}@${manifest.version}`)
     const file = commandFile(platform)
     const program = path.join(scratch, 'package', 'bin', file)
-    if (!fs.existsSync(program)) throw new Error(`${name}@${pinned.version} holds no bin/${file}`)
-    fs.rmSync(folder, { recursive: true, force: true })
+    if (!itself(program)?.isFile()) throw new Error(`${name}@${pinned.version} holds no bin/${file}`)
+    const before = readStamp(folder)
     fs.mkdirSync(folder, { recursive: true })
-    fs.copyFileSync(program, path.join(folder, file))
-    fs.chmodSync(path.join(folder, file), 0o755)
-    fs.writeFileSync(path.join(folder, STAMP), `${JSON.stringify(stampOf(pinned, platform), null, 2)}\n`)
+    const beside = fs.mkdtempSync(`${path.resolve(folder)}.new-`)
+    try {
+      fs.copyFileSync(program, path.join(beside, file))
+      fs.chmodSync(path.join(beside, file), 0o755)
+      fs.writeFileSync(path.join(beside, STAMP), `${JSON.stringify({ ...stampOf(pinned, platform), program: integrityOf(fs.readFileSync(program)) }, null, 2)}\n`)
+      // The stamp first: stopped before the program, the folder is still this script's and is fetched again.
+      fs.renameSync(path.join(beside, STAMP), path.join(folder, STAMP))
+      fs.renameSync(path.join(beside, file), path.join(folder, file))
+    } finally {
+      fs.rmSync(beside, { recursive: true, force: true })
+    }
+    if (before && commandFile(before.platform) !== file) fs.rmSync(path.join(folder, commandFile(before.platform)), { force: true })
   } finally {
     fs.rmSync(scratch, { recursive: true, force: true })
   }

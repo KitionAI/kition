@@ -28,6 +28,7 @@ export function commandBundle({ os, triple, program, entry }) {
   if (os === 'macos') {
     // The packager wants the target's name in the file's, and takes it out in the app.
     const named = path.join(path.dirname(program), 'kition-cli')
+    fs.rmSync(`${named}-${triple}`, { force: true })
     fs.copyFileSync(program, `${named}-${triple}`)
     fs.chmodSync(`${named}-${triple}`, 0o755)
     return { externalBin: [named] }
