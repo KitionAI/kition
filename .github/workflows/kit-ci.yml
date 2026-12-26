@@ -255,6 +255,20 @@ jobs:
           git -C "kition-$KIT" fetch --quiet --no-tags --depth=1 origin "$BASE" "$HEAD_SHA"
           node kition/scripts/kit-ci-plan.mjs "kition-$KIT" --check-text --base "$BASE" --head "$HEAD_SHA" --summary "$GITHUB_STEP_SUMMARY"
 
+      - name: Check out kition-sdk's tools
+        if: ${{ !cancelled() }}
+        uses: actions/checkout@v7
+        with:
+          repository: KitionAI/kition-sdk
+          ref: main
+          path: kition-sdk
+          sparse-checkout: tools
+
+      # The README's formats table names the extensions kit.json lists, no more and no fewer.
+      - name: The README's formats are kit.json's
+        if: ${{ !cancelled() }}
+        run: node kition-sdk/tools/check-readme-formats.mjs --repo "kition-$KIT"
+
   # A text-only change cannot touch what the tool reads (JSON and model files), so it skips this.
   vocabulary:
     name: Vocabulary
@@ -263,9 +277,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      # Only the files the two checks read: the stored model and the command catalogues the kit
+      # Only the files the checks read: the stored model and the command catalogues the kit
       # keeps beside its engine (the same list as kition-sdk's vocabulary workflow), and the kit's
-      # manifests and locks.
+      # README, manifests and locks.
       - name: Check out the kit
         uses: actions/checkout@v7
         with:
@@ -281,6 +295,7 @@ jobs:
             /bindings/wasm/src/outputs.json
             /agent/commands.json
             /kit.json
+            /README.md
             **/Cargo.toml
             **/Cargo.lock
             **/package.json
@@ -325,6 +340,11 @@ jobs:
       - name: No dependency on another kit
         if: ${{ !cancelled() }}
         run: node kition-sdk/tools/check-kit-deps.mjs --repo "kition-$KIT"
+
+      # The README's formats table names the extensions kit.json lists, no more and no fewer.
+      - name: The README's formats are kit.json's
+        if: ${{ !cancelled() }}
+        run: node kition-sdk/tools/check-readme-formats.mjs --repo "kition-$KIT"
 
   build:
     name: Build
