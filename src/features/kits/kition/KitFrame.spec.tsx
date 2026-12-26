@@ -633,6 +633,26 @@ describe('KitFrame', () => {
     expect(writes).toEqual([{ path: PATH, document: PATH, expected: 'v7' }])
   })
 
+  it('answers a save over a file that was moved or deleted as a conflict, and makes the file anew only when the edits are kept', async () => {
+    await mount()
+    const save = (expected: string | null) => opened[0].write({ path: PATH, bytes: new ArrayBuffer(1), mode: 'save', expected })
+    existing.delete(PATH)
+    try {
+      const { writeKitFile } = await import('@/api/kits')
+      vi.mocked(writeKitFile).mockRejectedValueOnce(Object.assign(new Error('changed'), { response: { status: 409, data: {} } }))
+      // The editor asks the person then, and saves no more by itself.
+      await expect(save('v7')).rejects.toMatchObject({ code: -32000, data: { reason: 'conflict' } })
+      expect(writes).toEqual([])
+      // Over no version: a new file, which replaces none that came there meanwhile.
+      await save(null)
+      expect(writes).toEqual([{ path: PATH }])
+    } finally {
+      existing.add(PATH)
+    }
+    await save(null)
+    expect(writes.at(-1)).toMatchObject({ path: PATH, document: PATH })
+  })
+
   it('writes exports and new files as new files only, never naming a document', async () => {
     await mount()
     await opened[0].write({ path: 'Shared/Poster.mp4', bytes: new ArrayBuffer(1), mode: 'export' })

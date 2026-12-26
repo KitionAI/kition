@@ -37,7 +37,7 @@ import { readExternalDocument, registerUntitledSave, saveExternalDocument, stamp
 import { holdReplacedData } from './replacedDocumentData'
 import { untitledFirstSave } from './untitledFirstSave'
 import { openConfirmedUrl, useOpenUrlConfirmation } from './KitOpenUrlDialog'
-import { openFailureKind, openFailureLimit, saveFailureText } from './kitFailures'
+import { openFailureKind, openFailureLimit, saveFailure, saveFailureText } from './kitFailures'
 import { getDesktopBridge } from '@/services/desktopClient/bridge'
 import { resolveKitResourcesURL } from '@/services/workspaceFiles'
 import { inferWorkspaceItemFormat, kitForWorkspaceFormat } from '@/services/workspaceFormats'
@@ -143,15 +143,18 @@ async function readForKit(path: string, { path: wanted, offset, length }: Parame
 async function writeForKit(path: string, readOnly: boolean, { path: wanted, bytes, mode, expected }: Parameters<KitHostHandlers['write']>[0]) {
   if (mode === 'save' && readOnly) throw new Error(`${path} is open read-only`)
   const target = mode === 'save' ? documentPath(wanted, path) : await unusedPath(workspacePath(wanted))
+  // A save over no version, with no file there: the person kept the edits of a document that was moved
+  // or deleted. It is made anew, and replaces none that came there meanwhile.
+  const anew = mode === 'save' && expected === null && (await KITION_KIT_HOST.stamp(target)) == null
   try {
-    await writeKitFile(target, new Uint8Array(bytes), mode === 'save' ? { document: target, expected } : {})
+    await writeKitFile(target, new Uint8Array(bytes), mode === 'save' && !anew ? { document: target, expected } : {})
   } catch (error) {
-    throw new Error(saveFailureText(error))
+    throw saveFailure(error)
   }
   // The workspace tree reads the saved file's outline again.
   notifyKitFileChanged(target)
   // An export or a new file is a file the tree does not list yet, and the watcher reports no write of Kition's own.
-  if (mode !== 'save') window.dispatchEvent(new CustomEvent(WORKSPACE_RELOAD_EVENT, { detail: { treeOnly: true } }))
+  if (mode !== 'save' || anew) window.dispatchEvent(new CustomEvent(WORKSPACE_RELOAD_EVENT, { detail: { treeOnly: true } }))
   return { path: target, version: (await KITION_KIT_HOST.stamp(target)) ?? '' }
 }
 
@@ -357,7 +360,7 @@ function fileHandlers({ path, kitId, made, readOnly, exports, saveAs, firstSave,
       try {
         return { path, version: await saveExternalDocument(made, new Uint8Array(params.bytes), params.expected) }
       } catch (error) {
-        throw new Error(saveFailureText(error))
+        throw saveFailure(error)
       }
     }
     if (!made || params.mode !== 'save') {

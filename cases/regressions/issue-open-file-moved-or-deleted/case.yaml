@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-open-file-moved-or-deleted
+feature: kition.kits.files-desktop
+intent: >-
+  A save of an open document whose file was moved or deleted was refused in words alone, so its editor
+  could not tell it from any other failure and tried again every second. The refusal is a conflict,
+  which the editor asks the person about. Keeping the edits makes the file anew, and replaces none
+  that came there meanwhile.
+layer: gate
+dimension: data-safety
+source:
+  kind: probe
+  from: review before the launch 2026-12-26
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/KitFrame.spec.tsx, -t, "answers a save over a file that was moved or deleted as a conflict"]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-26"

@@ -1,4 +1,5 @@
 import { getI18nInstance } from '@/i18n'
+import { KitRpcError } from '@kition/sdk/protocol'
 
 /**
  * Why a kit could not open its file, from the reason it gave: Kition's file service did not answer
@@ -27,6 +28,17 @@ export function openFailureLimit(reason: string): string | undefined {
 const DISK_FULL = /no space left|os error 28|disk (is )?full|enospc/i
 const NOT_ALLOWED = /permission denied|os error 13|read-only file system|os error 30|access denied|eacces|erofs/i
 
+/** Whether a save was refused because the file is not the version its editor holds: changed, moved or deleted. */
+function overAnotherVersion(error: unknown) {
+  return (error as { response?: { status?: number } } | null)?.response?.status === 409 || (error instanceof Error ? error.message : String(error)).includes('WORKSPACE_SAVE_CONFLICT')
+}
+
+/** That failure of a document's own save as the kit hears it: such a refusal as `conflict`, which its editor asks the person about. */
+export function saveFailure(error: unknown) {
+  const text = saveFailureText(error)
+  return overAnotherVersion(error) ? new KitRpcError(-32000, text, { reason: 'conflict' }) : new Error(text)
+}
+
 /**
  * What a kit tells the person when Kition could not save its file (`host/write` failed): the cause
  * in plain words and what to do, never the system's error (it stays in the console).
@@ -36,7 +48,7 @@ export function saveFailureText(error: unknown) {
   const status = (error as { response?: { status?: number } } | null)?.response?.status
   const reason = error instanceof Error ? error.message : String(error)
   console.warn('[kit save] failed:', reason)
-  if (status === 409 || reason.includes('WORKSPACE_SAVE_CONFLICT')) return t('workspace:kitEditor.saveFailed.changed')
+  if (overAnotherVersion(error)) return t('workspace:kitEditor.saveFailed.changed')
   if (status === 507 || DISK_FULL.test(reason)) return t('workspace:kitEditor.saveFailed.diskFull')
   if (status === 403 || NOT_ALLOWED.test(reason)) return t('workspace:kitEditor.saveFailed.notAllowed')
   if (!status && openFailureKind(reason) === 'unreachable') return t('workspace:kitEditor.saveFailed.unreachable')

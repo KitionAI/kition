@@ -1069,6 +1069,7 @@ features:
       - regressions/issue-first-save-over-open-edits
       - regressions/issue-save-on-an-exfat-disk
       - regressions/issue-space-around-name
+      - regressions/issue-open-file-moved-or-deleted
     since: "2026-11-28"
   - id: kition.kits.common-host
     title: Kit editors can reveal exports, attribute comments, save as a workspace document and print through Kition Desktop
