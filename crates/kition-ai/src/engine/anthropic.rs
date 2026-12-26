@@ -1761,7 +1761,7 @@ mod tests {
         };
         assert_eq!(resolved("anthropic", "medium", 0), 8192);
         assert_eq!(resolved("anthropic", "high", 0), 20480);
-        assert_eq!(resolved("deepseek", "high", 0), 32768);
+        assert_eq!(resolved("deepseek", "high", 0), 65536);
         assert_eq!(resolved("deepseek", "off", 0), DEFAULT_MAX_TOKENS);
         assert_eq!(resolved("anthropic", "high", 50000), 50000);
     }
@@ -1796,8 +1796,8 @@ mod tests {
                 "{name}"
             );
         }
-        assert_eq!(resolved("deepseek", "deepseek-v4-pro", "", true), 32_768);
-        assert_eq!(resolved("deepseek", "deepseek-v4-pro", "off", true), 32_768);
+        assert_eq!(resolved("deepseek", "deepseek-v4-pro", "", true), 65_536);
+        assert_eq!(resolved("deepseek", "deepseek-v4-pro", "off", true), 65_536);
     }
 
     /// DeepSeek counts its reasoning against `max_tokens`: less than it takes by itself cuts a long
