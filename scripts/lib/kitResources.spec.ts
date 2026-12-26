@@ -57,6 +57,19 @@ describe('the files the kits share, in the app', () => {
     expect(fs.readFileSync(own, 'utf8')).toBe('a file of the person')
   })
 
+  it('says which kit names resources and brings no list of them', () => {
+    const manifest = (name: string, resources: unknown) => {
+      fs.mkdirSync(path.join(kits, `${name}-ui`), { recursive: true })
+      fs.writeFileSync(path.join(kits, `${name}-ui`, 'kit.json'), JSON.stringify({ name, resources }))
+    }
+    kit('listed', [])
+    manifest('listed', { kit: ['fonts/face'] })
+    manifest('plain', undefined)
+    manifest('empty', { kit: [], use: [] })
+    manifest('bare', { use: ['fonts/face'] })
+    expect(kitResourceProblems(kits)).toEqual(['bare-ui names resources in kit.json and has no resources.lock.json'])
+  })
+
   it('ships what the kits are installed with once, from the first registry that has it as listed', async () => {
     kit('note', [
       { path: 'fonts/face/a.ttf', text: 'face a' },

@@ -29,11 +29,12 @@ function readLock(file) {
   return lock.files
 }
 
+const packagesIn = (kitsDir) => (fs.existsSync(kitsDir) ? fs.readdirSync(kitsDir).filter((name) => name.endsWith('-ui')).sort() : [])
+
 /** The files the packages in `kitsDir` bring with them, by name: `{ file, kits }`. */
 function shippedResources(kitsDir) {
   const found = new Map()
-  const packages = fs.existsSync(kitsDir) ? fs.readdirSync(kitsDir).filter((name) => name.endsWith('-ui')).sort() : []
-  for (const kit of packages) {
+  for (const kit of packagesIn(kitsDir)) {
     const lock = path.join(kitsDir, kit, LOCK)
     for (const file of fs.existsSync(lock) ? readLock(lock) : []) {
       if (file.install !== 'kit') continue
@@ -52,9 +53,21 @@ export function kitResource(kitDir, wanted) {
   return bytes && holds(bytes, file) ? bytes : null
 }
 
-/** What is wrong with `kitsDir/resources`: a file of the packages' lists that is missing or not the listed one. */
+/** The packages in `kitsDir` whose kit.json names shared files, and that bring no list of them. */
+function unlisted(kitsDir) {
+  return packagesIn(kitsDir).filter((kit) => {
+    const manifest = readIf(path.join(kitsDir, kit, 'kit.json'))
+    const { kit: withKit = [], use = [] } = (manifest && JSON.parse(manifest).resources) || {}
+    return withKit.length + use.length > 0 && !fs.existsSync(path.join(kitsDir, kit, LOCK))
+  })
+}
+
+/**
+ * What is wrong with the shared files of the kits in `kitsDir`: a package that names some and has no
+ * list of them, and a file of the lists that is missing in `kitsDir/resources` or not the listed one.
+ */
 export function kitResourceProblems(kitsDir) {
-  const problems = []
+  const problems = unlisted(kitsDir).map((kit) => `${kit} names resources in kit.json and has no ${LOCK}`)
   for (const [name, { file, kits }] of shippedResources(kitsDir)) {
     const bytes = readIf(path.join(kitsDir, FOLDER, name))
     if (!bytes || !holds(bytes, file)) problems.push(`${file.path} of ${kits.join(', ')} is ${bytes ? 'not the listed file' : 'missing'} in ${path.join(kitsDir, FOLDER)}`)

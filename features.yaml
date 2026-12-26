@@ -22,6 +22,7 @@ features:
     cases:
       - regressions/issue-desktop-open-with
       - regressions/issue-outside-file-overwritten
+      - regressions/issue-outside-file-read-twice
     since: "2026-12-13"
   - id: kition.kits.doc-scroll
     title: Word documents scroll within their page bounds without moving onto empty canvas
@@ -829,6 +830,7 @@ features:
       - kition.kits.shared-resources/page
       - kition.kits.shared-resources/page-font-then-engine
       - regressions/issue-check-removes-resources
+      - regressions/issue-kit-without-resource-list
     since: "2026-12-24"
   - id: kition.kits.computer-fonts
     title: A document that names a font installed on the computer is drawn with it, in its editor and in a file Kition makes of it; a kit is lent only the faces the document names, and never a path
@@ -1433,6 +1435,7 @@ features:
       - src/features/agent/lib/agentTurnSummary.ts
       - src/features/agent/components/AgentTurnErrorCard.tsx
       - src/features/agent/components/AgentCreditsBanner.tsx
+      - src/services/portalAccount.ts
       - src/features/agent/components/AgentTurnLog.tsx
       - src/features/agent/components/AgentConversation.tsx
       - src/features/agent/components/AgentChatPanel.tsx
@@ -1441,6 +1444,7 @@ features:
       - src/features/agent/hooks/useAgent*.ts
     cases:
       - kition.agent.turn-errors/error-card
+      - regressions/issue-credits-day-kept
     since: "2026-12-18"
   - id: kition.agent.composer-queue
     title: AI Chat's composer takes messages while the agent works (a queue to edit or remove, Esc stops), has four footer controls with "…" in a narrow panel, slash commands, a grouped @ menu, paste chips, ↑ recall, IME-safe Enter and per-chat drafts

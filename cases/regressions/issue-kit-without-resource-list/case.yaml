@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-kit-without-resource-list
+feature: kition.kits.shared-resources
+intent: >-
+  A kit's package that names shared fonts in kit.json and lacks its resources.lock.json passed the
+  build's check, and its fonts would have been missing in the app. The check names the kit.
+layer: gate
+dimension: data-safety
+source:
+  kind: probe
+  from: code review 2026-12-25
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, scripts/lib/kitResources.spec.ts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-26"
+timeout_s: 900
