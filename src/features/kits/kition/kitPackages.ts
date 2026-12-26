@@ -58,6 +58,11 @@ export function warnLinkedAside(path: string, aside: string[] | undefined, t: Tr
   notify.warning(t('kitEditor.linkedAside', { name: path.split('/').pop() ?? path, folder, count: aside.length }), { duration: 15_000 })
 }
 
+/** Tells the person that the comments and version history a sent copy carried did not come in with its document `path`. */
+export function warnDataLeft(path: string, t: Translate) {
+  notify.warning(t('kitEditor.dataLeft', { name: path.split('/').pop() ?? path }), { duration: 15_000 })
+}
+
 /**
  * Before a kit opens the workspace file `path`: when the file is a Kition package (a copy someone sent), its assets
  * go into the store, the comments part it carried into the document's data entry (the kit's KDM state read then hands

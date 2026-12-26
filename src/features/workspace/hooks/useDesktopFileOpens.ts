@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { openExternalDocument, warnLinkedAside } from '@/features/kits/public'
+import { openExternalDocument, warnDataLeft, warnLinkedAside } from '@/features/kits/public'
 import { recordOpenedOnceShown } from '@/features/workspace/lib/checklistOpens'
 import { notify } from '@/lib/notify'
 import { getDesktopBridge, type DesktopFileOpen } from '@/services/desktop'
@@ -27,6 +27,7 @@ export function useDesktopFileOpens(root: string, openDocument: (path: string) =
         const name = file.received.split('/').pop() ?? file.received
         notify.info(t('kitEditor.receivedCopy', { name, path: file.received }), { duration: 10_000 })
         warnLinkedAside(file.received, file.aside, t)
+        if (file.incomplete) warnDataLeft(file.received, t)
         await openDocument(file.received)
         continue
       }

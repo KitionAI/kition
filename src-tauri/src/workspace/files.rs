@@ -681,10 +681,17 @@ fn sanitize_imported_filename(filename: &str) -> String {
 /// Imports a file (`import_file_path`); `access` is the document store's, where a
 /// package's comments part goes.
 pub fn import_file(root: &Path, request: &Request, access: Access) -> io::Result<Value> {
-    let Imported { path, aside } = import_file_path(root, request, access)?;
+    let Imported {
+        path,
+        aside,
+        incomplete,
+    } = import_file_path(root, request, access)?;
     let mut response = list_with(root, "imported_path", &path)?;
     if !aside.is_empty() {
         response["aside"] = json!(aside);
+    }
+    if incomplete {
+        response["incomplete"] = json!(true);
     }
     Ok(response)
 }
@@ -697,6 +704,9 @@ pub struct Imported {
     /// The files a package's document links whose place was taken, in a folder beside it
     /// (`package::write_aside`), and the package itself when it holds more (`package::keep_package`).
     pub aside: Vec<String>,
+    /// The comments and the version history a package carried did not become the document's: they
+    /// are in the package alone.
+    pub incomplete: bool,
 }
 
 /// Brings a copy someone sent (a Kition package) at `source`, outside the workspace, to the top of
@@ -788,6 +798,7 @@ fn import_file_path(root: &Path, request: &Request, access: Access) -> io::Resul
     };
     fs::create_dir_all(&folder_resolved.absolute)?;
     assert_safe(root, &folder_resolved.absolute, false)?;
+    let mut incomplete = false;
     let imported = loop {
         let filename = unique_imported_target(&folder_resolved.absolute, &requested)?;
         let target = folder_resolved.absolute.join(&filename);
@@ -815,12 +826,15 @@ fn import_file_path(root: &Path, request: &Request, access: Access) -> io::Resul
         };
         match created {
             Ok(()) => {
-                if let Some(entry) = entry {
-                    super::package::bind_entry(root, access, &imported, &entry).inspect_err(
-                        |_| {
-                            let _ = fs::remove_file(&target);
-                        },
-                    )?;
+                // The document is in its place, and another program may have saved it there already:
+                // it stays, also when its data cannot be given to it.
+                if let Some(entry) = entry
+                    && let Err(error) = super::package::bind_entry(root, access, &imported, &entry)
+                {
+                    tracing::warn!(
+                        "{imported} came in without its comments and version history: {error}"
+                    );
+                    incomplete = true;
                 }
                 break imported;
             }
@@ -840,6 +854,7 @@ fn import_file_path(root: &Path, request: &Request, access: Access) -> io::Resul
     Ok(Imported {
         path: imported,
         aside,
+        incomplete,
     })
 }
 
@@ -1299,6 +1314,49 @@ mod tests {
         assert_eq!(entry.meta["kit"], json!("kit.note"));
         assert_eq!(entry.meta["path"], json!("Plan.md"));
         assert!(entry.snapshot.is_empty(), "no KDM state travels");
+    }
+
+    /// The index does not take the document's data: the document, which another program can have
+    /// saved by then, stays, and the import says that the comments are not in it.
+    #[test]
+    fn a_document_whose_comments_cannot_be_bound_stays_and_says_so() {
+        use crate::workspace::package;
+        let (_sender, from) = workspace();
+        let comments = json!({ "format": "kition-comments/1", "role": "home", "file": { "sha256": "a".repeat(64) }, "threads": [
+            { "id": "thread:t1", "anchor": { "ids": ["block:b1"], "quote": "Plan" }, "resolved": false, "comments": [{ "id": "comment:c1", "author": "u1", "body": "Why?" }] }
+        ] })
+        .to_string();
+        let packed = package::pack(
+            &from,
+            &package::PackRequest {
+                file_name: "Plan.md",
+                kit: "kit.note",
+                document: b"# Plan\n",
+                references: &std::collections::BTreeSet::new(),
+                text: true,
+                linked: &[],
+                comments: Some(comments.as_bytes()),
+            },
+        )
+        .unwrap_or_else(|err| panic!("{err}"));
+        let sent = request(
+            json!({ "filename": packed.name, "base64_content": BASE64.encode(&packed.bytes) }),
+        );
+        let (_dir, root) = workspace();
+        let index = root.join(".kition/data/index.json");
+        fs::create_dir_all(root.join(".kition/data")).unwrap_or_else(|err| panic!("{err}"));
+        fs::write(&index, b"does not read").unwrap_or_else(|err| panic!("{err}"));
+        let imported = import_file(&root, &sent).unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!(imported["imported_path"], json!("Plan.md"));
+        assert_eq!(imported["incomplete"], json!(true));
+        let read = |path: &Path| fs::read(path).unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!(read(&root.join("Plan.md")), b"# Plan\n");
+        assert_eq!(read(&index), b"does not read");
+        // One that takes it says nothing.
+        fs::remove_file(&index).unwrap_or_else(|err| panic!("{err}"));
+        let imported = import_file(&root, &sent).unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!(imported["imported_path"], json!("Plan 2.md"));
+        assert_eq!(imported.get("incomplete"), None);
     }
 
     /// Copies of one name that come in at the same time each keep the comments they came with.

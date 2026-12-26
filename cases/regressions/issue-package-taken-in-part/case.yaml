@@ -4,7 +4,9 @@ feature: kition.kits.assets
 intent: >-
   A package that came with a document was taken for done, and removed, when one of its files had not
   been written; it is kept beside the document then. Copies of one name that came in at the same time
-  could each get the comments of another; a copy's comments belong to the file it was written as.
+  could each get the comments of another; a copy's comments belong to the file it was written as. When
+  they cannot be given to it, the file stays, which another program may have saved by then, and the
+  person is told that they did not come in.
 layer: gate
 dimension: data-safety
 source:
@@ -15,6 +17,9 @@ input: []
 steps:
   - cargo-test: { package: kition-app, filter: a_package_that_holds_a_file_not_written_is_kept_beside_the_document }
   - cargo-test: { package: kition-app, filter: copies_imported_at_once_keep_their_own_comments }
+  - cargo-test: { package: kition-app, filter: a_document_whose_comments_cannot_be_bound_stays_and_says_so }
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/workspace/hooks/useWorkspaceTreeCreateActions.spec.tsx, src/features/workspace/hooks/useDesktopFileOpens.spec.tsx]
 expected:
   - actual: out:exit
     compare: exit

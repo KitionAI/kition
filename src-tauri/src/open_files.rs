@@ -90,11 +90,13 @@ pub enum OpenResult {
     Opened {
         path: String,
     },
-    /// A copy someone sent, brought into the workspace: its document's path there, and the files
-    /// it links that had to go into a folder beside it.
+    /// A copy someone sent, brought into the workspace: its document's path there, the files it
+    /// links that had to go into a folder beside it, and whether its comments and version history
+    /// did not come in.
     Received {
         received: String,
         aside: Vec<String>,
+        incomplete: bool,
     },
     /// A file outside the workspace, by the token its tab reads and saves it through.
     External {
@@ -307,11 +309,16 @@ fn receive_copy(root: &Path, access: Access, result: OpenResult) -> OpenResult {
         .and_then(|source| files::receive_copy(root, &source, &name, access));
     match received {
         Ok(None) => OpenResult::External { external, name },
-        Ok(Some(files::Imported { path, aside })) => {
+        Ok(Some(files::Imported {
+            path,
+            aside,
+            incomplete,
+        })) => {
             forget_external_file(external);
             OpenResult::Received {
                 received: path,
                 aside,
+                incomplete,
             }
         }
         Err(error) => {
@@ -473,7 +480,10 @@ mod tests {
         let mut results = open_batch(&root, vec![sent.clone(), plain])
             .into_iter()
             .map(|result| receive_copy(&root, Access::Writer, result));
-        let Some(OpenResult::Received { received, aside }) = results.next() else {
+        let Some(OpenResult::Received {
+            received, aside, ..
+        }) = results.next()
+        else {
             panic!("the copy is brought in");
         };
         assert_eq!(received, "Roadmap.kboard");

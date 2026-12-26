@@ -376,7 +376,8 @@
     },
     "receivedCopy": "{{name}} 自带图片和文件，已复制到工作区。修改会保存在这份副本里：{{path}}",
     "linkedAside_one": "{{name}} 链接的 {{count}} 个文件没能放到文档要找的位置，现在在“{{folder}}”里，请在文档中重新选择。",
-    "linkedAside_other": "{{name}} 链接的 {{count}} 个文件没能放到文档要找的位置，现在在“{{folder}}”里，请在文档中重新选择。"
+    "linkedAside_other": "{{name}} 链接的 {{count}} 个文件没能放到文档要找的位置，现在在“{{folder}}”里，请在文档中重新选择。",
+    "dataLeft": "{{name}} 带来的批注和历史版本没能一起导入，它们仍在你导入的那份文件里。"
   },
   "documentSchema": {
     "label": "新版本提示",

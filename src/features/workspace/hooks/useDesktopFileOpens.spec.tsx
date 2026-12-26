@@ -1,13 +1,13 @@
 import { act, StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, expect, it, vi } from 'vitest'
-import { openExternalDocument, warnLinkedAside } from '@/features/kits/public'
+import { openExternalDocument, warnDataLeft, warnLinkedAside } from '@/features/kits/public'
 import { notify } from '@/lib/notify'
 import { createTauriBridge } from '@/services/desktopClient/tauriBridge'
 import { useDesktopFileOpens } from './useDesktopFileOpens'
 
 vi.mock('@/lib/notify', () => ({ notify: { info: vi.fn(), error: vi.fn() } }))
-vi.mock('@/features/kits/public', () => ({ openExternalDocument: vi.fn(() => ({ id: 'external-token-1', format: 'binary' })), warnLinkedAside: vi.fn() }))
+vi.mock('@/features/kits/public', () => ({ openExternalDocument: vi.fn(() => ({ id: 'external-token-1', format: 'binary' })), warnDataLeft: vi.fn(), warnLinkedAside: vi.fn() }))
 vi.mock('@/features/workspace/lib/checklistOpens', () => ({ recordOpenedOnceShown: vi.fn() }))
 
 ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -92,6 +92,21 @@ it('opens a copy someone sent where it was unpacked, and says where', async () =
   expect(openExternalDocument).not.toHaveBeenCalled()
   expect(vi.mocked(notify.info).mock.calls[0][0]).toContain('Roadmap 2.kboard')
   expect(warnLinkedAside).toHaveBeenCalledWith('Roadmap 2.kboard', ['Roadmap 2 files/a.mov'], expect.any(Function))
+  await act(async () => root.unmount())
+})
+
+it('says that the comments and versions of a copy someone sent did not come in', async () => {
+  const root = createRoot(document.createElement('div'))
+  window.kitionDesktop = {
+    ListenForFileOpens: async () => () => {},
+    TakeOpenFiles: vi.fn().mockResolvedValue([{ received: 'Roadmap.kboard', aside: [], incomplete: false }, { received: 'Plan.md', aside: [], incomplete: true }]),
+  }
+  function Surface() {
+    useDesktopFileOpens('/one', vi.fn())
+    return null
+  }
+  await act(async () => root.render(<Surface />))
+  expect(warnDataLeft).toHaveBeenCalledExactlyOnceWith('Plan.md', expect.any(Function))
   await act(async () => root.unmount())
 })
 

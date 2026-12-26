@@ -5,14 +5,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 vi.mock('@/features/workspace/templates/documentCreation', () => ({
   createDocumentWorkspaceEntry: vi.fn(async ({ folder }: { folder?: string }) => ({ path: `${folder ? `${folder}/` : ''}Untitled.md`, format: 'markdown' })),
 }))
-const warnLinkedAside = vi.hoisted(() => vi.fn())
-vi.mock('@/features/kits/public', () => ({ warnLinkedAside }))
+const { warnDataLeft, warnLinkedAside } = vi.hoisted(() => ({ warnDataLeft: vi.fn(), warnLinkedAside: vi.fn() }))
+vi.mock('@/features/kits/public', () => ({ warnDataLeft, warnLinkedAside }))
 vi.mock('@/services/desktop', () => ({
   createWorkspaceFolder: vi.fn(),
   importWorkspaceFile: vi.fn(),
   importWorkspaceFileContent: vi.fn(async () => ({ imported_path: 'films/Cut.kfilm', aside: ['films/Cut files/a.mov'] })),
 }))
 
+import { importWorkspaceFileContent } from '@/services/desktop'
 import { useWorkspaceTreeCreateActions } from './useWorkspaceTreeCreateActions'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -50,6 +51,16 @@ it('says which files a sent copy links went into a folder beside it', async () =
   const actions = await createActions()
   await act(async () => void (await actions.importBrowserFiles([new File(['x'], 'Cut.kfilm')], 'films')))
   expect(warnLinkedAside).toHaveBeenCalledExactlyOnceWith('films/Cut.kfilm', ['films/Cut files/a.mov'], expect.any(Function))
+})
+
+it('says that the comments and versions a sent copy carried did not come in', async () => {
+  const actions = await createActions()
+  const importing = () => act(async () => void (await actions.importBrowserFiles([new File(['x'], 'Plan.zip')], '')))
+  await importing()
+  expect(warnDataLeft).not.toHaveBeenCalled()
+  vi.mocked(importWorkspaceFileContent).mockResolvedValueOnce({ imported_path: 'Plan.md', incomplete: true } as Awaited<ReturnType<typeof importWorkspaceFileContent>>)
+  await importing()
+  expect(warnDataLeft).toHaveBeenCalledExactlyOnceWith('Plan.md', expect.any(Function))
 })
 
 describe('a new note and Getting Started', () => {
