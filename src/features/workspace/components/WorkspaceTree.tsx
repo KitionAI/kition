@@ -28,8 +28,9 @@ import { useDismissableLayer } from '@kition/tessera/ui'
 type WorkspaceTreeDropIndicator = { path: string; position: WorkspaceTreeDropPosition }
 
 /** A menu that has just opened takes the keyboard. */
+/** A menu that only says there is nothing to choose takes the keyboard itself, so that Escape closes it. */
 function focusFirstButton(menu: HTMLElement | null) {
-  menu?.querySelector('button')?.focus()
+  ;(menu?.querySelector('button') ?? menu)?.focus()
 }
 
 function focusTreeRow(inside: Element | null) {
@@ -632,6 +633,7 @@ export function WorkspaceTree({
                         {moveMenuOpen && moveMenuCoords ? createPortal(
                           <span
                             className="app-menu document-tree-menu document-tree-move-menu document-tree-menu--portal"
+                            tabIndex={-1}
                             data-placement={menuPlacement}
                             data-window-drag-exclude="true"
                             style={{ position: 'fixed', left: moveMenuCoords.left, top: moveMenuCoords.top, right: 'auto', bottom: 'auto' }}

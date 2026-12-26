@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-empty-move-menu-escape
+feature: kition.workspace.organize-files
+intent: >-
+  The Move to menu of a file with nowhere to move to has no button, so Escape did nothing. The menu takes
+  the keyboard itself, Escape closes it, and the row has the keyboard again.
+layer: gate
+source:
+  kind: synthetic
+  from: src/features/workspace/components/WorkspaceTree.spec.tsx
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/workspace/components/WorkspaceTree.spec.tsx, -t, Escape closes a move menu]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-26"

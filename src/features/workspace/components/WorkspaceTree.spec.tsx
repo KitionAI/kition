@@ -118,6 +118,25 @@ describe('WorkspaceTree click behavior', () => {
     expect(container.querySelector('input.document-tree-rename-input')).toBeNull()
   })
 
+  it('Escape closes a move menu that has nowhere to move to, and the row has the keyboard again', async () => {
+    const node = makeFileNode({ path: 'a.md', name: 'a.md', parentPath: '' })
+    await mount(createElement(WorkspaceTree, makeProps({ nodes: [node], onCreateInside: undefined })))
+    const row = findRow('a.md')
+    const button = (text: string) => Array.from(document.querySelectorAll('button'))
+      .find((each) => [each.getAttribute('aria-label'), each.textContent].some((label) => label?.includes(text)))
+    await act(async () => button('More actions')?.click())
+    await act(async () => button('Move to')?.click())
+    const menu = document.querySelector<HTMLElement>('.document-tree-move-menu')
+    expect(menu?.querySelector('button')).toBeNull()
+    expect(document.activeElement).toBe(menu)
+
+    await act(async () => {
+      document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape' }))
+    })
+    expect(document.querySelector('.document-tree-move-menu')).toBeNull()
+    expect(document.activeElement).toBe(row)
+  })
+
   it('clicking an active virtual file does NOT enter rename mode (onOpen called instead)', async () => {
     const node = makeFileNode({ path: 'notes/a.md', name: 'a.md', format: 'markdown', virtual: true })
     const onOpen = vi.fn()
