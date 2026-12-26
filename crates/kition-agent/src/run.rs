@@ -136,11 +136,7 @@ impl Agent {
                 kition_mcp: config.kition_mcp,
                 mcp_tokens: Mutex::default(),
                 reads: crate::reads::Reads::default(),
-                web: reqwest::Client::builder()
-                    .redirect(reqwest::redirect::Policy::none())
-                    .connect_timeout(std::time::Duration::from_secs(10))
-                    .build()
-                    .unwrap_or_default(),
+                web: kition_ai::public_web::CLIENT.clone(),
             }),
         }
     }
@@ -161,8 +157,8 @@ impl Agent {
         &self.inner.upload_dir
     }
 
-    /// An HTTP client for public web reads; redirects are left to the
-    /// caller so each hop can be checked.
+    /// The HTTP client for public web reads: redirects are left to the caller so each hop can be
+    /// checked, and a connection goes to the address that was checked.
     pub fn web(&self) -> &reqwest::Client {
         &self.inner.web
     }
