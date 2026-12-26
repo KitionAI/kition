@@ -115,6 +115,10 @@ let container: HTMLDivElement
 let root: Root
 const latest: { current: Mounted | null } = { current: null }
 
+const namesKey = 'kition.agent.chat-index.v1'
+const keepNames = (names: object) => window.localStorage.setItem(namesKey, JSON.stringify(names))
+const keptNames = () => JSON.parse(window.localStorage.getItem(namesKey) ?? 'null')
+
 type HarnessOptions = { settings?: unknown; onError?: (message: string) => void; ensureHostedAccountReady?: () => Promise<boolean> }
 
 /** The agent and its chats' history of one workspace, as the workspace screen puts them together. */
@@ -167,9 +171,13 @@ describe('AI Chat history across workspaces', () => {
       ? Promise.resolve({ items: [chat(1, 'A chat')] })
       : listOfB.promise))
     writeAgentDraftForSession('/a', 1, 'draft of A')
+    // Names an earlier version kept in this window, which the runtime could not take yet.
+    mocks.updateAgentSession.mockRejectedValue(new Error('disk full'))
+    keepNames({ '/a': { 1: { title: 'Renamed in A' } }, '/b': { 2: { title: 'Renamed in B' } } })
     writeAgentDraftForSession('/b', 2, 'draft of B')
     const a = await show('/a')
     expect(a.current.agent.agentSessions.map((each) => each.id)).toEqual([1])
+    expect(Object.keys(keptNames())).toEqual(['/a', '/b'])
 
     act(() => a.current.chats.remove(a.current.agent.agentSessions[0]))
     const b = await show('/b')
@@ -184,6 +192,7 @@ describe('AI Chat history across workspaces', () => {
     expect(b.current.agent.agentDrafts).toEqual({ 2: 'draft of B' })
     expect(readAgentDraftsForWorkspace('/b')).toEqual({ 2: 'draft of B' })
     expect(readAgentDraftsForWorkspace('/a')).toEqual({})
+    expect(keptNames()).toEqual({ '/b': { 2: { title: 'Renamed in B' } } })
   })
 
   it('leaves workspace B as it is when a delete of A is answered after B opened', async () => {
@@ -418,8 +427,7 @@ describe('AI Chat names and pins', () => {
   })
 
   it('gives the names and pins an earlier version kept in this window to the runtime once, each workspace\'s its own', async () => {
-    const key = 'kition.agent.chat-index.v1'
-    window.localStorage.setItem(key, JSON.stringify({ '/a': { 2: { title: 'Lyon', pinned: true } }, '/b': { 2: { title: 'Oslo' } } }))
+    keepNames({ '/a': { 2: { title: 'Lyon', pinned: true } }, '/b': { 2: { title: 'Oslo' } } })
     // The runtime, with a chat of the same number in each workspace.
     const kept: Record<string, AgentSession> = { '/a': chat(2, 'Trip'), '/b': chat(2, 'Trip') }
     let served = '/a'
@@ -434,11 +442,11 @@ describe('AI Chat names and pins', () => {
     }
     await show('/a')
     expect(seen()).toEqual([['Lyon', true]])
-    expect(JSON.parse(window.localStorage.getItem(key) ?? '')).toEqual({ '/b': { 2: { title: 'Oslo' } } })
+    expect(keptNames()).toEqual({ '/b': { 2: { title: 'Oslo' } } })
     served = '/b'
     await show('/b')
     expect(seen()).toEqual([['Oslo', false]])
-    expect(window.localStorage.getItem(key)).toBeNull()
+    expect(keptNames()).toBeNull()
 
     served = '/a'
     mocks.updateAgentSession.mockClear()

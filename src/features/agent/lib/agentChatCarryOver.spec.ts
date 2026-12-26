@@ -1,17 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const mocks = vi.hoisted(() => ({ listAgentSessions: vi.fn(), updateAgentSession: vi.fn() }))
+const mocks = vi.hoisted(() => ({ updateAgentSession: vi.fn() }))
 
 vi.mock('@/api/agent', () => mocks)
 
-import { carryOverChatNames } from './agentChatCarryOver'
+import { carryOverChatNames, forgetAgentChatName } from './agentChatCarryOver'
 
 const key = 'kition.agent.chat-index.v1'
 const keep = (kept: unknown) => window.localStorage.setItem(key, JSON.stringify(kept))
-
-function session(id: number, title: string, more: object = {}) {
-  return { id, user_id: 1, title, own_title: '', pinned: false, agent: 'kition', created_at: 1, updated_at: 1, ...more }
-}
+const kept = () => JSON.parse(window.localStorage.getItem(key) ?? 'null')
 
 /** The runtime could not do it, and why. */
 function refused(status: number) {
@@ -20,54 +17,69 @@ function refused(status: number) {
 
 beforeEach(() => {
   window.localStorage.clear()
-  mocks.listAgentSessions.mockReset()
   mocks.updateAgentSession.mockReset()
+  mocks.updateAgentSession.mockResolvedValue({})
 })
 
 describe('carryOverChatNames', () => {
-  it('gives each name that differs and each pin to the runtime, those of old chats that are not listed too', async () => {
+  it('gives each chat\'s name, trimmed, and pin to the runtime once, as what an earlier version kept', async () => {
     keep({
-      '/a': { 1: { title: 'Our trip' }, 2: { title: 'Plan', pinned: true }, 3: { title: 'Here', pinned: true }, 300: { title: 'Budget', pinned: true }, 301: { title: 'Old', pinned: true } },
+      '/a': { 1: { title: '  Our trip ' }, 2: { title: 'Plan', pinned: true }, 300: { title: ' ', pinned: true }, 301: { pinned: false } },
+      '/b': { 1: { title: 'Another workspace' } },
     })
-    mocks.listAgentSessions.mockResolvedValue({
-      items: [session(1, 'Trip'), session(2, 'Plan'), session(3, 'Runtime', { own_title: 'Named elsewhere', pinned: true })],
+    await expect(carryOverChatNames(' /a ')).resolves.toBe(true)
+    expect(mocks.updateAgentSession.mock.calls).toEqual([
+      [1, { own_title: 'Our trip', earlier: true }],
+      [2, { own_title: 'Plan', pinned: true, earlier: true }],
+      [300, { pinned: true, earlier: true }],
+    ])
+    expect(kept()).toEqual({ '/b': { 1: { title: 'Another workspace' } } })
+    await expect(carryOverChatNames('/a')).resolves.toBe(false)
+    expect(mocks.updateAgentSession).toHaveBeenCalledTimes(3)
+  })
+
+  it('sends only what the runtime could not keep a second time', async () => {
+    keep({ '/a': { 3: { title: 'Taken' }, 4: { title: 'Gone' }, 5: { title: 'Later' }, 6: { title: 'Taken too' } } })
+    mocks.updateAgentSession.mockImplementation(async (id: number) => {
+      if (id === 4) throw refused(404)
+      if (id === 5) throw refused(500)
+      return {}
     })
-    const titles: Record<number, string> = { 1: 'Trip', 2: 'Plan', 300: 'Money', 301: 'Old' }
-    mocks.updateAgentSession.mockImplementation(async (id: number, change: object) => session(id, titles[id], change))
+    await expect(carryOverChatNames('/a')).resolves.toBe(true)
+    expect(kept()).toEqual({ '/a': { 5: { title: 'Later' } } })
+
+    mocks.updateAgentSession.mockReset()
+    mocks.updateAgentSession.mockRejectedValueOnce(new Error('no runtime')).mockResolvedValueOnce({})
+    await expect(carryOverChatNames('/a')).resolves.toBe(false)
     await expect(carryOverChatNames('/a')).resolves.toBe(true)
     expect(mocks.updateAgentSession.mock.calls).toEqual([
-      [1, { own_title: 'Our trip' }],
-      [2, { pinned: true }],
-      [300, { pinned: true }],
-      [300, { own_title: 'Budget' }],
-      [301, { pinned: true }],
+      [5, { own_title: 'Later', earlier: true }],
+      [5, { own_title: 'Later', earlier: true }],
     ])
-    expect(window.localStorage.getItem(key)).toBeNull()
-    await expect(carryOverChatNames('/a')).resolves.toBe(false)
-    expect(mocks.listAgentSessions).toHaveBeenCalledTimes(1)
+    expect(kept()).toBeNull()
   })
 
-  it('forgets the name of a deleted chat, and tries again what the runtime could not keep', async () => {
-    keep({ '/a': { 4: { title: 'Gone' }, 5: { title: 'Kept' } } })
-    mocks.listAgentSessions.mockResolvedValue({ items: [session(5, 'Plan')] })
-    mocks.updateAgentSession.mockRejectedValueOnce(refused(404)).mockRejectedValueOnce(refused(500))
-    await carryOverChatNames('/a')
-    expect(window.localStorage.getItem(key)).not.toBeNull()
-    mocks.updateAgentSession.mockRejectedValueOnce(refused(404)).mockResolvedValueOnce(session(5, 'Plan'))
-    await carryOverChatNames('/a')
-    expect(window.localStorage.getItem(key)).toBeNull()
-
-    keep({ '/a': { 5: { title: 'Kept' } } })
-    mocks.listAgentSessions.mockRejectedValue(refused(500))
+  it('drops what is no chat\'s', async () => {
+    keep({ '/a': { drafts: { title: 'No number' }, 0: { title: 'None' }, '-3': { title: 'None' }, 1.5: { pinned: true }, 8: null } })
     await expect(carryOverChatNames('/a')).resolves.toBe(false)
-    expect(window.localStorage.getItem(key)).not.toBeNull()
-  })
-
-  it('has nothing to do for storage without names', async () => {
-    for (const kept of ['', '{', 'null', '{"/a":{}}', '{"/b":{"1":{"title":"B"}}}']) {
-      window.localStorage.setItem(key, kept)
+    expect(kept()).toBeNull()
+    for (const stored of ['', '{', 'null', '{"/a":{}}', '{"/b":{"1":{"title":"B"}}}']) {
+      window.localStorage.setItem(key, stored)
       await expect(carryOverChatNames('/a')).resolves.toBe(false)
+      expect(window.localStorage.getItem(key)).toBe(stored)
     }
-    expect(mocks.listAgentSessions).not.toHaveBeenCalled()
+    expect(mocks.updateAgentSession).not.toHaveBeenCalled()
+  })
+})
+
+describe('forgetAgentChatName', () => {
+  it('forgets one chat of one workspace', () => {
+    keep({ '/a': { 1: { title: 'A' }, 2: { pinned: true } }, '/b': { 1: { title: 'B' } } })
+    forgetAgentChatName('/a', 1)
+    forgetAgentChatName('/c', 1)
+    expect(kept()).toEqual({ '/a': { 2: { pinned: true } }, '/b': { 1: { title: 'B' } } })
+    forgetAgentChatName('/a', 2)
+    forgetAgentChatName('/b', 1)
+    expect(kept()).toBeNull()
   })
 })

@@ -1,8 +1,8 @@
 /**
  * An earlier version kept the chats' names and pins in this window's storage, by workspace and by the chat's number
- * there. They are given to the runtime once for each workspace, as the person's own, and go with the chats from then on.
+ * there. They are given to the runtime once, each by itself, as the person's own, and go with the chats from then on.
  */
-import { listAgentSessions, updateAgentSession } from '@/api/agent'
+import { updateAgentSession } from '@/api/agent'
 
 const storageKey = 'kition.agent.chat-index.v1'
 
@@ -17,38 +17,43 @@ function readKept(): Kept {
   }
 }
 
-function forgetWorkspace(workspace: string) {
-  const { [workspace]: _, ...others } = readKept()
-  if (Object.keys(others).length) window.localStorage.setItem(storageKey, JSON.stringify(others))
-  else window.localStorage.removeItem(storageKey)
+/** Forgets the name and the pin kept for a chat of the workspace `rootPath`: the runtime has them, or the chat is gone. */
+export function forgetAgentChatName(rootPath: string, sessionId: number | string) {
+  const workspace = rootPath.trim()
+  const kept = readKept()
+  if (!kept[workspace]) return
+  const { [String(sessionId)]: _, ...chats } = kept[workspace]
+  const { [workspace]: __, ...others } = kept
+  const left = Object.keys(chats).length ? { ...others, [workspace]: chats } : others
+  try {
+    if (Object.keys(left).length) window.localStorage.setItem(storageKey, JSON.stringify(left))
+    else window.localStorage.removeItem(storageKey)
+  } catch {
+    // It is given to the runtime again at the next start, which has it by then.
+  }
 }
 
 /**
- * Gives the names and pins kept for the workspace `rootPath` to the runtime; a name or a pin the runtime has already
- * stays. Whether the chats are to be listed again. What the runtime could not keep waits for the next start.
+ * Gives the names and pins kept for the workspace `rootPath` to the runtime, which takes each only when the person gave
+ * the chat none since. Whether it took any, so that the chats are to be listed again. One that the runtime could not
+ * keep waits for the next start; any other is not sent a second time.
  */
 export async function carryOverChatNames(rootPath: string): Promise<boolean> {
-  const workspace = rootPath.trim()
-  const entries = Object.entries(readKept()[workspace] ?? {})
-  if (!entries.length) return false
-  let failed = false
-  try {
-    const listed = new Map((await listAgentSessions()).items.map((session) => [String(session.id), session]))
-    for (const [id, entry] of entries) {
-      const title = typeof entry?.title === 'string' ? entry.title.trim() : ''
+  let taken = false
+  for (const [key, entry] of Object.entries(readKept()[rootPath.trim()] ?? {})) {
+    const id = Number(key)
+    const title = typeof entry?.title === 'string' ? entry.title.trim() : ''
+    const pinned = entry?.pinned === true
+    if (Number.isSafeInteger(id) && id > 0 && (title || pinned)) {
       try {
-        let session = listed.get(id)
-        // An older chat was listed for its pin: the answer says what it is called.
-        if (entry?.pinned === true && !session?.pinned) session = await updateAgentSession(Number(id), { pinned: true })
-        if (title && !session?.own_title && title !== session?.title) await updateAgentSession(Number(id), { own_title: title })
+        await updateAgentSession(id, { ...(title && { own_title: title }), ...(pinned && { pinned }), earlier: true })
+        taken = true
       } catch (error: any) {
         // A chat that is gone has no use for its name.
-        failed ||= error?.response?.status !== 404
+        if (error?.response?.status !== 404) continue
       }
     }
-    if (!failed) forgetWorkspace(workspace)
-  } catch {
-    return false
+    forgetAgentChatName(rootPath, key)
   }
-  return true
+  return taken
 }

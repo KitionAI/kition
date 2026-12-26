@@ -55,6 +55,10 @@ export type AgentSessionsUpdate = {
    */
   own_title?: string
   pinned?: boolean
+  /**
+   * `own_title` and `pinned` are what an earlier version kept outside the runtime: each is taken only when the person gave the session none since, on any computer, and a title only when the session is not called so anyway.
+   */
+  earlier?: boolean
 }
 
 export type AgentSessionsDeleted = {

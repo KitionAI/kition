@@ -42,7 +42,8 @@
       "properties": {
         "title": { "type": "string", "minLength": 1, "description": "The title taken from the chat's first message; a blank one answers 400." },
         "own_title": { "type": "string", "minLength": 1, "description": "The title the person gives the chat; a blank one answers 400." },
-        "pinned": { "type": "boolean" }
+        "pinned": { "type": "boolean" },
+        "earlier": { "type": "boolean", "description": "`own_title` and `pinned` are what an earlier version kept outside the runtime: each is taken only when the person gave the session none since, on any computer, and a title only when the session is not called so anyway." }
       }
     },
     "deleted": {

@@ -2149,6 +2149,28 @@ async fn a_chat_is_named_and_pinned_through_its_session() {
     }
 }
 
+/// The page gives the runtime what it kept itself once, and may be late with it.
+#[tokio::test]
+async fn an_earlier_versions_name_and_pin_replace_nothing_the_person_gave_since() {
+    let Fixture { app, .. } = app();
+    let earlier = json!({ "own_title": " Harbour ", "pinned": true, "earlier": true });
+    check_sessions_contract("update", &earlier);
+    let since = json!({ "own_title": "Lantern", "pinned": false });
+    for (before, name, pinned) in [(None, "Harbour", true), (Some(since), "Lantern", false)] {
+        let uri = format!("/agent/sessions/{}", new_session(&app).await);
+        for update in before.into_iter().chain([earlier.clone(), earlier.clone()]) {
+            let (status, _) = call(&app, "PATCH", &uri, update).await;
+            assert_eq!(status, 200);
+        }
+        let (_, bytes) = call(&app, "PATCH", &uri, earlier.clone()).await;
+        let named = data(&bytes);
+        assert_eq!(
+            (&named["own_title"], &named["pinned"]),
+            (&json!(name), &json!(pinned))
+        );
+    }
+}
+
 /// The turn does not know that its chat is gone: what it still says must not fill it again.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_chat_deleted_while_it_answers_stays_empty() {

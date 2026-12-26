@@ -1,10 +1,11 @@
 /**
  * Deleting a chat of one workspace, named by its root: the runtime's delete, then what this computer kept of the chat
- * in that workspace (its draft, its replaced turns, its sources, its documents). Nothing here
- * touches a window's state, so a delete that runs after its workspace was left (a switch, the window closing) cannot
- * reach the workspace shown now.
+ * in that workspace (its draft, its replaced turns, its sources, its documents, the name an earlier version kept).
+ * Nothing here touches a window's state, so a delete that runs after its workspace was left (a switch, the window
+ * closing) cannot reach the workspace shown now.
  */
 import { deleteAgentSession } from '@/api/agent'
+import { forgetAgentChatName } from './agentChatCarryOver'
 import { writeAgentChatHistoryForSession } from './agentChatHistory'
 import { writeAgentDraftForSession } from './agentComposerStore'
 import { writeAgentDocumentContextsForSession } from './agentDocumentContexts'
@@ -20,6 +21,7 @@ export function forgetAgentChat(rootPath: string, sessionId: number) {
     () => writeAgentChatHistoryForSession(rootPath, sessionId, undefined),
     () => writeAgentLocalSourcesForSession(rootPath, sessionId, []),
     () => writeAgentDocumentContextsForSession(rootPath, sessionId, undefined),
+    () => forgetAgentChatName(rootPath, sessionId),
   ]
   for (const forget of parts) {
     try {

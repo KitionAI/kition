@@ -113,6 +113,9 @@ pub struct SessionChange {
     pub title: Option<String>,
     pub own_title: Option<String>,
     pub pinned: Option<bool>,
+    /// The person's title and pin are of before the runtime kept them: each is taken only when the
+    /// person gave the chat none since.
+    pub earlier: bool,
 }
 
 /// Changes what `change` names, and nothing of a turn that is running.
@@ -125,6 +128,9 @@ pub fn update_session(conn: &Connection, id: i64, change: &SessionChange) -> App
             rusqlite::params![id, title],
         )
         .map_err(db_error)?;
+    }
+    if change.earlier {
+        return chats::set_earlier(conn, id, change.own_title.as_deref(), change.pinned);
     }
     if let Some(title) = &change.own_title {
         chats::set_own_title(conn, id, title, now_millis())?;
@@ -281,6 +287,7 @@ mod tests {
             title: Some("Plan the week".into()),
             own_title: Some("My week".into()),
             pinned: Some(true),
+            earlier: false,
         };
         update_session(&conn, running.id, &change).unwrap_or_else(|err| panic!("{err}"));
         running.title = "Here is a plan".into();

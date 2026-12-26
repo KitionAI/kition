@@ -193,6 +193,7 @@ struct UpdateSession {
     title: Option<String>,
     own_title: Option<String>,
     pinned: Option<bool>,
+    earlier: bool,
 }
 
 /// Names a chat or pins it, and answers it as it is then.
@@ -211,6 +212,7 @@ async fn update_session(
         title: named(request.title)?,
         own_title: named(request.own_title)?,
         pinned: request.pinned,
+        earlier: request.earlier,
     };
     state
         .agent

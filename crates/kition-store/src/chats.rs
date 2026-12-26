@@ -97,6 +97,28 @@ pub fn set_pinned(conn: &Connection, id: i64, pinned: bool, at: Millis) -> AppRe
     Ok(())
 }
 
+/// Gives a chat the title and the pin that an earlier version kept outside the database, without a
+/// time: any that the person gave it since counts, here and on every other computer. A title that
+/// says what the chat is called anyway is none of the person's.
+pub fn set_earlier(
+    conn: &Connection,
+    id: i64,
+    title: Option<&str>,
+    pinned: Option<bool>,
+) -> AppResult<()> {
+    conn.execute(
+        "UPDATE agent_sessions SET own_title = ?2, own_title_at = 1 WHERE id = ?1 AND deleted_at IS NULL \
+         AND COALESCE(own_title_at, 0) = 0 AND title <> ?2",
+        params![id, title],
+    )?;
+    conn.execute(
+        "UPDATE agent_sessions SET pinned = ?2, pinned_at = 1 WHERE id = ?1 AND deleted_at IS NULL \
+         AND COALESCE(pinned_at, 0) = 0 AND ?2 IS NOT NULL",
+        params![id, pinned],
+    )?;
+    Ok(())
+}
+
 /// Deletes a chat for good, as the person wants it: its log, and what its row says of it. The row
 /// keeps the chats that parted from the same one and that the person still has (`kept_chats`), so
 /// that the mark in the workspace covers this chat and not them. They are `null` for a chat this
@@ -398,6 +420,32 @@ mod tests {
         assert!(
             plan.contains("idx_agent_sessions_workspace_origin (workspace_id=? AND <expr>=?)"),
             "{plan}"
+        );
+    }
+
+    /// An earlier version kept them without a time, so anything the person did since counts.
+    #[test]
+    fn an_earlier_versions_title_and_pin_are_given_to_a_chat_that_has_none() {
+        let db = Db::open_in_memory().unwrap_or_else(|err| panic!("{err}"));
+        let conn = db.conn().unwrap_or_else(|err| panic!("{err}"));
+        let id = chat(&conn, "Plan", "a1");
+        let earlier = |title: Option<&str>, pinned: Option<bool>| {
+            set_earlier(&conn, id, title, pinned).unwrap_or_else(|err| panic!("{err}"));
+            let row = rows::find::<AgentSession>(&conn, id).ok().flatten();
+            let row = row.unwrap_or_default();
+            (row.own_title, row.own_title_at, row.pinned, row.pinned_at)
+        };
+        let none = (String::new(), 0, false, 0);
+        assert_eq!(earlier(None, None), none);
+        assert_eq!(earlier(Some("Plan"), None), none, "it is called so anyway");
+        let given = ("Harbour".to_owned(), 1, true, 1);
+        assert_eq!(earlier(Some("Harbour"), Some(true)), given);
+        assert_eq!(earlier(Some("Again"), Some(true)), given);
+        set_own_title(&conn, id, "Mine", 5).unwrap_or_else(|err| panic!("{err}"));
+        set_pinned(&conn, id, false, 6).unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!(
+            earlier(Some("Harbour"), Some(true)),
+            ("Mine".to_owned(), 5, false, 6)
         );
     }
 

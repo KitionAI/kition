@@ -5,7 +5,8 @@ intent: >-
   The title a person gave a chat and its pin were kept by the page of one computer, so the workspace on another
   one showed neither. They belong to the chat: the page reads and writes them through its session, they are in the
   database and in the workspace, and of two changes the later one counts. A chat's changes reach the runtime one after
-  another. The titles and pins a window kept before are given to the runtime once, each workspace's its own.
+  another. The titles and pins a window kept before are given to the runtime once, each workspace's its own and each
+  chat's by itself, and replace nothing the person gave the chat since.
 layer: gate
 source:
   kind: synthetic
@@ -18,6 +19,8 @@ steps:
   - cargo-test: { package: kition-agent, filter: "store::tests::a_turn_that_ends_keeps_the_name_given_meanwhile" }
   - cargo-test: { package: kition-store, filter: "chats::tests::a_new_title_or_pin_is_later_than_the_one_before_it" }
   - cargo-test: { package: kition-agent, test: agent_flow, filter: the_session_list_has_every_old_pinned_session_once }
+  - cargo-test: { package: kition-agent, test: agent_flow, filter: an_earlier_versions_name_and_pin_replace_nothing_the_person_gave_since }
+  - cargo-test: { package: kition-store, filter: "chats::tests::an_earlier_versions_title_and_pin_are_given_to_a_chat_that_has_none" }
   - exec:
       cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/agent/lib/agentChatCarryOver.spec.ts, src/features/agent/hooks/useAgentChatIndex.workspace.spec.ts, src/features/agent/hooks/useAgentChatIndex.spec.ts]
 expected:

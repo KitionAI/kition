@@ -283,6 +283,8 @@ describe('useAgentChatIndex delete with undo', () => {
   it('deletes a chat still waiting for its Undo in its own workspace when another workspace opens', async () => {
     vi.useFakeTimers()
     writeAgentDraftForSession('/a', 4, 'half a message')
+    // An earlier version kept the chat's name in this window.
+    window.localStorage.setItem('kition.agent.chat-index.v1', JSON.stringify({ '/a': { 4: { title: 'Gone' } } }))
     writeAgentDraftForSession('/b', 40, 'a draft of B')
     const inA = render({ rootPath: '/a', sessions: [session(4, 'Gone')] })
     act(() => index.remove(inA.sessions[0]))
@@ -297,6 +299,7 @@ describe('useAgentChatIndex delete with undo', () => {
     expect(mocks.deleteAgentSession).toHaveBeenCalledWith(4)
     expect(mocks.dismiss).toHaveBeenCalledWith('agent-chat-delete-4')
     expect(readAgentDraftsForWorkspace('/a')).toEqual({})
+    expect(window.localStorage.getItem('kition.agent.chat-index.v1')).toBeNull()
     expect(readAgentDraftsForWorkspace('/b')).toEqual({ 40: 'a draft of B' })
     expect(index.sessions.map((each) => each.id)).toEqual([40])
 
