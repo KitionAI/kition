@@ -134,6 +134,12 @@ impl KitionCommand {
         self.there.off_in(self.development, &self.env)
     }
 
+    /// Whether the window of this Kition may change nothing: neither the command there nor what the person
+    /// chose for it.
+    fn is_kept_out(&self) -> bool {
+        matches!(self.off(), Some(Off::Build | Off::Environment))
+    }
+
     fn now(&self, state: CommandState) -> CommandState {
         *held(&self.state) = state.clone();
         state
@@ -156,12 +162,14 @@ impl BroughtCommand for KitionCommand {
     }
 
     fn place(&self) -> CommandState {
+        if self.is_kept_out() {
+            return self.state();
+        }
         self.settle(PATIENCE)
     }
 
     fn set_enabled(&self, enabled: bool) -> Result<CommandState, PlaceError> {
-        // Not this Kition's to change: neither the command there nor what the person chose for it.
-        if let Some(Off::Build | Off::Environment) = self.off() {
+        if self.is_kept_out() {
             return Err(PlaceError::TurnedOff);
         }
         if enabled {
@@ -336,6 +344,8 @@ pub(crate) mod tests {
                     assert_eq!(command.set_enabled(enabled), Err(PlaceError::TurnedOff));
                     unchanged();
                 }
+                assert_eq!(command.place(), CommandState::Off(off));
+                unchanged();
             }
             command.development = false;
             command.env = |_| None;

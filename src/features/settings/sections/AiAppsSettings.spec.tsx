@@ -262,6 +262,16 @@ describe('Settings, AI apps', () => {
     expect(text()).toContain('KITION_NO_COMMAND')
   })
 
+  it.each([['environment', true], ['person', false], [null, false]] as const)(
+    'tries again only where the switch may be used (off by %s)',
+    async (offBy, disabled) => {
+      const problem = { kind: 'write', path: PATH, why: 'access is denied' } as const
+      await mount(answer({ state: 'failed', path: null, version: null, offBy, problem }))
+      expect(find('ai-apps-retry')!.hasAttribute('disabled')).toBe(disabled)
+      expect(find('ai-apps-switch')!.hasAttribute('disabled')).toBe(disabled)
+    },
+  )
+
   it('says what to do when no app is on the computer', async () => {
     await mount(answer({}, []))
     expect(find('ai-apps-none')!.textContent).toContain('After you install one')

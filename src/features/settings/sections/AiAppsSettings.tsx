@@ -81,7 +81,15 @@ function CommandProblem({ command, store }: { command: AppsCommand; store: AiApp
         <p>{t(`apps.problem.${problem.kind}`, { path: problem.path ?? '', also: problem.also ?? '', why: problem.why ?? '' })}</p>
         <p>{t('apps.works')}</p>
       </div>
-      <Button size="sm" variant="secondary" className="shrink-0" onClick={() => void store.retry()} data-testid="ai-apps-retry">
+      <Button
+        size="sm"
+        variant="secondary"
+        className="shrink-0"
+        // As the switch: a Kition that was started without the command changes nothing.
+        disabled={command.offBy === 'environment'}
+        onClick={() => void store.retry()}
+        data-testid="ai-apps-retry"
+      >
         {t('apps.retry')}
       </Button>
     </div>

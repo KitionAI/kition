@@ -41,7 +41,7 @@ const APPS: [(&str, &str); 3] = [
 /// runtime's threads.
 pub trait BroughtCommand: Send + Sync {
     fn state(&self) -> CommandState;
-    /// Puts it in place now and answers how that went.
+    /// Puts it in place now and answers how that went. A Kition that is to have no command changes nothing.
     fn place(&self) -> CommandState;
     /// The person wants the command, which is put in place, or does not: it is taken away. The error
     /// is why it stays as it was.
