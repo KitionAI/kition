@@ -989,6 +989,65 @@ fn a_linked_file_without_its_place_is_kept_beside_the_document() {
     assert_eq!(ok(fs::read(root.join("films/Cut files/a.mov"))), b"a movie");
 }
 
+/// regressions/issue-package-linked-files: a file another program makes while a linked one is written
+/// to its place stays, and the linked one goes beside the document.
+#[test]
+fn a_file_made_while_a_linked_one_is_written_stays() {
+    let linked = [LinkedFile {
+        path: "a.mov".to_owned(),
+        bytes: vec![7; 32 << 20],
+    }];
+    // Until the other program was in time, on a busy computer not at the first try.
+    let raced = (0..50).any(|_| {
+        let (_dir, root) = workspace();
+        let place = root.join("a.mov");
+        let made = std::thread::scope(|scope| {
+            let theirs = scope.spawn(|| {
+                // The linked file is on its way once its temporary file is there.
+                let on_its_way = || {
+                    fs::read_dir(&root)
+                        .into_iter()
+                        .flatten()
+                        .filter_map(Result::ok)
+                        .any(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"))
+                };
+                while !place.exists() && !on_its_way() {
+                    std::thread::yield_now();
+                }
+                fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&place)
+                    .and_then(|mut file| file.write_all(b"theirs"))
+                    .is_ok()
+            });
+            ok(write_linked(&root, "Cut.kfilm", &linked));
+            theirs.join().unwrap_or(false)
+        });
+        if made {
+            assert_eq!(ok(fs::read(&place)), b"theirs");
+            let aside = ok(write_aside(&root, "Cut.kfilm", &linked));
+            assert_eq!(aside, ["Cut files/a.mov"]);
+        }
+        made
+    });
+    assert!(raced, "the other program was never in time");
+}
+
+/// A copy is made in memory: linked files that weigh more together than it takes are left out, and named.
+#[test]
+fn linked_files_too_large_together_are_left_out() {
+    let (_dir, root) = workspace();
+    let links = ["a.mov", "b.mov", "c.mov"].map(str::to_owned);
+    for (link, size) in links.iter().zip([60, 50, 40]) {
+        ok(fs::write(root.join(link), vec![1; size]));
+    }
+    let (found, missing) = ok(linked_files_within(&root, "Cut.kfilm", &links, 100));
+    let found: Vec<_> = found.iter().map(|file| file.path.as_str()).collect();
+    assert_eq!(found, ["a.mov", "c.mov"]);
+    assert_eq!(missing, ["b.mov"]);
+}
+
 /// A copy of a document with as many links as one may have opens again.
 #[test]
 fn a_copy_with_many_links_opens_again() {

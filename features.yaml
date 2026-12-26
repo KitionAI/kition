@@ -882,6 +882,7 @@ features:
     cases:
       - kition.kits.assets/store-and-packages
       - regressions/issue-package-linked-files
+      - regressions/issue-sent-copy-opened-outside
     since: "2026-12-03"
   - id: kition.onboarding.ai-fields
     title: The onboarding tables' AI fields run on request for the asked cell, from that row
@@ -1622,6 +1623,7 @@ features:
       - src/features/workspace/components/WorkspaceScreenSidebar.tsx
     cases:
       - kition.updates.pill/states
+      - regressions/issue-update-of-the-other-channel
     since: "2026-12-20"
   - id: kition.workspace.home
     title: The workspace's home, while no tab is open, lists the files opened last that are still in the workspace, the Getting Started checklist, and three keyboard shortcuts with the keys the person has now

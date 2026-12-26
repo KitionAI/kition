@@ -374,6 +374,7 @@
       "missing": "已保存 {{name}}，但它引用的 {{count}} 个附件不在这个工作区里，副本中没有它们。",
       "failed": "无法生成副本：{{reason}}"
     },
+    "receivedCopy": "{{name}} 自带图片和文件，已复制到工作区。修改会保存在这份副本里：{{path}}",
     "linkedAside_one": "{{name}} 链接的 {{count}} 个文件没能放到文档要找的位置，现在在“{{folder}}”里，请在文档中重新选择。",
     "linkedAside_other": "{{name}} 链接的 {{count}} 个文件没能放到文档要找的位置，现在在“{{folder}}”里，请在文档中重新选择。"
   },

@@ -374,6 +374,7 @@
       "missing": "Se guardó {{name}}, pero faltan en este espacio de trabajo {{count}} adjuntos a los que hace referencia y no están en la copia.",
       "failed": "No se pudo hacer la copia: {{reason}}"
     },
+    "receivedCopy": "{{name}} trae sus propias imágenes y archivos, así que se copió en el espacio de trabajo. Los cambios se guardan en la copia: {{path}}",
     "linkedAside_one": "{{count}} archivo vinculado de {{name}} no se pudo poner donde el documento lo busca. Está en «{{folder}}»: elígelo de nuevo en el documento.",
     "linkedAside_other": "{{count}} archivos vinculados de {{name}} no se pudieron poner donde el documento los busca. Están en «{{folder}}»: elígelos de nuevo en el documento."
   },

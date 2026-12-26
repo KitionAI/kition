@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { openExternalDocument } from '@/features/kits/public'
+import { openExternalDocument, warnLinkedAside } from '@/features/kits/public'
 import { recordOpenedOnceShown } from '@/features/workspace/lib/checklistOpens'
 import { notify } from '@/lib/notify'
 import { getDesktopBridge, type DesktopFileOpen } from '@/services/desktop'
@@ -8,6 +8,7 @@ import { getDesktopBridge, type DesktopFileOpen } from '@/services/desktop'
 /**
  * Wait for the initial document selection, then use the same tab flow as a file in the tree. A file
  * outside the workspace opens where it is, in a tab of its own: nothing is copied into the workspace.
+ * A copy someone sent is in the workspace by now, unpacked, and the person is told where.
  */
 export function useDesktopFileOpens(root: string, openDocument: (path: string) => Promise<void>) {
   const { t } = useTranslation('workspace')
@@ -20,6 +21,13 @@ export function useDesktopFileOpens(root: string, openDocument: (path: string) =
       }
       if ('path' in file) {
         await openDocument(file.path)
+        continue
+      }
+      if ('received' in file) {
+        const name = file.received.split('/').pop() ?? file.received
+        notify.info(t('kitEditor.receivedCopy', { name, path: file.received }), { duration: 10_000 })
+        warnLinkedAside(file.received, file.aside, t)
+        await openDocument(file.received)
         continue
       }
       try {

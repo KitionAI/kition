@@ -53,9 +53,15 @@ fn pubkey() -> &'static str {
         .trim()
 }
 
+/// An update one of the two channels offers.
+struct Found {
+    beta: bool,
+    update: Update,
+}
+
 pub struct UpdateManager {
     state: Mutex<Value>,
-    update: tokio::sync::Mutex<Option<Update>>,
+    update: tokio::sync::Mutex<Option<Found>>,
     bytes: Mutex<Option<Vec<u8>>>,
     beta: AtomicBool,
     auto_check: AtomicBool,
@@ -143,11 +149,32 @@ impl UpdateManager {
         self.auto_check.store(enabled, Ordering::Relaxed);
     }
 
-    pub async fn set_beta_channel<R: Runtime>(&self, app: &AppHandle<R>, enabled: bool) {
-        if self.beta.swap(enabled, Ordering::Relaxed) == enabled {
-            return;
+    /// Chooses the channel of the next check, which this does not start: the page restores the
+    /// person's choice through it too. What the other channel offered is let go, downloaded or not; a
+    /// check or a download under way finds the channel changed when it ends.
+    pub fn set_beta_channel<R: Runtime>(&self, app: &AppHandle<R>, enabled: bool) {
+        if self.changes_channel(enabled) {
+            self.set(app, json!({ "phase": "idle" }));
         }
-        self.check(app).await;
+    }
+
+    /// Whether choosing the channel ends the offer of an update, whose download goes.
+    fn changes_channel(&self, beta: bool) -> bool {
+        let ends = self.beta.swap(beta, Ordering::Relaxed) != beta
+            && matches!(self.phase().as_str(), "available" | "downloaded");
+        if ends {
+            *self.bytes.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        }
+        ends
+    }
+
+    /// The update found, when the channel it came from is still the chosen one.
+    async fn found(&self) -> Option<Update> {
+        let found = self.update.lock().await;
+        found
+            .as_ref()
+            .filter(|found| found.beta == self.beta.load(Ordering::Relaxed))
+            .map(|found| found.update.clone())
     }
 
     pub async fn check<R: Runtime>(&self, app: &AppHandle<R>) -> Value {
@@ -162,18 +189,24 @@ impl UpdateManager {
             return self.state();
         }
         self.set(app, json!({ "phase": "checking" }));
-        let [kition, github] = if self.beta.load(Ordering::Relaxed) {
-            BETA_ENDPOINTS
-        } else {
-            STABLE_ENDPOINTS
-        };
-        // The anonymous install id goes to kition.ai only, never to GitHub.
-        let result = match self
-            .fetch(app, kition, kition_desktop::instance::id())
-            .await
-        {
-            Ok(found) => Ok(found),
-            Err(_) => self.fetch(app, github, None).await,
+        let (beta, result) = loop {
+            let beta = self.beta.load(Ordering::Relaxed);
+            let [kition, github] = if beta {
+                BETA_ENDPOINTS
+            } else {
+                STABLE_ENDPOINTS
+            };
+            // The anonymous install id goes to kition.ai only, never to GitHub.
+            let result = match self
+                .fetch(app, kition, kition_desktop::instance::id())
+                .await
+            {
+                Ok(found) => Ok(found),
+                Err(_) => self.fetch(app, github, None).await,
+            };
+            if self.beta.load(Ordering::Relaxed) == beta {
+                break (beta, result);
+            }
         };
         match result {
             Ok(Some(update)) => {
@@ -183,7 +216,7 @@ impl UpdateManager {
                     "releaseNotes": update.body,
                     "releaseDate": update.date.map(|date| date.to_string()),
                 });
-                *self.update.lock().await = Some(update);
+                *self.update.lock().await = Some(Found { beta, update });
                 self.set(app, next);
             }
             Ok(None) => self.set(
@@ -232,12 +265,7 @@ impl UpdateManager {
         if self.phase() != "available" {
             return Err("no update to download".into());
         }
-        let update = self
-            .update
-            .lock()
-            .await
-            .clone()
-            .ok_or("no update to download")?;
+        let update = self.found().await.ok_or("no update to download")?;
         self.set(
             app,
             json!({ "phase": "downloading", "percent": 0, "transferred": 0, "total": 0, "bytesPerSecond": 0 }),
@@ -269,6 +297,12 @@ impl UpdateManager {
                 || {},
             )
             .await;
+        if self.found().await.is_none() {
+            // The other channel was chosen meanwhile.
+            self.set(app, json!({ "phase": "idle" }));
+            self.check(app).await;
+            return Ok(());
+        }
         match result {
             Ok(bytes) => {
                 *self.bytes.lock().unwrap_or_else(PoisonError::into_inner) = Some(bytes);
@@ -292,12 +326,7 @@ impl UpdateManager {
         if self.phase() != "downloaded" {
             return Err("no downloaded update".into());
         }
-        let update = self
-            .update
-            .lock()
-            .await
-            .clone()
-            .ok_or("no downloaded update")?;
+        let update = self.found().await.ok_or("no downloaded update")?;
         install_kept(&self.bytes, |bytes| {
             update.install(bytes).map_err(|error| error.to_string())
         })
@@ -361,6 +390,35 @@ mod tests {
             install_kept(&bytes, |_| Ok(())),
             Err("no downloaded update".to_owned())
         );
+    }
+
+    /// regressions/issue-update-of-the-other-channel: turning the beta channel off left the beta
+    /// version that was downloaded ready to install.
+    #[test]
+    fn choosing_the_other_channel_lets_the_download_go() {
+        let updates = UpdateManager::default();
+        let phase = |phase: &str| {
+            *updates.state.lock().unwrap_or_else(PoisonError::into_inner) =
+                json!({ "phase": phase });
+        };
+        let kept = || {
+            updates
+                .bytes
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .is_some()
+        };
+        *updates.bytes.lock().unwrap_or_else(PoisonError::into_inner) = Some(vec![1]);
+        phase("downloaded");
+        assert!(!updates.changes_channel(false), "the channel is the same");
+        assert!(kept());
+        assert!(updates.changes_channel(true));
+        assert!(!kept());
+        phase("available");
+        assert!(updates.changes_channel(false));
+        // Restoring the choice at the start ends nothing and asks nothing.
+        phase("idle");
+        assert!(!updates.changes_channel(true));
     }
 
     #[test]

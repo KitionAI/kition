@@ -5,7 +5,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 vi.mock('@/features/workspace/templates/documentCreation', () => ({
   createDocumentWorkspaceEntry: vi.fn(async ({ folder }: { folder?: string }) => ({ path: `${folder ? `${folder}/` : ''}Untitled.md`, format: 'markdown' })),
 }))
-vi.mock('@/services/desktop', () => ({ createWorkspaceFolder: vi.fn(), importWorkspaceFile: vi.fn() }))
+const warnLinkedAside = vi.hoisted(() => vi.fn())
+vi.mock('@/features/kits/public', () => ({ warnLinkedAside }))
+vi.mock('@/services/desktop', () => ({
+  createWorkspaceFolder: vi.fn(),
+  importWorkspaceFile: vi.fn(),
+  importWorkspaceFileContent: vi.fn(async () => ({ imported_path: 'films/Cut.kfilm', aside: ['films/Cut files/a.mov'] })),
+}))
 
 import { useWorkspaceTreeCreateActions } from './useWorkspaceTreeCreateActions'
 
@@ -18,28 +24,39 @@ afterEach(async () => {
   root = null
 })
 
+async function createActions(applyWorkspaceDocument = vi.fn()) {
+  let actions: ReturnType<typeof useWorkspaceTreeCreateActions> | null = null
+  function Probe() {
+    actions = useWorkspaceTreeCreateActions({
+      activeDocumentPath: '',
+      applyWorkspaceDocument,
+      refreshWorkspaceDocuments: async () => true,
+      rootPath: '/tmp/workspace',
+      setError: () => undefined,
+      setFeedback: () => undefined,
+      setSaving: () => undefined,
+      treeState: { expandFolders: () => undefined, openCreateFormatMenu: () => undefined, setCreateMenuOpen: () => undefined, setTreeItems: () => undefined },
+    })
+    return null
+  }
+  await act(async () => {
+    root = createRoot(document.createElement('div'))
+    root.render(createElement(Probe))
+  })
+  return actions!
+}
+
+it('says which files a sent copy links went into a folder beside it', async () => {
+  const actions = await createActions()
+  await act(async () => void (await actions.importBrowserFiles([new File(['x'], 'Cut.kfilm')], 'films')))
+  expect(warnLinkedAside).toHaveBeenCalledExactlyOnceWith('films/Cut.kfilm', ['films/Cut files/a.mov'], expect.any(Function))
+})
+
 describe('a new note and Getting Started', () => {
   it("shows the note the person made as one they opened (it counts for \"open a file\" and its kind)", async () => {
     const applyWorkspaceDocument = vi.fn()
-    let actions: ReturnType<typeof useWorkspaceTreeCreateActions> | null = null
-    function Probe() {
-      actions = useWorkspaceTreeCreateActions({
-        activeDocumentPath: '',
-        applyWorkspaceDocument,
-        refreshWorkspaceDocuments: async () => true,
-        rootPath: '/tmp/workspace',
-        setError: () => undefined,
-        setFeedback: () => undefined,
-        setSaving: () => undefined,
-        treeState: { expandFolders: () => undefined, openCreateFormatMenu: () => undefined, setCreateMenuOpen: () => undefined, setTreeItems: () => undefined },
-      })
-      return null
-    }
-    await act(async () => {
-      root = createRoot(document.createElement('div'))
-      root.render(createElement(Probe))
-    })
-    await act(async () => void (await actions!.createDocument('Notes')))
+    const actions = await createActions(applyWorkspaceDocument)
+    await act(async () => void (await actions.createDocument('Notes')))
     expect(applyWorkspaceDocument).toHaveBeenCalledExactlyOnceWith({ path: 'Notes/Untitled.md', format: 'markdown' }, { by: 'person' })
   })
 })

@@ -6,6 +6,7 @@ import type { ApplyWorkspaceDocument } from '@/features/workspace/hooks/workspac
 import type { UseWorkspaceTreeStateResult } from '@/features/workspace/hooks/useWorkspaceTreeState'
 import { getChildFolderPathForNode, insertWorkspaceTreeDocumentItem } from '@/features/workspace/lib/workspaceTree'
 import type { WorkspaceTreeNode } from '@/features/workspace/lib/workspace'
+import { warnLinkedAside } from '@/features/kits/public'
 import { UnreadableFileError, createWorkspaceFolder, importWorkspaceFileContent, type WorkspaceDocument } from '@/services/desktop'
 
 type UseWorkspaceTreeCreateActionsOptions = {
@@ -134,6 +135,7 @@ export function useWorkspaceTreeCreateActions({
           .catch((error: unknown) => { throw error instanceof UnreadableFileError ? new Error(t('errors.readFileFailed', { name: entry.file.name })) : error })
         if (response?.imported_path) {
           importedPaths.push(response.imported_path)
+          warnLinkedAside(response.imported_path, response.aside, t)
           if (destFolder) {
             expandedFolders.add(destFolder)
           }

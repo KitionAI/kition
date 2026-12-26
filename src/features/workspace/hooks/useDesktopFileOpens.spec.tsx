@@ -1,13 +1,13 @@
 import { act, StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, expect, it, vi } from 'vitest'
-import { openExternalDocument } from '@/features/kits/public'
+import { openExternalDocument, warnLinkedAside } from '@/features/kits/public'
 import { notify } from '@/lib/notify'
 import { createTauriBridge } from '@/services/desktopClient/tauriBridge'
 import { useDesktopFileOpens } from './useDesktopFileOpens'
 
 vi.mock('@/lib/notify', () => ({ notify: { info: vi.fn(), error: vi.fn() } }))
-vi.mock('@/features/kits/public', () => ({ openExternalDocument: vi.fn(() => ({ id: 'external-token-1', format: 'binary' })) }))
+vi.mock('@/features/kits/public', () => ({ openExternalDocument: vi.fn(() => ({ id: 'external-token-1', format: 'binary' })), warnLinkedAside: vi.fn() }))
 vi.mock('@/features/workspace/lib/checklistOpens', () => ({ recordOpenedOnceShown: vi.fn() }))
 
 ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -74,6 +74,25 @@ it('waits for the workspace and the listener, then opens startup and later reque
   expect(notify.error).toHaveBeenCalledWith(expect.stringContaining('missing.pdf'), { description: 'File not found' })
   await act(async () => root.unmount())
   expect(stop).toHaveBeenCalled()
+})
+
+it('opens a copy someone sent where it was unpacked, and says where', async () => {
+  const root = createRoot(document.createElement('div'))
+  window.kitionDesktop = {
+    ListenForFileOpens: async () => () => {},
+    TakeOpenFiles: vi.fn().mockResolvedValue([{ received: 'Roadmap 2.kboard', aside: ['Roadmap 2 files/a.mov'] }]),
+  }
+  const open = vi.fn()
+  function Surface() {
+    useDesktopFileOpens('/one', open)
+    return null
+  }
+  await act(async () => root.render(<Surface />))
+  expect(open.mock.calls).toEqual([['Roadmap 2.kboard']])
+  expect(openExternalDocument).not.toHaveBeenCalled()
+  expect(vi.mocked(notify.info).mock.calls[0][0]).toContain('Roadmap 2.kboard')
+  expect(warnLinkedAside).toHaveBeenCalledWith('Roadmap 2.kboard', ['Roadmap 2 files/a.mov'], expect.any(Function))
+  await act(async () => root.unmount())
 })
 
 it('serializes overlapping requests and never opens a previous workspace file in the next one', async () => {

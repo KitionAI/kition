@@ -6,6 +6,10 @@
 //! The page gets a token for it, never its path; it reads the file and saves it back through that
 //! token until its tab closes. Such a tab has no place in the workspace's tree, history, document
 //! store or agent: it is a look at a file, and its saves go to that file.
+//!
+//! A copy someone sent (a Kition package, `workspace::package`) is the exception: its document
+//! needs the pictures and files that came with it, so it is unpacked into the workspace and opens
+//! there, and the file it came in stays as it is.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -14,6 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
+use kition_document_store::Access;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -84,6 +89,12 @@ pub enum OpenResult {
     /// A workspace file, by its workspace path.
     Opened {
         path: String,
+    },
+    /// A copy someone sent, brought into the workspace: its document's path there, and the files
+    /// it links that had to go into a folder beside it.
+    Received {
+        received: String,
+        aside: Vec<String>,
     },
     /// A file outside the workspace, by the token its tab reads and saves it through.
     External {
@@ -285,8 +296,37 @@ fn open_batch(root: &Path, paths: Vec<PathBuf>) -> Vec<OpenResult> {
         .collect()
 }
 
+/// `result` as it is, unless it is an outside file that is a copy someone sent: that one is brought
+/// into the workspace (`files::receive_copy`).
+fn receive_copy(root: &Path, access: Access, result: OpenResult) -> OpenResult {
+    let OpenResult::External { external, name } = result else {
+        return result;
+    };
+    let received = external_path(&external)
+        .map_err(io::Error::other)
+        .and_then(|source| files::receive_copy(root, &source, &name, access));
+    match received {
+        Ok(None) => OpenResult::External { external, name },
+        Ok(Some(files::Imported { path, aside })) => {
+            forget_external_file(external);
+            OpenResult::Received {
+                received: path,
+                aside,
+            }
+        }
+        Err(error) => {
+            forget_external_file(external);
+            OpenResult::Failed {
+                name,
+                error: error.to_string(),
+            }
+        }
+    }
+}
+
 #[tauri::command]
 pub async fn take_open_files(
+    app: AppHandle,
     pending: State<'_, OpenFiles>,
     desktop: State<'_, Desktop>,
     expected_root: String,
@@ -299,7 +339,14 @@ pub async fn take_open_files(
     if paths.is_empty() {
         return Ok(Vec::new());
     }
-    blocking(move || Ok(open_batch(&root, paths))).await
+    blocking(move || {
+        let access = Access::of(&app.state::<Desktop>().store_locks.lock_for(&root));
+        Ok(open_batch(&root, paths)
+            .into_iter()
+            .map(|result| receive_copy(&root, access, result))
+            .collect())
+    })
+    .await
 }
 
 #[cfg(test)]
@@ -390,6 +437,52 @@ mod tests {
         forget_external_file(external.clone());
         assert!(external_path(external).is_err());
         assert_eq!(fs::read(outside)?, b"outside");
+        Ok(())
+    }
+
+    /// regressions/issue-sent-copy-opened-outside: a board sent with Send a Copy and opened from
+    /// Finder went to its editor packed, which cannot read it.
+    #[test]
+    fn a_sent_copy_opened_outside_is_brought_into_the_workspace() -> io::Result<()> {
+        use crate::workspace::{assets, package};
+        let folder = tempfile::tempdir()?;
+        let (from, root) = (folder.path().join("theirs"), folder.path().join("mine"));
+        fs::create_dir_all(&from)?;
+        fs::create_dir_all(root.join("clips"))?;
+        fs::write(root.join("clips/a.mov"), b"mine")?;
+        let hash = assets::put(&from, b"picture", "image/png", None)?;
+        let packed = package::pack(
+            &from,
+            &package::PackRequest {
+                file_name: "Roadmap.kboard",
+                kit: "kit.board",
+                document: format!("board kition-asset:{hash}").as_bytes(),
+                references: &std::collections::BTreeSet::from([hash.clone()]),
+                text: false,
+                linked: &[package::LinkedFile {
+                    path: "clips/a.mov".to_owned(),
+                    bytes: b"theirs".to_vec(),
+                }],
+                comments: None,
+            },
+        )?;
+        let sent = folder.path().join("Roadmap.kboard");
+        let plain = folder.path().join("Room.kscene");
+        fs::write(&sent, &packed.bytes)?;
+        fs::write(&plain, b"outside")?;
+        let mut results = open_batch(&root, vec![sent.clone(), plain])
+            .into_iter()
+            .map(|result| receive_copy(&root, Access::Writer, result));
+        let Some(OpenResult::Received { received, aside }) = results.next() else {
+            panic!("the copy is brought in");
+        };
+        assert_eq!(received, "Roadmap.kboard");
+        assert_eq!(aside, ["Roadmap files/a.mov"]);
+        assert!(fs::read(root.join(&received))?.starts_with(b"board "));
+        assert!(assets::has(&root, &hash)?);
+        assert_eq!(fs::read(root.join("clips/a.mov"))?, b"mine");
+        assert_eq!(fs::read(&sent)?, packed.bytes, "the file sent stays");
+        assert!(matches!(results.next(), Some(OpenResult::External { .. })));
         Ok(())
     }
 

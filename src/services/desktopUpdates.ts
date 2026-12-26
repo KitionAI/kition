@@ -59,6 +59,7 @@ export async function installUpdate(): Promise<'installed' | 'stayed'> {
   return 'installed'
 }
 
+/** Chooses the channel of the next check; what the other one offered, downloaded or not, is let go. */
 export async function setBetaChannel(enabled: boolean): Promise<void> {
   await bridge()?.UpdatesSetBetaChannel?.(enabled)
 }

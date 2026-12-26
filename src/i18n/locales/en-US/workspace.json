@@ -374,6 +374,7 @@
       "missing": "Saved {{name}}, but {{count}} attachments it refers to are missing from this workspace and are not in the copy.",
       "failed": "The copy could not be made: {{reason}}"
     },
+    "receivedCopy": "{{name}} came with its own pictures and files, so it was copied into the workspace. Changes are saved in the copy: {{path}}",
     "linkedAside_one": "{{count}} file {{name}} links could not go where the document looks for it. It is in “{{folder}}”: choose it again in the document.",
     "linkedAside_other": "{{count}} files {{name}} links could not go where the document looks for them. They are in “{{folder}}”: choose them again in the document."
   },

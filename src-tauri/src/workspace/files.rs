@@ -681,14 +681,46 @@ fn sanitize_imported_filename(filename: &str) -> String {
 /// Imports a file (`import_file_path`); `access` is the document store's, where a
 /// package's comments part goes.
 pub fn import_file(root: &Path, request: &Request, access: Access) -> io::Result<Value> {
-    let imported = import_file_path(root, request, access)?;
-    list_with(root, "imported_path", &imported)
+    let Imported { path, aside } = import_file_path(root, request, access)?;
+    let mut response = list_with(root, "imported_path", &path)?;
+    if !aside.is_empty() {
+        response["aside"] = json!(aside);
+    }
+    Ok(response)
 }
 
-/// Copies a file into the workspace (a page's bytes, or a file a kit's picker chose outside it):
-/// its workspace path. A package's comments part and version history become the imported
-/// document's (`package::receive_data`), before the file is written.
-fn import_file_path(root: &Path, request: &Request, access: Access) -> io::Result<String> {
+/// A file copied into the workspace.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Imported {
+    /// Its workspace path.
+    pub path: String,
+    /// The files a package's document links whose place was taken, in a folder beside it
+    /// (`package::write_aside`).
+    pub aside: Vec<String>,
+}
+
+/// Brings a copy someone sent (a Kition package) at `source`, outside the workspace, to the top of
+/// the workspace, its document unpacked; `None` when the file is no package.
+pub fn receive_copy(
+    root: &Path,
+    source: &Path,
+    name: &str,
+    access: Access,
+) -> io::Result<Option<Imported>> {
+    let mut file = fs::File::open(source)?;
+    let mut signature = Vec::with_capacity(4);
+    (&mut file).take(4).read_to_end(&mut signature)?;
+    if !super::package::looks_like_zip(&signature) || !super::package::names_a_package(&file) {
+        return Ok(None);
+    }
+    let request = Request::new(Some(json!({ "source_path": source, "filename": name })));
+    import_file_path(root, &request, access).map(Some)
+}
+
+/// Copies a file into the workspace (a page's bytes, or a file a kit's picker chose outside it).
+/// A package's comments part and version history become the imported document's
+/// (`package::receive_data`), before the file is written.
+fn import_file_path(root: &Path, request: &Request, access: Access) -> io::Result<Imported> {
     ensure_initialized(root)?;
     check_expected_root(root, request)?;
     let folder = request.trimmed("folder");
@@ -787,8 +819,11 @@ fn import_file_path(root: &Path, request: &Request, access: Access) -> io::Resul
     // The files a packed document links, where its links name them (existing ones kept), or in a
     // folder beside it.
     super::package::write_linked(root, &imported, &linked)?;
-    super::package::write_aside(root, &imported, &linked)?;
-    Ok(imported)
+    let aside = super::package::write_aside(root, &imported, &linked)?;
+    Ok(Imported {
+        path: imported,
+        aside,
+    })
 }
 
 #[cfg(test)]
@@ -807,7 +842,7 @@ mod tests {
     }
 
     fn import_file_path(root: &Path, request: &Request) -> io::Result<String> {
-        super::import_file_path(root, request, Access::Writer)
+        super::import_file_path(root, request, Access::Writer).map(|imported| imported.path)
     }
 
     /// A document written where none was does not replace one made meanwhile.

@@ -1,0 +1,26 @@
+format: 1
+id: regressions/issue-update-of-the-other-channel
+feature: kition.updates.pill
+intent: >-
+  Turning the beta channel off left the beta version that was downloaded ready to install, and
+  restoring the choice at the start asked for updates though automatic checks are off. An update
+  belongs to the channel it was found on: choosing the other one lets it go, and only the switch in
+  Settings looks at once.
+layer: gate
+dimension: function
+source:
+  kind: probe
+  from: review before the launch 2026-12-25
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [cargo, test, -p, kition-app, --lib, updates::tests]
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/settings/sections/UpdatesSettings.spec.tsx]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-25"
+timeout_s: 900

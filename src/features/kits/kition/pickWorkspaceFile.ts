@@ -2,6 +2,7 @@ import i18next from 'i18next'
 import { chooseFilesToImport, getDesktopBridge, importWorkspaceFile, importWorkspaceFileContent } from '@/services/desktop'
 import type { KitFilesChosen } from '@/services/desktopClient/bridge'
 import type { KitFilesPickParams } from '@kition/sdk/protocol'
+import { warnLinkedAside } from './kitPackages'
 
 const extensionOf = (name: string) => name.split('.').pop()?.toLowerCase() ?? ''
 const folderOf = (path: string) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '')
@@ -89,7 +90,8 @@ export async function pickFromComputer(documentPath: string, request: KitFilesPi
   const refs: string[] = []
   for (const file of files) {
     const imported = await importWorkspaceFileContent({ folder, filename: file.name }, file)
-    if (imported?.imported_path) refs.push(imported.imported_path)
+    const ref = importedRef(imported)
+    if (ref) refs.push(ref)
   }
   return { refs, refused: 0 }
 }
@@ -97,7 +99,14 @@ export async function pickFromComputer(documentPath: string, request: KitFilesPi
 async function importOutside(source: string, folder: string) {
   const filename = source.replace(/\\/g, '/').split('/').pop() ?? source
   const imported = await importWorkspaceFile({ folder, filename, source_path: source })
-  return imported?.imported_path ?? null
+  return importedRef(imported)
+}
+
+/** The path of a file just brought in, once the person is told of files it links that went into a folder beside it. */
+function importedRef(imported: { imported_path?: string; aside?: string[] } | null | undefined) {
+  if (!imported?.imported_path) return null
+  warnLinkedAside(imported.imported_path, imported.aside, i18next.getFixedT(null, 'workspace'))
+  return imported.imported_path
 }
 
 async function chosenRef(chosen: KitFilesChosen, folder: string, mode: KitFilesPickParams['mode'], wanted: (name: string) => boolean) {

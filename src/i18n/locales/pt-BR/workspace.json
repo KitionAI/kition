@@ -374,6 +374,7 @@
       "missing": "{{name}} salvo, mas {{count}} anexos a que ele se refere faltam neste espaço de trabalho e não estão na cópia.",
       "failed": "Não foi possível fazer a cópia: {{reason}}"
     },
+    "receivedCopy": "{{name}} veio com suas próprias imagens e arquivos, por isso foi copiado para o espaço de trabalho. As alterações são salvas na cópia: {{path}}",
     "linkedAside_one": "{{count}} arquivo vinculado por {{name}} não pôde ir para onde o documento o procura. Ele está em “{{folder}}”: escolha-o de novo no documento.",
     "linkedAside_other": "{{count}} arquivos vinculados por {{name}} não puderam ir para onde o documento os procura. Eles estão em “{{folder}}”: escolha-os de novo no documento."
   },

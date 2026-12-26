@@ -5,11 +5,12 @@ import type { KitCheckpoint } from '@kition/sdk/protocol'
 import type { AgentLocalSource } from '@/types/agentLocalSource'
 
 /**
- * One file Finder or Explorer asked Kition to open: a workspace file by its path, a file outside the
- * workspace by the token its tab reads and saves it through (`external`; the page never sees its path),
+ * One file Finder or Explorer asked Kition to open: a workspace file by its path, a copy someone sent by
+ * the path it was unpacked to in the workspace (`received`; `aside` as an import answers it), a file outside
+ * the workspace by the token its tab reads and saves it through (`external`; the page never sees its path),
  * or one that cannot open.
  */
-export type DesktopFileOpen = { path: string } | { external: string; name: string } | { name: string; error: string }
+export type DesktopFileOpen = { path: string } | { received: string; aside: string[] } | { external: string; name: string } | { name: string; error: string }
 
 /** The stored usage state (`null` before the first write) and the revision a change names. */
 export type DesktopStateRead = { state: Record<string, unknown> | null; revision: number }
@@ -585,6 +586,8 @@ export type WorkspaceFileImportRequest = {
 
 export type WorkspaceFileImportResponse = WorkspaceDocumentListResponse & {
   imported_path: string
+  /** The files a sent copy's document links whose place was taken: they are in a folder beside it. */
+  aside?: string[]
 }
 
 export type KitFilesChooseRequest = {

@@ -79,7 +79,13 @@ export function UpdatesSettings() {
           onCheckedChange={(checked) => store.apply(
             'general.updateBetaChannel',
             (current) => ({ ...current, general: { ...current.general, updateBetaChannel: checked } }),
-            { effect: (state) => setBetaChannel(state.general.updateBetaChannel) },
+            {
+              // What the other channel has is worth a look at once, also with automatic checks off.
+              effect: async (state) => {
+                await setBetaChannel(state.general.updateBetaChannel)
+                await checkForUpdates()
+              },
+            },
           )}
           defaultChecked={defaults.updateBetaChannel}
           error={store.errorOf('general.updateBetaChannel')}

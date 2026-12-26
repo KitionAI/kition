@@ -943,7 +943,7 @@ pub async fn updates_set_beta_channel(
     updates: State<'_, UpdateManager>,
     enabled: bool,
 ) -> CommandResult<()> {
-    updates.set_beta_channel(&app, enabled).await;
+    updates.set_beta_channel(&app, enabled);
     Ok(())
 }
 

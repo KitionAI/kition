@@ -1,0 +1,27 @@
+format: 1
+id: regressions/issue-sent-copy-opened-outside
+feature: kition.kits.assets
+intent: >-
+  A document sent with Send a Copy and opened from Finder or Explorer went to its editor still
+  packed, which cannot read it. It is unpacked into the workspace and opens there, the file it came
+  in stays, and the person is told where the copy is. An import says too when files the document
+  links went into a folder beside it, because another file has their place: a film showed the
+  recipient's footage without a word.
+layer: gate
+dimension: data-safety
+source:
+  kind: probe
+  from: review before the launch 2026-12-25
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [cargo, test, -p, kition-app, --lib, open_files]
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/workspace/hooks/useDesktopFileOpens.spec.tsx, src/features/workspace/hooks/useWorkspaceTreeCreateActions.spec.tsx]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-25"
+timeout_s: 900

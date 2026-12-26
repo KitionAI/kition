@@ -374,6 +374,7 @@
       "missing": "{{name}} enregistré, mais {{count}} pièces jointes auxquelles il renvoie manquent dans cet espace de travail et ne sont pas dans la copie.",
       "failed": "La copie n'a pas pu être créée : {{reason}}"
     },
+    "receivedCopy": "{{name}} contient ses propres images et fichiers et a donc été copié dans l’espace de travail. Les modifications sont enregistrées dans la copie : {{path}}",
     "linkedAside_one": "{{count}} fichier lié par {{name}} n’a pas pu être placé là où le document le cherche. Il est dans « {{folder}} » : choisissez-le à nouveau dans le document.",
     "linkedAside_other": "{{count}} fichiers liés par {{name}} n’ont pas pu être placés là où le document les cherche. Ils sont dans « {{folder}} » : choisissez-les à nouveau dans le document."
   },

@@ -82,7 +82,7 @@ use kition_kdm::comments_part::{self, CommentsRole};
 use super::assets::{self, Asset, DEFAULT_MIME, clean_mime, is_hash, sha256_hex};
 use super::docstore;
 use super::formats;
-use super::safety::invalid;
+use super::safety::{create_atomically, invalid};
 
 /// The format written.
 pub const FORMAT: &str = "kition-package/2";
@@ -343,6 +343,8 @@ pub struct LinkedFile {
 
 /// The most linked files one package carries.
 pub const MAX_LINKED: usize = 1_000;
+/// The most they weigh together: a package is made in memory, beside the files it is made of.
+const MAX_LINKED_BYTES: u64 = 4 << 30;
 const LINKED_DIR: &str = "linked/";
 
 /// The workspace path the link `link` (document-relative, `KitLinks 1.0` HC-P2) of the workspace
@@ -405,11 +407,21 @@ fn is_link_path(link: &str) -> bool {
 }
 
 /// The workspace files the document `document` (workspace-relative) links, read for its package:
-/// those found, and the links that name no readable file of the workspace (left out).
+/// those found, and the links left out: they name no readable file of the workspace, or one too many
+/// or too large for a copy.
 pub fn linked_files(
     root: &Path,
     document: &str,
     links: &[String],
+) -> io::Result<(Vec<LinkedFile>, Vec<String>)> {
+    linked_files_within(root, document, links, MAX_LINKED_BYTES)
+}
+
+fn linked_files_within(
+    root: &Path,
+    document: &str,
+    links: &[String],
+    mut room: u64,
 ) -> io::Result<(Vec<LinkedFile>, Vec<String>)> {
     let mut found = Vec::new();
     let mut missing = Vec::new();
@@ -428,16 +440,19 @@ pub fn linked_files(
         };
         let read = super::files::resolve_safe(root, &path, false, false).and_then(|resolved| {
             let meta = std::fs::metadata(&resolved.absolute)?;
-            if !meta.is_file() || meta.len() > MAX_ENTRY {
+            if !meta.is_file() || meta.len() > MAX_ENTRY.min(room) {
                 return Err(invalid("not a file a package carries"));
             }
             std::fs::read(&resolved.absolute)
         });
         match read {
-            Ok(bytes) => found.push(LinkedFile {
-                path: link.clone(),
-                bytes,
-            }),
+            Ok(bytes) => {
+                room = room.saturating_sub(bytes.len() as u64);
+                found.push(LinkedFile {
+                    path: link.clone(),
+                    bytes,
+                });
+            }
             Err(_) => missing.push(link.clone()),
         }
     }
@@ -459,11 +474,12 @@ pub fn write_linked(root: &Path, document: &str, linked: &[LinkedFile]) -> io::R
         if resolved.absolute.exists() {
             continue;
         }
-        if let Some(parent) = resolved.absolute.parent() {
-            std::fs::create_dir_all(parent)?;
+        match create_atomically(&resolved.absolute, &mut file.bytes.as_slice()) {
+            Ok(()) => written.push(path),
+            // Another program made a file there meanwhile: that one stays.
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
         }
-        super::safety::write_atomically(&resolved.absolute, &file.bytes)?;
-        written.push(path);
     }
     Ok(written)
 }
@@ -504,7 +520,11 @@ pub fn write_aside(root: &Path, document: &str, linked: &[LinkedFile]) -> io::Re
             };
             let resolved = super::files::resolve_safe(root, &path, false, true)?;
             if !resolved.absolute.exists() {
-                super::safety::write_atomically(&resolved.absolute, &file.bytes)?;
+                match create_atomically(&resolved.absolute, &mut file.bytes.as_slice()) {
+                    Ok(()) => {}
+                    Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+                    Err(error) => return Err(error),
+                }
             } else if !holds(&resolved.absolute, &file.bytes) {
                 continue;
             }
