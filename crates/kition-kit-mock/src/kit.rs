@@ -1481,7 +1481,7 @@ impl Kit {
                     json!({"unproven":params["objects"].as_array().into_iter().flatten().filter(|id| id.as_str().is_some_and(|id| id == unproven || id == "Alpha" && unproven == "A")).cloned().collect::<Vec<_>>()}),
                 )
             }
-            "context.inputs" if *crate::matrix::MATRIX => {
+            "context.inputs" if *crate::matrix::MATRIX || std::env::var_os("KITION_KIT_MOCK_INPUT").is_some() => {
                 let path = std::env::var("KITION_KIT_MOCK_INPUT").unwrap_or_default();
                 let inputs = if std::path::Path::new(&format!("{path}.registered")).is_file() {
                     let fingerprint = std::fs::read(&path).ok().map(|bytes| bytes.iter().map(|byte| format!("{byte:02x}")).collect::<String>());

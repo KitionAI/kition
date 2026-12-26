@@ -21,7 +21,10 @@ import { fileURLToPath } from 'node:url'
 
 const repo = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: path.dirname(fileURLToPath(import.meta.url)) }).toString().trim()
 const checkout = process.env.KITION_SDK || path.join(repo, '..', 'kition-sdk')
-// kition-sdk after the 0.2.2026122601 release (a host with its own editors manages the kits' programs
+// kition-sdk after 0.2.2026122615 (a save replaces only what its editor saw, answers its own version and is
+// whole on every disk; the file as it was before Kition writes over it is kept as a copy; a draft is merged or
+// discarded as it was compared; a run whose kit stopped before the save is an error; a filled template and a
+// long read answer in one call), on the 0.2.2026122601 release (a host with its own editors manages the kits' programs
 // in the kition command line's store: crates/kition-cli, `shelf`), on what came after the 0.2.12
 // release (the fonts and other files the kits bring are kept once for all
 // of them, by content, and come from the npm registries when a kit asks for one: crates/kition-resources;
@@ -50,7 +53,7 @@ const checkout = process.env.KITION_SDK || path.join(repo, '..', 'kition-sdk')
 // person's own by that name; OwnComments), phases 6 and 7 (links name their target by fileId; one
 // comment permission rule by role) and phases 3 to 5A (KDM state names, the document store, the
 // comments part).
-const revision = 'd73b62e11a886f8d818e3e219b698d13347632fa'
+const revision = 'b15a50c6737d062645ffefee872b91b4588e76de'
 // Later kition-sdk commits Kition carries on top of `revision`, until it copies a newer revision.
 // Each patch in scripts/kit-host-backports/ is the kition-sdk commit its name starts with, made on
 // `revision`'s sources; they are applied in this order before anything is copied.

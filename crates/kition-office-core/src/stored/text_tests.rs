@@ -541,7 +541,7 @@ fn t12_described_text_reads_as_stored_text_unchanged() {
                 space_before: Some(model::Spacing::Points { value: 6.0 }),
                 space_after: Some(model::Spacing::Auto),
                 bullet: Some(model::Bullet::Char { char: "•".into() }),
-                level: 1,
+                level: Some(1),
                 runs: vec![model::Run { text: "first".into(), ..Default::default() }],
                 ..Default::default()
             },

@@ -114,6 +114,18 @@ impl KitHome {
         Self::create_first(&Self::default_bases(), workspace)
     }
 
+    /// `other`, a folder of the caller's own, when `workspace` holds every one of
+    /// [`KitHome::default_bases`] and not it: the folder that two files under `/tmp` share does.
+    #[must_use]
+    pub fn base_beside(workspace: &Path, other: PathBuf) -> Option<PathBuf> {
+        Self::beside(&Self::default_bases(), workspace, other)
+    }
+
+    fn beside(bases: &[PathBuf], workspace: &Path, other: PathBuf) -> Option<PathBuf> {
+        let held = bases.iter().all(|base| in_workspace(base, workspace));
+        (held && !in_workspace(&other, workspace)).then_some(other)
+    }
+
     fn create_first(bases: &[PathBuf], workspace: Option<&Path>) -> io::Result<Self> {
         let mut refused = None;
         for base in bases {
@@ -353,6 +365,18 @@ mod tests {
         assert!(!root.exists());
         assert_eq!(std::fs::read_dir(&base).unwrap().count(), 0, "no lock file is left");
         let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn a_callers_own_base_is_for_a_workspace_that_holds_every_default_one() {
+        let shared = base("beside");
+        std::fs::create_dir_all(shared.join("tmp")).unwrap();
+        let own = std::env::temp_dir().join("kit-home-test-own");
+        let bases = [shared.join("kition-kits"), shared.join("tmp/kition-kits")];
+        assert_eq!(KitHome::beside(&bases, &shared, own.clone()), Some(own.clone()));
+        assert_eq!(KitHome::beside(&bases, &shared.join("tmp"), own), None, "a default one is outside");
+        assert_eq!(KitHome::beside(&bases, &shared, shared.join("home/run")), None, "so is not this one");
+        let _ = std::fs::remove_dir_all(shared);
     }
 
     #[test]

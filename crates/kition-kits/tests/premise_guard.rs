@@ -3576,6 +3576,47 @@ async fn conflict_an_invalid_earlier_step_answers_its_own_error_not_a_premise_co
     f.shutdown().await;
 }
 
+/// A failed run tells every later step that is wrong too, so one more call corrects them all
+/// (`alsoWrong`): with a basis and without, a step's `on` as its parameters. A later step on an
+/// object the failing one was to change is not judged, nor any when the failing one names none.
+/// regressions/issue-one-error-a-call
+#[tokio::test]
+async fn a_failed_run_tells_the_later_steps_that_are_wrong_too() {
+    let Some(f) = Fixture::deck("gdlater") else { return };
+    let basis = f.revision(ME).await;
+    let before = f.read();
+    let shade = |shape: &str, shade: &str| json!({ "command": "shape.shade", "on": [shape], "params": { "shade": shade } });
+    let steps = json!([
+        text_of("shape:3", "Fine"),
+        shade("shape:1", "grey"),
+        text_of("shape:2", "Fine too"),
+        shade("shape:2", "pink"),
+        shade("shape:1", "blue"),
+        text_of("shape:99", "No such shape"),
+        shade("shape:3", "dark"),
+    ]);
+    for input in [json!({ "basis": basis, "steps": steps }), json!({ "steps": steps })] {
+        let refused = f.refused(ME, "run", input).await;
+        assert_eq!(refused["error"]["index"], 1, "{refused}");
+        let also: Vec<u64> = refused["alsoWrong"].as_array().into_iter().flatten().filter_map(|step| step["index"].as_u64()).collect();
+        assert_eq!(also, [3, 5], "{refused}");
+        let message = refused["error"]["message"].as_str().unwrap_or_default();
+        assert!(message.contains("step 1 (`shape.shade`)") && message.contains("\"grey\""), "{refused}");
+        assert!(message.contains("Also wrong in this call: step 3 (`shape.shade`)") && message.contains("\"pink\""), "{refused}");
+        assert!(message.contains("step 5 (") && !message.contains("\"blue\""), "{refused}");
+        assert_eq!(f.read(), before, "nothing stays");
+    }
+    // One step wrong: nothing more to tell.
+    let refused = f.refused(ME, "run", json!({ "steps": [shade("shape:1", "grey"), text_of("shape:2", "x")] })).await;
+    assert!(refused.get("alsoWrong").is_none(), "{refused}");
+    // What `on` names is the step's own error, whichever step is checked after it.
+    let steps = json!([text_of("shape:1", "x"), text_of("shape:99", "x"), text_of("shape:2", "x")]);
+    let refused = f.refused(ME, "run", json!({ "basis": f.revision(ME).await, "steps": steps })).await;
+    assert_eq!(refused["error"]["index"], 1, "{refused}");
+    assert!(!refused["error"]["message"].as_str().is_some_and(|said| said.contains("Premise plan unavailable")), "{refused}");
+    f.shutdown().await;
+}
+
 // ---- Changes made outside (A56) ----
 
 #[tokio::test]

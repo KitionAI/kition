@@ -89,7 +89,7 @@ pub use lock::{FileLock, STORE_BUSY, STORE_READ_ONLY, StoreLock};
 pub use objects::ObjectStore;
 pub use originals::{MAX_ORIGINALS, ORIGINAL_NOT_FOUND, ORIGINALS_DIR, ORIGINALS_FORMAT, Original, Originals};
 pub use recognize::{BoundFile, file_stamp};
-pub use safety::normalize_relative;
+pub use safety::{normalize_relative, sync_file};
 
 use safety::{assert_safe, invalid, join_relative, read_confined, remove_folder, write_atomically};
 

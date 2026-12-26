@@ -27,6 +27,7 @@ mod guard;
 pub(crate) mod history;
 mod inputs;
 pub mod journal;
+mod later;
 pub mod media;
 pub mod model;
 pub(crate) mod names;
@@ -38,6 +39,7 @@ mod shared;
 /// Time at the agent boundary, shared with `kition-kit-server`.
 pub(crate) use kition_kit_process_protocol::seconds as time;
 
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde_json::{Map, Value, json};
@@ -455,7 +457,7 @@ fn kind_property(kits: &[&KitDefinition]) -> Value {
 }
 
 fn from_property() -> Value {
-    json!({ "type": "string", "description": "Workspace-relative path of a template file to start from: the new file is a document of its own with the template's content, and the template is not changed. Not together with `size`. A kit that makes nothing from that file refuses it with `unsupported`." })
+    json!({ "type": "string", "description": "Workspace-relative path of a template file to start from: the new file is a document of its own with the template's content but not its comments (a copy of the file itself keeps them), and the template is not changed. Not together with `size`. A kit that makes nothing from that file refuses it with `unsupported`." })
 }
 
 fn photo_source_property() -> Value {
@@ -503,7 +505,7 @@ fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [K
         KitToolSpec {
             name: commands.clone(),
             description: format!(
-                "Search {name}'s editing commands ({}) by keywords. Returns command ids, what each does, and its parameters in one line; pass `detail: true` (or a command id as the query) for the full parameter schema, with what the command acts on (`targets`, the parameter a run step's `on` fills) and the editor state it reads (`reads`: selection, part, time). Without a query it lists every command by id in one line each, a page at a time (`next` while more follow: pass it as `cursor`). A parameter that holds a shared value (a colour, fill, stroke, frame, geometry, effects, a shape's text, a chart) names its type (`fill?: office.Fill`), and the answer lists each type it names once under `types`, in one line with its one way to write it as an example; {query} with `describe: \"<type>\"` answers a type's whole schema. A command's id as the query answers that command alone, in full. Pass an id to {run}.",
+                "Search {name}'s editing commands ({}) by keywords. Returns command ids, what each does, and its parameters in one line; pass `detail: true` (or a command id as the query) for the full parameter schema, with what the command acts on (`targets`, the parameter a run step's `on` fills) and the editor state it reads (`reads`: selection, part, time). Without a query it lists every command by id in one line each, a page at a time (`next` while more follow: pass it as `cursor`). A parameter that holds a shared value (a colour, fill, stroke, frame, geometry, effects, a shape's text, a chart) names its type (`fill?: office.Fill`), and the answer lists each type it names once under `types`, in one line with its one way to write it as an example; {query} with `describe: \"<type>\"` answers a type's whole schema. A command's id as the query answers that command alone, in full, and several ids, with spaces between, each of them; phrases between commas are each a search of their own, so ask in one call for all you will use. Pass an id to {run}.",
                 agent.covers
             ),
             input_schema: json!({
@@ -522,7 +524,7 @@ fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [K
         KitToolSpec {
             name: run.clone(),
             description: format!(
-                "Edit a {noun} in {name} by running commands in order, then save the file. Each step is one undoable command with a JSON object of params, as documented by {commands}; `on` names the objects a step acts on by the ids {inspect} lists, and `at.part` the part it acts in (a time is the command's own parameter, in seconds). A step that creates an object may be named (`as: \"card\"`); a later step of the same run then writes `\"$card\"` wherever it gives that object's id (in `on` or in `params`), so one call can create an object and format, connect, group or animate it. The kit's selection and current part are set for each step and put back after the call, so a call leaves no state behind. Stops at the first failing step and takes the steps before it back: the error lists them in `rolledBack` when the document is as it was before the call (nothing saved), in `completed` when they could not be taken back and stay unsaved, and in neither when it is not known which stay (inspect the document); `saved: true` means the file was saved with the steps and only reading it afterwards failed (do not run them again). Answers each step's result and a short document summary. {} {BASIS} With `draft`, the steps edit your draft of the file instead (never saved); call {ready} when it is done.",
+                "Edit a {noun} in {name} by running commands in order, then save the file. Each step is one undoable command with a JSON object of params, as documented by {commands}; `on` names the objects a step acts on by the ids {inspect} lists, and `at.part` the part it acts in (a time is the command's own parameter, in seconds). A step that creates an object may be named (`as: \"card\"`); a later step of the same run then writes `\"$card\"` wherever it gives that object's id (in `on` or in `params`), so one call can create an object and format, connect, group or animate it. The kit's selection and current part are set for each step and put back after the call, so a call leaves no state behind. Stops at the first failing step and takes the steps before it back: the error lists them in `rolledBack` when the document is as it was before the call (nothing saved), in `completed` when they could not be taken back and stay unsaved, and in neither when it is not known which stay (inspect the document); `alsoWrong` lists the later steps that are wrong too, to correct in one go; `saved: true` means the file was saved with the steps and only reading it afterwards failed (do not run them again). Answers each step's result and a short document summary. {} {BASIS} With `draft`, the steps edit your draft of the file instead (never saved); call {ready} when it is done.",
                 receipts::DESCRIBED
             ),
             input_schema: json!({
@@ -1584,8 +1586,8 @@ async fn live_rendered_preview(
 
 /// The objects of one slide or page, through the kit's `slide.inspect` or `page.inspect` query
 /// (`{index}` counted from 0) when it has one: what an agent needs to find the object to edit.
-/// What a spreadsheet or document holds, through the kit's own readers (`sheet.read`,
-/// `file.inspect {text}`), cut to a size an agent can read: the content an inspect answer
+/// What a spreadsheet or document holds, through the kit's own readers (`file.inspect {text}`,
+/// `sheet.read`), cut to a size an agent can read: the content an inspect answer
 /// lists, so cells and paragraphs need not be read through the object model. None for kits
 /// without them, and for a slide or page target (listed as objects).
 async fn part_content(kits: &KitManager, view: &DocumentView, input: &Value) -> Option<Value> {
@@ -1593,28 +1595,23 @@ async fn part_content(kits: &KitManager, view: &DocumentView, input: &Value) -> 
     if target.and_then(|t| t.get("slide").or_else(|| t.get("page"))).is_some() {
         return None;
     }
+    if let Ok(executed) = kits.execute(Caller::User, view.kit_id, &view.document_id, "file.inspect", text_params(target)).await
+        && let Some(content) = executed.result.and_then(|read| read_content(read, target))
+    {
+        return Some(content);
+    }
     let (params, asked) = content_params(target);
-    if let Ok(executed) = kits.execute(Caller::User, view.kit_id, &view.document_id, "sheet.read", params).await
-        && let Some(result) = executed.result
-    {
-        return Some(sheet_content(&result, asked));
-    }
-    let mut params = Map::new();
-    params.insert("text".into(), json!(true));
-    if let Ok(executed) = kits.execute(Caller::User, view.kit_id, &view.document_id, "file.inspect", params).await
-        && let Some(blocks) = executed.result.as_ref().and_then(|r| r.get("blocks")).and_then(Value::as_array)
-    {
-        return Some(document_content(blocks, paragraph_span(target)));
-    }
-    None
+    let executed = kits.execute(Caller::User, view.kit_id, &view.document_id, "sheet.read", params).await.ok()?;
+    Some(sheet_content(&executed.result?, asked))
 }
 
 /// [`part_content`] from the file's open editor (A7), unsaved edits and all, or from the agent's
 /// draft in it: what the editor's `inspect` (`answer`, asked with `inspection`) goes with. The
 /// readers run through its `ai/run` in the part the inspect named and are never saved. They run
 /// only for a document whose details say it has such content, so the inspect of any other kit
-/// makes no call more: `blocks`, a document's paragraphs, and `sheets`, a workbook's, whose kit
-/// must also list `sheet.read` (`file.inspect` is not offered to agents, so it is in no list).
+/// makes no call more: `blocks`, a document's paragraphs, and `sheets`, a workbook's. A workbook
+/// whose kit gives no content of its own is read with `sheet.read`, which that kit must list
+/// (`file.inspect` is not offered to agents, so it is in no list).
 async fn live_content(kits: &KitManager, document: &LiveDocument, inspection: &Value, answer: &Value, input: &Value) -> Option<Value> {
     let target = input.get("target");
     if target.and_then(|t| t.get("slide").or_else(|| t.get("page"))).is_some() {
@@ -1632,12 +1629,17 @@ async fn live_content(kits: &KitManager, document: &LiveDocument, inspection: &V
         };
         export::first_result(&ran.ok()?).cloned()
     };
-    if answer["document"]["details"]["blocks"].is_array() {
-        let result = read("file.inspect", Map::from_iter([("text".to_owned(), json!(true))])).await?;
-        return Some(document_content(result["blocks"].as_array()?, paragraph_span(target)));
-    }
-    if !answer["document"]["details"]["sheets"].is_array() {
+    let details = &answer["document"]["details"];
+    let written = details["blocks"].is_array();
+    if !written && !details["sheets"].is_array() {
         return None;
+    }
+    // A kit that lists its sheets by their ids gives a workbook's content itself.
+    if written || details["workbook"]["sheets"].is_array() {
+        let own = read("file.inspect", text_params(target)).await.and_then(|own| read_content(own, target));
+        if written || own.is_some() {
+            return own;
+        }
     }
     let listed = kits.bridge().call(document, "commands", json!({ "query": "sheet.read" })).await.ok()?;
     if !listed["commands"].as_array()?.iter().any(|command| command["id"] == "sheet.read") {
@@ -1653,8 +1655,27 @@ fn paragraph_span(target: Option<&Value>) -> Option<(usize, Option<usize>)> {
     Some((asked.first().and_then(Value::as_u64).unwrap_or(0) as usize, asked.get(1).and_then(Value::as_u64).map(|n| n as usize)))
 }
 
-/// The parameters of the kit's `sheet.read` for an inspect's `target` (`range`, or the `cell` of a
-/// diagnostic's target, and `sheet`), and whether a range was asked for.
+/// The first and last paragraph of the page an inspect's `target` names (`page:<n>`), by the `pages` a
+/// kit's content gives: the pair for each page, or `[]` for one without a paragraph.
+fn page_span(target: Option<&Value>, pages: Option<&Value>) -> Option<(usize, Option<usize>)> {
+    let number: usize = target?.get("id")?.as_str()?.strip_prefix("page:")?.parse().ok()?;
+    let page = pages?.as_array()?.get(number.checked_sub(1)?)?.as_array()?;
+    let at = |i: usize| page.get(i).and_then(Value::as_u64).map(|n| n as usize);
+    // A blank page: no paragraph from the first on.
+    Some(at(0).zip(at(1)).map_or((usize::MAX, None), |(from, to)| (from, Some(to))))
+}
+
+/// The parameters of a kit's `file.inspect` that reads the document's content: `text`, and the sheet
+/// and range of a workbook an inspect's `target` names ([`content_params`]).
+fn text_params(target: Option<&Value>) -> Map<String, Value> {
+    let (mut params, _) = content_params(target);
+    params.insert("text".into(), json!(true));
+    params
+}
+
+/// The sheet and the range an inspect's `target` asks for, as a kit's `sheet.read` takes them
+/// (`range`, or the `cell` of a diagnostic's target, and `sheet`, or a sheet's `id`), and whether a
+/// range was asked for.
 fn content_params(target: Option<&Value>) -> (Map<String, Value>, bool) {
     let mut params = Map::new();
     let asked = target.and_then(|t| t.get("range").or_else(|| t.get("cell"))).and_then(Value::as_str).map(str::to_owned);
@@ -1662,7 +1683,8 @@ fn content_params(target: Option<&Value>) -> (Map<String, Value>, bool) {
         params.insert("range".into(), json!(range));
     }
     // A part noun's value is the part's id as the kit lists it: a string or a whole number.
-    if let Some(sheet) = target.and_then(|t| t.get("sheet")).filter(|sheet| sheet.is_string() || sheet.is_u64()) {
+    let by_id = target.and_then(|t| t.get("id")).filter(|id| id.as_str().is_some_and(|id| id.starts_with("sheet:")));
+    if let Some(sheet) = target.and_then(|t| t.get("sheet")).filter(|sheet| sheet.is_string() || sheet.is_u64()).or(by_id) {
         params.insert("sheet".into(), sheet.clone());
     }
     (params, asked.is_some())
@@ -1727,6 +1749,198 @@ fn sheet_content(read: &Value, asked: bool) -> Value {
     content
 }
 
+/// What `file.inspect` answered (`read`) as an inspect's `content`: the kit's own `content` when it
+/// gives one, a document's `paragraphs` and their `formats` cut to a size an agent reads
+/// ([`cut_content`]), a sheet's `rows` and theirs as the kit cut them; else the document's `blocks` as
+/// paragraphs.
+fn read_content(mut read: Value, target: Option<&Value>) -> Option<Value> {
+    if let Some(Value::Object(content)) = read.get_mut("content").map(Value::take)
+        && content.get("formats").is_some_and(Value::is_object)
+    {
+        if content.get("paragraphs").is_some_and(Value::is_array) {
+            return Some(cut_content(content, target));
+        }
+        if content.get("rows").is_some_and(Value::is_array) {
+            return Some(Value::Object(content));
+        }
+    }
+    Some(document_content(read["blocks"].as_array()?, paragraph_span(target)))
+}
+
+/// Puts `content` in an inspect's `answer`. A kit's own content (the one with `formats`) says all its
+/// outline of the document (`details.blocks`) does, so the outline does not go with it: the text
+/// would be there twice, and the outline of a long document is not cut. Nor do the places of its
+/// pages in the editor's window (`details.pages`), an entry for each: the `summary` says how many
+/// there are.
+fn with_content(answer: &mut Value, content: Value) {
+    if content["formats"].is_object() {
+        for details in ["/details", "/document/details"] {
+            if let Some(details) = answer.pointer_mut(details).and_then(Value::as_object_mut) {
+                details.remove("blocks");
+                details.remove("pages");
+            }
+        }
+    }
+    answer["content"] = content;
+}
+
+/// The most bytes of JSON one answer's `content` takes, all its members together, and of one table
+/// in it: about 10,000 tokens, less than the 50,000 characters over which a client puts an answer
+/// in a file instead of showing it. The rest is asked for by its place.
+const CONTENT_SIZE: usize = 40_000;
+const CONTENT_TABLE_SIZE: usize = 20_000;
+/// The most rows of a table listed with the rest of the document, and the characters of a text.
+const CONTENT_TABLE_ROWS: usize = 40;
+const CONTENT_TEXT: usize = 200;
+
+/// The bytes `value` takes in an answer. A Chinese character is three, as it is about three times
+/// the tokens of a Latin one.
+fn size_of(value: &Value) -> usize {
+    value.to_string().len()
+}
+
+/// A kit's own `content`: `paragraphs` (the body's blocks, each with its `id`, a table with its
+/// `rows` of `cells` of `paragraphs`), the `formats` they name, and what else the kit gives with the
+/// whole document (its page, headers, footers, named fields).
+///
+/// Without a target, the first blocks, long texts and long tables cut, each cut said in its place.
+/// With `target.paragraphs` or the `id` of a page those blocks, and with the `id` of a table or a
+/// paragraph, wherever it is, that one alone and whole. `formats` are those the answer names.
+fn cut_content(mut content: Map<String, Value>, target: Option<&Value>) -> Value {
+    let Some(Value::Array(blocks)) = content.remove("paragraphs") else { return Value::Object(content) };
+    let formats = content.remove("formats");
+    let total = blocks.len();
+    let named = target.and_then(|t| t.get("id")).and_then(Value::as_str);
+    let part = named.and_then(|id| {
+        let parts = ["headers", "footers"].iter().filter_map(|part| content.get(*part)?.as_array()).flatten();
+        blocks.iter().chain(parts).find_map(|block| block_of(block, id))
+    });
+    let mut out = Map::new();
+    if let Some(block) = part {
+        out.insert("paragraphs".into(), json!([block]));
+    } else {
+        let page = page_span(target, content.get("pages"));
+        let span = paragraph_span(target).or(page);
+        let (from, to) = span.unwrap_or((0, None));
+        let from = from.min(total);
+        let to = to.map_or_else(|| total.min(from + CONTENT_BLOCKS), |t| (t + 1).min(total));
+        if span.is_none() {
+            for (_, more) in &mut content {
+                cut_block(more);
+            }
+            out = content;
+        }
+        // The headers, the fields and the page first, then as many blocks as the rest holds, with the
+        // formats only they name.
+        let mut used = HashSet::new();
+        out.values().for_each(|value| formats_in(value, &mut used));
+        let formats_size =
+            |names: &HashSet<String>| -> usize { names.iter().filter_map(|name| Some(name.len() + 4 + size_of(formats.as_ref()?.get(name)?))).sum() };
+        let others = out.values().map(size_of).sum::<usize>() + formats_size(&used);
+        let mut left = CONTENT_SIZE.saturating_sub(others).max(CONTENT_SIZE / 4);
+        let mut shown: Vec<Value> = Vec::new();
+        for mut block in blocks.into_iter().skip(from).take(to.saturating_sub(from)) {
+            cut_block(&mut block);
+            let mut named = HashSet::new();
+            formats_in(&block, &mut named);
+            named.retain(|name| !used.contains(name));
+            let size = size_of(&block) + formats_size(&named);
+            if size > left && !shown.is_empty() {
+                break;
+            }
+            left = left.saturating_sub(size);
+            used.extend(named);
+            shown.push(block);
+        }
+        // A page asked for ends where the page does, the document where it does.
+        let end = page.filter(|page| span == Some(*page)).map_or(total, |_| to);
+        let to = from + shown.len();
+        let some = !shown.is_empty();
+        out.insert("paragraphs".into(), Value::Array(shown));
+        if some && to < end {
+            out.insert("more".into(), json!(more_paragraphs(from, to, end, total)));
+        }
+    }
+    out.insert("total".into(), json!(total));
+    if let Some(Value::Object(mut formats)) = formats {
+        let mut used = HashSet::new();
+        out.values().for_each(|value| formats_in(value, &mut used));
+        formats.retain(|name, _| used.contains(name.as_str()));
+        out.insert("formats".into(), Value::Object(formats));
+    }
+    Value::Object(out)
+}
+
+/// The block with `id`: `block` itself, or one in its cells.
+fn block_of(block: &Value, id: &str) -> Option<Value> {
+    if block["id"] == id {
+        return Some(block.clone());
+    }
+    match block {
+        Value::Object(members) => ["rows", "cells", "paragraphs"].iter().filter_map(|m| members.get(*m)).find_map(|v| block_of(v, id)),
+        Value::Array(items) => items.iter().find_map(|item| block_of(item, id)),
+        _ => None,
+    }
+}
+
+/// Cuts the long texts in `value` (a block's `text`, a field's `value`), each with its `length` in
+/// characters, and its long tables, each with how to read the rest.
+fn cut_block(value: &mut Value) {
+    match value {
+        Value::Object(members) => {
+            for name in ["text", "value"] {
+                if let Some(Value::String(text)) = members.get(name)
+                    && text.chars().count() > CONTENT_TEXT
+                {
+                    let (short, length) = (cut(text, CONTENT_TEXT), text.chars().count());
+                    members.insert(name.into(), json!(short));
+                    members.insert("length".into(), json!(length));
+                }
+            }
+            members.values_mut().for_each(cut_block);
+            let id = members.get("id").cloned();
+            if let Some(Value::Array(rows)) = members.get_mut("rows") {
+                let (all, mut size) = (rows.len(), 0);
+                let fit = rows.iter().take(CONTENT_TABLE_ROWS).take_while(|row| {
+                    size += size_of(row);
+                    size <= CONTENT_TABLE_SIZE
+                });
+                let kept = fit.count().max(1);
+                if kept < all {
+                    rows.truncate(kept);
+                    let whole = format!("rows 0–{} of {all} shown; pass target {{\"id\": {}}} for the whole table", kept - 1, id.unwrap_or_default());
+                    members.insert("more".into(), json!(whole));
+                }
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(cut_block),
+        _ => {}
+    }
+}
+
+/// The names in every `format` member of `value`.
+fn formats_in(value: &Value, used: &mut HashSet<String>) {
+    match value {
+        Value::Object(members) => {
+            for (name, member) in members {
+                match member {
+                    Value::String(format) if name == "format" => {
+                        used.insert(format.clone());
+                    }
+                    member => formats_in(member, used),
+                }
+            }
+        }
+        Value::Array(items) => items.iter().for_each(|item| formats_in(item, used)),
+        _ => {}
+    }
+}
+
+/// That the paragraphs from `to` up to `end` were cut off, and how to read them.
+fn more_paragraphs(from: usize, to: usize, end: usize, total: usize) -> String {
+    format!("paragraphs {from}–{} of {total} shown; pass target {{\"paragraphs\": [{to}, {}]}} for the rest", to - 1, end - 1)
+}
+
 /// `file.inspect`'s blocks as paragraphs: index, style, kind and text.
 fn document_content(blocks: &[Value], span: Option<(usize, Option<usize>)>) -> Value {
     let (from, to) = span.unwrap_or((0, None));
@@ -1747,12 +1961,7 @@ fn document_content(blocks: &[Value], span: Option<(usize, Option<usize>)>) -> V
         .collect();
     let mut content = json!({ "paragraphs": paragraphs, "total": blocks.len() });
     if to < blocks.len() {
-        content["more"] = json!(format!(
-            "paragraphs {from}–{} of {} shown; pass target {{\"paragraphs\": [{to}, {}]}} for the rest",
-            to - 1,
-            blocks.len(),
-            blocks.len() - 1
-        ));
+        content["more"] = json!(more_paragraphs(from, to, blocks.len(), blocks.len()));
     }
     content
 }
@@ -2075,7 +2284,7 @@ async fn call_timed(kits: &KitManager, name: &str, input: &Value, options: CallO
     {
         return Some(Err(failure));
     }
-    let fields = kits.described(kit.id).map(|described| time::timed_fields(&described)).unwrap_or_default();
+    let fields = kits.timed_fields(kit.id);
     let mut input = input.clone();
     if offered && let Err(refused) = timed_input(&commands, &fields, action, &mut input) {
         return Some(Err(refused));
@@ -2083,8 +2292,11 @@ async fn call_timed(kits: &KitManager, name: &str, input: &Value, options: CallO
     if let Err(refused) = timed_view_input(kit, &commands, action, &mut input).and_then(|()| timed_export_input(kit, &commands, action, &mut input)) {
         return Some(Err(refused));
     }
-    let answer = call_as_inner(kits, name, &input, options, agent, environment).await?;
-    let fields = kits.described(kit.id).map(|described| time::timed_fields(&described)).unwrap_or_default();
+    let answer = match call_as_inner(kits, name, &input, options, agent, environment).await? {
+        Err(failure) if action == Action::Run => Err(also_wrong(kits, kit, &input, options, failure).await),
+        answer => answer,
+    };
+    let fields = kits.timed_fields(kit.id);
     let details = crate::definitions::details_schema(kit.id);
     // A refusal tells its times in seconds too: what others changed (`others`), the objects it
     // names and a conflict's place in time.
@@ -2120,6 +2332,18 @@ async fn call_timed(kits: &KitManager, name: &str, input: &Value, options: CallO
         }
         out
     }))
+}
+
+/// A run's failure with what else is wrong in its steps ([`later::with_later_errors`]): of a file the
+/// headless kit edits. An open editor and a draft say the first error only.
+async fn also_wrong(kits: &KitManager, kit: &KitDefinition, input: &Value, options: CallOptions, failure: KitToolError) -> KitToolError {
+    let draft = kit.agent.drafts && input["draft"].as_bool().unwrap_or(options.draft);
+    let (Ok(path), Some(steps)) = (kit_path(input, kit), input["steps"].as_array()) else { return failure };
+    if draft || options.system.is_some() || live(kits, kit, &path).await.is_some() {
+        return failure;
+    }
+    let (Some(view), Ok(target)) = (kits.held(Caller::Agent, &path).await, context::run_part(input, kit.agent.parts)) else { return failure };
+    Box::pin(later::with_later_errors(kits, kit, &view, &path, &in_agent_scope(steps), target.as_ref(), failure)).await
 }
 
 /// The kit's description (`model.describe`), read from the call's headless document when no call
@@ -3941,7 +4165,7 @@ async fn inspect(kits: &KitManager, kit: &'static KitDefinition, input: &Value, 
             let summary = answer["document"]["summary"].as_str().unwrap_or_default().to_owned();
             answer["live"] = Value::Bool(true);
             if let Some(content) = live_content(kits, &document, &inspection, &answer, input).await {
-                answer["content"] = content;
+                with_content(&mut answer, content);
             }
             lift_diagnostics(&mut answer);
             let state = take_editor_draft(&mut answer);
@@ -3957,7 +4181,7 @@ async fn inspect(kits: &KitManager, kit: &'static KitDefinition, input: &Value, 
         inspection.as_object_mut().unwrap().remove("draft");
         let mut answer = kits.bridge().call(&document, "inspect", inspection.clone()).await?;
         if let Some(content) = live_content(kits, &document, &inspection, &answer, input).await {
-            answer["content"] = content;
+            with_content(&mut answer, content);
         }
         lift_diagnostics(&mut answer);
         let rendered = if wants_preview { live_rendered_preview(kits, kit, &document, input, target_part(kit, input)).await? } else { None };
@@ -4075,7 +4299,7 @@ async fn inspect_part(
     };
     let mut answer = if draft { draft_json(&view, path) } else { document_json(&view) };
     if let Some(content) = part_content(kits, &view, input).await {
-        answer["content"] = content;
+        with_content(&mut answer, content);
     }
     if let Some(part) = part
         && let Some(objects) = part_objects(kits, &view, part).await?
@@ -4235,8 +4459,10 @@ async fn commands(kits: &KitManager, kit: &KitDefinition, input: &Value) -> KitT
         let persons = person_commands(kits, kit, None, &query, &found).await;
         return Ok(answer_commands(kit, &query, page, found, &persons, detail));
     }
-    let view = kits.open(Caller::Agent, &path).await?;
-    let found = kits.commands(Caller::Agent, view.kit_id, Some(&view.document_id), Some(&query)).await?;
+    // A file that is not there yet has the kit's commands all the same: what the agent will use once
+    // it made the file.
+    let document = if kits.resolve(&path)?.exists() { Some(kits.open(Caller::Agent, &path).await?.document_id) } else { None };
+    let found = kits.commands(Caller::Agent, kit.id, document.as_deref(), Some(&query)).await?;
     let found: Vec<Value> = found
         .into_iter()
         .map(|command| {
@@ -4258,7 +4484,7 @@ async fn commands(kits: &KitManager, kit: &KitDefinition, input: &Value) -> KitT
             entry
         })
         .collect();
-    let persons = person_commands(kits, kit, Some(&view.document_id), &query, &found).await;
+    let persons = person_commands(kits, kit, document.as_deref(), &query, &found).await;
     Ok(answer_commands(kit, &query, page, found, &persons, detail))
 }
 
@@ -4720,7 +4946,11 @@ async fn create(kits: &KitManager, kit: &'static KitDefinition, input: &Value) -
     let file = kits.resolve(&written)?;
     outside::remember(&file, Some(&view.summary));
     outside::served(&file, served(kits, &written).await);
-    output["revision"] = json!(kits.inner.journals.revision(&file.display().to_string()));
+    // What the new document draws on outside itself (its fonts) is read before its revision is
+    // given: the first call that uses this basis would otherwise take it for a change by others.
+    let key = file.display().to_string();
+    inputs::observe(kits, &key, &view).await;
+    output["revision"] = json!(kits.inner.journals.revision(&key));
     Ok(KitToolOutput::new(format!("Created `{written}`: {}", view.summary), output))
 }
 
@@ -5000,10 +5230,14 @@ fn listed_commands(query: &str, found: Vec<Value>) -> KitToolOutput {
 /// The commands that matched as the tool answers them: brief rows ([`brief_command`]), or in full
 /// with `detail`; a command whose id is the query is always in full.
 fn listed_commands_with(query: &str, found: Vec<Value>, detail: bool) -> KitToolOutput {
-    let wanted = query.trim();
-    // A command's id as the query answers that command alone, in full.
-    if let Some(command) = found.iter().find(|command| command["id"] == wanted && command["closest"] != true).cloned() {
-        return KitToolOutput::new(format!("`{wanted}`, in full."), json!({ "commands": [detailed_command(command)], "total": 1 }));
+    // A command's id as the query answers that command alone, in full; so do several ids.
+    let wanted = crate::manager::searches(query);
+    let named: Vec<Value> =
+        wanted.iter().map_while(|id| found.iter().find(|command| command["id"] == id.as_str() && command["closest"] != true).cloned()).collect();
+    if !named.is_empty() && named.len() == wanted.len() && named.len() <= MAX_COMMANDS {
+        let total = named.len();
+        let commands: Vec<Value> = named.into_iter().map(detailed_command).collect();
+        return KitToolOutput::new(format!("`{}`, in full.", wanted.join("`, `")), json!({ "commands": commands, "total": total }));
     }
     let mut seen = std::collections::HashSet::new();
     let mut shown = |command: Value| if detail { detailed_command(command) } else { brief_command_noting(command, &mut seen) };
@@ -5034,6 +5268,9 @@ fn listed_commands_with(query: &str, found: Vec<Value>, detail: bool) -> KitTool
     } else {
         format!("No command has every word of `{query}`; {total} have some of them")
     };
+    if wanted.len() > 1 {
+        summary = format!("{total} commands match the {} searches of `{query}`, the best of each first", wanted.len());
+    }
     if total > listed.len() {
         summary.push_str(&format!("; showing the best {}. Use more specific keywords.", listed.len()));
     }
@@ -6500,6 +6737,102 @@ fn lean_completed(answer: &mut Value) {
 mod tests {
     use super::*;
 
+    /// A kit that answers its own `content` has it passed on: whole and with the formats named, cut
+    /// where it is long and saying so, and one table or paragraph alone when the target names it.
+    #[test]
+    fn a_kit_s_own_content_is_listed_with_its_formats_and_cut_where_it_is_long() {
+        let paragraph = |id: &str, text: &str, format: &str| json!({ "id": id, "kind": "paragraph", "text": text, "format": format });
+        let row = |n: usize| json!({ "cells": [{ "paragraphs": [paragraph(&format!("para:c{n}"), "cell", "f2"), paragraph(&format!("para:d{n}"), "second", "f1")] }] });
+        let mut blocks: Vec<Value> = (0..100).map(|n| paragraph(&format!("para:{n}"), "text", "f1")).collect();
+        blocks[1] = paragraph("para:1", &"x".repeat(300), "f1");
+        blocks[2] = json!({ "id": "table:1", "kind": "table", "rows": (0..50).map(row).collect::<Vec<_>>() });
+        blocks[99]["format"] = json!("f9");
+        let read = json!({
+            "blocks": [],
+            "content": {
+                "paragraphs": blocks,
+                "headers": [{ "paragraphs": [paragraph("para:h", "Head", "f3")] }],
+                "page": { "margins": 1 },
+                "pages": [[0, 2], [], [2, 89]],
+                "formats": { "f1": 1, "f2": 2, "f3": 3, "f9": 9 },
+            },
+        });
+        let content = |target: Value| read_content(read.clone(), Some(&target)).unwrap_or_default();
+
+        let whole = content(Value::Null);
+        assert_eq!((whole["paragraphs"].as_array().map(Vec::len), &whole["total"]), (Some(80), &json!(100)));
+        assert_eq!(whole["more"], "paragraphs 0–79 of 100 shown; pass target {\"paragraphs\": [80, 99]} for the rest");
+        assert_eq!((whole["paragraphs"][1]["text"].as_str().map(|t| t.chars().count()), &whole["paragraphs"][1]["length"]), (Some(201), &json!(300)));
+        assert_eq!(whole["paragraphs"][2]["rows"].as_array().map(Vec::len), Some(40));
+        assert_eq!(whole["paragraphs"][2]["more"], "rows 0–39 of 50 shown; pass target {\"id\": \"table:1\"} for the whole table");
+        assert_eq!(whole["formats"], json!({ "f1": 1, "f2": 2, "f3": 3 }), "only the formats listed here");
+        assert_eq!(whole["page"], json!({ "margins": 1 }));
+
+        // However much there is, an answer stays a size a model reads in one go, and says where to
+        // go on.
+        let wide = |t: usize| {
+            let cell = |r: usize, c: usize| json!({ "paragraphs": [paragraph(&format!("para:{t}-{r}-{c}"), &"y".repeat(150), "f1")] });
+            json!({ "id": format!("table:{t}"), "kind": "table", "rows": (0..60).map(|r| json!({ "cells": (0..8).map(|c| cell(r, c)).collect::<Vec<_>>() })).collect::<Vec<_>>() })
+        };
+        let tables = json!({ "content": { "paragraphs": (0..30).map(wide).collect::<Vec<_>>(), "formats": { "f1": 1 } } });
+        let many = read_content(tables, None).unwrap_or_default();
+        let shown = many["paragraphs"].as_array().map_or(0, Vec::len);
+        assert!((1..30).contains(&shown) && size_of(&many) < CONTENT_SIZE + 1_000, "{shown} tables in {} bytes", size_of(&many));
+        assert_eq!(many["more"], format!("paragraphs 0–{} of 30 shown; pass target {{\"paragraphs\": [{shown}, 29]}} for the rest", shown - 1));
+        assert!(many["paragraphs"][0]["more"].as_str().is_some_and(|more| more.contains("of 60 shown")), "{}", many["paragraphs"][0]["more"]);
+
+        // Its headers and its formats count too, and what is not the document's is not sent with it.
+        let look = |n: usize| json!({ "text": { "fontFamily": "F".repeat(400), "fontSize": n } });
+        let chinese = json!({ "content": {
+            "paragraphs": (0..60).map(|n| paragraph(&format!("para:{n}"), &"字".repeat(150), &format!("f{n}"))).collect::<Vec<_>>(),
+            "headers": [{ "paragraphs": (0..60).map(|n| paragraph(&format!("para:h{n}"), &"h".repeat(150), "f0")).collect::<Vec<_>>() }],
+            "formats": (0..60).map(|n| (format!("f{n}"), look(n))).collect::<Map<_, _>>(),
+        } });
+        let chinese = read_content(chinese, None).unwrap_or_default();
+        let shown = chinese["paragraphs"].as_array().map_or(0, Vec::len);
+        assert!((20..60).contains(&shown) && size_of(&chinese) < CONTENT_SIZE + 1_000, "{shown} paragraphs in {} bytes", size_of(&chinese));
+        assert_eq!(chinese["formats"].as_object().map(Map::len), Some(shown));
+        let mut answer = json!({ "details": { "blocks": [1], "pages": [{ "index": 0 }], "words": 3 } });
+        with_content(&mut answer, chinese);
+        assert_eq!(answer["details"], json!({ "words": 3 }));
+
+        let rest = content(json!({ "paragraphs": [98, 99] }));
+        assert_eq!(rest["paragraphs"].as_array().map(Vec::len), Some(2));
+        assert_eq!(rest["formats"], json!({ "f1": 1, "f9": 9 }));
+        assert!(rest.get("page").is_none() && rest.get("headers").is_none(), "{rest}");
+
+        // A page alone: what is on it, a table that began on the page before too, and nothing of a
+        // blank one.
+        let page = content(json!({ "id": "page:1" }));
+        assert_eq!(page["paragraphs"].as_array().map(Vec::len), Some(3));
+        assert!(page.get("more").is_none() && page.get("page").is_none() && page.get("headers").is_none(), "{page}");
+        let last = content(json!({ "id": "page:3" }));
+        assert_eq!(
+            (&last["paragraphs"][0]["id"], last["paragraphs"].as_array().map(Vec::len), last.get("more")),
+            (&json!("table:1"), Some(88), None)
+        );
+        // One too long for an answer says how to read the rest of it, up to where the page ends.
+        let long = json!({ "content": {
+            "paragraphs": (0..200).map(|n| paragraph(&format!("para:{n}"), &"字".repeat(150), "f1")).collect::<Vec<_>>(),
+            "pages": [[0, 9], [10, 180], [181, 199]],
+            "formats": { "f1": 1 },
+        } });
+        let long = read_content(long, Some(&json!({ "id": "page:2" }))).unwrap_or_default();
+        let next = 10 + long["paragraphs"].as_array().map_or(0, Vec::len);
+        assert!((50..150).contains(&next), "{next}");
+        assert_eq!(long["more"], format!("paragraphs 10–{} of 200 shown; pass target {{\"paragraphs\": [{next}, 180]}} for the rest", next - 1));
+        let blank = content(json!({ "id": "page:2" }));
+        assert_eq!((&blank["paragraphs"], blank.get("more")), (&json!([]), None));
+
+        let table = content(json!({ "id": "table:1" }));
+        assert_eq!(table["paragraphs"].as_array().map(Vec::len), Some(1));
+        assert_eq!(table["paragraphs"][0]["rows"].as_array().map(Vec::len), Some(50), "named alone, a table is whole");
+        for (id, text) in [("para:1", "x".repeat(300)), ("para:d7", "second".into()), ("para:h", "Head".into())] {
+            let one = content(json!({ "id": id }));
+            assert_eq!((one["paragraphs"].as_array().map(Vec::len), &one["paragraphs"][0]["text"]), (Some(1), &json!(text)), "{id}");
+        }
+    }
+
     /// Exercise the defaults using the same drawing commands as Slide, without its declarations
     /// of object-only text, colour variants and typed part ids.
     fn slide_with_defaults() -> &'static KitDefinition {
@@ -7375,6 +7708,25 @@ mod tests {
         assert!(!asked);
         let (params, asked) = content_params(Some(&json!({ "sheet": "Data", "range": "A1:B2" })));
         assert_eq!((params.get("sheet"), params.get("range"), asked), (Some(&json!("Data")), Some(&json!("A1:B2")), true));
+    }
+
+    /// A workbook's kit gives its own content, cut by its rows: the whole of it is the inspect's, for
+    /// the sheet and the range the `target` names, a sheet by its id too.
+    #[test]
+    fn a_workbooks_own_content_is_the_inspects() {
+        let target = json!({ "id": "sheet:2", "range": "A101:F180" });
+        assert_eq!(Value::Object(text_params(Some(&target))), json!({ "text": true, "sheet": "sheet:2", "range": "A101:F180" }));
+        assert_eq!(Value::Object(text_params(Some(&json!({ "id": "para:1" })))), json!({ "text": true }));
+        let content = json!({
+            "id": "sheet:2", "name": "Data", "rows": [[1, "Region", "2027-04-18"]], "formulas": { "C2:C9": "=A2*B2" },
+            "ranges": [{ "range": "A1:C1", "format": "f1" }], "otherSheets": [{ "id": "sheet:1", "name": "Notes", "rows": [] }],
+            "formats": { "f1": { "font": { "bold": true } } }
+        });
+        assert_eq!(read_content(json!({ "content": content }), Some(&target)), Some(content.clone()));
+        let mut answer = json!({ "details": { "workbook": { "sheets": [] } } });
+        with_content(&mut answer, content.clone());
+        assert_eq!(answer, json!({ "details": { "workbook": { "sheets": [] } }, "content": content }));
+        assert_eq!(read_content(json!({ "content": { "rows": [] } }), None), None, "no content without its formats");
     }
 
     #[test]

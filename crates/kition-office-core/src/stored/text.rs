@@ -1782,8 +1782,9 @@ impl TryFrom<&crate::model::TextBody> for TextBody {
                 };
                 runs.push(Run::with(&r.text, props));
             }
-            if p.level > 8 {
-                return Err(ConvertError(format!("a paragraph's level is 0 to 8, not {}", p.level)));
+            let level = p.level.unwrap_or_default();
+            if level > 8 {
+                return Err(ConvertError(format!("a paragraph's level is 0 to 8, not {level}")));
             }
             paragraphs.push(Paragraph {
                 props: ParaProps {
@@ -1802,7 +1803,7 @@ impl TryFrom<&crate::model::TextBody> for TextBody {
                     rtl: p.right_to_left,
                     ..Default::default()
                 },
-                level: p.level,
+                level,
                 runs,
                 ..Default::default()
             });
@@ -1886,7 +1887,7 @@ impl TryFrom<&TextBody> for crate::model::TextBody {
                 bullet_color: p.props.bullet_color.as_ref().map(super::convert::described_colour).transpose()?,
                 bullet_size: p.props.bullet_size,
                 right_to_left: p.props.rtl,
-                level: p.level,
+                level: (p.level > 0).then_some(p.level),
                 runs,
             });
         }

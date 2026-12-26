@@ -1200,11 +1200,15 @@ fn check_reviewed(kits: &KitManager, path: &str, folder: &Folder, meta: &Value, 
     if version.is_none_or(|version| content_version(kits, path, folder, meta).as_deref() == Some(version)) {
         return Ok(());
     }
-    Err(DraftError {
+    Err(changed_since_compared(path))
+}
+
+fn changed_since_compared(path: &str) -> DraftError {
+    DraftError {
         code: "stale",
         message: format!("the draft of `{path}` changed since it was compared: compare it again"),
         data: Some(json!({ "changed": ["draft"] })),
-    })
+    }
 }
 
 async fn merge_inner(
@@ -1393,7 +1397,10 @@ fn is_unknown_command(error: &KitError) -> bool {
 async fn merged(kits: &KitManager, path: &str, folder: &Folder, mut warnings: Vec<String>, merging: Option<&str>, left: &Versions) -> Value {
     kits.close_file(path).await;
     if warnings.is_empty() {
-        match discard_folder(kits, path, folder, merging).await {
+        let still = |dir: &Path| {
+            merging.is_none_or(|merging| read_meta(dir).is_some_and(|meta| revision(kits, path, folder, &meta).as_deref() == Some(merging)))
+        };
+        match discard_folder(kits, path, folder, still).await {
             Ok(true) => {}
             Ok(false) => warnings.push(format!("the draft of {path} changed while it was merged, so it was kept")),
             Err(why) => warnings.push(format!("the draft of {path} could not be removed: {why}")),
@@ -1427,21 +1434,25 @@ async fn discard_inner(kits: &KitManager, path: &str, version: Option<&str>) -> 
             check_reviewed(kits, path, &folder, &meta, version)?;
             folder
         }
-        // A draft that does not read is discarded too: nothing else can be done with it.
-        (Err(_), Some(folder)) if folder.dir.join(META).exists() => folder,
+        // A draft that does not read is discarded too, unless the person saw one that did: nothing
+        // else can be done with it.
+        (Err(_), Some(folder)) if version.is_none() && folder.dir.join(META).exists() => folder,
+        (Err(_), Some(folder)) if folder.dir.join(META).exists() => return Err(changed_since_compared(path)),
         (Err(error), _) => return Err(error),
     };
-    Ok(match discard_folder(kits, path, &folder, None).await {
-        Ok(_) => json!({ "path": path, "discarded": true }),
+    let still = |dir: &Path| {
+        version.is_none_or(|version| read_meta(dir).is_some_and(|meta| content_version(kits, path, &folder, &meta).as_deref() == Some(version)))
+    };
+    Ok(match discard_folder(kits, path, &folder, still).await {
+        Ok(true) => json!({ "path": path, "discarded": true }),
+        Ok(false) => return Err(changed_since_compared(path)),
         Err(why) => json!({ "path": path, "discarded": false, "warnings": [format!("the draft of {path} could not be removed: {why}")] }),
     })
 }
 
-/// Closes the draft's documents and removes its folder; with `merging`, only while the draft is
-/// still that revision (`Ok(false)`: it changed, nothing removed).
-async fn discard_folder(kits: &KitManager, path: &str, folder: &Folder, merging: Option<&str>) -> Result<bool, String> {
-    let still =
-        |dir: &Path| merging.is_none_or(|merging| read_meta(dir).is_some_and(|meta| revision(kits, path, folder, &meta).as_deref() == Some(merging)));
+/// Closes the draft's documents and removes its folder, only while the draft in it is `still` the
+/// one that was merged or reviewed (`Ok(false)`: it changed, nothing removed).
+async fn discard_folder(kits: &KitManager, path: &str, folder: &Folder, still: impl Fn(&Path) -> bool) -> Result<bool, String> {
     // Checked before the documents close (an edit after this point is refused by the lock below).
     if !still(&folder.dir) {
         changed(kits, path);
@@ -1461,7 +1472,7 @@ async fn discard_folder(kits: &KitManager, path: &str, folder: &Folder, merging:
         }
     }
     let removed = match store(kits) {
-        Ok(store) => store.remove_drafts_when(&folder.file_id, |dir| still(dir)).map_err(|error| error.to_string()),
+        Ok(store) => store.remove_drafts_when(&folder.file_id, &still).map_err(|error| error.to_string()),
         Err(error) => Err(error.message),
     };
     changed(kits, path);

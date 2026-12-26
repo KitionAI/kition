@@ -419,6 +419,11 @@ pub fn output_schema(action: Action) -> Value {
                     "items": { "type": "object", "properties": { "command": { "type": "string" } }, "required": ["command"] },
                     "description": "On failure: the steps that ran before the failing one and were taken back, as verified: the document is as it was before the call (or was closed without saving) and nothing was saved (KHP A53)."
                 },
+                "alsoWrong": {
+                    "type": "array",
+                    "items": { "type": "object", "properties": { "index": { "type": "integer", "minimum": 0 }, "message": { "type": "string" } }, "required": ["index", "message"] },
+                    "description": "On failure: the steps after the failing one that are wrong too, each by its `index` in `steps`, found by trying them on a copy. A step that depends on one that failed is not judged. The error's message says them as well."
+                },
                 "saved": { "type": "boolean", "description": "Whether the file was saved. On failure `true` only when the save happened and reading the document after it failed: the steps in `completed` are in the file." },
                 "closed": { "type": "boolean", "description": "A successful terminal close; no document view, save, restore or preview follows it. On failure: the document was closed without saving and could not be opened again." },
                 "notRun": { "type": "integer", "minimum": 0, "description": "Remaining steps after a terminal close." },

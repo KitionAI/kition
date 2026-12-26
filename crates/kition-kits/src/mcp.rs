@@ -559,6 +559,23 @@ pub async fn serve_stdio(kits: KitManager, options: tools::CallOptions) -> std::
     serve(kits, options, tokio::io::stdin(), tokio::io::stdout()).await
 }
 
+/// Answers request `id` when the task holding this panics: without an answer the client waits for
+/// good, and its agent with it.
+struct AnswerWhenStopped {
+    id: Value,
+    send: mpsc::Sender<Value>,
+}
+
+impl Drop for AnswerWhenStopped {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            let why = "a fault in Kition stopped this call before it had an answer; what it was to change may not be saved. Read the document again, \
+                       then make the call another way.";
+            let _ = self.send.try_send(error(&self.id, -32603, why));
+        }
+    }
+}
+
 /// The stdio MCP transport on arbitrary streams, also used by transport tests.
 pub async fn serve<R, W>(kits: KitManager, options: tools::CallOptions, reader: R, writer: W) -> std::io::Result<()>
 where
@@ -616,7 +633,9 @@ where
                 let send = send.clone();
                 // The numbers the agent wrote, as text: a time is read from its exact decimal.
                 let exact = tools::time::literals(line, "/params/arguments");
+                let stopped = AnswerWhenStopped { id: message["id"].clone(), send: send.clone() };
                 running.spawn(async move {
+                    let _stopped = stopped;
                     let answer = tools::time::scope(exact, async {
                         handle_registered(&kits, &session, &message, options, registered, admission)
                             .await
@@ -678,6 +697,25 @@ mod tests {
         drop(blocker);
         client_write.shutdown().await.unwrap();
         serving.await.unwrap().unwrap();
+    }
+
+    /// `regressions/issue-search-in-any-script`: a call that panics is answered with an error, and
+    /// one that ends well is answered once.
+    #[tokio::test]
+    async fn a_call_that_panics_is_answered() {
+        let (send, mut answers) = mpsc::channel(4);
+        let call = |id: u64, fails: bool| {
+            let stopped = AnswerWhenStopped { id: json!(id), send: send.clone() };
+            tokio::spawn(async move {
+                let _stopped = stopped;
+                assert!(!fails, "a fault");
+            })
+        };
+        assert!(call(1, false).await.is_ok());
+        assert!(call(2, true).await.is_err());
+        let answer = answers.recv().await.unwrap();
+        assert_eq!((&answer["id"], &answer["error"]["code"]), (&json!(2), &json!(-32603)));
+        assert!(answers.try_recv().is_err(), "nothing for the call that ended");
     }
 
     #[test]

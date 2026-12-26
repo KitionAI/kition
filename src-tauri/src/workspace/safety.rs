@@ -223,7 +223,7 @@ fn write_through(
         }
         io::copy(content, &mut file)?;
         file.flush()?;
-        file.sync_all()?;
+        kition_document_store::sync_file(&file)?;
         drop(file);
         publish(&temporary)?;
         sync_directory(directory);

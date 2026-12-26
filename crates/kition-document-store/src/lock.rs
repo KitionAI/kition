@@ -470,7 +470,7 @@ impl FileLock {
                 Ok(None) => continue,
                 Ok(Some(mut file)) => {
                     use std::io::Write as _;
-                    let written = file.write_all(&bytes).and_then(|()| file.sync_all());
+                    let written = file.write_all(&bytes).and_then(|()| crate::safety::sync_file(&file));
                     if let Err(error) = written {
                         drop(file);
                         let _ = fs::remove_file(path);

@@ -117,12 +117,11 @@ fn keep_comments(workspace: &Path, target: &Path, lock: Option<&StoreLock>, kit:
 /// Replaces the file `path` with `bytes` in one rename, so a reader sees the old bytes or the new.
 fn replace(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let folder = path.parent().ok_or_else(|| std::io::Error::other("no folder"))?;
-    let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-    let temporary = folder.join(format!(".{name}.kition-{}.part", hex::encode(rand::random::<[u8; 8]>())));
+    let temporary = folder.join(format!(".kition-{}.part", hex::encode(rand::random::<[u8; 8]>())));
     let written = (|| {
         let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&temporary)?;
         file.write_all(bytes)?;
-        file.sync_all()?;
+        kition_document_store::sync_file(&file)?;
         fs::rename(&temporary, path)
     })();
     if written.is_err() {

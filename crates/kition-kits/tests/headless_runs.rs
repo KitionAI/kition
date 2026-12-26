@@ -669,6 +669,59 @@ async fn create_takes_the_kind_its_manifest_names_and_a_template_to_start_from()
     f.shutdown().await;
 }
 
+/// regressions/issue-create-basis-others
+#[tokio::test]
+async fn a_new_file_s_revision_is_the_one_the_next_call_starts_from() {
+    let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+    let library = dir.path().join("library");
+    std::fs::write(&library, "alpha").unwrap_or_else(|err| panic!("{err}"));
+    std::fs::write(dir.path().join("library.registered"), "").unwrap_or_else(|err| panic!("{err}"));
+    let Some(f) = Fixture::new("drawson", &format!("KITION_KIT_MOCK_INPUT='{}'", library.display()), &[]) else { return };
+
+    let created = f.ok("drawson_create", json!({ "path": "a.drawson" })).await;
+    // A step that fails tells its own error, not changes nobody made.
+    let refused = f
+        .refused("drawson_run", json!({ "path": "a.drawson", "basis": created["revision"], "steps": [{ "command": "no.such", "params": {} }] }))
+        .await;
+    assert!(refused.get("others").is_none(), "{refused}");
+    let read = f.ok("drawson_inspect", json!({ "path": "a.drawson" })).await;
+    assert_eq!(read["revision"], created["revision"], "nobody changed the file since it was made: {read}");
+    let ran = f.ok("drawson_run", json!({ "path": "a.drawson", "basis": created["revision"], "steps": [append("hello")] })).await;
+    assert!(ran.get("others").is_none(), "{ran}");
+
+    // What it draws on is watched from the start: a change of that is still told.
+    std::fs::write(&library, "beta").unwrap_or_else(|err| panic!("{err}"));
+    let after = f.ok("drawson_inspect", json!({ "path": "a.drawson" })).await;
+    assert_ne!(after["revision"], ran["revision"], "{after}");
+    f.shutdown().await;
+}
+
+// ---- `<prefix>_commands`: several searches in one ----
+
+/// regressions/issue-commands-one-at-a-time
+#[tokio::test]
+async fn one_query_asks_for_several_commands() {
+    let Some(f) = Fixture::new("asks", "", &[("a.asks", "hello")]) else { return };
+    let ids = |answer: &Value| -> Vec<String> {
+        answer["commands"].as_array().into_iter().flatten().filter_map(|command| command["id"].as_str().map(str::to_owned)).collect()
+    };
+    // Ids: each in full, in the order asked, and nothing else.
+    let named = f.ok("asks_commands", json!({ "path": "a.asks", "query": "text.clear, text.append" })).await;
+    let spaced = f.ok("asks_commands", json!({ "path": "a.asks", "query": "text.clear text.append" })).await;
+    assert_eq!(ids(&named), ["text.clear", "text.append"], "{named}");
+    assert_eq!(named["commands"], spaced["commands"]);
+    assert!(named["commands"][1]["params"]["properties"]["text"].is_object(), "in full: {named}");
+    // An id the kit does not have finds its nearest; the others are still there.
+    let mixed = f.ok("asks_commands", json!({ "path": "a.asks", "query": "text.append text.nosuch" })).await;
+    assert_eq!(ids(&mixed)[0], "text.append", "{mixed}");
+    assert!(ids(&mixed).len() > 1, "{mixed}");
+    // A file not made yet: the kit's commands all the same.
+    let before = f.ok("asks_commands", json!({ "path": "later.asks", "query": "text.append" })).await;
+    assert_eq!(ids(&before), ["text.append"], "{before}");
+    assert!(!f.file("later.asks").exists());
+    f.shutdown().await;
+}
+
 // ---- `<prefix>_create` and the folders of its path ----
 
 #[tokio::test]

@@ -3107,7 +3107,7 @@ pub(crate) async fn batch_conflicts(
 }
 
 /// Ends the premise plan `active`, when one was begun.
-async fn end_plan(kits: &KitManager, view: Reader<'_>, active: Option<String>) {
+pub(super) async fn end_plan(kits: &KitManager, view: Reader<'_>, active: Option<String>) {
     if let Some(token) = active {
         let _ = view.context(kits, "plan", Map::from_iter([("action".into(), json!("end")), ("token".into(), json!(token))])).await;
     }

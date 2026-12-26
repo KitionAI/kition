@@ -301,14 +301,39 @@ pub struct WriteChunk<'a> {
 
 /// A write in progress: a temporary file beside the target, removed unless it was committed.
 struct Staging {
-    temp: PathBuf,
+    /// Closed before the file is removed.
     file: File,
+    temp: Temporary,
 }
 
-impl Drop for Staging {
+/// The name of a file that is removed with it.
+struct Temporary(PathBuf);
+
+impl AsRef<Path> for Temporary {
+    fn as_ref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Temporary {
     fn drop(&mut self) {
         // Committed staging files were moved already; the removal then finds nothing.
-        let _ = std::fs::remove_file(&self.temp);
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+impl Staging {
+    /// Settles the staged file on its disk: what is left is its move into place. With it the file as it
+    /// will be there, read here because after the move the save is made, whatever a look at it answers,
+    /// and what another program saves over it then is not this save's. The file is closed first: only
+    /// then has it its last time under Windows, and on some network shares.
+    fn settle(self) -> std::io::Result<(Temporary, std::fs::Metadata)> {
+        let Self { mut file, temp } = self;
+        file.flush()?;
+        sync_file(&file)?;
+        drop(file);
+        let written = std::fs::metadata(&temp)?;
+        Ok((temp, written))
     }
 }
 
@@ -911,20 +936,24 @@ impl GrantStore {
             if grant.written.saturating_add(size) > limits.per_grant || written.saturating_add(size) > limits.per_session {
                 return Err(FileError::Quota);
             }
-            let expected = if chunk.last && !creating {
-                let expected = match chunk.expected {
-                    None => Err(FileError::Conflict("the final chunk carries the version it replaces".into())),
-                    Some(_) if unsaved => Err(FileError::UnsavedEdits),
-                    Some(expected) => Ok(expected.to_owned()),
+            let mut expected = None;
+            if chunk.last && !creating {
+                let refused = match chunk.expected {
+                    None => Some(FileError::Conflict("the final chunk carries the version it replaces".into())),
+                    Some(_) if unsaved => Some(FileError::UnsavedEdits),
+                    Some(_) => None,
                 };
-                // A commit that is refused drops the staged bytes, as one that fails: the next write starts at 0.
-                Some(expected.inspect_err(|_| {
+                if let Some(refused) = refused {
+                    // A commit that is refused drops the staged bytes, as one that fails: the next write
+                    // starts at 0, and they count no more toward the caps.
                     grant.staging = None;
-                    grant.staged = 0;
-                })?)
-            } else {
-                None
-            };
+                    let dropped = std::mem::take(&mut grant.staged);
+                    grant.written -= dropped;
+                    session.written -= dropped;
+                    return Err(refused);
+                }
+                expected = chunk.expected.map(str::to_owned);
+            }
             if grant.staging.is_none() {
                 grant.staging = Some(stage(&workspace, &grant.path, grant.own)?);
             }
@@ -934,7 +963,9 @@ impl GrantStore {
                 // Part of the chunk may be in the file already (a full disk): drop it all, so the
                 // kit's next write, from 0, goes to a new file and never after that part.
                 grant.staging = None;
-                grant.staged = 0;
+                let dropped = std::mem::take(&mut grant.staged);
+                grant.written -= dropped;
+                session.written -= dropped;
                 return Err(io(error));
             }
             grant.staged += size;
@@ -947,11 +978,17 @@ impl GrantStore {
                 return Err(FileError::Io);
             };
             let staging = grant.staging.take();
-            grant.staged = 0;
-            let Some(staging) = staging else {
-                return Err(FileError::Io);
+            let staged = std::mem::take(&mut grant.staged);
+            let committed =
+                staging.ok_or(FileError::Io).and_then(|staging| commit(&workspace, grant, staging, expected.as_deref(), self.commits.as_deref()));
+            let version = match committed {
+                Ok(version) => version,
+                Err(refused) => {
+                    grant.written -= staged;
+                    session.written -= staged;
+                    return Err(refused);
+                }
             };
-            let version = commit(&workspace, grant, staging, expected.as_deref(), self.commits.as_deref())?;
             if creating {
                 grant.committed = true;
             }
@@ -1372,7 +1409,9 @@ fn stage(workspace: &Path, target: &Path, own: bool) -> Result<Staging, FileErro
 /// A new hidden file in `folder` for the bytes of `target`, with the permissions of the file it
 /// replaces: a document only its owner may read is never readable by others, not even meanwhile.
 fn scratch(folder: &Path, target: &Path) -> std::io::Result<Staging> {
-    let temp = folder.join(format!(".{}.kition-{}.part", display_name(target), hex::encode(rand::random::<[u8; 8]>())));
+    // Not made of the target's name: with more letters than that has, it would pass what a disk takes.
+    // Kition Desktop's watcher of the folder leaves `.tmp` out.
+    let temp = folder.join(format!(".kition-{}.tmp", hex::encode(rand::random::<[u8; 8]>())));
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -1384,7 +1423,7 @@ fn scratch(folder: &Path, target: &Path) -> std::io::Result<Staging> {
         }
         kept
     };
-    let staging = Staging { file: options.open(&temp)?, temp };
+    let staging = Staging { file: options.open(&temp)?, temp: Temporary(temp) };
     #[cfg(unix)]
     if let Some(mode) = kept {
         // `open` takes the umask off the mode.
@@ -1403,22 +1442,35 @@ pub fn write_whole(target: &Path, bytes: &[u8], new: bool) -> std::io::Result<()
 }
 
 /// [`write_whole`] that asks `still` last, when the bytes are on the disk and only the move into place
-/// is left: on `false` the target stays as it is, and so does the answer.
-pub fn write_whole_if(target: &Path, bytes: &[u8], new: bool, still: impl FnOnce() -> bool) -> std::io::Result<bool> {
+/// is left: on `false` the target stays as it is, and there is no answer. Else the file as it was
+/// written ([`Staging::settle`]). An error says that the target was not written.
+pub fn write_whole_if(target: &Path, bytes: &[u8], new: bool, still: impl FnOnce() -> bool) -> std::io::Result<Option<std::fs::Metadata>> {
     let folder = target.parent().unwrap_or(Path::new("."));
     let mut staging = scratch(folder, target)?;
     staging.file.write_all(bytes)?;
-    staging.file.sync_all()?;
+    let (staged, written) = staging.settle()?;
     if !still() {
-        return Ok(false);
+        return Ok(None);
     }
     if new {
-        place_new(&staging.temp, target)?
+        place_new(staged.as_ref(), target)?
     } else {
-        std::fs::rename(&staging.temp, target)?
+        std::fs::rename(&staged, target)?
     }
     sync_folder(folder);
-    Ok(true)
+    Ok(Some(written))
+}
+
+/// Settles what was written to `file` on its disk. A disk that cannot be asked for that, as a network
+/// share under macOS refuses the full sync (ENOTSUP, which has no kind there, or ENOTTY), has what it
+/// was given: no reason to fail the save.
+fn sync_file(file: &File) -> std::io::Result<()> {
+    let refused = |error: &std::io::Error| {
+        matches!(error.kind(), ErrorKind::Unsupported | ErrorKind::InvalidInput)
+            || cfg!(unix) && error.raw_os_error() == Some(25)
+            || cfg!(target_vendor = "apple") && error.raw_os_error() == Some(45)
+    };
+    file.sync_all().or_else(|error| if refused(&error) { Ok(()) } else { Err(error) })
 }
 
 /// Keeps a rename in `folder` across a crash, where the system can.
@@ -1435,39 +1487,36 @@ fn sync_folder(folder: &Path) {
 /// since it was granted, a `files/create` handle moves on to the next unused name, and any other
 /// answers `conflict` (FA7, FA9, H5). A `write` handle replaces the file only while its version
 /// is still `expected`. A failed commit drops the staged bytes; the kit writes again from 0.
-fn commit(
-    workspace: &Path,
-    grant: &mut Grant,
-    mut staging: Staging,
-    expected: Option<&str>,
-    commits: Option<&dyn Commits>,
-) -> Result<String, FileError> {
-    staging.file.flush().map_err(io)?;
-    staging.file.sync_all().map_err(io)?;
+fn commit(workspace: &Path, grant: &mut Grant, staging: Staging, expected: Option<&str>, commits: Option<&dyn Commits>) -> Result<String, FileError> {
+    let (staged, written) = staging.settle().map_err(io)?;
     if let Some(expected) = expected {
         let real = grant.reach(workspace).ok_or_else(unavailable)?;
-        let metadata = std::fs::metadata(&real).map_err(io)?;
-        if version_of(&metadata) != expected {
-            return Err(FileError::Conflict("the file changed since the version the kit read".into()));
-        }
+        let as_read = || match version_of(&std::fs::metadata(&real).map_err(io)?) {
+            version if version == expected => Ok(()),
+            _ => Err(FileError::Conflict("the file changed since the version the kit read".into())),
+        };
+        as_read()?;
         if let Some(commits) = commits {
             commits.replacing(&real);
+            // Keeping the file as it was may copy all of it: another program may have saved it meanwhile.
+            as_read()?;
         }
-        std::fs::rename(&staging.temp, &real).map_err(io)?;
+        std::fs::rename(&staged, &real).map_err(io)?;
+        let version = finish(grant, &written);
         real.parent().into_iter().for_each(sync_folder);
         if let Some(commits) = commits {
             commits.replaced(&real);
         }
-        return finish(grant, &real);
+        return Ok(version);
     }
     for _ in 0..8 {
-        match place_new(&staging.temp, &grant.path) {
+        match place_new(staged.as_ref(), &grant.path) {
             Ok(()) => {
-                let path = grant.path.clone();
+                let version = finish(grant, &written);
                 if let Some(commits) = commits {
-                    commits.made(&path);
+                    commits.made(&grant.path);
                 }
-                return finish(grant, &path);
+                return Ok(version);
             }
             Err(error) if error.kind() == ErrorKind::AlreadyExists => {
                 let Some(folder) = grant.folder.clone().filter(|_| grant.flow == Flow::Create) else {
@@ -1501,12 +1550,12 @@ fn place_new(temp: &Path, target: &Path) -> std::io::Result<()> {
     }
 }
 
-fn finish(grant: &mut Grant, path: &Path) -> Result<String, FileError> {
-    let metadata = std::fs::metadata(path).map_err(io)?;
-    let version = version_of(&metadata);
+/// The handle is the file as this commit `written` it.
+fn finish(grant: &mut Grant, written: &std::fs::Metadata) -> String {
+    let version = version_of(written);
     grant.version = Some(version.clone());
-    grant.size = Some(metadata.len());
-    Ok(version)
+    grant.size = Some(written.len());
+    version
 }
 
 #[cfg(test)]
@@ -1585,7 +1634,9 @@ mod tests {
             let chunk = WriteChunk { bytes, offset, last: offset > 0, expected };
             store.write(&session, "person:local", &stat.handle, chunk, unsaved)
         };
-        for (expected, unsaved) in [(Some(version.as_str()), true), (None, false)] {
+        // A cap the save fits under once: the chunks that were dropped count no more.
+        store.set_limits(GrantLimits { per_grant: 5, per_session: 5, ..GrantLimits::default() });
+        for (expected, unsaved) in [(Some(version.as_str()), true), (None, false), (Some("another version"), false)] {
             write(b"wh", 0, None, false).unwrap();
             assert!(matches!(write(b"ole", 2, expected, unsaved), Err(FileError::UnsavedEdits | FileError::Conflict(_))));
             assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1, "nothing staged is left");
@@ -1594,6 +1645,99 @@ mod tests {
         write(b"wh", 0, None, false).unwrap();
         write(b"ole", 2, Some(&version), false).unwrap();
         assert_eq!(std::fs::read(root.join("a.grid")).unwrap(), b"whole");
+    }
+
+    /// Another program saves the file while the host keeps it as it was, which copies all of it on a
+    /// disk without links: the kit's save is refused, as when the file changed before.
+    #[test]
+    fn a_file_saved_while_its_original_is_kept_is_not_replaced() {
+        struct Meanwhile;
+        impl Commits for Meanwhile {
+            fn replacing(&self, file: &Path) {
+                std::fs::write(file, b"saved by another program").unwrap();
+            }
+            fn replaced(&self, _: &Path) {}
+            fn made(&self, _: &Path) {}
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        std::fs::write(root.join("a.grid"), b"before").unwrap();
+        let store = GrantStore::new(Some(root.clone())).with_commits(Arc::new(Meanwhile));
+        let request =
+            SessionRequest { kit: "kit.grid", principal: "person:local", document: None, manifest: FilesManifest::default(), read_only: false };
+        let session = store.open_session(request).unwrap();
+        let stat = store.grant_document(&session, "person:local", "a.grid", &[Right::Read, Right::Write], false).unwrap();
+        let chunk = WriteChunk { bytes: b"mine", offset: 0, last: true, expected: stat.version.as_deref() };
+        assert!(matches!(store.write(&session, "person:local", &stat.handle, chunk, false), Err(FileError::Conflict(_))));
+        assert_eq!(std::fs::read(root.join("a.grid")).unwrap(), b"saved by another program");
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1, "nothing staged is left");
+    }
+
+    /// Another program saves the file just after the kit's save, while the host still settles it: the
+    /// save answers its own version, so the kit's next one does not replace what it never saw.
+    #[test]
+    fn a_save_answers_its_own_version() {
+        struct After;
+        impl Commits for After {
+            fn replacing(&self, _: &Path) {}
+            fn replaced(&self, file: &Path) {
+                std::fs::write(file, b"saved by another program").unwrap();
+            }
+            fn made(&self, file: &Path) {
+                self.replaced(file);
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        std::fs::write(root.join("a.grid"), b"before").unwrap();
+        let store = GrantStore::new(Some(root.clone())).with_commits(Arc::new(After));
+        let request =
+            SessionRequest { kit: "kit.grid", principal: "person:local", document: None, manifest: FilesManifest::default(), read_only: false };
+        let session = store.open_session(request).unwrap();
+        let there = store.grant_document(&session, "person:local", "a.grid", &[Right::Read, Right::Write], false).unwrap();
+        let new = store.grant_document(&session, "person:local", "b.grid", &[Right::Read, Right::Write, Right::Create], false).unwrap();
+        for (handle, version, file) in [(there.handle, there.version, "a.grid"), (new.handle, None, "b.grid")] {
+            let write = |expected: Option<&str>| {
+                store.write(&session, "person:local", &handle, WriteChunk { bytes: b"mine", offset: 0, last: true, expected }, false)
+            };
+            let answered = write(version.as_deref()).unwrap();
+            assert!(matches!(write(answered.as_deref()), Err(FileError::Conflict(_))), "{file}");
+            assert_eq!(std::fs::read(root.join(file)).unwrap(), b"saved by another program");
+        }
+    }
+
+    /// Another program takes the file away the moment the save put it there: the save was made, and
+    /// answers what it wrote. It was looked at once more there, and what that failed with was the answer.
+    #[cfg(unix)]
+    #[test]
+    fn a_save_that_was_made_is_no_error() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("a.grid");
+        let stop = AtomicBool::new(false);
+        let answers: Vec<_> = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                while !stop.load(Ordering::Relaxed) {
+                    let _ = std::fs::remove_file(&target);
+                }
+            });
+            let answers = (0..300).map(|_| write_whole_if(&target, b"mine", false, || true)).collect();
+            stop.store(true, Ordering::Relaxed);
+            answers
+        });
+        for written in answers {
+            assert_eq!(written.unwrap().unwrap().len(), 4);
+        }
+    }
+
+    /// The staged file is not named after the document: a name a disk just takes can be saved.
+    #[test]
+    fn a_file_with_the_longest_name_is_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join(format!("{}.grid", "n".repeat(250)));
+        write_whole(&target, b"one", true).unwrap();
+        write_whole(&target, b"two", false).unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"two");
     }
 
     /// regressions/issue-save-whole: a save goes through a file of its own name, keeps who may read

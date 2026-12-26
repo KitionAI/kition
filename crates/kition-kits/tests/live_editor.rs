@@ -1250,6 +1250,38 @@ async fn inspect_answers_the_rows_its_target_names_from_the_open_workbook() {
     editor.close().await;
 }
 
+/// A kit that lists its sheets by their ids gives the content of an open workbook itself, asked once
+/// with what the target names; the forms are the kit's and pass through as they are.
+#[tokio::test]
+async fn an_open_workbooks_content_is_the_kits_own() {
+    let editor = Editor::open(
+        "lvbook",
+        &[],
+        Box::new(|tool, arguments| match tool {
+            "inspect" => {
+                let sheets = json!([{ "id": "sheet:1", "name": "Data" }, { "id": "sheet:2", "name": "Rates" }]);
+                json!({ "result": { "document": { "summary": "2 sheets, unsaved", "details": { "sheets": ["Data", "Rates"], "workbook": { "sheets": sheets } } } } })
+            }
+            "run" => {
+                let sheet = if arguments["steps"][0]["params"]["sheet"].is_null() { "sheet:1" } else { "sheet:2" };
+                let content = json!({ "id": sheet, "rows": [[1, "typed, not saved"]], "ranges": [{ "range": "A1", "format": "f1" }], "formats": { "f1": { "font": { "bold": true } } } });
+                json!({ "result": { "completed": [{ "command": "file.inspect", "changed": false, "result": { "content": content } }], "saved": false } })
+            }
+            _ => json!({ "error": { "code": -32000, "message": "unexpected call" } }),
+        }),
+    );
+    let answer = editor.call("inspect", json!({})).await.unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(answer["content"]["rows"], json!([[1, "typed, not saved"]]), "{answer}");
+    assert_eq!(answer["content"]["formats"]["f1"], json!({ "font": { "bold": true } }), "{answer}");
+    let answer = editor.call("inspect", json!({ "target": { "id": "sheet:2", "range": "A1:B9" } })).await.unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(answer["content"]["id"], "sheet:2", "{answer}");
+    let runs = editor.got("run");
+    assert_eq!(runs.len(), 2, "one read for each: {runs:?}");
+    assert!(runs.iter().all(|run| run["save"] == false && run["steps"][0]["command"] == "file.inspect"), "{runs:?}");
+    assert_eq!(runs[1]["steps"][0]["params"]["range"], "A1:B9", "{runs:?}");
+    editor.close().await;
+}
+
 #[tokio::test]
 async fn inspect_answers_the_paragraphs_its_target_names_from_the_open_document_and_from_its_draft() {
     let editor = Editor::open(

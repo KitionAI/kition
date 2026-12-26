@@ -149,6 +149,12 @@ pub enum DrawingOp {
         paragraphs: bool,
         warp: Option<Option<model::Warp>>,
     },
+    /// `drawing.text` with `cells`: the words of a whole table, a row of texts for each of its rows
+    /// as `drawing.describe` gives them. Every cell keeps its look; none is added or removed.
+    Cells {
+        id: String,
+        cells: Vec<Vec<String>>,
+    },
     /// `drawing.reconnect` (`KitDrawing` 1.4, DR25): one end of connector `id` glued to `to`, or
     /// left free (moved to `point` when given).
     Reconnect {
@@ -175,7 +181,7 @@ impl DrawingOp {
             DrawingOp::Transform(FrameChange::By { ids, .. }) => ids.clone(),
             DrawingOp::Transform(FrameChange::Members(id, _)) => vec![id.clone()],
             DrawingOp::Text { ids, .. } | DrawingOp::Chart { ids, .. } => ids.clone(),
-            DrawingOp::Reconnect { id, .. } => vec![id.clone()],
+            DrawingOp::Reconnect { id, .. } | DrawingOp::Cells { id, .. } => vec![id.clone()],
         }
     }
 
@@ -189,6 +195,9 @@ impl DrawingOp {
             "drawing.text" => {
                 let ids = ids(p)?;
                 no_paragraphs("drawing.text", p)?;
+                if let Some(cells) = p.get("cells") {
+                    return table_text(ids, cells, p);
+                }
                 let cell = cell_text(p)?;
                 let warp = warp(p)?;
                 let paragraphs = text_has_paragraphs(p);
@@ -328,6 +337,15 @@ impl DrawingOp {
                 if *paragraphs {
                     *text = body.text();
                 }
+                Ok(())
+            }
+            DrawingOp::Cells { cells, .. } => {
+                let (id, is_table) = (o.id.clone(), o.kind == ObjectKind::Table);
+                let Some(table) = o.table.as_mut().filter(|_| is_table) else {
+                    return Err(DrawingError::unsupported("cells", format!("object {id} is not a table: `cells` are a table's texts")));
+                };
+                fits(&id, table.size(), cells)?;
+                table.cells.clone_from(cells);
                 Ok(())
             }
             DrawingOp::Text { body, layout, paragraphs, warp, .. } => {
@@ -482,9 +500,14 @@ fn frame_members(v: &Value) -> Result<FrameMembers> {
 
 /// The parameters of the shared drawing commands that hold only with a given count or a given
 /// object, as a parameter's one-line form says them beside its type: (command, parameter, limit).
-pub const PARAMETER_LIMITS: [(&str, &str, &str); 3] = [
+pub const PARAMETER_LIMITS: [(&str, &str, &str); 4] = [
     ("drawing.transform", "frame", "with exactly one id"),
     ("drawing.reconnect", "ids", "exactly one connector"),
+    (
+        "drawing.text",
+        "cells",
+        "all the words of one table in one step, [[string]] with a text for each of its cells, as drawing.describe gives them; every cell keeps its look; without cell, text and warp",
+    ),
     (
         "drawing.text",
         "cell",
@@ -803,14 +826,13 @@ fn member_words(key: &str) -> Option<String> {
         "fontSize" => "a number of points, 1 to 4000".into(),
         "bold" | "italic" | "wrap" | "flipH" | "flipV" => "true or false".into(),
         "underline" => format!("one of the words {}", crate::stored::Underline::WORDS.join(", ")),
-        "color" => "a colour object, {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\"}".into(),
+        "color" | "bulletColor" | "highlight" => "a colour object, {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\"}, with `alpha` (0 to 1) and `mods` when needed: \"mods\": [{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}]".into(),
         "align" => "one of auto, left, center, right, justify, distributed".into(),
         "alignLast" => "one of left, center, right, justify".into(),
         "justifyBy" => "one of space, character, kashida".into(),
         "indentLeft" | "indentRight" | "indentFirstLine" => "a number of points (indentFirstLine below 0 hangs)".into(),
         "lineSpacing" => crate::stored::SPACING_FORMS.into(),
         "spaceBefore" | "spaceAfter" => crate::stored::GAP_FORMS.into(),
-        "bulletColor" => "a colour object, {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\"}".into(),
         "bulletSize" => "a fraction of the text's size, 0.25 to 4".into(),
         "rightToLeft" => "true or false".into(),
         "stroke" => "a stroke as stored, {\"color\"?, \"width\"?, …} (office.Stroke)".into(),
@@ -824,7 +846,6 @@ fn member_words(key: &str) -> Option<String> {
         "autofit" => "{\"kind\": \"none\"}, {\"kind\": \"resize\"} or {\"kind\": \"shrink\", \"fontScale\"?, \"lineSpacingReduction\"?}".into(),
         "strikethrough" => "one of none, single, double".into(),
         "baseline" => "a fraction of the size, -1 to 1 (0.3 superscript, -0.25 subscript)".into(),
-        "highlight" => "a colour object, {\"rgb\": \"#RRGGBB\"} or {\"theme\": \"accent1\"}".into(),
         "caps" => "one of none, small, all".into(),
         "spacing" => "a number of points between characters".into(),
         "textDirection" => "one of horizontal, vertical, vertical270, stacked, stackedRightToLeft, eastAsianVertical, mongolianVertical".into(),
@@ -982,6 +1003,50 @@ fn cell_text(p: &Value) -> Result<Option<crate::table::CellAt>> {
     Ok(Some(at))
 }
 
+/// `drawing.text {ids, cells}`: the texts of one table, a list of rows, each a list of strings.
+fn table_text(ids: Vec<String>, given: &Value, p: &Value) -> Result<DrawingOp> {
+    const FORM: &str = "`cells` is a table's texts as `drawing.describe` gives them, a row of strings for each of its rows: [[\"Region\", \"Sales\"], [\"East\", \"10\"]]";
+    if let Some(other) = ["cell", "text", "warp"].into_iter().find(|other| p.get(*other).is_some()) {
+        return Err(DrawingError::invalid(format!(
+            "`cells` writes the words of a whole table and goes without `{other}`: one cell with its paragraphs and look is `cell` with `text`, in a step of its own"
+        )));
+    }
+    let [id] = <[String; 1]>::try_from(ids).map_err(|_| DrawingError::invalid("`cells` is one table's texts: `ids` names that table alone"))?;
+    Ok(DrawingOp::Cells { id, cells: rows_of_texts(given, FORM)? })
+}
+
+/// A list of rows, each a list of texts, as `cells` gives a table's words; `form` says how they are
+/// written, for what is given in another form.
+pub fn rows_of_texts(given: &Value, form: &str) -> Result<Vec<Vec<String>>> {
+    let rows = given.as_array().filter(|rows| !rows.is_empty()).ok_or_else(|| DrawingError::invalid(form))?;
+    let mut cells = Vec::with_capacity(rows.len());
+    for (r, row) in rows.iter().enumerate() {
+        let row = row.as_array().ok_or_else(|| DrawingError::invalid(format!("`cells[{r}]` is {row}: {form}")))?;
+        let texts = row.iter().enumerate().map(|(c, text)| {
+            let why = if text.is_null() { "an empty cell is \"\", and one that stays is written as it reads" } else { "a cell's text is a string" };
+            text.as_str().map(str::to_owned).ok_or_else(|| DrawingError::invalid(format!("`cells[{r}][{c}]` is {text}: {why}; {form}")))
+        });
+        cells.push(texts.collect::<Result<Vec<String>>>()?);
+    }
+    if cells.iter().flatten().map(|text| text.chars().count()).sum::<usize>() > model::MAX_TEXT {
+        return Err(DrawingError::invalid("text too long"));
+    }
+    Ok(cells)
+}
+
+/// Whether `cells` has a text for each cell of table `id`, of `rows` rows and `columns` columns, and
+/// none more: a table's rows and columns are not made by writing in it.
+pub fn fits(id: &str, (rows, columns): (usize, usize), cells: &[Vec<String>]) -> Result<()> {
+    let has = format!("table {id} has {rows} rows and {columns} columns");
+    if cells.len() != rows {
+        return Err(DrawingError::invalid(format!("`cells` has {} rows, and {has}: write each row, or insert or delete rows first", cells.len())));
+    }
+    if let Some((r, row)) = cells.iter().enumerate().find(|(_, row)| row.len() != columns) {
+        return Err(DrawingError::invalid(format!("`cells[{r}]` has {} texts, and {has}: write each cell of the row", row.len())));
+    }
+    Ok(())
+}
+
 /// Refuses paragraphs given beside `text` (`command` names the command): they go in `text`.
 fn no_paragraphs(command: &str, p: &Value) -> Result<()> {
     if p.get("paragraphs").is_some() {
@@ -1037,7 +1102,7 @@ fn check_text(body: &TextBody) -> Result<()> {
         if [&p.line_spacing, &p.space_before, &p.space_after].into_iter().flatten().any(|s| !spaced(s)) {
             return Err(DrawingError::invalid("paragraph spacing is 0 to 1584 (lines or pt)"));
         }
-        if p.level > 8 {
+        if p.level.is_some_and(|level| level > 8) {
             return Err(DrawingError::invalid("a paragraph's `level` is 0 to 8"));
         }
         if p.bullet_size.is_some_and(|size| !size.is_finite() || !(0.25..=4.0).contains(&size)) {
@@ -1276,7 +1341,7 @@ mod tests {
             .unwrap_or_else(|error| panic!("{}", error.message));
         let DrawingOp::Text { body, .. } = op else { panic!("a text change") };
         let p = &body.paragraphs[0];
-        assert_eq!((p.indent_left, p.indent_right, p.indent_first_line, p.level), (Some(18.0), Some(6.0), Some(-18.0), 1));
+        assert_eq!((p.indent_left, p.indent_right, p.indent_first_line, p.level), (Some(18.0), Some(6.0), Some(-18.0), Some(1)));
         assert_eq!(
             (p.line_spacing, p.space_before, p.space_after),
             (Some(model::Spacing::Lines { value: 1.25 }), Some(model::Spacing::Points { value: 6.0 }), Some(model::Spacing::Auto))
@@ -1784,6 +1849,44 @@ mod tests {
             PARAMETER_LIMITS.iter().find(|(command, param, _)| *command == "drawing.text" && *param == "cell").copied().unwrap_or_default();
         assert!(CELL_TEXT_MEMBERS.iter().all(|member| line.contains(member)), "{line}");
         assert!(NOT_IN_A_CELL.iter().filter(|(member, _)| *member != "columnSpacing").all(|(member, _)| line.contains(member)), "{line}");
+    }
+
+    /// `drawing.text {ids, cells}` writes the words of a whole table in one step: a text for each
+    /// cell it has, no fewer and no more.
+    #[test]
+    fn a_whole_tables_words_are_written_in_one_step() {
+        let mut table = DrawingObject {
+            id: "t".into(),
+            kind: ObjectKind::Table,
+            table: Some(crate::table::TableSpec::parse(&json!({ "cells": [["Region", "Sales"], ["", ""]] })).unwrap()),
+            ..Default::default()
+        };
+        let parse = |given: Value| DrawingOp::parse("drawing.text", &given);
+        let op = parse(json!({ "ids": ["t"], "cells": [["Region", "Boats"], ["East", "12"]] })).unwrap();
+        assert_eq!(op.ids(), ["t"]);
+        op.apply(&mut table).unwrap();
+        assert_eq!(table.table.as_ref().unwrap().cells, [["Region", "Boats"], ["East", "12"]]);
+        let mut shape = DrawingObject { id: "s".into(), ..Default::default() };
+        assert_eq!(op.apply(&mut shape).unwrap_err().code, "unsupported", "a shape has no cells");
+        for (cells, says) in [
+            (json!([["Region", "Boats"]]), "`cells` has 1 rows, and table t has 2 rows and 2 columns"),
+            (json!([["Region", "Boats"], ["East"]]), "`cells[1]` has 1 texts, and table t has 2 rows and 2 columns"),
+        ] {
+            let message = parse(json!({ "ids": ["t"], "cells": cells })).unwrap().apply(&mut table).unwrap_err().message;
+            assert!(message.contains(says), "{message}");
+        }
+        for (given, says) in [
+            (json!({ "ids": ["t"], "cells": [["a", null]] }), "`cells[0][1]` is null: an empty cell is \"\""),
+            (json!({ "ids": ["t"], "cells": [["a", 12]] }), "`cells[0][1]` is 12: a cell's text is a string"),
+            (json!({ "ids": ["t"], "cells": ["a"] }), "`cells[0]` is \"a\""),
+            (json!({ "ids": ["t"], "cells": [] }), "`cells` is a table's texts"),
+            (json!({ "ids": ["t", "u"], "cells": [["a"]] }), "`ids` names that table alone"),
+            (json!({ "ids": ["t"], "cells": [["a"]], "cell": { "row": 0, "column": 0 } }), "goes without `cell`"),
+            (json!({ "ids": ["t"], "cells": [["a"]], "text": { "paragraphs": [] } }), "goes without `text`"),
+        ] {
+            let message = parse(given).unwrap_err().message;
+            assert!(message.contains(says), "{message}");
+        }
     }
 
     #[test]

@@ -77,6 +77,13 @@ impl Fixture {
         kition_document_store::DocumentStore::new(self.root())
     }
 
+    /// The manifest of the file's draft.
+    fn draft_manifest(&self) -> PathBuf {
+        let store = self.store();
+        let file_id = store.file_id(FILE).unwrap().unwrap();
+        store.drafts_dir(&file_id).unwrap().join("draft.json")
+    }
+
     /// Commits `bodies` as the comments part of the file, as an editor does.
     fn commit(&self, bodies: &[&str]) -> kition_document_store::Generation {
         self.commit_at(FILE, bodies)
@@ -600,6 +607,13 @@ async fn a_draft_edited_since_its_comparison_is_neither_merged_nor_discarded() {
     let refused = kition_kits::drafts::discard_version(&f.kits, FILE, Some(&seen)).await.expect_err("discarded another draft");
     assert_eq!(refused.code, "stale");
     assert_eq!(std::fs::read_to_string(f.root().join(FILE)).unwrap(), "plan");
+    // One whose manifest does not read is not the one they saw either; without a version it goes.
+    let manifest = f.draft_manifest();
+    let whole = std::fs::read(&manifest).unwrap();
+    std::fs::write(&manifest, b"{").unwrap();
+    let refused = kition_kits::drafts::discard_version(&f.kits, FILE, Some(&seen)).await.expect_err("discarded a draft nobody saw");
+    assert_eq!(refused.code, "stale");
+    std::fs::write(&manifest, whole).unwrap();
     let compared = kition_kits::drafts::compare(&f.kits, FILE, false).await.unwrap_or_else(|error| panic!("{}", error.message));
     let merged = kition_kits::drafts::merge_version(&f.kits, FILE, compared["version"].as_str(), false, None).await;
     assert_eq!(merged.unwrap_or_else(|error| panic!("{}", error.message))["merged"], true);

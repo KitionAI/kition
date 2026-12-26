@@ -658,14 +658,11 @@ pub struct Paragraph {
     /// The paragraph runs right to left.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub right_to_left: Option<bool>,
-    /// The list level, 0 to 8.
-    #[serde(skip_serializing_if = "is_zero_level")]
-    pub level: u8,
+    /// The list level, 0 to 8; a description leaves out 0, and a write that leaves it out keeps
+    /// the paragraph's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub level: Option<u8>,
     pub runs: Vec<Run>,
-}
-
-fn is_zero_level(level: &u8) -> bool {
-    *level == 0
 }
 
 /// The members a text object of the drawing description takes ([`TextBody`]), in the order a
@@ -981,7 +978,7 @@ mod tests {
             bullet_color: Some(Color::theme(SchemeSlot::Accent3)),
             bullet_size: Some(0.8),
             right_to_left: Some(false),
-            level: 1,
+            level: Some(1),
             runs: vec![Run {
                 text: "a".into(),
                 font_family: Some("Inter".into()),

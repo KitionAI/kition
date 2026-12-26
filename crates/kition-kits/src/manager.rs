@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 use kition_kit_host::files::{FileStat, FilesManifest, GrantStore, Right};
 use kition_kit_host::{ClientError, HOST_PRINCIPAL, HostService, KitClient, KitFiles, KitProcess, LaunchOptions, file_error};
 use kition_kit_process_protocol::methods::{self, NotificationMethod, RequestMethod};
+use kition_kit_process_protocol::seconds;
 use kition_kit_process_protocol::types::*;
 use kition_kit_process_protocol::{ErrorReason, PROTOCOL_VERSION};
 use serde::Serialize;
@@ -49,13 +50,10 @@ pub struct ExpectedVersion<'a> {
 }
 
 impl ExpectedVersion<'_> {
-    /// Whether a save may replace `file`: it is this version, or not there any more, so the save loses
-    /// nobody's change.
+    /// Whether a save may replace `file`: it is this version. One that is not there any more was moved
+    /// or deleted, and the save does not bring it back unasked.
     fn allows(&self, file: &Path) -> bool {
-        match std::fs::metadata(file) {
-            Ok(metadata) => metadata.is_file() && (self.of)(&metadata) == self.stamp,
-            Err(error) => error.kind() == std::io::ErrorKind::NotFound,
-        }
+        std::fs::metadata(file).is_ok_and(|metadata| metadata.is_file() && (self.of)(&metadata) == self.stamp)
     }
 }
 
@@ -469,6 +467,15 @@ impl RunningKit {
     }
 }
 
+/// The fields of an object model's types that hold times, by type ([`seconds::timed_fields`]).
+pub(crate) type TimedFields = HashMap<String, Map<String, Value>>;
+
+/// A kit's object model as `model.describe` answered it, and what is worked out from it once.
+struct Described {
+    model: Value,
+    timed: OnceLock<Arc<TimedFields>>,
+}
+
 pub(crate) struct Inner {
     workspace: Option<PathBuf>,
     /// Known kits and their executables, when installed. Kits are added while serving when a
@@ -486,7 +493,7 @@ pub(crate) struct Inner {
     /// Each kit's object model as `model.describe` last answered it (the kit's schema, which is
     /// the same for all its documents): the agent's `<prefix>_query` and `<prefix>_batch`
     /// argument schemas are generated from it.
-    described: Mutex<HashMap<&'static str, Value>>,
+    described: Mutex<HashMap<&'static str, Arc<Described>>>,
     /// Whether an agent's draft of a file no editor has open lives headless (`drafts.rs`):
     /// `kition-kits-mcp` turns it on; Kition keeps drafts in the person's open editor.
     headless_drafts: AtomicBool,
@@ -903,7 +910,7 @@ impl KitManager {
         let expected = ExpectedVersion { stamp: &stamp, of: kition_document_store::file_stamp };
         match self.write_file(path, bytes, FileWrite::Save { document: path, expected: Some(expected) }) {
             Err(KitError::Kit { reason: Some(ErrorReason::FileConflict), .. }) => Ok(false),
-            written => written.map(|()| true),
+            written => written.map(|_| true),
         }
     }
 
@@ -964,13 +971,18 @@ impl KitManager {
 
     /// The kit's object model as `model.describe` last answered it, when one was asked for.
     pub fn described(&self, kit_id: &str) -> Option<Value> {
-        self.inner
-            .described
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .iter()
-            .find(|(id, _)| **id == kit_id)
-            .map(|(_, described)| described.clone())
+        self.known(kit_id).map(|known| known.model.clone())
+    }
+
+    /// The fields of the kit's object model that hold times ([`seconds::timed_fields`]): none before
+    /// `model.describe` was read. Every tool call asks for them twice, so they are worked out once
+    /// for a description.
+    pub(crate) fn timed_fields(&self, kit_id: &str) -> Arc<TimedFields> {
+        self.known(kit_id).map(|known| Arc::clone(known.timed.get_or_init(|| Arc::new(seconds::timed_fields(&known.model))))).unwrap_or_default()
+    }
+
+    fn known(&self, kit_id: &str) -> Option<Arc<Described>> {
+        self.inner.described.lock().unwrap_or_else(PoisonError::into_inner).iter().find(|(id, _)| **id == kit_id).map(|(_, known)| Arc::clone(known))
     }
 
     /// Keeps what `model.describe` answered for `kit_id` (a live editor's or a headless kit's).
@@ -978,9 +990,11 @@ impl KitManager {
         let Ok(kit) = self.definition(kit_id) else {
             return;
         };
-        if described.get("types").is_some_and(Value::is_object) {
-            self.inner.described.lock().unwrap_or_else(PoisonError::into_inner).insert(kit.id, described.clone());
+        if !described.get("types").is_some_and(Value::is_object) || self.known(kit.id).is_some_and(|known| known.model == *described) {
+            return;
         }
+        let known = Arc::new(Described { model: described.clone(), timed: OnceLock::new() });
+        self.inner.described.lock().unwrap_or_else(PoisonError::into_inner).insert(kit.id, known);
     }
 
     /// The definitions of the kits this manager knows.
@@ -1629,110 +1643,28 @@ impl KitManager {
         let inner = document_id;
         let params = CommandsListParams { document_id: inner.map(str::to_owned), groups: None };
         let (_, list) = self.call::<methods::CommandsList>(kit, caller, &params).await?;
-        // Ranked, not all-words: each command scores the words of the query it contains (in its
-        // id, title, description or menu, with a few synonyms and plurals); the best come first.
-        // A query no command shares a word with still answers the closest commands, never none.
-        let terms: Vec<Vec<String>> = query.unwrap_or_default().split_whitespace().map(|term| search_variants(&term.to_lowercase())).collect();
-        // Keywords (the effect names effect.apply takes, …) count as the description does.
-        let fields: Vec<(String, String, String)> = list
-            .commands
-            .iter()
-            .map(|command| {
-                (
-                    command.id.to_lowercase(),
-                    command.title.to_lowercase(),
-                    format!("{} {:?} {}", command.description.as_deref().unwrap_or_default(), command.menu, command.keywords.join(" | "))
-                        .to_lowercase(),
-                )
-            })
-            .collect();
-        let has = |(id, title, rest): &(String, String, String), v: &str| id.contains(v) || title.contains(v) || rest.contains(v);
-        let n = fields.len() as f64;
-        let weights: Vec<f64> = terms
-            .iter()
-            .map(|variants| {
-                let df = fields.iter().filter(|f| variants.iter().any(|v| has(f, v))).count() as f64;
-                ((n + 1.0) / (df + 1.0)).ln() + 0.1
-            })
-            .collect();
-        let mut scored: Vec<(f64, _, bool)> = list
-            .commands
-            .into_iter()
-            .zip(fields.iter())
-            .map(|(command, (id, title, rest))| {
-                let all_words = !terms.is_empty()
-                    && terms
-                        .iter()
-                        .all(|variants| variants.iter().any(|v| id.contains(v.as_str()) || title.contains(v.as_str()) || rest.contains(v.as_str())));
-                let score: f64 = terms
-                    .iter()
-                    .zip(&weights)
-                    .map(|(variants, weight)| {
-                        let field = if variants.iter().any(|v| id.contains(v.as_str())) {
-                            3.0
-                        } else if variants.iter().any(|v| title.contains(v.as_str())) {
-                            2.0
-                        } else if variants.iter().any(|v| rest.contains(v.as_str())) {
-                            1.0
-                        } else if variants.iter().any(|v| v.len() >= 4 && (id.contains(&v[..4]) || title.contains(&v[..4]))) {
-                            0.5
-                        } else {
-                            0.0
-                        };
-                        field * weight
-                    })
-                    .sum();
-                (score, command, all_words)
-            })
-            .collect();
-        let matched = terms.is_empty() || scored.iter().any(|(score, _, _)| *score > 0.0);
-        if matched {
-            if !terms.is_empty() {
-                scored.retain(|(score, _, _)| *score > 0.0);
-            }
-        } else {
-            // No command shares a word with the query: rank by spelling (the share of the query's
-            // three-letter pieces found in the command's id and title), so the answer is the
-            // closest commands, never the list's first ones (search never returns empty).
-            let query = query.unwrap_or_default().to_lowercase();
-            for (score, command, _) in &mut scored {
-                *score = spelling(&query, &format!("{} {}", command.id, command.title).to_lowercase());
+        let searches = searches(query.unwrap_or_default());
+        let mut answers: Vec<Vec<CommandView>> = searches.iter().map(|search| ranked(&list.commands, search)).collect();
+        if answers.len() <= 1 {
+            return Ok(answers.pop().unwrap_or_else(|| ranked(&list.commands, "")));
+        }
+        // Several searches in one query: the best of each, then the second of each, once each; of a
+        // command's id, that command alone.
+        for (search, answer) in searches.iter().zip(&mut answers) {
+            if answer.iter().any(|command| command.id == *search) {
+                answer.retain(|command| command.id == *search);
             }
         }
-        scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
-        Ok(scored
-            .into_iter()
-            .map(|(_, command, all_words)| CommandView {
-                all_words,
-                // The keywords the query names, so the agent sees what matched (an effect's name).
-                // Those with the most of the query's words first (`gaussian blur` names Gaussian
-                // Blur before the other blurs), then in the kit's order.
-                matched: {
-                    let mut hits: Vec<(usize, &String)> = command
-                        .keywords
-                        .iter()
-                        .map(|keyword| {
-                            let keyword_lower = keyword.to_lowercase();
-                            (terms.iter().filter(|variants| variants.iter().any(|v| keyword_lower.contains(v.as_str()))).count(), keyword)
-                        })
-                        .filter(|(words, _)| *words > 0)
-                        .collect();
-                    hits.sort_by_key(|hit| std::cmp::Reverse(hit.0));
-                    hits.into_iter().take(8).map(|(_, keyword)| keyword.clone()).collect()
-                },
-                id: command.id,
-                title: command.title,
-                description: command.description,
-                group: command.group,
-                params: command.params,
-                output: command.output,
-                mutates: command.mutates,
-                enabled: command.enabled,
-                menu: command.menu,
-                shortcut: command.shortcut,
-                closest: !matched,
-            })
-            .collect())
+        let mut seen = std::collections::HashSet::new();
+        let mut found = Vec::new();
+        for place in 0..answers.iter().map(Vec::len).max().unwrap_or(0) {
+            for answer in &answers {
+                if let Some(command) = answer.get(place).filter(|command| seen.insert(command.id.clone())) {
+                    found.push(CommandView { closest: false, ..command.clone() });
+                }
+            }
+        }
+        Ok(found)
     }
 
     pub async fn execute(
@@ -2261,8 +2193,9 @@ impl KitManager {
     /// version it names (`ErrorReason::FileConflict`); any other write makes a new
     /// file and never replaces one (the in-page editors' `host/write` modes, Kit UI protocol). So
     /// one kit's editor never overwrites another file, its own kind or another kit's. The file a
-    /// save replaces is kept unless Kition wrote it (document-data standard, D20).
-    pub fn write_file(&self, path: &str, bytes: &[u8], write: FileWrite<'_>) -> Result<(), KitError> {
+    /// save replaces is kept unless Kition wrote it (document-data standard, D20). Answers the file as
+    /// this call wrote it, whatever another program did with it since.
+    pub fn write_file(&self, path: &str, bytes: &[u8], write: FileWrite<'_>) -> Result<std::fs::Metadata, KitError> {
         let edited = self.editor_for_path(path).is_some();
         let target = self.resolve(path)?;
         match write {
@@ -2292,7 +2225,9 @@ impl KitManager {
             // note's attachments folder); a save writes over its document where it is.
             match write {
                 FileWrite::New => self.make_folders(path, parent)?,
-                FileWrite::Save { .. } => return Err(missing()),
+                FileWrite::Save { expected: None, .. } => return Err(missing()),
+                // Moved or deleted with its folder: told below, as one gone from it is.
+                FileWrite::Save { .. } => {}
             }
         }
         let new = matches!(write, FileWrite::New);
@@ -2323,13 +2258,13 @@ impl KitManager {
                 step: None,
             },
         })?;
-        if !written {
+        let Some(written) = written else {
             return Err(changed());
-        }
+        };
         if let Some(commits) = commits {
             if new { commits.made(&target) } else { commits.replaced(&target) }
         }
-        Ok(())
+        Ok(written)
     }
 
     /// Writes `bytes` as a new workspace file: at `path`, or under the next name no file has, also
@@ -2340,7 +2275,7 @@ impl KitManager {
             let free = crate::tools::free_name(path, exists);
             match self.write_file(&free, bytes, FileWrite::New) {
                 Err(KitError::InvalidPath(_)) if exists(&free) => {}
-                written => return written.map(|()| free),
+                written => return written.map(|_| free),
             }
         }
     }
@@ -2531,6 +2466,11 @@ impl KitManager {
         let workspace = self.workspace()?;
         let outside = || KitError::NotAllowed(format!("`{path}` is outside the workspace"));
         let given = path.trim();
+        // The spaces around a path are not part of it, so a file whose own path begins or ends with one
+        // cannot be named: never its neighbour in its place.
+        if given.len() != path.len() && !given.is_empty() && std::fs::symlink_metadata(workspace.join(path)).is_ok() && !cfg!(windows) {
+            return Err(KitError::InvalidPath(format!("the path `{path}` begins or ends with a space: rename the file or folder without it first")));
+        }
         // An absolute path is a workspace path only when it lies in the workspace.
         let relative = if Path::new(given).is_absolute() {
             let absolute = Path::new(given);
@@ -2666,6 +2606,131 @@ fn spelling(query: &str, text: &str) -> f64 {
     wanted.iter().filter(|piece| have.contains(piece)).count() as f64 / wanted.len() as f64
 }
 
+/// The searches a query of `<prefix>_commands` makes: one for each phrase between commas, semicolons
+/// and line ends, and where a phrase writes several command ids (`text.insert text.delete`), one for
+/// each id and one for its other words. A model asks for all it is about to use in one call.
+pub(crate) fn searches(query: &str) -> Vec<String> {
+    let id = |word: &&str| word.split_once('.').is_some_and(|(group, name)| [group, name].iter().all(|part| part.starts_with(char::is_alphabetic)));
+    let mut out: Vec<String> = Vec::new();
+    for phrase in query.split([',', ';', '\n']).map(str::trim).filter(|phrase| !phrase.is_empty()) {
+        let (ids, words): (Vec<&str>, Vec<&str>) = phrase.split_whitespace().partition(id);
+        if ids.len() < 2 {
+            out.push(phrase.to_owned());
+        } else {
+            out.extend(ids.into_iter().map(str::to_owned));
+            out.extend((!words.is_empty()).then(|| words.join(" ")));
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    out.retain(|search| seen.insert(search.clone()));
+    out
+}
+
+/// The commands a search finds, the best first.
+fn ranked(commands: &[CommandInfo], query: &str) -> Vec<CommandView> {
+    // Ranked, not all-words: each command scores the words of the query it contains (in its
+    // id, title, description or menu, with a few synonyms and plurals); the best come first.
+    // A query no command shares a word with still answers the closest commands, never none.
+    let terms: Vec<Vec<String>> = query.split_whitespace().map(|term| search_variants(&term.to_lowercase())).collect();
+    // Keywords (the effect names effect.apply takes, …) count as the description does.
+    let fields: Vec<(String, String, String)> = commands
+        .iter()
+        .map(|command| {
+            (
+                command.id.to_lowercase(),
+                command.title.to_lowercase(),
+                format!("{} {:?} {}", command.description.as_deref().unwrap_or_default(), command.menu, command.keywords.join(" | ")).to_lowercase(),
+            )
+        })
+        .collect();
+    let has = |(id, title, rest): &(String, String, String), v: &str| id.contains(v) || title.contains(v) || rest.contains(v);
+    let n = fields.len() as f64;
+    let weights: Vec<f64> = terms
+        .iter()
+        .map(|variants| {
+            let df = fields.iter().filter(|f| variants.iter().any(|v| has(f, v))).count() as f64;
+            ((n + 1.0) / (df + 1.0)).ln() + 0.1
+        })
+        .collect();
+    let mut scored: Vec<(f64, _, bool)> = commands
+        .iter()
+        .zip(fields.iter())
+        .map(|(command, (id, title, rest))| {
+            let all_words = !terms.is_empty()
+                && terms
+                    .iter()
+                    .all(|variants| variants.iter().any(|v| id.contains(v.as_str()) || title.contains(v.as_str()) || rest.contains(v.as_str())));
+            let score: f64 = terms
+                .iter()
+                .zip(&weights)
+                .map(|(variants, weight)| {
+                    let field = if variants.iter().any(|v| id.contains(v.as_str())) {
+                        3.0
+                    } else if variants.iter().any(|v| title.contains(v.as_str())) {
+                        2.0
+                    } else if variants.iter().any(|v| rest.contains(v.as_str())) {
+                        1.0
+                    } else if variants.iter().filter_map(|v| v.get(..4)).any(|stem| id.contains(stem) || title.contains(stem)) {
+                        0.5
+                    } else {
+                        0.0
+                    };
+                    field * weight
+                })
+                .sum();
+            (score, command, all_words)
+        })
+        .collect();
+    let matched = terms.is_empty() || scored.iter().any(|(score, _, _)| *score > 0.0);
+    if matched {
+        if !terms.is_empty() {
+            scored.retain(|(score, _, _)| *score > 0.0);
+        }
+    } else {
+        // No command shares a word with the query: rank by spelling (the share of the query's
+        // three-letter pieces found in the command's id and title), so the answer is the
+        // closest commands, never the list's first ones (search never returns empty).
+        let query = query.to_lowercase();
+        for (score, command, _) in &mut scored {
+            *score = spelling(&query, &format!("{} {}", command.id, command.title).to_lowercase());
+        }
+    }
+    scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+    scored
+        .into_iter()
+        .map(|(_, command, all_words)| CommandView {
+            all_words,
+            // The keywords the query names, so the agent sees what matched (an effect's name).
+            // Those with the most of the query's words first (`gaussian blur` names Gaussian
+            // Blur before the other blurs), then in the kit's order.
+            matched: {
+                let mut hits: Vec<(usize, &String)> = command
+                    .keywords
+                    .iter()
+                    .map(|keyword| {
+                        let keyword_lower = keyword.to_lowercase();
+                        (terms.iter().filter(|variants| variants.iter().any(|v| keyword_lower.contains(v.as_str()))).count(), keyword)
+                    })
+                    .filter(|(words, _)| *words > 0)
+                    .collect();
+                hits.sort_by_key(|hit| std::cmp::Reverse(hit.0));
+                hits.into_iter().take(8).map(|(_, keyword)| keyword.clone()).collect()
+            },
+            id: command.id.clone(),
+            title: command.title.clone(),
+            description: command.description.clone(),
+            group: command.group.clone(),
+            params: command.params.clone(),
+            output: command.output.clone(),
+            mutates: command.mutates,
+            enabled: command.enabled,
+            menu: command.menu.clone(),
+            shortcut: command.shortcut.clone(),
+            closest: !matched,
+        })
+        .collect()
+}
+
 /// A query word and the words it may be written as in a command (plural, synonyms).
 fn search_variants(term: &str) -> Vec<String> {
     let mut out = vec![term.to_owned()];
@@ -2700,11 +2765,71 @@ fn search_variants(term: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    /// The fields that hold times are worked out once for a description, and again for another one.
+    #[test]
+    fn a_descriptions_time_fields_are_worked_out_once() {
+        let manifest = serde_json::json!({ "id": "kit.timedonce", "name": "Timed", "version": "0.1.0", "formats": [{ "role": "edit", "extensions": ["timedonce"] }], "agent": { "prefix": "timedonce" } });
+        let kit = super::KitDefinition::from_manifest(&manifest).unwrap_or_else(|error| panic!("{error}"));
+        let kits = super::KitManager::new(None, vec![(kit, None)]);
+        let model = |field: &str| serde_json::json!({ "types": { "Clip": { "fields": { field: { "kind": "json", "type": "kdm.Tick" } } } } });
+        assert!(kits.timed_fields("kit.timedonce").is_empty());
+        kits.remember_described("kit.timedonce", &model("start"));
+        let first = kits.timed_fields("kit.timedonce");
+        assert!(first["Clip"].contains_key("start"), "{first:?}");
+        kits.remember_described("kit.timedonce", &model("start"));
+        assert!(std::sync::Arc::ptr_eq(&first, &kits.timed_fields("kit.timedonce")));
+        kits.remember_described("kit.timedonce", &model("end"));
+        assert!(kits.timed_fields("kit.timedonce")["Clip"].contains_key("end"));
+    }
+
+    #[test]
+    fn a_query_makes_a_search_of_each_phrase_and_of_each_id() {
+        let searches = |query: &str| super::searches(query);
+        assert_eq!(searches("replace text"), ["replace text"]);
+        assert_eq!(searches("text.insert"), ["text.insert"]);
+        assert_eq!(searches("text.insert delete range"), ["text.insert delete range"], "one id is a word of its phrase");
+        assert_eq!(searches("text.insert text.delete text.insert"), ["text.insert", "text.delete"]);
+        assert_eq!(searches("table.row paragraph.set delete"), ["table.row", "paragraph.set", "delete"]);
+        assert_eq!(searches("delete paragraph, insert paragraph,"), ["delete paragraph", "insert paragraph"]);
+        assert_eq!(searches("version 1.5 of 2.0"), ["version 1.5 of 2.0"]);
+        assert!(searches(" ").is_empty());
+    }
+
+    /// `regressions/issue-search-in-any-script`: a word is no text of one byte a character.
+    #[test]
+    fn a_word_in_any_script_is_searched_for() {
+        let command = serde_json::json!({ "id": "format.set", "title": "Set Format", "group": "", "params": {}, "mutates": true, "enabled": true });
+        let commands = [serde_json::from_value(command).unwrap_or_else(|error| panic!("{error}"))];
+        let found = |word: &str| super::ranked(&commands, word).len();
+        for word in ["格式", "格", "ячейка", "é", "🙂🙂", "formé"] {
+            assert_eq!(found(word), found("zzzz"), "{word}");
+        }
+    }
+
     #[test]
     fn spelling_ranks_the_commands_a_query_spells_closest() {
         assert_eq!(super::spelling("mp4", "renderqueue.add add to render queue"), 0.0);
         assert!(super::spelling("renderqeue", "renderqueue.add add to render queue") > super::spelling("renderqeue", "layer.newtext new text layer"));
         assert_eq!(super::spelling("", "anything"), 0.0);
         assert_eq!(super::spelling("text", "layer.newtext text"), 1.0);
+    }
+
+    /// regressions/issue-space-around-name: a file whose name ends with a space was read and written as
+    /// its neighbour without it.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_with_a_space_around_its_name_is_never_its_neighbour() {
+        let workspace = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(workspace.path()).unwrap();
+        let kits = super::KitManager::new(Some(root.clone()), Vec::new());
+        std::fs::write(root.join("Plan.md"), "without").unwrap();
+        // The spaces an agent leaves around a path are not part of it.
+        assert_eq!(kits.resolve(" Plan.md ").unwrap(), root.join("Plan.md"));
+        std::fs::write(root.join("Plan.md "), "with").unwrap();
+        assert!(matches!(kits.resolve("Plan.md "), Err(super::KitError::InvalidPath(_))));
+        assert_eq!(kits.resolve("Plan.md").unwrap(), root.join("Plan.md"));
+        std::fs::create_dir(root.join(" Notes")).unwrap();
+        std::fs::write(root.join(" Notes/a.md"), "a").unwrap();
+        assert!(matches!(kits.resolve(" Notes/a.md"), Err(super::KitError::InvalidPath(_))));
     }
 }
