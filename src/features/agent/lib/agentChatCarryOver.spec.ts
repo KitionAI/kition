@@ -4,7 +4,10 @@ const mocks = vi.hoisted(() => ({ updateAgentSession: vi.fn() }))
 
 vi.mock('@/api/agent', () => mocks)
 
-import { carryOverChatNames, forgetAgentChatName } from './agentChatCarryOver'
+import { chatIdentity } from './__fixtures__/chatIdentity'
+import { carryOverChatNames, carryOverDrafts, forgetAgentChatName } from './agentChatCarryOver'
+import { nameAgentChats } from './agentChatStorage'
+import { keptAgentDrafts } from './agentComposerStore'
 
 const key = 'kition.agent.chat-index.v1'
 const keep = (kept: unknown) => window.localStorage.setItem(key, JSON.stringify(kept))
@@ -81,5 +84,26 @@ describe('forgetAgentChatName', () => {
     forgetAgentChatName('/a', 2)
     forgetAgentChatName('/b', 1)
     expect(kept()).toBeNull()
+  })
+})
+
+describe('carryOverDrafts', () => {
+  const draftsKey = 'kition.agent.drafts.v1'
+  const chat = (id: number, was: number) => ({ id, ...chatIdentity(was), user_id: 1, title: 'New chat', created_at: 1, updated_at: 1 })
+
+  it('gives an unsent draft to the chat that had the number it was kept by, once, and never to another', () => {
+    window.localStorage.setItem(draftsKey, JSON.stringify({ '/a': { 1: 'Half a thought', 2: 'Lost its chat', 3: 'Not listed' } }))
+    window.localStorage.setItem('kition.agent.chat-history.v1', '{"/a":{"1":{"replaced":[{"from":1,"to":2}]}}}')
+    // Row 2 is another chat by now, and row 3 is not among the listed ones.
+    const chats = [chat(1, 1), chat(2, 9)]
+    nameAgentChats(chats)
+    carryOverDrafts(' /a ', chats)
+    expect(keptAgentDrafts.readAll([1, 2])).toEqual({ 1: 'Half a thought' })
+    expect(JSON.parse(window.localStorage.getItem(draftsKey)!)).toEqual({ '/a': { 2: 'Lost its chat', 3: 'Not listed' } })
+    expect(window.localStorage.getItem('kition.agent.chat-history.v1')).toBeNull()
+
+    keptAgentDrafts.write(1, 'Another thought')
+    carryOverDrafts('/a', chats)
+    expect(keptAgentDrafts.read(1)).toBe('Another thought')
   })
 })

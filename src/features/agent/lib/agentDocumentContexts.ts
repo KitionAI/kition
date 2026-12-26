@@ -1,6 +1,5 @@
 import { resolveAgentMentionDocumentPath, type AgentMentionableDocument } from '@/features/agent/lib/documentMentions'
-
-const agentDocumentContextsStorageKey = 'kition.agent.document-contexts.v2'
+import { agentChatStorage } from './agentChatStorage'
 
 /**
  * The documents one chat is about, apart from the document open in the editor.
@@ -21,7 +20,15 @@ export type AgentDocumentContext = {
   dismissed: string[]
 }
 
-type StoredAgentDocumentContexts = Record<string, Record<string, unknown>>
+/** The documents each chat is about, apart from the open one. */
+export const keptAgentDocumentContexts = agentChatStorage('kition.agent.document-contexts.v3', (value) => {
+  const { attached, dismissed } = (value ?? {}) as Partial<Record<keyof AgentDocumentContext, unknown>>
+  const context: AgentDocumentContext = {
+    attached: normalizeAgentDocumentContextPaths(attached),
+    dismissed: normalizeAgentDocumentContextPaths(dismissed),
+  }
+  return context.attached.length || context.dismissed.length ? context : undefined
+})
 
 const emptyContext: AgentDocumentContext = { attached: [], dismissed: [] }
 
@@ -114,60 +121,6 @@ export function releaseClosedAgentDocumentDismissals(
   return dismissed.length === context.dismissed.length ? context : { ...context, dismissed }
 }
 
-export function readAgentDocumentContextsForWorkspace(rootPath: string) {
-  const workspaceKey = String(rootPath || '').trim()
-  if (!workspaceKey) {
-    return {}
-  }
-  const stored = readStoredAgentDocumentContexts()[workspaceKey] || {}
-  const result: Record<number, AgentDocumentContext> = {}
-  for (const [sessionId, context] of Object.entries(stored)) {
-    const normalizedSessionId = Number(sessionId)
-    if (!Number.isFinite(normalizedSessionId) || normalizedSessionId <= 0) {
-      continue
-    }
-    if (!context || typeof context !== 'object' || Array.isArray(context)) {
-      continue
-    }
-    const { attached, dismissed } = context as Partial<Record<keyof AgentDocumentContext, unknown>>
-    result[normalizedSessionId] = {
-      attached: normalizeAgentDocumentContextPaths(attached),
-      dismissed: normalizeAgentDocumentContextPaths(dismissed),
-    }
-  }
-  return result
-}
-
-export function writeAgentDocumentContextsForSession(
-  rootPath: string,
-  sessionId: number,
-  context: AgentDocumentContext | undefined,
-) {
-  if (typeof window === 'undefined') {
-    return
-  }
-  const workspaceKey = String(rootPath || '').trim()
-  if (!workspaceKey || !Number.isFinite(sessionId) || sessionId <= 0) {
-    return
-  }
-  const stored = readStoredAgentDocumentContexts()
-  const workspaceContexts = { ...(stored[workspaceKey] || {}) }
-  if (context === undefined || (!context.attached.length && !context.dismissed.length)) {
-    delete workspaceContexts[String(sessionId)]
-  } else {
-    workspaceContexts[String(sessionId)] = {
-      attached: normalizeAgentDocumentContextPaths(context.attached),
-      dismissed: normalizeAgentDocumentContextPaths(context.dismissed),
-    }
-  }
-  if (Object.keys(workspaceContexts).length) {
-    stored[workspaceKey] = workspaceContexts
-  } else {
-    delete stored[workspaceKey]
-  }
-  window.localStorage.setItem(agentDocumentContextsStorageKey, JSON.stringify(stored))
-}
-
 /** One document's path as the composer resolves it; empty for anything that is not a path. */
 function agentDocumentPath(path: unknown, documents: AgentMentionableDocument[]) {
   return typeof path === 'string' ? resolveAgentMentionDocumentPath(documents, path) : ''
@@ -193,22 +146,4 @@ function normalizeAgentDocumentContextPaths(paths: unknown, documents: AgentMent
     result.push(path)
   }
   return result
-}
-
-function readStoredAgentDocumentContexts(): StoredAgentDocumentContexts {
-  if (typeof window === 'undefined') {
-    return {}
-  }
-  const raw = window.localStorage.getItem(agentDocumentContextsStorageKey)
-  if (!raw) {
-    return {}
-  }
-  try {
-    const parsed = JSON.parse(raw)
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-      ? parsed as StoredAgentDocumentContexts
-      : {}
-  } catch {
-    return {}
-  }
 }

@@ -9,11 +9,13 @@ import { agentTranscriptUpTo } from '@/features/agent/lib/agentChatHistory'
 import { isDesktopRuntime, type WorkspaceDocumentTreeItem } from '@/services/desktop'
 import type { DesktopSettingsState } from '@/types/desktopSettings'
 import { isWebPreviewMode } from '@/lib/runtimeMode'
+import { useAgentChatHistories } from './useAgentChatHistories'
 import { useAgentChats } from './useAgentChats'
 import { useAgentComposerDrafts } from './useAgentComposerDrafts'
 import { useAgentDocumentContexts } from './useAgentDocumentContexts'
 import { useAgentReceipts } from './useAgentReceipts'
 import { useAgentFollowups } from './useAgentFollowups'
+import { useAgentListedChats } from './useAgentListedChats'
 import { useAgentSending } from './useAgentSending'
 import type { AgentSendingOptions } from './useAgentTurnStream'
 import { useAgentQueue } from './useAgentQueue'
@@ -55,8 +57,10 @@ export function useWorkspaceAgent({
 }: UseWorkspaceAgentOptions) {
   const workspace = useAgentWorkspace()
   const receipts = useAgentReceipts({ workspace, onError, onWorkspaceDocumentsModified })
-  const documents = useAgentDocumentContexts({ workspace, rootPath, workspaceTreeItems, getTurnContext })
+  const documents = useAgentDocumentContexts({ workspaceTreeItems, getTurnContext })
   const composer = useAgentComposerDrafts({ workspace, takeAgentTurn: documents.takeAgentTurn })
+  const histories = useAgentChatHistories()
+  const onListed = useAgentListedChats({ workspace, composer, documents, histories })
   const chats = useAgentChats({
     workspace,
     settings,
@@ -71,6 +75,8 @@ export function useWorkspaceAgent({
     initialDocumentContext: documents.initialDocumentContext,
     startDocumentContexts: documents.startDocumentContexts,
     keepDocumentContextsFor: documents.keepDocumentContextsFor,
+    histories,
+    onListed,
   })
   const sending = useAgentSending({
     workspace,
@@ -110,16 +116,15 @@ export function useWorkspaceAgent({
     if (lastLoadedRootPathRef.current === nextRoot) {
       return
     }
-    const leftRoot = lastLoadedRootPathRef.current ?? ''
     lastLoadedRootPathRef.current = nextRoot
     workspace.root = nextRoot
     workspace.generation += 1
     workspace.deletedChats = new Set()
-    resetChats(nextRoot)
+    resetChats()
     resetSending()
     resetReceipts()
-    resetComposerDrafts(nextRoot, leftRoot)
-    resetDocumentContexts(nextRoot)
+    resetComposerDrafts()
+    resetDocumentContexts()
 
     if (!nextRoot || isWebPreviewMode()) {
       return
