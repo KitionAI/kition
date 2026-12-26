@@ -93,6 +93,10 @@ export function useWorkspaceAgent({
   } = chats
   const { abortSending, keepSending, resetSending, forgetSending } = sending
 
+  // Before the reset below: its effect runs first, so the queues of a workspace just left are not taken for messages of
+  // the one opened.
+  const { sendQueuedAgentDraft } = useAgentQueue({ composer, receipts, sending })
+
   // Reset every per-session cache when the workspace root changes so the
   // right-side chat tab bar (and downstream state) tracks the active
   // workspace. Backend listSessions already filters by workspace_root, but
@@ -194,7 +198,6 @@ export function useWorkspaceAgent({
   const followups = useAgentFollowups({ chats, receipts, sending })
 
   const { switchAgent } = useAgentSwitch({ workspace, chats, receipts, documents, composer, sending, deleteAgentChat })
-  const { sendQueuedAgentDraft } = useAgentQueue({ composer, receipts, sending })
 
   return {
     agents,
