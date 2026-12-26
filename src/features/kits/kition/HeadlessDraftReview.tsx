@@ -20,7 +20,12 @@ const LISTED = 12
 /** How much of a changed text the review shows on each side. */
 const TEXT_SHOWN = 280
 
-const clip = (text: string) => (text.length > TEXT_SHOWN ? `${text.slice(0, TEXT_SHOWN)}…` : text)
+type DraftText = NonNullable<KitsDraftComparison['diff']>['texts'][number]['before']
+/** A side's text as shown; of a long one the runtime sends the part around the change. */
+const clip = (side: DraftText) => {
+  const text = typeof side === 'string' ? side : side.excerpt
+  return text.length > TEXT_SHOWN ? `${text.slice(0, TEXT_SHOWN)}…` : text
+}
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 /**

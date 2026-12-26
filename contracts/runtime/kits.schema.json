@@ -967,12 +967,37 @@
           "type": "string"
         },
         "before": {
-          "type": "string"
+          "$ref": "#/$defs/draftText"
         },
         "after": {
-          "type": "string"
+          "$ref": "#/$defs/draftText"
         }
       }
+    },
+    "draftText": {
+      "description": "A text of the document: whole when it is short, else the part of it around the change and the whole text's length in characters.",
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "excerpt",
+            "length"
+          ],
+          "properties": {
+            "excerpt": {
+              "type": "string"
+            },
+            "length": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      ]
     },
     "draftDiff": {
       "type": "object",

@@ -432,8 +432,16 @@ export type KitsDraftObjectChange = {
 export type KitsDraftTextChange = {
   id: string
   field: string
-  before: string
-  after: string
+  before: KitsDraftText
+  after: KitsDraftText
+}
+
+/**
+ * A text of the document: whole when it is short, else the part of it around the change and the whole text's length in characters.
+ */
+export type KitsDraftText = string | {
+  excerpt: string
+  length: number
 }
 
 /**

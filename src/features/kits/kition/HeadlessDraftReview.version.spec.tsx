@@ -20,7 +20,7 @@ vi.mock('@/api/kits', () => {
   return {
     // The list says nothing of the change: it is read every few seconds only.
     listKitDrafts: async () => (runtime.there ? [{ version: 'one', path: PATH, kit: 'kit.sheet', mode: 'kdmState', state: 'ready', baseSha256: versions.file, created: 1, updated: 1, stale: false, changed: [], versions }] : []),
-    compareKitDraft: async (): Promise<KitsDraftComparison> => ({ path: PATH, kit: 'kit.sheet', mode: 'kdmState', state: 'ready', version: runtime.version, stale: false, changed: [], versions, diff: null, summary: { base: 'the file', draft: `the draft ${runtime.version}` } }),
+    compareKitDraft: async (): Promise<KitsDraftComparison> => ({ path: PATH, kit: 'kit.sheet', mode: 'kdmState', state: 'ready', version: runtime.version, stale: false, changed: [], versions, diff: { created: [], changed: [], deleted: [], texts: [{ id: 'c1', field: 'value', before: '', after: { excerpt: '…the part that changed…', length: 4_000 } }] }, summary: { base: 'the file', draft: `the draft ${runtime.version}` } }),
     mergeKitDraft: async (_path: string, _overwrite: boolean, _versions: unknown, version?: string) => decide('merged')(version),
     discardKitDraft: async (_path: string, version?: string) => decide('discarded')(version),
     kitDraftRefusal: (error: { reason?: string }) => error.reason ?? null,
@@ -61,5 +61,11 @@ describe('a draft the agent changes while the person reviews it', () => {
     expect(byTestId('headless-draft-overwrite')).toBeNull()
     await act(async () => byTestId(`headless-draft-${decision}`)?.click())
     await vi.waitFor(() => expect(runtime.done).toEqual([decision === 'merge' ? 'merged two' : 'discarded two']))
+  })
+})
+
+describe('a long text the draft changed', () => {
+  it('shows the part of it around the change', () => {
+    expect(byTestId('headless-draft-review')?.querySelector('ins')?.textContent).toBe('…the part that changed…')
   })
 })
