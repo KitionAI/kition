@@ -2153,12 +2153,21 @@ async fn a_chat_is_named_and_pinned_through_its_session() {
 /// The page gives the runtime what it kept itself once, and may be late with it.
 #[tokio::test]
 async fn an_earlier_versions_name_and_pin_replace_nothing_the_person_gave_since() {
-    let Fixture { app, .. } = app();
+    let Fixture { app, db, .. } = app();
     let earlier = json!({ "own_title": " Harbour ", "pinned": true, "earlier": true });
     check_sessions_contract("update", &earlier);
     let since = json!({ "own_title": "Lantern", "pinned": false });
     for (before, name, pinned) in [(None, "Harbour", true), (Some(since), "Lantern", false)] {
-        let uri = format!("/agent/sessions/{}", new_session(&app).await);
+        let session_id = new_session(&app).await;
+        // As a chat of that version has it: the id ends in its number.
+        db.conn()
+            .unwrap_or_else(|err| panic!("{err}"))
+            .execute(
+                "UPDATE agent_sessions SET chat_id = printf('%032x', id) WHERE id = ?1",
+                [session_id],
+            )
+            .unwrap_or_else(|err| panic!("{err}"));
+        let uri = format!("/agent/sessions/{session_id}");
         for update in before.into_iter().chain([earlier.clone(), earlier.clone()]) {
             let (status, _) = call(&app, "PATCH", &uri, update).await;
             assert_eq!(status, 200);

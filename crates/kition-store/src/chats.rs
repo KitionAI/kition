@@ -436,7 +436,7 @@ mod tests {
     fn an_earlier_versions_title_and_pin_are_given_to_a_chat_that_has_none() {
         let db = Db::open_in_memory().unwrap_or_else(|err| panic!("{err}"));
         let conn = db.conn().unwrap_or_else(|err| panic!("{err}"));
-        let id = chat(&conn, "Plan", "a1");
+        let id = chat(&conn, "Plan", &format!("{:032x}", 1));
         let earlier = |title: Option<&str>, pinned: Option<bool>| {
             set_earlier(&conn, id, title, pinned).unwrap_or_else(|err| panic!("{err}"));
             let row = rows::find::<AgentSession>(&conn, id).ok().flatten();
