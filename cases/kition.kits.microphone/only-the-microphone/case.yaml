@@ -5,7 +5,7 @@ intent: >-
   A kit's frame may ask for the microphone and for no other device. macOS has the sentence its
   prompt shows the person and the entitlement the hardened runtime needs, and none for another
   device. On Linux, where the web view asks nobody and refuses by default, the app allows the
-  microphone only, and only in the main window; the hidden window of a PDF export never records.
+  microphone only, and only in the main window.
 layer: gate
 dimension: security
 source:
