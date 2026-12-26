@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-windows-shell-line
+feature: kition.agent.tool-policy
+intent: >-
+  On Windows a shell line is approved the way cmd.exe reads it: a line with a quote, a backslash,
+  a caret, a percent sign or a semicolon asks the person, because cmd.exe can find a second
+  command where the policy sees text.
+layer: gate
+dimension: security
+source:
+  kind: probe
+  from: review before the launch 2026-12-26
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-agent, filter: a_line_for_cmd_that_quotes_or_escapes_asks }
+  - cargo-test: { package: kition-agent, filter: a_line_is_split_as_this_computers_shell_reads_it }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+since: "2026-12-26"
