@@ -69,8 +69,12 @@ export async function updateAgentSession(sessionId: number, change: AgentSession
   return request.patch<AgentSession>(`/v1/agent/sessions/${sessionId}`, change)
 }
 
-export async function deleteAgentSession(sessionId: number) {
-  return request.delete<AgentSessionsDeleted>(`/v1/agent/sessions/${sessionId}`)
+/**
+ * Deletes a chat on every computer. `unused` only takes one away that nothing was done with, and tells nobody; the
+ * answer is `deleted: false` when it stays.
+ */
+export async function deleteAgentSession(sessionId: number, { unused = false } = {}) {
+  return request.delete<AgentSessionsDeleted>(`/v1/agent/sessions/${sessionId}${unused ? '?unused=true' : ''}`)
 }
 
 type McpServerConfig = {

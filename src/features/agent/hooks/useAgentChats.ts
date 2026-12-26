@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import i18next from 'i18next'
 import type { AgentId, AgentSession, AgentSessionChange, AgentStatus } from '@/api/agent'
-import { createAgentSession, listAgents, listAgentSessions, updateAgentSession } from '@/api/agent'
+import { createAgentSession, listAgents, listAgentSessions } from '@/api/agent'
 import { emptyAgentSessionView, type AgentSessionView } from '@/features/agent/lib/agentSessionView'
 import { buildAgentModelOptions, resolveAgentModelKey } from '@/features/agent/lib/agentConfig'
 import { KITION_AGENT, newChatAgent, readUsedTerminals, writeUsedTerminals } from '@/features/agent/lib/agentDefault'
@@ -10,6 +10,7 @@ import {
   writeAgentChatHistoryForSession,
   type AgentChatHistory,
 } from '@/features/agent/lib/agentChatHistory'
+import { agentChatWriter } from '@/features/agent/lib/agentChatWrites'
 import { withoutSession } from '@/features/agent/lib/agentSessionRecords'
 import type { AgentDocumentContext } from '@/features/agent/lib/agentDocumentContexts'
 import { saveDesktopSettings } from '@/services/desktopSettings'
@@ -20,11 +21,6 @@ import type { AgentWorkspace } from './useAgentWorkspace'
 type AgentChatDocuments = {
   documentPaths?: string[]
   documentContext?: AgentDocumentContext
-}
-
-/** What the person's change took the place of, to show again when the runtime could not keep it. */
-function replacedBy(change: AgentSessionChange, { own_title = '', pinned = false }: AgentSession): AgentSessionChange {
-  return { ...(change.own_title === undefined ? {} : { own_title }), ...(change.pinned === undefined ? {} : { pinned }) }
 }
 
 /**
@@ -59,6 +55,7 @@ export function useAgentChats({
   const [agentChatHistories, setAgentChatHistories] = useState<Record<number, AgentChatHistory>>({})
   const agentChatHistoriesRef = useRef<Record<number, AgentChatHistory>>({})
   const [usedTerminals, setUsedTerminals] = useState<Set<number>>(readUsedTerminals)
+  const [writeChat] = useState(agentChatWriter)
 
   const agentModelOptions = useMemo(() => buildAgentModelOptions(settings), [settings])
   const resolvedAgentModelKey = useMemo(
@@ -143,14 +140,11 @@ export function useAgentChats({
       setAgentSessions((current) => current.map((item) => (item.id === session.id ? { ...item, ...shown } : item)))
     }
     show(change)
-    try {
-      await updateAgentSession(session.id, change)
-    } catch (requestError: any) {
-      if (workspace.generation !== generation || change.title !== undefined) return
-      show(replacedBy(change, session))
-      onError(requestError?.message || i18next.t('errors.updateSession', { ns: 'agent' }))
-    }
-  }, [onError, workspace])
+    const { error, kept } = await writeChat(session, change)
+    if (workspace.generation !== generation) return
+    if (kept) show(kept)
+    if (error && change.title === undefined) onError(error.message || i18next.t('errors.updateSession', { ns: 'agent' }))
+  }, [onError, workspace, writeChat])
 
   /** Reads the agents installed on this computer; without the list, Kition Agent is the only choice. */
   const loadAgents = useCallback(() => {

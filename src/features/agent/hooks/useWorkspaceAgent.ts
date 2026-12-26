@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from 'react'
 import i18next from 'i18next'
 import { deleteAgentSession } from '@/api/agent'
 import { sessionAgentId } from '@/features/agent/lib/agentDefault'
+import { carryOverChatNames } from '@/features/agent/lib/agentChatCarryOver'
 import { forgetAgentChat } from '@/features/agent/lib/agentChatDelete'
 import { agentChatTitle } from '@/features/agent/lib/agentChatIndex'
 import { agentTranscriptUpTo } from '@/features/agent/lib/agentChatHistory'
@@ -120,6 +121,8 @@ export function useWorkspaceAgent({
       return
     }
     void refreshAgentSessions(undefined, { silent: silentInitialSessionLoad })
+      .then(() => carryOverChatNames(nextRoot))
+      .then((carried) => (carried ? refreshAgentSessions(undefined, { silent: true }) : undefined))
     loadAgents()
     if (workspaceTreeItems === undefined) {
       void refreshMentionableDocuments()
@@ -130,15 +133,20 @@ export function useWorkspaceAgent({
   ])
 
   /**
-   * Deletes a chat in the runtime and forgets what this computer kept of it; false when the runtime refused. A
-   * workspace left while the runtime deleted keeps the state of the one shown now as it is.
+   * Deletes a chat in the runtime and forgets what this computer kept of it; false when the runtime refused, or keeps
+   * a chat that was only to go when it is `unused`. A workspace left while the runtime deleted keeps the state of the
+   * one shown now as it is.
    */
-  const deleteAgentChat = useCallback(async (sessionId: number) => {
+  const deleteAgentChat = useCallback(async (sessionId: number, unused?: true) => {
     const root = workspace.root
     abortSending(sessionId)
 
     try {
-      await deleteAgentSession(sessionId)
+      const answer = unused ? await deleteAgentSession(sessionId, { unused }) : await deleteAgentSession(sessionId)
+      if (answer?.deleted === false) {
+        if (workspace.root === root) keepSending(sessionId)
+        return false
+      }
     } catch (requestError: any) {
       if (workspace.root === root) {
         // The runtime kept the chat: its sends go on, and its queue is as it was (a stopped turn does not hold it).

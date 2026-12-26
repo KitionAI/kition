@@ -353,8 +353,9 @@ describe('AI Chat names and pins', () => {
     act(() => {
       current.chats.rename(2, 'Lyon')
     })
-    act(() => {
+    await act(async () => {
       seen().togglePin(2)
+      await flushAsyncWork()
     })
     expect(seen().sessions.map((each) => [seen().titleOf(each), seen().isPinned(each.id)])).toEqual([['Our plan', true], ['Lyon', true]])
     expect(mocks.updateAgentSession.mock.calls).toEqual([[2, { own_title: 'Lyon' }], [2, { pinned: true }]])
@@ -372,5 +373,77 @@ describe('AI Chat names and pins', () => {
     })
     expect(latest.current!.chats.titleOf(latest.current!.chats.sessions[0])).toBe('Trip')
     expect(onError).toHaveBeenCalledWith('disk full')
+  })
+
+  it('sends a chat\'s changes one after another, and shows what the runtime has when one was not kept', async () => {
+    mocks.listAgentSessions.mockResolvedValue({ items: [chat(2, 'Trip'), chat(3, 'Plan')] })
+    const answers: ((kept: boolean) => void)[] = []
+    mocks.updateAgentSession.mockImplementation(() => new Promise((resolve, reject) => {
+      answers.push((kept) => (kept ? resolve({}) : reject(new Error('disk full'))))
+    }))
+    const onError = vi.fn()
+    await show('/a', { onError })
+    const name = () => latest.current!.chats.titleOf(latest.current!.chats.sessions[0])
+    const rename = (sessionId: number, title: string) => act(async () => {
+      latest.current!.chats.rename(sessionId, title)
+      await flushAsyncWork()
+    })
+    const answer = (kept: boolean) => act(async () => {
+      answers.shift()?.(kept)
+      await flushAsyncWork()
+    })
+    const sent = () => mocks.updateAgentSession.mock.calls.map(([id, change]) => [id, change.own_title])
+
+    await rename(2, 'Lyon')
+    await rename(2, 'Paris')
+    expect(sent()).toEqual([[2, 'Lyon']])
+    // Another chat does not wait for this one.
+    await rename(3, 'Budget')
+    expect(sent()).toEqual([[2, 'Lyon'], [3, 'Budget']])
+    // The older name fails late, and takes nothing of the newer one back.
+    await answer(false)
+    expect(sent()).toEqual([[2, 'Lyon'], [3, 'Budget'], [2, 'Paris']])
+    expect(name()).toBe('Paris')
+    await answer(true)
+    await answer(true)
+    expect(name()).toBe('Paris')
+    expect(onError.mock.calls.filter(([message]) => message)).toEqual([['disk full']])
+
+    // The last one fails: the one before it is what the runtime has.
+    await rename(2, 'Rome')
+    await rename(2, 'Oslo')
+    await answer(true)
+    await answer(false)
+    expect(name()).toBe('Rome')
+  })
+
+  it('gives the names and pins an earlier version kept in this window to the runtime once, each workspace\'s its own', async () => {
+    const key = 'kition.agent.chat-index.v1'
+    window.localStorage.setItem(key, JSON.stringify({ '/a': { 2: { title: 'Lyon', pinned: true } }, '/b': { 2: { title: 'Oslo' } } }))
+    // The runtime, with a chat of the same number in each workspace.
+    const kept: Record<string, AgentSession> = { '/a': chat(2, 'Trip'), '/b': chat(2, 'Trip') }
+    let served = '/a'
+    mocks.listAgentSessions.mockImplementation(async () => ({ items: [kept[served]] }))
+    mocks.updateAgentSession.mockImplementation(async (_id: number, change: object) => {
+      kept[served] = { ...kept[served], ...change }
+      return kept[served]
+    })
+    const seen = () => {
+      const { chats } = latest.current!
+      return chats.sessions.map((each) => [chats.titleOf(each), chats.isPinned(each.id)])
+    }
+    await show('/a')
+    expect(seen()).toEqual([['Lyon', true]])
+    expect(JSON.parse(window.localStorage.getItem(key) ?? '')).toEqual({ '/b': { 2: { title: 'Oslo' } } })
+    served = '/b'
+    await show('/b')
+    expect(seen()).toEqual([['Oslo', false]])
+    expect(window.localStorage.getItem(key)).toBeNull()
+
+    served = '/a'
+    mocks.updateAgentSession.mockClear()
+    await show('/a')
+    expect(seen()).toEqual([['Lyon', true]])
+    expect(mocks.updateAgentSession).not.toHaveBeenCalled()
   })
 })

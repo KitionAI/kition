@@ -163,10 +163,10 @@ export function useAgentChatIndex({
       // The runtime names a chat after its reply; a title shown before that stays.
       if (agentChatTitle(session) && !provisionalRef.current.has(session.id)) continue
       const title = agentChatTitleFromMessage(agentChatFirstMessage(views[session.id]))
-      if (title) {
-        provisionalRef.current.delete(session.id)
-        void updateChatRef.current(session, { title })
-      }
+      if (!title) continue
+      provisionalRef.current.delete(session.id)
+      // A first message that says what an untitled chat is called would be told again with every change.
+      if (title !== session.title) void updateChatRef.current(session, { title })
     }
   }, [provisional, sessions, views])
 

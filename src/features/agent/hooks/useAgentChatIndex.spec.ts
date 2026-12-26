@@ -205,6 +205,13 @@ describe('useAgentChatIndex titles', () => {
     expect(index.isPinned(7)).toBe(false)
   })
 
+  it('does not tell the runtime over and over that a chat is called what an untitled one is', () => {
+    const views = { 6: viewWith('New chat') }
+    render({ sessions: [session(6)], pendingUserText: { 6: 'New chat' } })
+    for (let update = 0; update < 3; update += 1) render({ sessions: [session(6)], views })
+    expect(kept()).toEqual([])
+  })
+
   it('shows the names and pins the chats came with, and leaves a chat the person named alone', () => {
     const named = { ...session(3), own_title: 'Our trip', pinned: true }
     render({ sessions: [named, session(4, 'Plan')], views: { 3: viewWith('Where do we go?') } })

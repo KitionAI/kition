@@ -158,6 +158,18 @@ describe('useWorkspaceAgent switching agents', () => {
     await unmount()
   })
 
+  it('keeps the old chat, without a word, when the runtime knows more of it than this window', async () => {
+    const onError = vi.fn()
+    const { latest, unmount } = await mountHook(onError)
+    await newChat(latest, 1)
+    mocks.deleteAgentSession.mockResolvedValue({ deleted: false })
+    onError.mockClear()
+    await switchToCodex(latest, 1, 2)
+    expect(latest.current.agentSessions.map((each: { id: number }) => each.id)).toEqual([2, 1])
+    expect(onError.mock.calls.filter(([message]) => message)).toEqual([])
+    await unmount()
+  })
+
   it('keeps a chat that carries a branched conversation', async () => {
     const { latest, unmount } = await mountHook()
     await newChat(latest, 1)

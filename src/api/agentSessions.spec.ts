@@ -49,4 +49,12 @@ describe('deleteAgentSession', () => {
     await expect(deleteAgentSession(7)).resolves.toEqual(answer)
     expect(mocks.delete).toHaveBeenCalledWith('/v1/agent/sessions/7')
   })
+
+  it('asks for an unused chat only, which the runtime may keep', async () => {
+    const answer = { deleted: false }
+    expectMatchesContract(answer, 'agent-sessions', 'deleted')
+    mocks.delete.mockResolvedValue(answer)
+    await expect(deleteAgentSession(7, { unused: true })).resolves.toEqual(answer)
+    expect(mocks.delete).toHaveBeenCalledWith('/v1/agent/sessions/7?unused=true')
+  })
 })

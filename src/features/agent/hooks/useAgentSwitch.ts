@@ -16,7 +16,7 @@ export function useAgentSwitch({ workspace, chats, receipts, documents, composer
   documents: ReturnType<typeof useAgentDocumentContexts>
   composer: ReturnType<typeof useAgentComposerDrafts>
   sending: ReturnType<typeof useAgentSending>
-  deleteAgentChat: (sessionId: number) => Promise<boolean>
+  deleteAgentChat: (sessionId: number, unused: true) => Promise<boolean>
 }) {
   const { agents, createNewAgentChat, chatHistoryOf, isAgentLocked, rememberDefaultAgent } = chats
   const { logReadOf, syncSessionEvents, isLogEmpty } = receipts
@@ -50,8 +50,8 @@ export function useAgentSwitch({ workspace, chats, receipts, documents, composer
    * Once the new chat exists, what the old chat's composer holds then and its documents go to it. An agent in a
    * terminal takes no composer, so a chat whose composer holds something stays as it is, in the history. The old
    * chat's log is then read to its end again (after any read under way: another window may have added a turn since),
-   * and the chat is deleted only when that read found it unused (`isUnusedChat`). A workspace left meanwhile ends the
-   * switch where it is.
+   * and the chat is taken away only when that read found it unused (`isUnusedChat`) and the runtime does too: nobody
+   * asked for a chat to be deleted. A workspace left meanwhile ends the switch where it is.
    */
   const switchAgent = useCallback(async (sessionId: number | null, agent: AgentId) => {
     if (sessionId !== null && isAgentLocked(sessionId)) return
@@ -67,7 +67,7 @@ export function useAgentSwitch({ workspace, chats, receipts, documents, composer
     if (left()) return
     await syncSessionEvents(sessionId).catch(() => undefined)
     // An unused conversation would only clutter the history.
-    if (!left() && isUnusedChat(sessionId)) await deleteAgentChat(sessionId)
+    if (!left() && isUnusedChat(sessionId)) await deleteAgentChat(sessionId, true)
   }, [
     agents, composerHolds, createNewAgentChat, deleteAgentChat, isAgentLocked, isUnusedChat, logReadOf, moveComposerDraft,
     moveDocumentContexts, rememberDefaultAgent, syncSessionEvents, workspace,
