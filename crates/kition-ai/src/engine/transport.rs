@@ -14,8 +14,9 @@ use super::types::{ChatResult, ReplyEnd, RuntimeModel, Usage};
 pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 pub(crate) const STREAM_HEADER_TIMEOUT: Duration = Duration::from_secs(300);
 /// How long a stream may stay silent. Providers send events or comments while
-/// a model reasons, but not all do, so the limit is generous.
-pub(crate) const STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(300);
+/// a model reasons, but not all do, and one may reason for many minutes. A
+/// connection that is gone ends sooner, by the client's TCP keepalive.
+pub(crate) const STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(1800);
 pub(crate) const IMAGE_REQUEST_TIMEOUT: Duration = Duration::from_secs(600);
 pub(crate) const MIB: usize = 1 << 20;
 
@@ -508,13 +509,16 @@ impl SseLines {
                 }
                 Ok(None) => self.done = true,
                 Err(_) => {
-                    return Err(stream_failure(
-                        "connection_timeout",
-                        format!(
+                    // Not sent again: the model may have worked all that time, and is paid for it.
+                    return Err(AiError::Provider {
+                        message: format!(
                             "the connection to the model timed out: nothing came for {} seconds",
                             self.idle.as_secs()
                         ),
-                    ));
+                        retryable: false,
+                        reason: "connection_timeout".to_owned(),
+                        retry_after: Duration::ZERO,
+                    });
                 }
             }
         }
@@ -773,7 +777,8 @@ mod tests {
             .await
             .err()
             .unwrap_or_else(|| panic!("a silent stream must fail"));
-        assert_eq!(error.retry_info().1, "connection_timeout");
+        let (sent_again, reason, _) = error.retry_info();
+        assert_eq!((sent_again, reason), (false, "connection_timeout"));
         assert!(error.to_string().contains("timed out"), "{error}");
     }
 }

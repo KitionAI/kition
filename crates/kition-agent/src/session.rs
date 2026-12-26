@@ -273,6 +273,8 @@ async fn external_session(
     cancel: &Cancel,
 ) -> Result<Arc<crate::external::LiveAgent>, NoAgent> {
     if let Some(live) = agent.external().sessions().lock().await.get(&session.id) {
+        // Cleared when the agent did not take the first message; it may take this one.
+        session.agent_session_id = live.id().to_owned();
         return Ok(live.clone());
     }
     let started = tokio::select! {
@@ -897,6 +899,29 @@ done
             chats.agent().external().forget(chat).await;
             let _response = chats.send(chat).await;
             assert_eq!(chats.end(chat, 2).await.0, TurnEndReason::Completed);
+        }
+
+        #[tokio::test]
+        async fn a_conversation_whose_first_message_failed_is_kept_once_it_has_one() {
+            let chats = Chats::new(
+                r#"
+            session/prompt) [ -e asked ] && say '"result":{"stopReason":"end_turn"}' || say '"error":{"code":-32603,"message":"no model"}'; touch asked ;;"#,
+            );
+            let chat = chats.chat().await;
+            let mut kept = Vec::new();
+            for turn in [1, 2] {
+                let _response = chats.send(chat).await;
+                chats.end(chat, turn).await;
+                // The row is written after the turn's end is in the log.
+                pass(Duration::from_secs(1)).await;
+                let row = chats
+                    .agent()
+                    .with_db(move |conn| store::find_session(conn, chat, 1))
+                    .await
+                    .unwrap_or_else(|error| panic!("{error:?}"));
+                kept.push(row.map(|row| row.agent_session_id).unwrap_or_default());
+            }
+            assert_eq!(kept, ["", "s1"]);
         }
 
         #[tokio::test]
