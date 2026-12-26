@@ -436,3 +436,55 @@ fn a_chat_never_replaces_or_joins_another_chat_of_the_same_id() {
         "their log is not added to this chat"
     );
 }
+
+#[test]
+fn an_export_leaves_a_log_whose_chat_has_not_come() {
+    let workspace = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+    let root = workspace.path().to_string_lossy().into_owned();
+    let agents = workspace.path().join(".kition/agents");
+    let db = Db::open_in_memory().unwrap_or_else(|err| panic!("{err}"));
+    let body = json!({ "type": "turn/start", "turn": 1 });
+    {
+        let conn = db.conn().unwrap_or_else(|err| panic!("{err}"));
+        for id in 1..=4 {
+            assert_eq!(session_in(&conn, &root), id);
+            append(&conn, &format!("agent:{id}"), 0, &body);
+        }
+    }
+    let mirror = mirror(workspace.path(), db);
+    mirror.export().unwrap_or_else(|err| panic!("{err}"));
+    let ours = std::fs::read_to_string(agents.join("3/session-events.jsonl"))
+        .unwrap_or_else(|err| panic!("{err}"));
+    // Folders 1 and 2 are another computer's chats of the same ids, half synced: the log is there,
+    // `session.json` is not, or is still empty. Folder 3 is this computer's, its export cut short.
+    // Folder 4 has a `session.json` that cannot be read.
+    let theirs = json!({ "seq": 0, "at": 1, "type": "turn/start", "turn": 1, "text": "theirs" });
+    for id in ["1", "2"] {
+        std::fs::write(
+            agents.join(id).join("session-events.jsonl"),
+            theirs.to_string(),
+        )
+        .unwrap_or_else(|err| panic!("{err}"));
+    }
+    for id in ["1", "3", "4"] {
+        std::fs::remove_file(agents.join(id).join("session.json"))
+            .unwrap_or_else(|err| panic!("{err}"));
+    }
+    std::fs::write(agents.join("2/session.json"), "").unwrap_or_else(|err| panic!("{err}"));
+    std::fs::create_dir(agents.join("4/session.json")).unwrap_or_else(|err| panic!("{err}"));
+    std::fs::write(agents.join("4/session-events.jsonl"), theirs.to_string())
+        .unwrap_or_else(|err| panic!("{err}"));
+    mirror.export().unwrap_or_else(|err| panic!("{err}"));
+    let text = |file: &str| std::fs::read_to_string(agents.join(file)).unwrap_or_default();
+    for id in ["1", "2", "4"] {
+        assert_eq!(
+            text(&format!("{id}/session-events.jsonl")),
+            theirs.to_string(),
+            "chat {id}'s log was written over"
+        );
+    }
+    assert!(!agents.join("1/session.json").exists());
+    assert_eq!(text("2/session.json"), "");
+    assert_eq!(text("3/session-events.jsonl"), ours);
+    assert!(agents.join("3/session.json").is_file(), "it is completed");
+}

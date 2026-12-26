@@ -224,13 +224,21 @@ fn read_json_lines<T: for<'de> Deserialize<'de>>(path: &Path) -> AppResult<Vec<T
     }
 }
 
-fn write_json_lines<T: Serialize>(path: &Path, rows: &[T]) -> AppResult<()> {
+fn json_lines<T: Serialize>(rows: &[T]) -> AppResult<String> {
     let mut out = String::new();
     for row in rows {
         out.push_str(&serde_json::to_string(row)?);
         out.push('\n');
     }
-    write_atomic(path, out.as_bytes())
+    Ok(out)
+}
+
+/// The bytes at `path`, none when there is no file.
+fn read_or_none(path: &Path) -> std::io::Result<Vec<u8>> {
+    match std::fs::read(path) {
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        read => read,
+    }
 }
 
 impl StateMirror {
@@ -287,7 +295,13 @@ impl StateMirror {
                 events_count: events_count(&conn, session.id)?,
             };
             let session_path = dir.join("session.json");
-            let previous = std::fs::read(&session_path).unwrap_or_default();
+            let events_path = dir.join("session-events.jsonl");
+            // What cannot be read now (a file still on its way from another computer) may be another
+            // chat's: it is left as it is until it can be.
+            let Ok(previous) = read_or_none(&session_path) else {
+                tracing::debug!(path = %dir.display(), "a chat's folder that cannot be read now");
+                continue;
+            };
             let exported = serde_json::from_slice::<SessionSnapshot>(&previous).ok();
             // The folder holds another chat, or one this version cannot read: it is left as it is,
             // and this chat stays in the database only.
@@ -299,11 +313,20 @@ impl StateMirror {
                 tracing::debug!(path = %dir.display(), "another chat's folder has this chat's id");
                 continue;
             }
-            let events_path = dir.join("session-events.jsonl");
             if exported.as_ref().map(|old| old.events_count) != Some(snapshot.events_count)
                 || !events_path.exists()
             {
-                write_json_lines(&events_path, &session_events(&conn, session.id)?)?;
+                let events = json_lines(&session_events(&conn, session.id)?)?;
+                // A log whose `session.json` has not come is this chat's only when it begins as this
+                // chat's does (an export that was cut short).
+                if previous.is_empty()
+                    && !read_or_none(&events_path)
+                        .is_ok_and(|held| events.as_bytes().starts_with(&held))
+                {
+                    tracing::debug!(path = %dir.display(), "a log that is not this chat's");
+                    continue;
+                }
+                write_atomic(&events_path, events.as_bytes())?;
             }
             let mut written = serde_json::to_vec_pretty(&snapshot)?;
             written.push(b'\n');
