@@ -122,6 +122,12 @@ pub fn build_deps(mut config: AppConfig) -> AppResult<Deps> {
 }
 
 pub fn router(deps: &Deps) -> Router {
+    router_in(deps, crate::kit_resources::default_home())
+}
+
+/// The routes, with the kits' files outside the workspace in `home`, which the `kition` command line
+/// shares.
+fn router_in(deps: &Deps, home: Option<PathBuf>) -> Router {
     let api = Router::new()
         .merge(kition_ai::models::router(deps.auth()))
         .merge(kition_ai::chat::router(kition_ai::chat::ChatState {
@@ -178,12 +184,13 @@ pub fn router(deps: &Deps) -> Router {
         }
     }
 
-    // The kits' files outside the workspace, shared with the `kition` command line.
-    let home = crate::kit_resources::default_home();
     let kits: Vec<_> = deps.kits.definitions().collect();
     let names: Vec<String> = kits.iter().map(|kit| kit.short_name().to_owned()).collect();
     let api = match &home {
         Some(home) => {
+            if deps.config.one_install {
+                tell_command_line(&kits, &deps.config.version, home);
+            }
             let locks = crate::kit_resources::locks_in(&names, &deps.config.kits_dir);
             api.merge(crate::kit_programs::router(
                 crate::kit_programs::KitProgramsState::new(deps.auth(), kits, &locks, home),
@@ -226,6 +233,16 @@ pub fn router(deps: &Deps) -> Router {
         ),
         kition_http::cors::CorsPolicy::new(deps.config.allowed_origins.iter().cloned()),
     )
+}
+
+/// Tells the `kition` command line which kits this Kition uses. Kition does without: a command line that
+/// cannot be told installs the newest.
+fn tell_command_line(kits: &[&kition_kits::KitDefinition], version: &str, home: &Path) {
+    use crate::kit_programs::{host_pins, this_app, write_host_pins};
+    let Some(app) = this_app() else { return };
+    if let Err(error) = write_host_pins(home, &host_pins(kits, version, &app)) {
+        tracing::warn!(%error, home = %home.display(), "the kition command line could not be told the kits");
+    }
 }
 
 /// Moves the attachments an older runtime kept in `.kition/assets/` into the workspace's object
@@ -523,6 +540,71 @@ mod tests {
             assert_eq!(status("GET", uri).await, StatusCode::OK, "GET {uri}");
             assert_eq!(status("HEAD", uri).await, StatusCode::OK, "HEAD {uri}");
         }
+    }
+
+    /// The kits this Kition uses are left for the `kition` command line when the runtime starts, only while
+    /// that is turned on; a home that cannot be written keeps nothing from starting.
+    #[tokio::test]
+    async fn the_command_line_is_told_the_kits_when_the_runtime_starts() {
+        use axum::body::Body;
+        use axum::http::{Request, StatusCode};
+        use tower::ServiceExt;
+
+        let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+        let root = dir.path();
+        let text = |name: &str| root.join(name).to_string_lossy().into_owned();
+        let note = serde_json::json!({
+            "khp": "1.0", "id": "kit.note", "name": "Note", "version": "0.1.0", "license": "Apache-2.0",
+            "formats": [{ "id": "note", "extensions": ["md"], "role": "edit" }],
+            "agent": { "prefix": "note" },
+            "headless": { "executable": "kition-note", "protocol": "kition-kit/1" },
+        });
+        let start = |home: &str, one_install: bool| {
+            let deps = build_deps(AppConfig {
+                name: "test".into(),
+                version: "1.2.3".into(),
+                api_prefix: "/api/v1".into(),
+                portal_base_url: "https://kition.ai".into(),
+                sqlite_path: text("data/test.db"),
+                upload_dir: text("uploads"),
+                kit_manifests: vec![note.to_string()],
+                one_install,
+                ..AppConfig::default()
+            })
+            .unwrap_or_else(|err| panic!("{err}"));
+            router_in(&deps, Some(root.join(home)))
+        };
+
+        let _ = start("off", false);
+        assert!(!root.join("off/kits").exists());
+
+        let _ = start("on", true);
+        let told = std::fs::read_to_string(root.join("on/kits/host.json"))
+            .unwrap_or_else(|err| panic!("{err}"));
+        let told: serde_json::Value =
+            serde_json::from_str(&told).unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!(told["version"], "1.2.3");
+        assert_eq!(
+            told["executable"].as_str().map(PathBuf::from),
+            std::env::current_exe().ok()
+        );
+        let pinned: serde_json::Value =
+            serde_json::from_str(include_str!("../../../kits/kits.lock.json"))
+                .unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!(told["kits"]["note"]["version"], pinned["note"]["version"]);
+        assert_eq!(
+            told["kits"]["note"]["extensions"],
+            serde_json::json!(["md"])
+        );
+
+        std::fs::write(root.join("a-file"), "").unwrap_or_else(|err| panic!("{err}"));
+        let request = Request::get("/health")
+            .header("host", "127.0.0.1:18101")
+            .body(Body::empty())
+            .unwrap_or_else(|err| panic!("{err}"));
+        let answer = start("a-file", true).oneshot(request).await;
+        let answer = answer.unwrap_or_else(|err| match err {});
+        assert_eq!(answer.status(), StatusCode::OK);
     }
 
     /// Attack tests for the API token gate (W1-30 phase 1, design tests A10 and A11): whoever

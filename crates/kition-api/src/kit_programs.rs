@@ -13,9 +13,13 @@
 //! - `DELETE /kits/shared-files`: removes those no kit lists any more.
 //!
 //! Only Kition's own window, with this launch's token, may ask: not an agent with a scoped token.
+//!
+//! The `kition` command line is told the same pins ([`write_host_pins`]), so it installs the programs this
+//! page would.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 
 use axum::Router;
 use axum::extract::{FromRequestParts, Path as Name, State};
@@ -144,6 +148,54 @@ fn host_kits(kits: &[&KitDefinition], locks: &[(String, Lock)], pins: &str) -> V
             })
         })
         .collect()
+}
+
+/// What this Kition wants of `kits`, as the `kition` command line reads it (kition-sdk,
+/// `kition_cli::host_pins`): each one that has a program for this machine, at the version of its
+/// editor. `version` is Kition's, `app` its file.
+pub(crate) fn host_pins(kits: &[&KitDefinition], version: &str, app: &Path) -> Value {
+    host_pins_of(kits, PINS, version, app)
+}
+
+fn host_pins_of(kits: &[&KitDefinition], pins: &str, version: &str, app: &Path) -> Value {
+    let platform = kition_cli::home::platform();
+    let wanted = host_kits(kits, &[], pins);
+    let kits: serde_json::Map<String, Value> = kits
+        .iter()
+        .filter_map(|kit| {
+            let wanted = wanted.iter().find(|one| one.name == kit.short_name())?;
+            let pin = json!({
+                "name": kit.name,
+                "version": wanted.version.to_string(),
+                "protocol": wanted.protocol,
+                "extensions": kit.extensions,
+                "views": kit.views,
+                "program": wanted.programs.get(&platform)?,
+            });
+            Some((wanted.name.clone(), pin))
+        })
+        .collect();
+    let app = app.to_string_lossy();
+    json!({ "format": 1, "host": "Kition Desktop", "version": version, "executable": app, "kits": kits })
+}
+
+/// Leaves `pins` in `home` (`~/.kition`) for the `kition` command line, whole or not at all.
+pub(crate) fn write_host_pins(home: &Path, pins: &Value) -> AppResult<()> {
+    kition_workspace::fsutil::write_json_atomic(&Home::at(home).kits().join("host.json"), pins)
+}
+
+/// The file a person starts this Kition from, which is there while Kition is installed.
+pub(crate) fn this_app() -> Option<PathBuf> {
+    let running = std::env::current_exe().ok()?;
+    Some(app_file(running, &|name| std::env::var_os(name)))
+}
+
+/// An AppImage runs from a folder that goes when it quits: its file is the image.
+fn app_file(running: PathBuf, env: &dyn Fn(&str) -> Option<OsString>) -> PathBuf {
+    match (env("APPDIR"), env("APPIMAGE")) {
+        (Some(mounted), Some(image)) if running.starts_with(&mounted) => PathBuf::from(image),
+        _ => running,
+    }
 }
 
 pub fn router(state: KitProgramsState) -> Router {
@@ -371,6 +423,97 @@ mod tests {
             read += 1;
         }
         assert!(read > 0);
+    }
+
+    /// A kit's manifest that edits `extensions` and views `views`.
+    fn formats(name: &str, extensions: Value, views: Value) -> String {
+        json!({
+            "khp": "1.0", "id": format!("kit.{}", name.to_lowercase()), "name": name, "version": "0.1.0", "license": "Apache-2.0",
+            "formats": [
+                { "id": name.to_lowercase(), "extensions": extensions, "role": "edit" },
+                { "id": "others", "extensions": views, "role": "view" },
+            ],
+            "agent": { "prefix": name.to_lowercase() },
+            "headless": { "executable": "kition-kit", "protocol": "kition-kit/1" },
+        })
+        .to_string()
+    }
+
+    /// What the `kition` command line reads is what this Kition writes: kition-sdk's tests read
+    /// `crates/kition-cli/tests/fixtures/host-pins/host.json`, and the file here is a copy of it. A kit
+    /// with no program for this machine is not in it.
+    #[test]
+    fn the_command_line_is_told_the_kits_and_their_programs() {
+        let expected = include_str!("../tests/fixtures/host-pins/host.json");
+        let mut expected: Value =
+            serde_json::from_str(&expected.replace("{platform}", &platform()))
+                .unwrap_or_else(|error| panic!("{error}"));
+        let home = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let app = home.path().join("Kition");
+        expected["executable"] = json!(app);
+
+        let manifests = [
+            formats("Note", json!(["md"]), json!([])),
+            formats("Sheet", json!(["xlsx", "xls", "csv"]), json!(["ods"])),
+            formats("Table", json!(["ktable"]), json!([])),
+            formats("Board", json!(["kboard"]), json!([])),
+        ];
+        let kits: Vec<&KitDefinition> = manifests
+            .iter()
+            .map(|text| {
+                KitDefinition::from_manifest_text(text).unwrap_or_else(|error| panic!("{error}"))
+            })
+            .collect();
+        let pin = |version: &str, platform: &str, size: u64, integrity: &str| {
+            let integrity = format!("sha512-{}==", integrity.repeat(86));
+            json!({ "scope": "@kition", "version": version, "platforms": { platform: { "integrity": integrity, "size": size } } })
+        };
+        let pins = json!({
+            "note": pin("0.2.2026122602", &platform(), 11_534_336, "a"),
+            "sheet": pin("0.2.2026122601", &platform(), 9_123_456, "b"),
+            "table": pin("0.2.2026122601", "plan9-mips", 1, "c"),
+        });
+        let told = host_pins_of(&kits, &pins.to_string(), "0.2.2026122611", &app);
+        assert_eq!(told, expected);
+
+        let file = home.path().join("kits/host.json");
+        let read = || -> Value {
+            let text = std::fs::read_to_string(&file).unwrap_or_else(|error| panic!("{error}"));
+            serde_json::from_str(&text).unwrap_or_else(|error| panic!("{error}"))
+        };
+        for pins in [json!({ "format": 1 }), told] {
+            write_host_pins(home.path(), &pins).unwrap_or_else(|error| panic!("{error}"));
+            assert_eq!(read(), pins);
+        }
+        let left = std::fs::read_dir(home.path().join("kits")).map(Iterator::count);
+        assert_eq!(left.ok(), Some(1), "no half-written file stays");
+        assert!(write_host_pins(&file, &json!({})).is_err(), "no such home");
+    }
+
+    #[test]
+    fn an_app_image_is_its_file_and_not_the_folder_it_runs_from() {
+        let env = |image: &'static [(&str, &str)]| {
+            move |name: &str| {
+                let found = image.iter().find(|(key, _)| *key == name);
+                found.map(|(_, value)| OsString::from(value))
+            }
+        };
+        let running = || PathBuf::from("/tmp/.mount_KitionX/usr/bin/kition");
+        let own = env(&[
+            ("APPDIR", "/tmp/.mount_KitionX"),
+            ("APPIMAGE", "/home/me/Kition.AppImage"),
+        ]);
+        assert_eq!(
+            app_file(running(), &own),
+            PathBuf::from("/home/me/Kition.AppImage")
+        );
+        // Started by another program that is an AppImage.
+        let others = env(&[
+            ("APPDIR", "/tmp/.mount_Terminal"),
+            ("APPIMAGE", "/home/me/Terminal.AppImage"),
+        ]);
+        assert_eq!(app_file(running(), &others), running());
+        assert_eq!(app_file(running(), &env(&[])), running());
     }
 
     #[tokio::test]

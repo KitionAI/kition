@@ -120,6 +120,7 @@ impl Supervisor {
             } else {
                 String::new()
             },
+            one_install: kition_core::config::one_install(&|name| Some(env_value(name))),
             ..AppConfig::default()
         }
     }

@@ -1,0 +1,40 @@
+{
+  "format": 1,
+  "host": "Kition Desktop",
+  "version": "0.2.2026122611",
+  "executable": "the program of the app",
+  "kits": {
+    "note": {
+      "name": "Note",
+      "version": "0.2.2026122602",
+      "protocol": "kition-kit/1",
+      "extensions": [
+        "md"
+      ],
+      "views": [],
+      "program": {
+        "package": "@kition/note-{platform}",
+        "size": 11534336,
+        "integrity": "sha512-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa=="
+      }
+    },
+    "sheet": {
+      "name": "Sheet",
+      "version": "0.2.2026122601",
+      "protocol": "kition-kit/1",
+      "extensions": [
+        "xlsx",
+        "xls",
+        "csv"
+      ],
+      "views": [
+        "ods"
+      ],
+      "program": {
+        "package": "@kition/sheet-{platform}",
+        "size": 9123456,
+        "integrity": "sha512-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb=="
+      }
+    }
+  }
+}

@@ -44,6 +44,15 @@ pub struct AppConfig {
     /// does with the kit packages it serves. Set by the embedding process only.
     pub kit_manifests: Vec<String>,
     pub sqlite_path: String,
+    /// [`one_install`] of the process that embeds the runtime.
+    pub one_install: bool,
+}
+
+/// Whether this Kition brings its own `kition` command line: puts it in the Kition home, tells it which kits
+/// it uses, and has the settings page that connects other AI apps with it. Off until all of it is in
+/// a release; `KITION_ONE_INSTALL=1` turns it on.
+pub fn one_install(env: &dyn Fn(&str) -> Option<String>) -> bool {
+    env("KITION_ONE_INSTALL").as_deref() == Some("1")
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -125,6 +134,7 @@ fn from_value(root: &Value, env: &dyn Fn(&str) -> Option<String>) -> AppConfig {
             env_str("KITION_DESKTOP_SQLITE_PATH"),
             file.string("sqlite.path"),
         ]),
+        one_install: one_install(env),
     };
     if cfg.api_prefix.is_empty() {
         cfg.api_prefix = DEFAULT_API_PREFIX.to_owned();
@@ -268,6 +278,13 @@ level = "error"
         assert_eq!(cfg.http_port, 4242);
         assert_eq!(cfg.sqlite_path, "/tmp/override.db");
         assert_eq!(cfg.portal_base_url, "https://example.test");
+    }
+
+    #[test]
+    fn one_install_is_off_until_it_is_turned_on() {
+        assert!(!parse(&env_from(&[])).one_install);
+        assert!(!parse(&env_from(&[("KITION_ONE_INSTALL", "")])).one_install);
+        assert!(parse(&env_from(&[("KITION_ONE_INSTALL", "1")])).one_install);
     }
 
     #[test]

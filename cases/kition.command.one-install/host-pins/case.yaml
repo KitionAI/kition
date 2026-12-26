@@ -1,0 +1,27 @@
+format: 1
+id: kition.command.one-install/host-pins
+feature: kition.command.one-install
+intent: >-
+  When the runtime starts, Kition leaves in the Kition home which version of each kit it wants and
+  the npm package that has it (kits/host.json), so the kition command line, which other AI apps use,
+  installs that version and not another. The file is the one kition-sdk's own tests read, written
+  whole or not at all; a kit without a program for this machine is not in it. Nothing is written
+  while the command line of Kition's own is turned off, and Kition starts when it cannot be
+  written.
+layer: gate
+source:
+  kind: issue
+  from: KitionAI/kition#110
+  license: owned
+input:
+  - repo:crates/kition-api/tests/fixtures/host-pins/host.json
+steps:
+  - cargo-test: { package: kition-api, filter: "the_command_line_is_told" }
+  - cargo-test: { package: kition-core, filter: "one_install_is_off_until_it_is_turned_on" }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+tags: [headless]
+since: "2026-12-26"
+timeout_s: 120
