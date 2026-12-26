@@ -1326,8 +1326,8 @@ async fn a_hosts_system_run_reaches_the_editor_as_the_app_it_names() {
 }
 
 /// A file parameter's workspace path reaches the editor as its document names the file, in a run on
-/// the document, one on the agent's draft of it, and a batch. One outside the workspace reaches
-/// nothing, and the editor's error names the file as the agent did.
+/// the document, one on the agent's draft of it, and a batch, also a name alone with a space in it. One
+/// outside the workspace reaches nothing, and the editor's error names the file as the agent did.
 #[tokio::test]
 async fn files_reach_the_editor_as_its_document_names_them() {
     let commands = json!([{ "id": "media.add", "title": "Add media", "enabled": true, "mutates": true,
@@ -1352,7 +1352,7 @@ async fn files_reach_the_editor_as_its_document_names_them() {
     );
     let run = |path: &str, draft: bool| json!({ "draft": draft, "steps": [{ "command": "media.add", "params": { "path": path } }] });
     for draft in [false, true] {
-        for (given, sent) in [("assets/a.mp4", "../assets/a.mp4"), ("docs/a.mp4", "a.mp4")] {
+        for (given, sent) in [("assets/a.mp4", "../assets/a.mp4"), ("docs/a.mp4", "a.mp4"), ("team clip.mp4", "../team clip.mp4")] {
             editor.call("run", run(given, draft)).await.unwrap_or_else(|error| panic!("{error}"));
             assert_eq!(editor.got("run").last().map(|call| call["steps"][0]["params"]["path"].clone()), Some(json!(sent)), "draft: {draft}");
         }
@@ -1369,5 +1369,7 @@ async fn files_reach_the_editor_as_its_document_names_them() {
     let refused = editor.refused("batch", batch("../a.mp4")).await;
     assert_eq!(refused["error"]["code"], "not-allowed", "{refused}");
     assert_eq!(editor.got("batch").len(), 1, "a refused batch reaches nothing");
+    editor.call("batch", batch("team clip.mp4")).await.unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(editor.got("batch").last().map(|call| call["ops"][0]["params"]["path"].clone()), Some(json!("../team clip.mp4")));
     editor.close().await;
 }

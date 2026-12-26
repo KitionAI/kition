@@ -795,18 +795,17 @@ pub(crate) fn any_on(steps: &[Value]) -> bool {
 }
 
 /// Whether any step's parameters hold a string that may be a file path (one with a `/` or `\\`,
-/// one that starts with `.` or `~`, or a name with an extension): only then are the commands'
-/// declarations read to check the paths their file parameters are given ([`Acts::files`]).
+/// one that starts with `.` or `~`, or a name with an extension, spaces in it or not): only then are
+/// the commands' declarations read to check the paths their file parameters are given ([`Acts::files`]).
 pub(crate) fn any_path(steps: &[Value]) -> bool {
     fn path_like(value: &Value) -> bool {
         match value {
             Value::String(text) => {
                 text.contains(['/', '\\'])
                     || text.starts_with(['.', '~'])
-                    || (!text.contains(char::is_whitespace)
-                        && text.rsplit_once('.').is_some_and(|(stem, extension)| {
-                            !stem.is_empty() && (1..=5).contains(&extension.len()) && extension.chars().all(|c| c.is_ascii_alphanumeric())
-                        }))
+                    || text.rsplit_once('.').is_some_and(|(stem, extension)| {
+                        !stem.is_empty() && (1..=5).contains(&extension.len()) && extension.chars().all(|c| c.is_ascii_alphanumeric())
+                    })
             }
             Value::Array(items) => items.iter().any(path_like),
             Value::Object(fields) => fields.values().any(path_like),
@@ -2049,5 +2048,16 @@ mod tests {
         let refused = refuse_in_editor(&json!({ "target": { "slide": 1 } }), &steps, "a.x", "X").err().unwrap_or_else(|| panic!("refused"));
         assert_eq!(refused.code, ErrorCode::Unsupported);
         assert!(refused.message.contains("`target`") && refused.message.contains("open in its X editor"), "{}", refused.message);
+    }
+
+    #[test]
+    fn a_file_name_with_a_space_is_a_path() {
+        let step = |params: Value| any_path(&[json!({ "command": "media.add", "params": params })]);
+        for name in ["photo.png", "team photo.png", "Q3 plan (final).docx", "a/b", "~", "foto do time \u{e9}.png"] {
+            assert!(step(json!({ "path": name })) && step(json!({ "paths": [{ "path": name }] })), "{name}");
+        }
+        for text in ["team photo", "The plan is ready.", "v2", ""] {
+            assert!(!step(json!({ "text": text })), "{text}");
+        }
     }
 }

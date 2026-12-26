@@ -22,6 +22,7 @@ const repo = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: path.d
 const checkout = process.env.KITION_SDK || path.join(repo, '..', 'kition-sdk')
 // kition-sdk after the 0.2.12 release (the fonts and other files the kits bring are kept once for all
 // of them, by content, and come from the npm registries when a kit asks for one: crates/kition-resources;
+// a file name with a space in it is a path for the kit tools, as one without is;
 // a host's fonts are lent to the kits' programs; a preview and an export of an open document run though its kit
 // keeps the commands from agents, a host's system run says its steps are in the form the kit's
 // tools list, a host's call does not take the agents' notice, a cut page says no wrong place to read
@@ -46,7 +47,7 @@ const checkout = process.env.KITION_SDK || path.join(repo, '..', 'kition-sdk')
 // person's own by that name; OwnComments), phases 6 and 7 (links name their target by fileId; one
 // comment permission rule by role) and phases 3 to 5A (KDM state names, the document store, the
 // comments part).
-const revision = 'b6981ae870786dd3dd09aa4994b91ae332477340'
+const revision = '3a80ca495f8fd47d422d209a3bc9f5ac4d619768'
 // Later kition-sdk commits Kition carries on top of `revision`, until it copies a newer revision.
 // Each patch in scripts/kit-host-backports/ is the kition-sdk commit its name starts with, made on
 // `revision`'s sources; they are applied in this order before anything is copied.
