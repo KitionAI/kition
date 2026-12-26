@@ -6,7 +6,7 @@
  */
 
 /**
- * Position of the event in its session: from 0, contiguous (DeepSeek Harness numbering).
+ * Position of the event in its session: from 0, contiguous.
  */
 export type AgentSessionEventsSeq = number
 
@@ -38,14 +38,14 @@ export type AgentSessionEventsLoggedCall = {
 export type AgentSessionEventsTurnEndReason = "completed" | "cancelled" | "failed" | "awaiting-approval" | "step-limit"
 
 /**
- * Who produced a user/message (DeepSeek Harness MessageSource). Known kinds: user (the person, shown as a bubble), approval (resumes a turn after an approval decision), context-action (a hidden follow-up the client sent), recovery (context the runtime adds after tool failures), tool-follow-up (content a model reply hands to the next step, such as hosted images). Open: other kinds may appear.
+ * Who produced a user/message. Known kinds: user (the person, shown as a bubble), approval (resumes a turn after an approval decision), context-action (a hidden follow-up the client sent), recovery (context the runtime adds after tool failures), tool-follow-up (content a model reply hands to the next step, such as hosted images). Open: other kinds may appear.
  */
 export type AgentSessionEventsMessageSource = {
   kind: string
 }
 
 /**
- * A message in the session inbox (DeepSeek Harness UserMessage).
+ * A message in the session inbox.
  */
 export type AgentSessionEventsQueuedMessage = {
   id: string
@@ -169,7 +169,7 @@ export type AgentSessionEventsUserMessageEvent = {
 }
 
 /**
- * The session inbox changed (DeepSeek Harness agent/inbox/spliced): a prompt entered it (inserted), or a turn claimed it (removedCount). Every turn with a prompt opens with the prompt inserted, turn/start, and the claim; its user/message carries the same id.
+ * The session inbox changed: a prompt entered it (inserted), or a turn claimed it (removedCount). Every turn with a prompt opens with the prompt inserted, turn/start, and the claim; its user/message carries the same id.
  */
 export type AgentSessionEventsInboxSplicedEvent = {
   seq: AgentSessionEventsSeq
@@ -194,7 +194,7 @@ export type AgentSessionEventsAssistantMessageEvent = {
   toolCalls?: AgentSessionEventsLoggedCall[]
   stopReason: string
   /**
-   * The provider route that answered (DeepSeek Harness message.source.provider).
+   * The provider route that answered.
    */
   provider: string
   model: string
@@ -370,7 +370,7 @@ export type AgentSessionEventsPermissionPresetEvent = {
 }
 
 /**
- * One durable session event, named after DeepSeek Harness events.
+ * One durable session event.
  */
 export type AgentSessionEventsSessionEvent = AgentSessionEventsTurnStartEvent | AgentSessionEventsTurnEndEvent | AgentSessionEventsStepStartEvent | AgentSessionEventsStepEndEvent | AgentSessionEventsSystemMessageEvent | AgentSessionEventsUserMessageEvent | AgentSessionEventsInboxSplicedEvent | AgentSessionEventsAssistantMessageEvent | AgentSessionEventsAssistantAttemptEvent | AgentSessionEventsToolCallEvent | AgentSessionEventsToolResultEvent | AgentSessionEventsApprovalAskedEvent | AgentSessionEventsApprovalDecidedEvent | AgentSessionEventsDeliverablesPresentedEvent | AgentSessionEventsTodoWriteEvent | AgentSessionEventsLlmRetryEvent | AgentSessionEventsLlmRetryStartedEvent | AgentSessionEventsPermissionPresetEvent
 

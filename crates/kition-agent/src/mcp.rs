@@ -40,8 +40,6 @@ pub struct ServerConfig {
     pub url: String,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub headers: BTreeMap<String, String>,
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub auth_ref: String,
 }
 
 impl ServerConfig {
@@ -50,7 +48,6 @@ impl ServerConfig {
         self.transport = self.transport.trim().to_owned();
         self.command = self.command.trim().to_owned();
         self.url = self.url.trim().to_owned();
-        self.auth_ref = self.auth_ref.trim().to_owned();
         self
     }
 

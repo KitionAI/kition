@@ -8,7 +8,7 @@
     "seq": {
       "type": "integer",
       "minimum": 0,
-      "description": "Position of the event in its session: from 0, contiguous (DeepSeek Harness numbering)."
+      "description": "Position of the event in its session: from 0, contiguous."
     },
     "at": {
       "type": "integer",
@@ -84,7 +84,7 @@
     },
     "messageSource": {
       "type": "object",
-      "description": "Who produced a user/message (DeepSeek Harness MessageSource). Known kinds: user (the person, shown as a bubble), approval (resumes a turn after an approval decision), context-action (a hidden follow-up the client sent), recovery (context the runtime adds after tool failures), tool-follow-up (content a model reply hands to the next step, such as hosted images). Open: other kinds may appear.",
+      "description": "Who produced a user/message. Known kinds: user (the person, shown as a bubble), approval (resumes a turn after an approval decision), context-action (a hidden follow-up the client sent), recovery (context the runtime adds after tool failures), tool-follow-up (content a model reply hands to the next step, such as hosted images). Open: other kinds may appear.",
       "additionalProperties": false,
       "required": [
         "kind"
@@ -98,7 +98,7 @@
     },
     "queuedMessage": {
       "type": "object",
-      "description": "A message in the session inbox (DeepSeek Harness UserMessage).",
+      "description": "A message in the session inbox.",
       "additionalProperties": false,
       "required": [
         "id",
@@ -487,7 +487,7 @@
     },
     "inboxSplicedEvent": {
       "type": "object",
-      "description": "The session inbox changed (DeepSeek Harness agent/inbox/spliced): a prompt entered it (inserted), or a turn claimed it (removedCount). Every turn with a prompt opens with the prompt inserted, turn/start, and the claim; its user/message carries the same id.",
+      "description": "The session inbox changed: a prompt entered it (inserted), or a turn claimed it (removedCount). Every turn with a prompt opens with the prompt inserted, turn/start, and the claim; its user/message carries the same id.",
       "additionalProperties": false,
       "required": [
         "seq",
@@ -577,7 +577,7 @@
         },
         "provider": {
           "type": "string",
-          "description": "The provider route that answered (DeepSeek Harness message.source.provider)."
+          "description": "The provider route that answered."
         },
         "model": {
           "type": "string"
@@ -1061,7 +1061,7 @@
       }
     },
     "sessionEvent": {
-      "description": "One durable session event, named after DeepSeek Harness events.",
+      "description": "One durable session event.",
       "oneOf": [
         {
           "$ref": "#/$defs/turnStartEvent"
