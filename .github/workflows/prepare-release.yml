@@ -69,6 +69,12 @@ jobs:
         # The kit packages kits/kits.lock.json pins, from npm (npmjs.org, else npmmirror.com).
         run: node scripts/fetch-kits.mjs
 
+      - name: Check the kit engines against the kit engine contract
+        run: pnpm run check:kit-modules
+
+      - name: Enforce the production performance budget
+        run: pnpm run perf:budget
+
       - name: Run every mock-backed renderer and desktop end-to-end spec
         run: xvfb-run -a pnpm run test:e2e:ci
 

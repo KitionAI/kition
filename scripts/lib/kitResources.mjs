@@ -45,6 +45,13 @@ function shippedResources(kitsDir) {
   return found
 }
 
+/** The bytes of the file the package in `kitDir` lists at `wanted`, from the folder all kits share; null when it is not there. */
+export function kitResource(kitDir, wanted) {
+  const file = readLock(path.join(kitDir, LOCK)).find((each) => each.path === wanted)
+  const bytes = file ? readIf(path.join(kitDir, '..', FOLDER, nameOf(file))) : null
+  return bytes && holds(bytes, file) ? bytes : null
+}
+
 /** What is wrong with `kitsDir/resources`: a file of the packages' lists that is missing or not the listed one. */
 export function kitResourceProblems(kitsDir) {
   const problems = []

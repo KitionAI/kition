@@ -13,6 +13,7 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { spawnSync } from 'node:child_process'
 import { checkParameterSchema } from './lib/kitParameterSchema.mjs'
+import { kitResource } from './lib/kitResources.mjs'
 
 const SUPPORTED_CONTRACT = 1
 
@@ -78,6 +79,24 @@ await sdk.default({ module_or_path: fs.readFileSync(path.join(dir, `${moduleName
 const Document = sdk[className]
 assert(Document, `${moduleName}.js exports no ${className}`)
 
+/**
+ * What `doc` draws, whole, with the files of its package (its fonts) that the engine names once it
+ * draws text, given as the editor gives them (contract E9c): text whose font never came draws
+ * nothing. An empty file says the package has none.
+ */
+function draw(doc) {
+  let pixels = doc.render(0, 0, 1, doc.width, doc.height)
+  // A font the engine takes may need another.
+  for (let round = 0; round < 8 && typeof doc.packageResources === 'function'; round += 1) {
+    const wanted = JSON.parse(doc.packageResources())
+    if (!wanted.length) break
+    for (const file of wanted) Document.addPackageResource(file, new Uint8Array(kitResource(path.dirname(dir), file) ?? []))
+    doc.resourcesCame?.()
+    pixels = doc.render(0, 0, 1, doc.width, doc.height)
+  }
+  return pixels
+}
+
 check('contract version is supported', () => {
   const version = typeof Document.contractVersion === 'function' ? Document.contractVersion() : 1
   assert(version <= SUPPORTED_CONTRACT, `the SDK needs contract ${version}; this checker knows ${SUPPORTED_CONTRACT}`)
@@ -118,7 +137,7 @@ check('opens with a size', () => {
   return `${width} x ${height}`
 })
 check('render returns width x height x 4 bytes', () => {
-  full = doc.render(0, 0, 1, width, height)
+  full = draw(doc)
   assert(full.length === width * height * 4, `${full.length} bytes`)
 })
 check('renderArea at 1/2 is the box mean', () => {
@@ -194,7 +213,7 @@ check('the edit moves revision, sets dirty, and changes pixels', () => {
   }
   assert(doc.revision !== before, 'revision did not move')
   assert(doc.dirty, 'not dirty after the edit')
-  edited = doc.render(0, 0, 1, doc.width, doc.height)
+  edited = draw(doc)
   assert(edited.some((value, index) => value !== full[index]), 'the render did not change')
 })
 check('save leaves the document dirty until markSaved, and reopens the same', () => {
@@ -203,7 +222,7 @@ check('save leaves the document dirty until markSaved, and reopens the same', ()
   doc.markSaved()
   assert(!doc.dirty, 'markSaved left the document dirty')
   const reopened = Document.open(name, bytes)
-  const pixels = reopened.render(0, 0, 1, reopened.width, reopened.height)
+  const pixels = draw(reopened)
   reopened.free()
   assert(pixels.length === edited.length && pixels.every((value, index) => value === edited[index]), 'the saved bytes reopened to different pixels')
 })
