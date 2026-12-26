@@ -18,7 +18,7 @@
 //! it has none (the root), which the kit answers alike; a root that keeps its object id
 //! on every read is named by it in a change of the file too (`kition_kdm::reread`).
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::{Mutex, PoisonError};
 
 use serde_json::{Map, Value, json};
@@ -48,7 +48,7 @@ fn key(kit_id: &str, document_id: &str) -> String {
 }
 
 impl Cache {
-    pub(crate) fn history(&self, kits: &KitManager, key: &str, basis: &str, agent: &str) -> Option<Value> {
+    pub(crate) fn history(&self, kits: &KitManager, key: &str, basis: &str, own: super::journal::Own<'_>) -> Option<Value> {
         let mut first = self.basis(key, basis)?;
         let super::journal::Since::Covered(entries) = kits.inner.journals.since(key, basis) else {
             return None;
@@ -58,7 +58,7 @@ impl Cache {
         for entry in entries {
             let at = kits.inner.journals.revision_at(key, entry.seq)?;
             let after = self.basis(key, &at)?;
-            if entry.author != agent {
+            if !own.wrote(&entry) {
                 history.push(json!({"before":before,"after":after}));
             }
             before = after;
@@ -107,7 +107,8 @@ pub(crate) async fn capture_from(kits: &KitManager, key: &str, reader: super::gu
     if !has_facts {
         return;
     }
-    let Some(mut objects) = super::guard::objects_from(kits, reader).await else {
+    // A read without all of them is no basis: the next call tries again.
+    let Some((mut objects, true)) = super::guard::whole_from(kits, reader).await else {
         return;
     };
     let mut derived = Map::new();
@@ -204,14 +205,67 @@ fn id_text(value: &Value) -> Option<String> {
 }
 
 /// The derived values of `ids` (every object of a declaring type when `None`), by id: the kit's
-/// `model.derived`. `None` when it cannot say.
+/// `model.derived`. `None` when it cannot say, or an answered object is not `{ id, values }`.
 async fn read(kits: &KitManager, kit_id: &str, document_id: &str, described: Option<&Value>) -> Option<HashMap<String, Map<String, Value>>> {
     let mut params = Map::new();
-    let names: std::collections::BTreeSet<_> = declared(described).into_values().flatten().collect();
+    let names: BTreeSet<_> = declared(described).into_values().flatten().collect();
     params.insert("names".into(), json!(names));
     let answer = kits.model(Caller::Agent, kit_id, document_id, "model.derived", params).await.ok()?;
     let objects = answer["objects"].as_array()?;
-    Some(objects.iter().filter_map(|object| Some((id_text(&object["id"])?, object["values"].as_object().cloned().unwrap_or_default()))).collect())
+    objects.iter().map(|object| Some((id_text(&object["id"])?, object["values"].as_object()?.clone()))).collect()
+}
+
+/// Whether `object` (its fields, `$type` and `~<name>` among them) has every value its type declares.
+pub(crate) fn covers(declared: &BTreeMap<String, Vec<String>>, object: &Value) -> bool {
+    let mut names = object["$type"].as_str().and_then(|ty| declared.get(ty)).into_iter().flatten();
+    names.all(|name| object.get(format!("{MARK}{name}")).is_some())
+}
+
+/// `objects` without their derived values.
+fn strip(objects: &mut Map<String, Value>) {
+    for object in objects.values_mut().filter_map(Value::as_object_mut) {
+        object.retain(|name, _| !name.starts_with(MARK));
+    }
+}
+
+/// Two reads as they can be compared, and whether they tell the derived values: when only one of them
+/// has any, neither does, so that values one read could not say are no change.
+pub(crate) fn alike(before: &mut Map<String, Value>, after: &mut Map<String, Value>) -> bool {
+    let has = |objects: &Map<String, Value>| {
+        objects.values().any(|object| object.as_object().is_some_and(|fields| fields.keys().any(|field| field.starts_with(MARK))))
+    };
+    let told = has(before) && has(after);
+    if !told {
+        strip(before);
+        strip(after);
+    }
+    told
+}
+
+/// Whether `now`, read after a write, says all of what it should: every value of each object the write
+/// changed or created (`changes`), and every one held before (`was`) of an object that is still there.
+/// A kit's answer that leaves some out is no answer: a missing value reads like a changed one.
+fn whole(
+    declared: &BTreeMap<String, Vec<String>>,
+    changes: &Value,
+    was: Option<&HashMap<String, Map<String, Value>>>,
+    now: &HashMap<String, Map<String, Value>>,
+) -> bool {
+    let list = |name: &str| changes[name].as_array().into_iter().flatten();
+    let written = list("changed").chain(list("created")).all(|item| {
+        let Some(names) = item["type"].as_str().and_then(|ty| declared.get(ty)) else { return true };
+        let values = id_text(&item["id"]).and_then(|id| now.get(&id));
+        names.iter().all(|name| values.is_some_and(|values| values.contains_key(name)))
+    });
+    let deleted: BTreeSet<String> = list("deleted").filter_map(|item| id_text(&item["id"])).collect();
+    // An object whose type changed is written anew, with that type's values.
+    let retyped: BTreeSet<String> = list("changed").chain(list("created")).filter_map(|item| id_text(&item["id"])).collect();
+    written
+        && was
+            .into_iter()
+            .flatten()
+            .filter(|(id, _)| !deleted.contains(*id) && !retyped.contains(*id))
+            .all(|(id, before)| now.get(id).is_some_and(|values| before.keys().all(|name| values.contains_key(name))))
 }
 
 /// Before a write: the derived values of every object of a declaring type, read once when this
@@ -286,7 +340,7 @@ pub(crate) async fn after_write(
         .collect();
     // Derived facts may depend on any object's fields; the declaration names no input graph.
     let read_now = read(kits, kit_id, document_id, described).await;
-    let Some(read_now) = read_now else {
+    let Some(read_now) = read_now.filter(|now| whole(&declared, changes, was.as_ref(), now)) else {
         kits.inner.derived.set(kit_id, document_id, None, HashMap::new());
         return;
     };
@@ -434,7 +488,7 @@ fn marked(
 
 /// The objects of one full read of the document (`guard::objects`, by id) with their derived
 /// values added as `~<name>` fields, read in one request; the cache then holds them at `version`.
-/// `false` when the kit declares none or cannot say.
+/// `false`, and none added, when the kit declares none, cannot say, or leaves some out.
 pub(crate) async fn into_objects(
     kits: &KitManager,
     kit_id: &str,
@@ -443,10 +497,11 @@ pub(crate) async fn into_objects(
     version: Option<&str>,
     objects: &mut Map<String, Value>,
 ) -> bool {
-    if declared(described).is_empty() {
+    let declared = declared(described);
+    if declared.is_empty() {
         return false;
     }
-    let Some(values) = read(kits, kit_id, document_id, described).await else { return false };
+    let values = read(kits, kit_id, document_id, described).await.unwrap_or_default();
     for (id, derived) in &values {
         if let Some(object) = objects.get_mut(id).and_then(Value::as_object_mut) {
             for (name, value) in derived {
@@ -454,8 +509,14 @@ pub(crate) async fn into_objects(
             }
         }
     }
-    kits.inner.derived.set(kit_id, document_id, version.map(str::to_owned), values);
-    true
+    let complete = objects.values().all(|object| covers(&declared, object));
+    if complete {
+        kits.inner.derived.set(kit_id, document_id, version.map(str::to_owned), values);
+    } else {
+        strip(objects);
+        kits.inner.derived.set(kit_id, document_id, None, HashMap::new());
+    }
+    complete
 }
 
 /// Whether a change set's derived values were read (`derived: true`).

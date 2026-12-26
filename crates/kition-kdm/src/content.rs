@@ -1248,7 +1248,7 @@ mod tests {
         object.insert(TYPE_KEY.into(), Value::String("Page".into()));
         let mut store = Store::new(DocId::new(), "kit.content".into(), 1);
         let page = Object::from_content(&object, &schema).unwrap();
-        store.apply(Op::Create { id: ObjectId::from_string("p"), object: Box::new(page), trees: Vec::new() }, &schema).unwrap();
+        store.apply(Op::Create { id: ObjectId::from_string("p"), object: Box::new(page), trees: Vec::new(), undo: false }, &schema).unwrap();
         store
     }
 

@@ -578,7 +578,7 @@ impl Store {
 
     fn apply_op(&mut self, op: Op, schema: &Schema) -> Result<Op> {
         match op {
-            Op::Create { id, object, trees } => {
+            Op::Create { id, object, trees, undo } => {
                 if self.objects.contains_key(&id) {
                     return Err(stale(format!("object `{id}` exists already")));
                 }
@@ -595,9 +595,9 @@ impl Store {
                 for place in &trees {
                     self.attach(place, &id);
                 }
-                Ok(Op::Create { id, object, trees })
+                Ok(Op::Create { id, object, trees, undo })
             }
-            Op::Delete { id, .. } => {
+            Op::Delete { id, undo, .. } => {
                 if !self.objects.contains_key(&id) {
                     return Err(stale(format!("object `{id}` does not exist")));
                 }
@@ -620,7 +620,7 @@ impl Store {
                 let Some(object) = self.objects.remove(&id) else { return Err(stale(format!("object `{id}` does not exist"))) };
                 let object = Arc::unwrap_or_clone(object);
                 self.index_trees(&id, &object, false);
-                Ok(Op::Delete { id, was: Some(Box::new(object)), trees })
+                Ok(Op::Delete { id, was: Some(Box::new(object)), trees, undo })
             }
             Op::Set { id, field, value, .. } => {
                 let name = self.names.name(&field);
@@ -877,7 +877,7 @@ impl Store {
     /// nothing left to act on (its object, node or item gone).
     pub(crate) fn fit(&self, op: Op) -> Option<Op> {
         match op {
-            Op::Create { id, object, trees } => {
+            Op::Create { id, object, trees, undo } => {
                 if self.contains(&id) {
                     return None;
                 }
@@ -893,7 +893,7 @@ impl Store {
                         Some(TreePlace { index: place.index.min(siblings), parent, owner: place.owner, field: place.field })
                     })
                     .collect();
-                Some(Op::Create { id, object, trees })
+                Some(Op::Create { id, object, trees, undo })
             }
             Op::Delete { ref id, .. } => {
                 let free = self

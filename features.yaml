@@ -827,6 +827,7 @@ features:
     priority: P1
     status: has
     paths:
+      - crates/kition-api/src/app.rs
       - crates/kition-api/src/kit_resources.rs
       - crates/kition-http/src/cors.rs
       - crates/kition-resources/**
@@ -843,6 +844,7 @@ features:
       - kition.kits.shared-resources/runtime
       - kition.kits.shared-resources/page
       - kition.kits.shared-resources/page-font-then-engine
+      - kition.kits.shared-resources/program
       - regressions/issue-check-removes-resources
       - regressions/issue-kit-without-resource-list
     since: "2026-12-24"
@@ -857,6 +859,7 @@ features:
       - crates/kition-kit-host/src/fonts.rs
       - contracts/runtime/kits.schema.json
       - src/features/kits/kition/computerFonts.ts
+      - src/features/kits/kition/computerFonts.spec.ts
       - src/features/kits/kition/convertToPdf.ts
       - src/features/kits/kition/convertToPdf.spec.ts
       - src/features/kits/kition/kitionHost.ts
@@ -864,6 +867,7 @@ features:
       - docs/kits.md
     cases:
       - kition.kits.computer-fonts/runtime
+      - kition.kits.computer-fonts/page
       - kition.kits.computer-fonts/converted-file
     since: "2026-12-24"
   - id: kition.kits.checkpoints

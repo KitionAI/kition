@@ -22,8 +22,9 @@ mod errors;
 mod export;
 pub(crate) use export::free_name;
 mod files;
+mod found;
 mod given;
-mod guard;
+pub(crate) mod guard;
 pub(crate) mod history;
 mod inputs;
 pub mod journal;
@@ -32,6 +33,7 @@ pub mod media;
 pub mod model;
 pub(crate) mod names;
 mod outside;
+pub(crate) mod reads;
 pub mod receipts;
 pub mod schemas;
 mod selector;
@@ -226,6 +228,12 @@ impl KitToolOutput {
     pub(crate) fn new(summary: String, output: Value) -> Self {
         Self { summary, output, previews: Vec::new() }
     }
+
+    /// The answer as an agent is sent it: the summary, and the output as JSON, its times as their
+    /// exact seconds ([`time`]).
+    pub(crate) fn text(&self) -> String {
+        format!("{}\n{}", self.summary, time::to_string(&self.output))
+    }
 }
 
 pub type KitToolResult = Result<KitToolOutput, KitToolError>;
@@ -327,11 +335,11 @@ pub(crate) fn path_property(kit: &KitDefinition) -> Value {
 
 /// The argument every tool on a document's contents takes for the revision chain.
 pub(crate) fn basis_property() -> Value {
-    json!({ "type": "string", "description": "The `revision` of the last answer you were given for this file. The answer then says what others (other agents, edits to the file) changed since (`others`); a write whose objects or part they deleted, moved or changed is refused with `conflict` and runs nothing." })
+    json!({ "type": "string", "description": "The `revision` of the last answer you were given for this file. The answer then says what others (other agents, edits to the file) changed since (`others`); a write whose objects or part they, or an earlier call on this connection after that revision, deleted, moved or changed is refused with `conflict` and runs nothing." })
 }
 
 /// What a writing tool's description says about `basis` and `conflict`.
-pub(crate) const BASIS: &str = "Pass the latest `revision` you were given for the file as `basis`: the answer then lists what others changed since (`others`), and a `conflict` (nothing ran) means others deleted, moved or changed what this call acts on: look at `others` and `conflicts`, decide again, and pass the `revision` the refusal gives.";
+pub(crate) const BASIS: &str = "Pass the latest `revision` you were given for the file as `basis`: the answer then lists what others changed since (`others`), and a `conflict` (nothing ran) means others, or an earlier call on this connection after that revision, deleted, moved or changed what this call acts on: look at `others` and `conflicts`, decide again, and pass the `revision` the refusal gives.";
 
 pub(crate) fn draft_property() -> Value {
     json!({ "type": "boolean", "description": "Work on your draft of the file instead of the live document: the person reviews it and merges or discards it. Defaults to the run's mode." })
@@ -590,13 +598,16 @@ fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [K
         KitToolSpec {
             name: tool_name(kit, Action::Check),
             description: format!(
-                "Check a {noun} in {name}: lists what the kit finds wrong with it (broken references, overflowing text, formula errors), each with a stable `code`, a `severity` (error, warning, info), its `target` (object id, slide, page, sheet, cell), a message, and sometimes a `fix` command for {run}. Call it after editing and fix the errors it reports. Changes nothing."
+                "Check a {noun} in {name}: lists what the kit finds wrong with it (broken references, overflowing text, formula errors), each with a stable `code`, a `severity` (error, warning, info), its `target` (object id, slide, page, sheet, cell), a message, and sometimes a `fix` command for {run}. Lists the first {} of each code and counts the others (`truncated`); `code` lists one code whole. Call it after editing and fix the errors it reports. Changes nothing.",
+                found::OF_A_CODE
             ),
             input_schema: json!({
                 "type": "object",
                 "properties": {
                     "path": path_property(kit),
                     "basis": basis_property(),
+                    "code": { "type": "string", "description": "List every diagnostic of this code alone, a page at a time." },
+                    "cursor": { "type": "string", "description": "The `next` of the previous page, with the same `code`, if one was given." },
                     "draft": draft_property()
                 },
                 "required": ["path"]
@@ -2708,19 +2719,22 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
     } else {
         input
     };
-    let told = match (others.is_empty(), &path) {
+    let mut told = match (others.is_empty(), &path) {
         (false, Some(path)) => Some(told(kits, kit, path, draft, followed, &others, input).await),
         _ => None,
     };
     if writes && let (Some(key), Some(path)) = (&key, &path) {
         let grant = kits.inner.history.grant(kit.id, key, basis.as_deref().unwrap_or_default());
-        let refusal = match history::TOKEN
-            .scope(
-                grant.token.clone(),
-                Box::pin(guarded(kits, kit, action, input, path, key, draft, followed, since.as_ref(), &others, options.guard, agent)),
-            )
-            .await
-        {
+        let check = async {
+            let refused =
+                guarded(kits, kit, action, input, path, key, draft, followed, since.as_ref(), &others, options.guard, journal::Own::Agent(agent))
+                    .await?;
+            if refused.is_some() {
+                return Ok(refused);
+            }
+            changed_on_this_connection(kits, kit, action, input, path, key, draft, followed, since.as_ref(), options.guard, agent).await
+        };
+        let refusal = match history::TOKEN.scope(grant.token.clone(), Box::pin(check)).await {
             Ok(None) if action == Action::Run && options.system.is_none() => undo_refusal(kits, key, input, agent),
             Ok(other) => other,
             Err(error) => return Some(Err(error)),
@@ -2751,6 +2765,15 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
             return Some(Err(refused.with_output(output)));
         }
     }
+    // A check's answer keeps to its size with what the call adds to it.
+    let mut room = None;
+    if action == Action::Check && !environment {
+        told = told.map(found::others);
+        notice = notice.map(found::outside);
+        let of_others = told.as_ref().map_or(0, |told| others_summary(told).chars().count() + time::to_string(told).chars().count());
+        let of_outside = notice.as_ref().map_or(0, |found| found.summary.chars().count() + time::to_string(&found.detail).chars().count());
+        room = Some(found::ANSWER_CHARS.saturating_sub(of_others + of_outside));
+    }
     let call = std::sync::Arc::new(CallContext {
         agent: agent.to_owned(),
         system: options.system,
@@ -2768,7 +2791,7 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
                 Action::DraftReady | Action::DraftReopen => draft_state(kits, kit, input, action).await,
                 Action::Query => Box::pin(model::query(kits, kit, input, draft)).await,
                 Action::Batch => Box::pin(model::batch(kits, kit, input, draft)).await,
-                Action::Check => check(kits, kit, input, draft).await,
+                Action::Check => check(kits, kit, input, draft, room).await,
                 Action::Export => export::export(kits, kit, input, draft).await,
                 Action::Create => create(kits, kit, input).await,
             }
@@ -2941,12 +2964,16 @@ async fn told(
     guard::merged(kits, source, described.as_ref(), &others, &first, full).await
 }
 
-/// The document of `path` the kit holds, and its object model's version: what this server served
-/// at the end of a call, so the next one can tell whether the kit still holds that state.
-async fn served(kits: &KitManager, path: &str) -> Option<(String, String)> {
+/// The document of `path` the kit holds, as it is: what this server served at the end of a call,
+/// so the next one can tell whether the kit still holds that state.
+async fn served(kits: &KitManager, path: &str) -> Option<outside::Served> {
     let (kit_id, document_id) = kits.held_id(Caller::Agent, path).await?;
-    let version = model_version(kits, kit_id, &document_id).await?;
-    Some((document_id, version))
+    served_as(kits, kit_id, &document_id).await
+}
+
+/// [`served`] of a document the caller holds.
+async fn served_as(kits: &KitManager, kit_id: &str, document_id: &str) -> Option<outside::Served> {
+    Some(outside::Served { document: document_id.to_owned(), state: reads::State::of(kits, kit_id, document_id).await? })
 }
 
 /// The object model's version of a kit session's document (`model.version`), if it has one.
@@ -2963,9 +2990,9 @@ async fn model_version(kits: &KitManager, kit_id: &str, document_id: &str) -> Op
 /// read from the document the kit holds, before anything asks the kit to open the file (a kit may
 /// read a clean document again when it is opened and its file changed, as kition-headless does,
 /// and the two reads would then be of the new file). It is that state only when the kit holds the
-/// same document at the same object-model version as at the end of the server's last call;
-/// otherwise what changed is unknown, except that an opted-in blob document may have a bounded
-/// latest model checkpoint for a session which has already closed.
+/// same document, not read again since, at the same object-model version as at the end of the
+/// server's last call; otherwise the model checkpoint of the journal's latest revision stands for it
+/// ([`history::Cache::snapshot`]), and with none what changed is unknown.
 /// The two reads are compared by pairing their objects, not by object id (`kition_kdm::reread`):
 /// a kit that builds its KDM state from its file gives new object ids on every read.
 ///
@@ -2979,10 +3006,12 @@ async fn outside_change(kits: &KitManager, path: &str, file: &std::path::Path, k
     // A local editor transaction can advance the KDM state while the saved file stays put.
     // Preserve its undo history and use that KDM state's change stream before considering a reread.
     if !outside::moved(file)
-        && let (Some(view), Some((document, since)), Some(key)) = (&held, &last, key)
-        && document == &view.document_id
-        && let Ok(found) =
-            kits.model(Caller::Agent, view.kit_id, &view.document_id, "model.changes", Map::from_iter([("since".into(), json!(since))])).await
+        && let (Some(view), Some(last), Some(key)) = (&held, &last, key)
+        && last.document == view.document_id
+        && reads::State::of(kits, view.kit_id, &view.document_id).await.is_some_and(|now| now.continues(&last.state))
+        && let Ok(found) = kits
+            .model(Caller::Agent, view.kit_id, &view.document_id, "model.changes", Map::from_iter([("since".into(), json!(last.state.version))]))
+            .await
         && let Some(mut changes) = found.get("changes").filter(|changes| changes.is_object()).cloned()
     {
         derived::privatize(&mut changes, kits.described(view.kit_id).as_ref());
@@ -2996,7 +3025,7 @@ async fn outside_change(kits: &KitManager, path: &str, file: &std::path::Path, k
     let (view, before, reread) = match held {
         Some(view) if view.dirty => (Some(view), None, false),
         Some(view) => {
-            let current = model_version(kits, view.kit_id, &view.document_id).await.map(|version| (view.document_id.clone(), version));
+            let current = served_as(kits, view.kit_id, &view.document_id).await;
             let snapshot = key.and_then(|key| kits.inner.history.snapshot(&kits.inner.journals, key));
             let before = if current.is_some() && current == last {
                 if let Some(key) = key {
@@ -3005,9 +3034,8 @@ async fn outside_change(kits: &KitManager, path: &str, file: &std::path::Path, k
                 let read = guard::objects(kits, &view).await;
                 // The kit may read the file again on its own while these reads run (it handles
                 // `file.didChangeOnDisk` on the host's connection, these come on the agent's):
-                // what they read is the state last served only if the version did not move.
-                let still = model_version(kits, view.kit_id, &view.document_id).await.map(|version| (view.document_id.clone(), version));
-                if still == current {
+                // what they read is the state last served only if the document did not move.
+                if served_as(kits, view.kit_id, &view.document_id).await == current {
                     read
                 } else {
                     if let Some(key) = key {
@@ -3038,15 +3066,12 @@ async fn outside_change(kits: &KitManager, path: &str, file: &std::path::Path, k
         None => None,
     };
     let changes = match before.zip(after) {
-        Some((before, after)) => {
+        Some((mut before, mut after)) => {
+            // The change set tells the derived values (`~<name>` fields) when both reads carry them.
+            let told = derived::alike(&mut before, &mut after);
             // The root's object id in each read: entries before this one name the parts' list by
             // the first (`guard::conflicts`).
             let roots: Vec<String> = [&before, &after].iter().filter_map(|objects| guard::root_of(kits, &view, objects)).collect();
-            // Both reads carry the derived values (`~<name>` fields): the change set tells them.
-            let derived = |objects: &Map<String, Value>| {
-                objects.values().any(|object| object.as_object().is_some_and(|fields| fields.keys().any(|field| field.starts_with(derived::MARK))))
-            };
-            let told = derived(&before) && derived(&after);
             let objects: Vec<Value> = after.keys().cloned().map(Value::String).collect();
             let mut changes = guard::compared(kits, &view, before, after).await;
             if let Some(pairs) = changes.as_object_mut().and_then(|changes| changes.remove("$references"))
@@ -3372,6 +3397,9 @@ fn journal_write(
 type Refusal = (String, Vec<guard::Conflict>);
 
 /// The guard on a write that passes `basis`: `Ok(None)` when it may run.
+///
+/// A check whose requests failed permits nothing: where it refuses nothing and there is a change it
+/// was to look at, the failure is the call's.
 #[allow(clippy::too_many_arguments)]
 async fn guarded(
     kits: &KitManager,
@@ -3385,7 +3413,39 @@ async fn guarded(
     since: Option<&journal::Since>,
     others: &[journal::Entry],
     mode: Guard,
-    agent: &str,
+    own: journal::Own<'_>,
+) -> Result<Option<Refusal>, KitToolError> {
+    let check = guarded_once(kits, kit, action, input, path, key, draft, editor, since, others, mode, own);
+    let (found, failed) = guard::answered(check).await;
+    let found = found?;
+    let refuses = match own {
+        journal::Own::ThisCall => found.as_ref().is_some_and(|(_, conflicts)| conflicts.iter().any(guard::Conflict::is_proven)),
+        journal::Own::Agent(_) => found.is_some(),
+    };
+    match failed {
+        Some(mut failed) if !refuses && !others.is_empty() && mode != Guard::Off => {
+            failed.retryable |= failed.code != ErrorCode::MemoryLimit;
+            Err(failed.context("What this write acts on could not be checked against the changes since your `basis`, so nothing was run: "))
+        }
+        _ => Ok(found),
+    }
+}
+
+/// [`guarded`], whatever its requests came to.
+#[allow(clippy::too_many_arguments)]
+async fn guarded_once(
+    kits: &KitManager,
+    kit: &'static KitDefinition,
+    action: Action,
+    input: &Value,
+    path: &str,
+    key: &str,
+    draft: bool,
+    editor: Option<&LiveDocument>,
+    since: Option<&journal::Since>,
+    others: &[journal::Entry],
+    mode: Guard,
+    own: journal::Own<'_>,
 ) -> Result<Option<Refusal>, KitToolError> {
     // A `set` of an agent name (`frame`, KitObjectModel OM10) holds the stored members it writes.
     let stored_ops = names::AgentNames::of(kits.described(kit.id).as_ref())
@@ -3567,18 +3627,49 @@ async fn guarded(
     {
         vec![premises.state_conflict(field)]
     } else {
-        let basis = input["basis"].as_str().and_then(|basis| kits.inner.derived.history(kits, key, basis, agent));
+        let basis = input["basis"].as_str().and_then(|basis| kits.inner.derived.history(kits, key, basis, own));
         if action == Action::Batch {
-            guard::batch_conflicts(kits, reader, (ops, &acts), entries, agent, kits.inner.journals.inputs(key).as_ref(), basis.as_ref()).await
+            guard::batch_conflicts(kits, reader, (ops, &acts), entries, own, kits.inner.journals.inputs(key).as_ref(), basis.as_ref()).await
         } else {
-            guard::conflicts(kits, reader, &premises, entries, agent, kits.inner.journals.inputs(key).as_ref(), basis.as_ref()).await
+            guard::conflicts(kits, reader, &premises, entries, own, kits.inner.journals.inputs(key).as_ref(), basis.as_ref()).await
         }
         .map_err(|error| placed.as_given(error))?
     };
     if conflicts.is_empty() || !valid {
         return Ok(None);
     }
-    let listed: Vec<String> = conflicts
+    let listed = listed_conflicts(&conflicts);
+    let message = if conflicts.iter().any(|conflict| conflict.reason == "unknown") {
+        let explanations = conflicts
+            .iter()
+            .filter(|conflict| conflict.reason == "unknown")
+            .map(|conflict| {
+                let detail = conflict.explanation();
+                conflict.id.as_ref().map_or(detail.clone(), |id| format!("`{id}`: {detail}"))
+            })
+            .collect::<Vec<_>>()
+            .join("; ");
+        let retry = if conflicts.iter().any(guard::Conflict::is_renumbered) {
+            " The revision in this refusal preserves your basis; inspect to obtain a fresh revision."
+        } else {
+            ""
+        };
+        format!(
+            "Cannot establish this write's premises in `{path}`: {explanations}. Nothing was run: call {inspect} to see it as it is now, then pass its `revision` as `basis`.{retry}"
+        )
+    } else {
+        format!(
+            "Others ({}) changed what this write acts on since your basis: {}. Nothing was run. Look at `others` and `conflicts` (`now` says where an object is now), decide again, and pass the `revision` this answer gives as `basis`.",
+            by.join(", "),
+            listed.join(", ")
+        )
+    };
+    Ok(Some((message, conflicts)))
+}
+
+/// Each of `conflicts` in words, for a refusal.
+fn listed_conflicts(conflicts: &[guard::Conflict]) -> Vec<String> {
+    conflicts
         .iter()
         .map(|conflict| {
             let said = match &conflict.id {
@@ -3609,32 +3700,52 @@ async fn guarded(
                 None => said,
             }
         })
-        .collect();
-    let message = if conflicts.iter().any(|conflict| conflict.reason == "unknown") {
-        let explanations = conflicts
-            .iter()
-            .filter(|conflict| conflict.reason == "unknown")
-            .map(|conflict| {
-                let detail = conflict.explanation();
-                conflict.id.as_ref().map_or(detail.clone(), |id| format!("`{id}`: {detail}"))
-            })
-            .collect::<Vec<_>>()
-            .join("; ");
-        let retry = if conflicts.iter().any(guard::Conflict::is_renumbered) {
-            " The revision in this refusal preserves your basis; inspect to obtain a fresh revision."
-        } else {
-            ""
-        };
-        format!(
-            "Cannot establish this write's premises in `{path}`: {explanations}. Nothing was run: call {inspect} to see it as it is now, then pass its `revision` as `basis`.{retry}"
-        )
-    } else {
-        format!(
-            "Others ({}) changed what this write acts on since your basis: {}. Nothing was run. Look at `others` and `conflicts` (`now` says where an object is now), decide again, and pass the `revision` this answer gives as `basis`.",
-            by.join(", "),
-            listed.join(", ")
-        )
-    };
+        .collect()
+}
+
+/// The guard once more on a write [`guarded`] let run, when `basis` is older than an earlier write of
+/// this same connection: a connection cannot tell which of the agents that share it (a main agent and
+/// its sub-agents) wrote before, so the place that write changed is refused as another's would be, and
+/// any other place is not. Every change since `basis` is read as another's ([`journal::Own::ThisCall`]).
+///
+/// The first check stays as it is, never replaced by this one: a kit tells what the agent added itself
+/// from what others added since `basis`, and a check that calls everything another's loses that.
+///
+/// Only a change it can tell is refused (`changed`, `deleted`, `relocated`). An earlier write whose
+/// changes the kit could not say is left out, and hides none of those it could; a premise it cannot
+/// establish refuses nothing here, and ends no check of the premises after it: the agent may be alone,
+/// and its own write is then no reason to stop it. A check that could not be made is an error of the
+/// call, never a permission.
+#[allow(clippy::too_many_arguments)]
+async fn changed_on_this_connection(
+    kits: &KitManager,
+    kit: &'static KitDefinition,
+    action: Action,
+    input: &Value,
+    path: &str,
+    key: &str,
+    draft: bool,
+    editor: Option<&LiveDocument>,
+    since: Option<&journal::Since>,
+    mode: Guard,
+    agent: &str,
+) -> Result<Option<Refusal>, KitToolError> {
+    let Some(journal::Since::Covered(entries)) = since else { return Ok(None) };
+    let known: Vec<journal::Entry> = entries.iter().filter(|entry| entry.changes.is_some()).cloned().collect();
+    if mode != Guard::Premise || !known.iter().any(|entry| entry.author == agent) {
+        return Ok(None);
+    }
+    let since = journal::Since::Covered(known.clone());
+    let found = guarded(kits, kit, action, input, path, key, draft, editor, Some(&since), &known, mode, journal::Own::ThisCall).await?;
+    let conflicts: Vec<guard::Conflict> = found.into_iter().flat_map(|(_, conflicts)| conflicts).filter(guard::Conflict::is_proven).collect();
+    if conflicts.is_empty() {
+        return Ok(None);
+    }
+    let message = format!(
+        "What this write acts on changed after your `basis`, by an earlier call on this same connection: {}. Nothing was run. Read it again with {} (`conflicts` says where an object is now), decide again, then write with the `revision` that answer gives as `basis`.",
+        listed_conflicts(&conflicts).join(", "),
+        tool_name(kit, Action::Inspect)
+    );
     Ok(Some((message, conflicts)))
 }
 
@@ -4368,8 +4479,18 @@ fn edit_example(kit: &KitDefinition) -> Option<&'static str> {
 
 /// `<prefix>_check` (standard 2.0 A22): the diagnostics of the agent's draft, of the open editor's
 /// document, or of the file through the headless kit, as `<prefix>_inspect` chooses among them.
-async fn check(kits: &KitManager, kit: &'static KitDefinition, input: &Value, draft: bool) -> KitToolResult {
+/// Cut for an agent to an answer of `room` characters ([`found`]); without a `room` it is all there, what
+/// an environment that scores a file compares.
+async fn check(kits: &KitManager, kit: &'static KitDefinition, input: &Value, draft: bool, room: Option<usize>) -> KitToolResult {
     let path = kit_path(input, kit)?;
+    let code = text_field(input, "code");
+    let place = match input.get("cursor") {
+        None | Some(Value::Null) => found::Place::default(),
+        Some(Value::String(cursor)) if cursor.is_empty() => found::Place::default(),
+        Some(Value::String(cursor)) => found::Place::of(cursor)
+            .ok_or_else(|| KitToolError::invalid(format!("`cursor` `{}` is not a `next` this tool gave", found::short(cursor, 80))))?,
+        Some(_) => return Err(KitToolError::invalid("`cursor` must be the string `next` gave")),
+    };
     let explicit = input.get("draft").and_then(Value::as_bool) == Some(true);
     let headless_draft = reads_headless_draft(kits, kit, &path, draft, explicit).await;
     let open = live(kits, kit, &path).await;
@@ -4410,10 +4531,123 @@ async fn check(kits: &KitManager, kit: &'static KitDefinition, input: &Value, dr
         })?;
         (answer, format!("`{path}`"))
     };
-    let diagnostics = answer["diagnostics"].as_array().cloned().unwrap_or_default();
-    let mut output = json!({ "diagnostics": diagnostics });
-    say_draft(&mut output, state);
-    Ok(KitToolOutput::new(diagnostics_summary(&what, &diagnostics), output))
+    let diagnostics = answer["diagnostics"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let what = found::short(&what, 500);
+    let found = found::Found::new(diagnostics);
+    if !code.is_empty() {
+        let commands = timed_commands(kits, kit, input).await?;
+        // The text of a part says its times as every diagnostic of the answer does.
+        let text = |diagnostic: &Value| {
+            let mut diagnostic = diagnostic.clone();
+            time::diagnostics_out(&mut diagnostic, &commands);
+            time::to_string(&diagnostic)
+        };
+        return Ok(checked_code(&what, &found, &code, place, room.unwrap_or(usize::MAX), state.as_ref(), text));
+    }
+    let Some(room) = room else {
+        let mut output = json!({ "diagnostics": diagnostics });
+        say_draft(&mut output, state);
+        return Ok(KitToolOutput::new(diagnostics_summary(&what, diagnostics), output));
+    };
+    if place.from > 0 || (place.at > 0 && place.at >= found.codes()) {
+        return Err(KitToolError::invalid(format!(
+            "`cursor` `{place}` names no code: the kit found {} of them. To go on with the list of one `code`, pass the `code` too",
+            found.codes()
+        )));
+    }
+    Ok(checked(&what, &found, place.at, room, state.as_ref()))
+}
+
+/// What a check found, from the `start`th code on: the first of each code and how many more there are,
+/// as much as an answer of `room` characters holds as it is sent. Codes it does not name are read from
+/// `next` on.
+fn checked(what: &str, found: &found::Found, start: usize, room: usize, draft: Option<&Value>) -> KitToolOutput {
+    let counted = diagnostics_summary(what, found.all);
+    let answer = |listed: found::Listed| {
+        let more: u64 = listed.left_out.values().filter_map(Value::as_u64).sum();
+        let mut summary = counted.clone();
+        let mut output = json!({ "diagnostics": listed.diagnostics });
+        if start > 0 || listed.next.is_some() {
+            let end = listed.next.unwrap_or(found.codes());
+            summary.push_str(&format!(" Codes {} to {end} of {}.", start + 1, found.codes()));
+        }
+        if more > 0 {
+            output["truncated"] = Value::Object(listed.left_out);
+            summary.push_str(&format!(" {more} more are only counted (`truncated`, by code): pass a `code` to list all of it."));
+        }
+        if listed.shortened {
+            summary.push_str(" Some are shortened (`\u{2026}`): pass the `code` of one to read it whole, with its `fix`.");
+        }
+        if let Some(next) = listed.next {
+            output["next"] = json!(next.to_string());
+            summary.push_str(&format!(" Pass `cursor: \"{next}\"` for the next codes."));
+        }
+        say_draft(&mut output, draft.cloned());
+        KitToolOutput::new(summary, output)
+    };
+    found.fitting(start, answer, |answer| answer.text().chars().count() <= room)
+}
+
+/// What a check found of one `code`, whole: a page of it from `place` on, as many as an answer of `room`
+/// characters holds as it is sent. One longer than that is read in parts, as the `text` of its JSON.
+fn checked_code(
+    what: &str,
+    found: &found::Found,
+    code: &str,
+    place: found::Place,
+    room: usize,
+    draft: Option<&Value>,
+    text: impl Fn(&Value) -> String,
+) -> KitToolOutput {
+    let all = found.of(code);
+    let total = all.len();
+    let rest = all.get(place.at..).unwrap_or_default();
+    let name = found::short(code, 200);
+    let answer = |mut summary: String, mut output: Value, next: Option<found::Place>| {
+        output["total"] = json!(total);
+        if let Some(next) = next {
+            output["next"] = json!(next.to_string());
+            summary.push_str(&format!(" Pass `cursor: \"{next}\"` for the next page."));
+        }
+        say_draft(&mut output, draft.cloned());
+        KitToolOutput::new(summary, output)
+    };
+    let fits = |answer: &KitToolOutput| answer.text().chars().count() <= room;
+    if rest.is_empty() {
+        let none = |named: usize| {
+            let summary = match total {
+                0 if found.all.is_empty() => format!("Checked {what}: the kit found nothing wrong."),
+                0 => format!("Checked {what}: no `{name}`; the kit found {}.", found.names(named)),
+                _ => format!("Checked {what}: no `{name}` after the first {total}."),
+            };
+            answer(summary, json!({ "diagnostics": [] }), None)
+        };
+        return none(found::most(found.codes(), |named| fits(&none(named))));
+    }
+    let after = |at: usize| (at < total).then_some(found::Place { at, from: 0 });
+    let page = |count: usize| {
+        let end = place.at + count;
+        let summary = format!("Checked {what}: `{name}` {} to {end} of {total}.", place.at + 1);
+        answer(summary, json!({ "diagnostics": &rest[..count] }), after(end))
+    };
+    let whole = if place.from > 0 { 0 } else { found::most(found::first_page(rest, room), |count| fits(&page(count))) };
+    if whole > 0 {
+        return page(whole);
+    }
+    let text: Vec<char> = text(rest[0]).chars().collect();
+    let from = place.from.min(text.len());
+    let part = |count: usize| {
+        let (nth, end) = (place.at + 1, from + count);
+        let next = if end < text.len() { Some(found::Place { at: place.at, from: end }) } else { after(nth) };
+        let summary = format!(
+            "Checked {what}: `{name}` {nth} of {total} is longer than an answer; `part` is the text of its JSON, characters {} to {end} of {}.",
+            from + 1,
+            text.len()
+        );
+        answer(summary, json!({ "diagnostics": [], "part": text[from..end].iter().collect::<String>() }), next)
+    };
+    let left = text.len() - from;
+    part(found::most(left, |count| fits(&part(count))).max(left.min(1)))
 }
 
 /// `Checked `a.pptx`: 1 error, 2 warnings, no notes.`
@@ -5894,12 +6128,30 @@ fn refuse_unknown_arguments(kit: &'static KitDefinition, name: &str, action: Act
     Err(KitToolError::invalid(format!("{}. Nothing was run.", kition_kit::schema::unoffered_member(name, unknown, &taken, None))))
 }
 
+/// Whether the `..` parts of `path`, a path from the workspace folder, lead above that folder.
+fn leads_out(path: &str) -> bool {
+    let mut depth = 0_usize;
+    path.split(['/', '\\']).any(|part| {
+        match part {
+            "" | "." => {}
+            ".." if depth == 0 => return true,
+            ".." => depth -= 1,
+            _ => depth += 1,
+        }
+        false
+    })
+}
+
 /// Refuses, before anything runs, a value the call would read as left out or as another document:
 /// a yes or no that is neither (`"draft": "true"` edited the file itself, `"save": "false"` saved it),
 /// and a path with a `.` or `..` part, which the open editor's document was found by though the
 /// document's queue, its required `basis` and its undo owners are kept by its workspace path.
 fn refuse_malformed_arguments(kit: &'static KitDefinition, action: Action, input: &Value) -> Result<(), KitToolError> {
     let path = text_field(input, "path");
+    // One that leads out of the workspace is refused as every file outside it is (KHP A29).
+    if leads_out(&path) {
+        return Err(KitError::NotAllowed(format!("`{path}` is outside the workspace")).into());
+    }
     if path.split(['/', '\\']).any(|part| matches!(part, "." | "..")) {
         return Err(KitToolError::invalid(format!(
             "`path` is the file's path from the workspace folder, with no `.` or `..` part, not `{path}`. Nothing was run."

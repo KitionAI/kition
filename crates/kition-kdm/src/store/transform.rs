@@ -28,7 +28,7 @@ use crate::{ObjectId, TextRun};
 
 /// The text, list or tree fields an operation edits the positions of: its own field for a text,
 /// list or tree operation, and the trees it places its object in for a creation or deletion.
-fn sequences(op: &Op) -> Vec<(&ObjectId, &str)> {
+pub(crate) fn sequences(op: &Op) -> Vec<(&ObjectId, &str)> {
     match op {
         Op::Create { trees, .. } | Op::Delete { trees, .. } => trees.iter().map(|place| (&place.owner, &*place.field)).collect(),
         Op::TreeCreate { id, field, .. } | Op::TreeMove { id, field, .. } | Op::TreeDelete { id, field, .. } => vec![(id, &**field)],
@@ -58,8 +58,8 @@ pub(crate) fn inverse_with_places<'a>(ops: impl DoubleEndedIterator<Item = &'a O
         .flat_map(|op| {
             let back = inverse(op);
             let placed = match (op, back.as_slice()) {
-                (Op::Create { object, trees, .. }, [Op::Delete { id, .. }]) => {
-                    Some(Op::Delete { id: id.clone(), was: Some(object.clone()), trees: trees.clone() })
+                (Op::Create { object, trees, .. }, [Op::Delete { id, undo, .. }]) => {
+                    Some(Op::Delete { id: id.clone(), was: Some(object.clone()), trees: trees.clone(), undo: *undo })
                 }
                 (Op::TreeCreate { parent, index: Some(index), .. }, [Op::TreeDelete { id, field, node, .. }]) => {
                     Some(Op::TreeDelete { id: id.clone(), field: field.clone(), node: node.clone(), was: Some((parent.clone(), *index)) })
@@ -232,6 +232,11 @@ pub(super) fn map_mark_segments(segments: &mut Vec<MarkSegment>, position: impl 
 /// to apply after `a`. At one position, `b`'s text comes first, and `a`'s list item does
 /// ([`Tie::Undo`]) or `b`'s ([`Tie::Merge`]). Answers none for an operation left with nothing to do.
 fn pair(a: Op, b: Op, tie: Tie) -> (Vec<Op>, Vec<Op>) {
+    if tie == Tie::Live
+        && let Some(both) = deleted_by_both(&a, &b)
+    {
+        return both;
+    }
     let merge_identity = tie == Tie::Merge || (tie == Tie::Live && !matches!(a, Op::ListInsert { .. } | Op::ListRemove { .. }));
     if merge_identity && let Some(both) = both_removed(&a, &b) {
         return both;
@@ -396,10 +401,11 @@ fn pair(a: Op, b: Op, tie: Tie) -> (Vec<Op>, Vec<Op>) {
 /// without its place in a tree the other side took the node out of.
 fn both_removed(a: &Op, b: &Op) -> Option<(Vec<Op>, Vec<Op>)> {
     let without_place = |op: &Op, owner: &ObjectId, field: &Name| match op {
-        Op::Delete { id, was, trees } => Op::Delete {
+        Op::Delete { id, was, trees, undo } => Op::Delete {
             id: id.clone(),
             was: was.clone(),
             trees: trees.iter().filter(|place| !(place.owner == *owner && place.field == *field)).cloned().collect(),
+            undo: *undo,
         },
         other => other.clone(),
     };
@@ -434,6 +440,19 @@ fn both_removed(a: &Op, b: &Op) -> Option<(Vec<Op>, Vec<Op>)> {
         }
         _ => None,
     }
+}
+
+/// While several people edit ([`Tie::Live`]): the deletion of an object the agreed changes delete
+/// too stays, with no place left to take, since an undo of it is to give nothing back; and where
+/// they gave the object back or made it anew after that, it takes that one (data model 6.7, L6).
+fn deleted_by_both(a: &Op, b: &Op) -> Option<(Vec<Op>, Vec<Op>)> {
+    let Op::Delete { id, was, undo, .. } = a else { return None };
+    let trees = match b {
+        Op::Delete { id: other, .. } if other == id => Vec::new(),
+        Op::Create { id: other, trees, .. } if other == id && !undo => trees.clone(),
+        _ => return None,
+    };
+    Some((vec![Op::Delete { id: id.clone(), was: was.clone(), trees, undo: *undo }], Vec::new()))
 }
 
 /// The operation with its position set to `index`.
@@ -513,11 +532,13 @@ fn with_slots(op: Op, indexes: Vec<usize>) -> Op {
             let was = was.map(|(from, at)| (from, take(at)));
             Op::TreeMove { id, field, node, parent, index: index.map(&mut take), was }
         }
-        Op::Create { id, object, trees } => {
-            Op::Create { id, object, trees: trees.into_iter().map(|place| TreePlace { index: take(place.index), ..place }).collect() }
+        Op::Create { id, object, trees, undo } => {
+            let trees = trees.into_iter().map(|place| TreePlace { index: take(place.index), ..place }).collect();
+            Op::Create { id, object, trees, undo }
         }
-        Op::Delete { id, was, trees } => {
-            Op::Delete { id, was, trees: trees.into_iter().map(|place| TreePlace { index: take(place.index), ..place }).collect() }
+        Op::Delete { id, was, trees, undo } => {
+            let trees = trees.into_iter().map(|place| TreePlace { index: take(place.index), ..place }).collect();
+            Op::Delete { id, was, trees, undo }
         }
         other => other,
     }

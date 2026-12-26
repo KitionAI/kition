@@ -19,7 +19,7 @@ use crate::{FieldDef, FieldKind, KdmError, ObjectId, Result, Schema, read};
 /// canonical; a refusal is the error a transaction gives ([`KdmError::InvalidValue`]).
 pub(crate) fn checked(op: Op, store: &Store, schema: &Schema) -> Result<Op> {
     Ok(match op {
-        Op::Create { id, object, trees } => Op::Create { id, object: Box::new(checked_object(*object, schema)?), trees },
+        Op::Create { id, object, trees, undo } => Op::Create { id, object: Box::new(checked_object(*object, schema)?), trees, undo },
         Op::Set { id, field, value, was } => {
             let value = match declared(store, schema, &id, &field) {
                 Some((ty, def)) => {

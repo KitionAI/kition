@@ -1,0 +1,22 @@
+format: 1
+id: kition.kits.computer-fonts/page
+feature: kition.kits.computer-fonts
+intent: >-
+  The page gives a kit's editor a family of the computer with its name in another language as the kits
+  of this build read it, so a document that names the font by that name finds it.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: src/features/kits/kition/computerFonts.spec.ts
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/computerFonts.spec.ts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-26"

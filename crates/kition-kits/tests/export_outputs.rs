@@ -4,10 +4,12 @@
 //! a file larger than one message of the Kit Process Protocol (64 MiB) and several files of one
 //! export (a song's stems), headless (the feature `file.takeOutput`) and in an open editor (the
 //! editor capability `outputs`), always as new files named from `to`. A kit that does not hand
-//! outputs over still exports each page of a picture on its own.
+//! outputs over still exports each page of a picture on its own, and a file it answers in `data` is
+//! exported whole past the size of a message too (the feature `answer.parts`).
 //!
 //! Cases: `sdk.agent.export-outputs/headless`, `sdk.agent.export-outputs/open-editor`,
-//! `regressions/issue-export-answer-says-more`, `regressions/issue-export-times-in-seconds`.
+//! `regressions/issue-export-answer-says-more`, `regressions/issue-export-times-in-seconds`,
+//! `regressions/issue-large-movie-in-one-message`.
 //!
 //! The mock kit executable is built with the workspace (`cargo build -p kition-kit-mock`); the
 //! headless tests fail without it, so none passes without running.
@@ -101,6 +103,24 @@ async fn headless_a_file_larger_than_a_message_arrives_whole() {
     let mut expected = (0..=250u8).collect::<Vec<_>>().repeat(size / 251 + 1);
     expected.truncate(size);
     assert!(f.read("out/mix.wav") == expected, "no chunk lost, repeated or out of order");
+    f.kits.shutdown().await;
+}
+
+/// Five kits answer a movie in `data`, however long it is. The host skipped an answer longer than a
+/// message, so an export of 48 MB never ended, and later failed: the answer arrives in parts now,
+/// and the file is the one the kit made.
+#[tokio::test]
+async fn headless_a_file_in_the_answer_itself_arrives_whole_past_the_message_limit() {
+    let f = Fixture::new("expdata", "data");
+    // In base64, 64 MiB and one group more.
+    for (name, size) in [("small", 5), ("large", (48 << 20) + 1)] {
+        let to = format!("out/{name}.wav");
+        let answer = f.export(&to, json!({ "bytes": size, "note": name })).await.unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert_eq!((paths(&answer), &answer["bytes"], &answer["note"]), (vec![to.as_str()], &json!(size), &json!(name)));
+        let mut expected = (0..=250u8).collect::<Vec<_>>().repeat(size / 251 + 1);
+        expected.truncate(size);
+        assert!(f.read(&to) == expected, "{name}: byte for byte the kit's file");
+    }
     f.kits.shutdown().await;
 }
 

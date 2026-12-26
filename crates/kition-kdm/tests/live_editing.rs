@@ -526,3 +526,68 @@ fn a_group_the_server_has_agreed_to_is_not_cancelled() {
     submit(&mut a, &mut b, 4);
     assert_eq!(a.snapshot().unwrap(), b.snapshot().unwrap());
 }
+
+/// A change may put an object in a list before it makes it. The entry stays when others changed the
+/// document meanwhile, whichever came first and whether one change does both or two.
+#[test]
+fn an_object_put_in_a_list_before_it_is_made_stays_there() {
+    for (listed_first, two_changes) in [(true, false), (false, false), (true, true), (false, true)] {
+        let Document { mut line, page, .. } = document();
+        let (mut a, mut b) = (editor(&line, 2), editor(&line, 3));
+        let made = ObjectId::from_string("made-later");
+        let step = |tx: &mut kition_kdm::Tx<'_>, list: bool| {
+            if list {
+                tx.list_insert(&page, "shapes", 0, &made)
+            } else {
+                tx.create_with_id("Shape", &made, fields(json!({"kind":"rect","x":0,"y":0}))).map(drop)
+            }
+        };
+        if two_changes {
+            b.transact(&person(), |tx| step(tx, listed_first)).unwrap();
+            b.transact(&person(), |tx| step(tx, !listed_first)).unwrap();
+        } else {
+            b.transact(&person(), |tx| {
+                step(tx, listed_first)?;
+                step(tx, !listed_first)
+            })
+            .unwrap();
+        }
+        a.transact(&person(), |tx| tx.set(&page, "title", json!("remote"))).unwrap();
+        line.import_changes(&submit(&mut a, &mut b, 1)).unwrap();
+        assert!(b.exists(&made));
+        assert_eq!(b.list(&page, "shapes").unwrap(), std::slice::from_ref(&made), "{listed_first} {two_changes}");
+        submit_and_check_replay(&mut b, &mut a, 2, &mut line);
+        assert_eq!(a.list(&page, "shapes").unwrap(), [made]);
+    }
+}
+
+/// An object that others deleted is not put in a list, also when an undo that would give it back
+/// lists it first.
+#[test]
+fn an_object_others_deleted_is_not_put_in_a_list() {
+    for undone in [false, true] {
+        let Document { mut line, shape, page, .. } = document();
+        if undone {
+            line.transact(&person(), |tx| tx.list_insert(&page, "shapes", 0, &shape)).unwrap();
+        }
+        let (mut a, mut b) = (editor(&line, 2), editor(&line, 3));
+        if undone {
+            b.transact(&person(), |tx| {
+                tx.delete(&shape)?;
+                tx.list_remove(&page, "shapes", 0)
+            })
+            .unwrap();
+            assert!(b.undo().unwrap().is_done());
+            assert_eq!(b.list(&page, "shapes").unwrap(), std::slice::from_ref(&shape));
+        } else {
+            b.transact(&person(), |tx| tx.list_insert(&page, "shapes", 0, &shape)).unwrap();
+        }
+        a.transact(&person(), |tx| tx.delete(&shape)).unwrap();
+        line.import_changes(&submit(&mut a, &mut b, 1)).unwrap();
+        assert!(!b.exists(&shape));
+        assert!(b.list(&page, "shapes").unwrap().is_empty(), "{undone}");
+        if count(&pending(&b)) > 0 {
+            submit_and_check_replay(&mut b, &mut a, 2, &mut line);
+        }
+    }
+}

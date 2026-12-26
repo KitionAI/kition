@@ -4,16 +4,17 @@
 //! connection, the answers to the kit's own requests (`storage.*`, section 5.1).
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use kition_kit_process_protocol::framing::{self, read_frame_async, write_frame_async};
 use kition_kit_process_protocol::launch::request_timeout;
-use kition_kit_process_protocol::methods::{CancelRequest, Initialize, Initialized};
+use kition_kit_process_protocol::methods::{AnswerPart, CancelRequest, Initialize, Initialized};
 use kition_kit_process_protocol::transport::{BoxReader, BoxWriter};
-use kition_kit_process_protocol::types::{Empty, InitializeParams, InitializeResult};
-use kition_kit_process_protocol::{Message, Notification, NotificationMethod, Request, RequestId, RequestMethod, RpcError};
+use kition_kit_process_protocol::types::{ANSWER_PARTS_FEATURE, AnswerPartParams, Empty, InitializeParams, InitializeResult};
+use kition_kit_process_protocol::{Message, Notification, NotificationMethod, Request, RequestId, RequestMethod, RpcError, answer_parts};
+use serde::Deserialize as _;
 use serde_json::Value;
 use tokio::io::BufReader;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -73,6 +74,24 @@ impl ClientError {
 struct Waiting {
     answer: oneshot::Sender<Result<Value, RpcError>>,
     progress: Option<mpsc::Sender<kition_kit_process_protocol::types::ProgressParams>>,
+    /// The text so far of an answer that arrives in parts (`answer.parts`).
+    parts: String,
+    /// The request is `kit.initialize`: its answer says whether later ones may come in parts.
+    initializes: bool,
+}
+
+impl Waiting {
+    /// Ends the request with `outcome`. What the kit granted holds from here on, before the next
+    /// message is read.
+    fn end(self, shared: &Shared, outcome: Result<Value, RpcError>) {
+        if self.initializes
+            && let Ok(result) = &outcome
+        {
+            let granted = result["capabilities"]["features"].as_array().is_some_and(|granted| granted.iter().any(|one| one == ANSWER_PARTS_FEATURE));
+            shared.in_parts.store(granted, Ordering::Relaxed);
+        }
+        let _ = self.answer.send(outcome);
+    }
 }
 
 type Pending = Mutex<HashMap<RequestId, Waiting>>;
@@ -137,7 +156,20 @@ async fn cancel_on(shared: &Shared, id: RequestId) {
 struct Shared {
     writer: tokio::sync::Mutex<BoxWriter>,
     pending: Pending,
+    /// The kit granted `answer.parts` on this connection.
+    in_parts: AtomicBool,
+    limits: PartLimits,
 }
+
+/// The most bytes of an answer that comes in parts (protocol section 4). What a kit sends beyond
+/// them is not kept: a faulty one would take the host's memory while its request waits.
+#[derive(Clone, Copy)]
+struct PartLimits {
+    part: usize,
+    whole: usize,
+}
+
+const PART_LIMITS: PartLimits = PartLimits { part: answer_parts::MAX_PART_BYTES, whole: answer_parts::MAX_ANSWER_BYTES };
 
 /// One connection to a kit.
 pub struct KitClient {
@@ -157,7 +189,16 @@ impl KitClient {
     /// [`KitClient::new`] for the host connection: `service` answers the kit's requests, each on
     /// a blocking thread, while the connection goes on reading.
     pub fn serving(reader: BoxReader, writer: BoxWriter, service: Option<Arc<dyn HostService>>) -> Self {
-        let shared = Arc::new(Shared { writer: tokio::sync::Mutex::new(writer), pending: Mutex::new(HashMap::new()) });
+        Self::within(reader, writer, service, PART_LIMITS)
+    }
+
+    fn within(reader: BoxReader, writer: BoxWriter, service: Option<Arc<dyn HostService>>, limits: PartLimits) -> Self {
+        let shared = Arc::new(Shared {
+            writer: tokio::sync::Mutex::new(writer),
+            pending: Mutex::new(HashMap::new()),
+            in_parts: AtomicBool::new(false),
+            limits,
+        });
         let (notify_tx, notify_rx) = mpsc::unbounded_channel();
         let (closed_tx, closed_rx) = watch::channel(false);
         tokio::spawn(read_loop(reader, Arc::clone(&shared), notify_tx, closed_tx, service));
@@ -190,7 +231,8 @@ impl KitClient {
         }
         let id = RequestId::Number(self.request_ids.fetch_add(1, Ordering::Relaxed));
         let (tx, rx) = oneshot::channel();
-        self.pending().insert(id.clone(), Waiting { answer: tx, progress: control.as_ref().and_then(|control| control.progress.clone()) });
+        let progress = control.as_ref().and_then(|control| control.progress.clone());
+        self.pending().insert(id.clone(), Waiting { answer: tx, progress, parts: String::new(), initializes: method == Initialize::NAME });
         let mut pending = PendingRequest { shared: Arc::clone(&self.shared), id: id.clone(), complete: false };
         let request = Message::Request(Request { id: id.clone(), method: method.to_owned(), params: Some(params) });
         let exchange = async {
@@ -248,9 +290,19 @@ impl KitClient {
         send_on(&self.shared, message).await
     }
 
-    /// `kit.initialize` followed by the `kit.initialized` notification.
+    /// `kit.initialize` followed by the `kit.initialized` notification. The client asks for
+    /// `answer.parts` itself, and puts an answer longer than a message together before anyone sees
+    /// it: the feature is left out of the result, which says what the kit lists.
     pub async fn initialize(&self, params: &InitializeParams) -> Result<InitializeResult, ClientError> {
-        let result = self.call::<Initialize>(params).await?;
+        let own = |feature: &String| feature == ANSWER_PARTS_FEATURE;
+        let mut asking = params.clone();
+        if !asking.features.iter().any(own) {
+            asking.features.push(ANSWER_PARTS_FEATURE.to_owned());
+        }
+        let mut result = self.call::<Initialize>(&asking).await?;
+        if !params.features.iter().any(own) {
+            result.capabilities.features.retain(|feature| !own(feature));
+        }
         self.notify::<Initialized>(&Empty {}).await?;
         Ok(result)
     }
@@ -300,6 +352,54 @@ fn answer(shared: &Arc<Shared>, service: Option<&Arc<dyn HostService>>, request:
     });
 }
 
+/// Keeps `part` with the request it answers, which is answered with the last one, or fails with
+/// the first that is not taken ([`refused`]) and lets go of the others. A part of an answer nobody
+/// waits for any more is dropped.
+fn take_part(shared: &Shared, part: &AnswerPartParams) {
+    let mut pending = shared.pending.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(waiting) = pending.get_mut(&part.id) else { return };
+    let refused = refused(shared, part, waiting.parts.len());
+    if refused.is_none() {
+        waiting.parts.push_str(&part.text);
+        if !part.done {
+            return;
+        }
+    }
+    let Some(waiting) = pending.remove(&part.id) else { return };
+    drop(pending);
+    let outcome = refused.map_or_else(|| answer_parts::read(&part.id, &waiting.parts), Err);
+    waiting.end(shared, outcome);
+}
+
+/// Fails the request that `params`, a part that cannot be read, names: the kit takes it for sent, so
+/// nothing else would end a request without a deadline.
+fn unreadable_part(shared: &Shared, params: &Value, why: &serde_json::Error) {
+    tracing::warn!(target: "kition_kit", "dropped a part of an answer from a kit: {why}");
+    let Ok(id) = serde_json::from_value::<RequestId>(params["id"].clone()) else { return };
+    let waiting = shared.pending.lock().unwrap_or_else(PoisonError::into_inner).remove(&id);
+    if let Some(waiting) = waiting {
+        waiting.end(shared, Err(RpcError::internal(format!("the kit sent a part of its answer that cannot be read: {why}"))));
+    }
+}
+
+/// Why `part` is not taken when `before` bytes of its answer are here.
+fn refused(shared: &Shared, part: &AnswerPartParams, before: usize) -> Option<RpcError> {
+    let PartLimits { part: most, whole } = shared.limits;
+    let length = part.text.len();
+    let why = if !shared.in_parts.load(Ordering::Relaxed) {
+        "the kit answered in parts on a connection without `answer.parts`".to_owned()
+    } else if length > most {
+        format!("the kit sent {length} bytes of its answer in one part, which holds {most}")
+    } else if before.saturating_add(length) > whole {
+        format!(
+            "the kit's answer is longer than {whole} bytes, the most in parts: a kit hands a larger file over as its command's `outputs` (file.takeOutput)"
+        )
+    } else {
+        return None;
+    };
+    Some(RpcError::internal(why))
+}
+
 async fn read_loop(
     reader: BoxReader,
     shared: Arc<Shared>,
@@ -322,9 +422,16 @@ async fn read_loop(
         match Message::parse(&frame) {
             Ok(Message::Response(response)) => {
                 let Some(id) = response.id else { continue };
-                let sender = shared.pending.lock().unwrap_or_else(PoisonError::into_inner).remove(&id);
-                if let Some(sender) = sender {
-                    let _ = sender.answer.send(response.outcome);
+                let waiting = shared.pending.lock().unwrap_or_else(PoisonError::into_inner).remove(&id);
+                if let Some(waiting) = waiting {
+                    waiting.end(&shared, response.outcome);
+                }
+            }
+            Ok(Message::Notification(notification)) if notification.method == AnswerPart::NAME => {
+                let params = notification.params.unwrap_or_default();
+                match AnswerPartParams::deserialize(&params) {
+                    Ok(part) => take_part(&shared, &part),
+                    Err(why) => unreadable_part(&shared, &params, &why),
                 }
             }
             Ok(Message::Notification(notification)) => {
@@ -359,10 +466,134 @@ mod control_tests {
     type PeerWriter = tokio::io::WriteHalf<tokio::io::DuplexStream>;
 
     fn pair() -> (Arc<KitClient>, PeerReader, PeerWriter) {
+        pair_within(PART_LIMITS)
+    }
+
+    fn pair_within(limits: PartLimits) -> (Arc<KitClient>, PeerReader, PeerWriter) {
         let (client, peer) = tokio::io::duplex(8192);
         let (reader, writer) = tokio::io::split(client);
         let (peer_reader, peer_writer) = tokio::io::split(peer);
-        (Arc::new(KitClient::new(Box::new(reader), Box::new(writer))), BufReader::new(peer_reader), peer_writer)
+        (Arc::new(KitClient::within(Box::new(reader), Box::new(writer), None, limits)), BufReader::new(peer_reader), peer_writer)
+    }
+
+    async fn next_request(reader: &mut PeerReader) -> Value {
+        serde_json::from_str(&read_frame_async(reader, &mut Vec::new()).await.unwrap().unwrap()).unwrap()
+    }
+
+    async fn write(writer: &mut PeerWriter, message: Value) {
+        write_frame_async(writer, &framing::encode(&message).unwrap()).await.unwrap();
+    }
+
+    async fn write_part(writer: &mut PeerWriter, params: Value) {
+        write(writer, json!({ "jsonrpc": "2.0", "method": "kit.answerPart", "params": params })).await;
+    }
+
+    /// What a kit that grants `features` answers `kit.initialize`.
+    fn initialized(features: &[&str]) -> Value {
+        let capabilities = json!({ "surfaces": [], "formats": { "open": [], "save": [], "export": [] }, "features": features });
+        json!({ "protocolVersion": 1, "kit": { "id": "kit.fake", "version": "1.0.0" }, "capabilities": capabilities })
+    }
+
+    fn initialize() -> Value {
+        let client = json!({ "name": "test", "version": "1.0.0" });
+        json!({ "protocolVersion": 1, "token": "", "role": "agent", "client": client, "features": [ANSWER_PARTS_FEATURE] })
+    }
+
+    /// The answer to one request of a kit that sends `parts`, `done` with the last when `whole`, after a
+    /// handshake in which it grants them or not.
+    async fn answered_in_parts(granted: bool, limits: PartLimits, parts: &[&str], whole: bool) -> Result<Value, ClientError> {
+        let (client, mut reader, mut writer) = pair_within(limits);
+        let features: &[&str] = if granted { &[ANSWER_PARTS_FEATURE] } else { &[] };
+        let peer = async {
+            let request = next_request(&mut reader).await;
+            write(&mut writer, json!({ "jsonrpc": "2.0", "id": request["id"], "result": initialized(features) })).await;
+        };
+        let (answer, ()) = tokio::join!(client.request(Initialize::NAME, initialize(), Some(Duration::from_secs(2))), peer);
+        answer.unwrap();
+        let peer = async {
+            assert_eq!(next_request(&mut reader).await["id"], 2);
+            for (at, text) in parts.iter().enumerate() {
+                write_part(&mut writer, json!({ "id": 2, "text": text, "done": whole && at + 1 == parts.len() })).await;
+            }
+        };
+        let (answer, ()) = tokio::join!(client.request("file.export", json!({}), Some(Duration::from_secs(2))), peer);
+        assert!(client.pending().is_empty(), "nothing of the answer is kept");
+        answer
+    }
+
+    #[tokio::test]
+    async fn an_answer_in_parts_past_its_limits_or_not_asked_for_fails_at_once() {
+        let text = r#"{"jsonrpc":"2.0","id":2,"result":"movie"}"#;
+        let limits = PartLimits { part: 20, whole: text.len() };
+        let (first, rest) = text.split_at(20);
+        let (second, last) = rest.split_at(20);
+        assert_eq!(answered_in_parts(true, limits, &[first, second, last], true).await.unwrap(), "movie", "as long as the limits allow");
+        // None of these says it is done, so the kit would go on.
+        let long = "a".repeat(21);
+        for (granted, parts, says) in [
+            (true, vec![first, second, last, "a"], "longer than 41 bytes"),
+            (true, vec![first, &long], "21 bytes of its answer in one part, which holds 20"),
+            (false, vec![first], "without `answer.parts`"),
+        ] {
+            let Err(ClientError::Rpc(error)) = answered_in_parts(granted, limits, &parts, false).await else {
+                panic!("{says}: the request went on waiting")
+            };
+            assert!(error.message.contains(says), "{error:?}");
+        }
+    }
+
+    /// However the handshake is sent, what the kit grants in it holds for the connection.
+    #[tokio::test]
+    async fn answers_come_in_parts_after_any_handshake_that_grants_them() {
+        for handshake in ["initialize", "call", "request"] {
+            let (client, mut reader, mut writer) = pair();
+            let peer = async {
+                let request = next_request(&mut reader).await;
+                assert_eq!(request["params"]["features"], json!([ANSWER_PARTS_FEATURE]), "{handshake}");
+                write(&mut writer, json!({ "jsonrpc": "2.0", "id": request["id"], "result": initialized(&[ANSWER_PARTS_FEATURE]) })).await;
+                let mut request = next_request(&mut reader).await;
+                if request["method"] == Initialized::NAME {
+                    request = next_request(&mut reader).await;
+                }
+                let answer = json!({ "jsonrpc": "2.0", "id": request["id"], "result": "movie" }).to_string();
+                let (first, last) = answer.split_at(10);
+                write_part(&mut writer, json!({ "id": request["id"], "text": first, "done": false })).await;
+                write_part(&mut writer, json!({ "id": request["id"], "text": last, "done": true })).await;
+            };
+            let calls = async {
+                let params: InitializeParams = serde_json::from_value(initialize()).unwrap();
+                match handshake {
+                    "initialize" => drop(client.initialize(&params).await.unwrap()),
+                    "call" => drop(client.call::<Initialize>(&params).await.unwrap()),
+                    _ => drop(client.request(Initialize::NAME, initialize(), None).await.unwrap()),
+                }
+                tokio::time::timeout(Duration::from_secs(5), client.request("file.export", json!({}), None)).await.unwrap()
+            };
+            let (answer, ()) = tokio::join!(calls, peer);
+            assert_eq!(answer.unwrap(), "movie", "{handshake}");
+        }
+    }
+
+    /// A part that is none ends the request it names, which has no deadline of its own, and the
+    /// connection goes on.
+    #[tokio::test]
+    async fn a_part_that_cannot_be_read_fails_the_request_it_names() {
+        let (client, mut reader, mut writer) = pair();
+        for (nth, part) in [json!({ "text": "{" }), json!({ "text": 5, "done": true }), json!({ "done": "yes" })].into_iter().enumerate() {
+            let peer = async {
+                let id = next_request(&mut reader).await["id"].clone();
+                // One that names no request ends none.
+                write_part(&mut writer, json!({ "id": { "of": id }, "text": "", "done": true })).await;
+                let mut part = part;
+                part["id"] = id;
+                write_part(&mut writer, part).await;
+            };
+            let request = tokio::time::timeout(Duration::from_secs(5), client.request("file.export", json!({}), None));
+            let (answer, ()) = tokio::join!(request, peer);
+            let Err(ClientError::Rpc(error)) = answer.expect("the request went on waiting") else { panic!("part {nth} was taken") };
+            assert!(error.message.contains("cannot be read"), "{error:?}");
+            assert!(client.pending().is_empty() && !client.is_closed());
+        }
     }
 
     #[tokio::test]

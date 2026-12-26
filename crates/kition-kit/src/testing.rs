@@ -278,7 +278,8 @@ fn check_box_mean<D: KitDocument>(doc: &D, full: &[u8]) -> Result<(), String> {
 /// the same members, and ids of the same types. `run` runs one step with its names filled in, so a
 /// kit sets the step's `on` first where it has one.
 ///
-/// Answers the document the host's steps made, for the kit's own checks.
+/// Answers the document the host's steps made, for the kit's own checks. That they are no undo step of
+/// the person or the agent (KitModel M12a) is checked by `kition_headless::agent_ready::check`.
 ///
 /// ```ignore
 /// #[test]
@@ -499,6 +500,72 @@ pub fn check_context<D: KitDocument>(doc: &mut D, context: &crate::CallContext, 
     unchanged(doc, "restore_editor_state")?;
     if doc.editor_state() != saved {
         return Err(format!("after restore_editor_state the editor state is {}, not {saved}", doc.editor_state()));
+    }
+    Ok(())
+}
+
+/// Checks that one value of an edit under way takes the place of the last ([`KitDocument::undo_step`],
+/// [`KitDocument::take_back_step`], engine contract E14b), as an editor shows a dialog's preview or a
+/// drag. `own` makes the person's own edit before it and `value` shows a value: each runs a command
+/// that makes one undo step and changes the pixels, however often it runs.
+///
+/// - every step has a number, higher than the one before it;
+/// - the value is taken back alone: the person's own step is the last one again and its pixels are
+///   back, nothing is left to redo, and the same number is taken back only once;
+/// - a value the person edited after is not taken back, and nothing changes.
+///
+/// ```ignore
+/// kition_kit::testing::check_take_back(
+///     &mut doc,
+///     |doc| doc.execute("layer.setOpacity", json!({ "opacity": 0.5 })).map(|_| ()),
+///     |doc| doc.execute("filter.blur", json!({ "radius": 8 })).map(|_| ()),
+/// )
+/// .unwrap();
+/// ```
+pub fn check_take_back<D: KitDocument>(
+    doc: &mut D,
+    mut own: impl FnMut(&mut D) -> Result<(), String>,
+    mut value: impl FnMut(&mut D) -> Result<(), String>,
+) -> Result<(), String> {
+    let last = |doc: &D| doc.undo_step().ok_or("undo_step answers None: the kit does not tell its undo steps apart");
+    let pixels = |doc: &D| doc.render(0.0, 0.0, 1.0, doc.width(), doc.height());
+    let start = last(doc)?;
+    own(doc)?;
+    let (own_step, before) = (last(doc)?, pixels(doc)?);
+    if own_step <= start {
+        return Err(format!("the person's edit made no undo step: undo_step was {start} and is {own_step}"));
+    }
+    for _ in 0..2 {
+        value(doc)?;
+        let step = last(doc)?;
+        if step <= own_step {
+            return Err(format!("the value made no undo step: undo_step was {own_step} and is {step}"));
+        }
+        if pixels(doc)? == before {
+            return Err("the value did not change the pixels".into());
+        }
+        if !doc.take_back_step(step)? {
+            return Err(format!("take_back_step({step}) did not take back the last step"));
+        }
+        if last(doc)? != own_step {
+            return Err(format!("after take_back_step the last step is {}, not the person's own, {own_step}", last(doc)?));
+        }
+        if pixels(doc)? != before {
+            return Err("take_back_step did not give back the pixels before the value".into());
+        }
+        if doc.inspect()?.get("canRedo") != Some(&serde_json::Value::Bool(false)) {
+            return Err("the value taken back is left to redo".into());
+        }
+        if doc.take_back_step(step)? {
+            return Err(format!("take_back_step({step}) took back a step twice"));
+        }
+    }
+    value(doc)?;
+    let step = last(doc)?;
+    own(doc)?;
+    let (revision, now) = (doc.revision(), last(doc)?);
+    if doc.take_back_step(step)? || (doc.revision(), last(doc)?) != (revision, now) {
+        return Err(format!("take_back_step({step}) changed the document though the person edited after that step"));
     }
     Ok(())
 }

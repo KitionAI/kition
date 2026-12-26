@@ -24,7 +24,7 @@ impl FontSource for OneFont {
     fn families(&self) -> Vec<FontFamilyEntry> {
         vec![FontFamilyEntry {
             font_family: "Mock Serif".into(),
-            local_name: Some("Mock Serif Local".into()),
+            local_names: vec!["Mock Serif Local".into()],
         }]
     }
 

@@ -141,6 +141,9 @@ notifications! {
     CommandsDidChangeEnabled = "command.didChangeEnabled" (CommandsDidChangeEnabledParams);
     /// Kit to all clients.
     Progress = "kit.progress" (ProgressParams);
+    /// Kit to the client that asked, on a connection with the feature `answer.parts` (section 4):
+    /// the next part of an answer longer than a message.
+    AnswerPart = "kit.answerPart" (AnswerPartParams);
     /// Kit to all clients.
     Log = "kit.log" (LogParams);
     /// Host to kit: the handles expired or were revoked.

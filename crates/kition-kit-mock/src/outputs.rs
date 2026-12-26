@@ -6,6 +6,8 @@
 //!   (`stems`), or a picture for each of two pages (`pages: "1-2"`).
 //! - `unlisted`: it does not list the feature, and answers the request "method not found"; a call
 //!   for one page (`pages: "2"`) answers its picture in `data`, as such a kit does.
+//! - `data`: it answers its one file of `bytes` bytes in `data`, however large, as a kit does that
+//!   knows nothing of outputs.
 //! - `timed`: as `1`, and the kit lists `file.export` with times in ticks (`time`, `timeSpan`); the
 //!   answer's `note` says the ones it was given.
 //!
@@ -90,6 +92,9 @@ fn files(outputs: &mut Outputs, params: &Map<String, Value>) -> Value {
             // A pattern no chunk's length divides, so a chunk lost or taken twice shows.
             let mut bytes = (0..=250u8).collect::<Vec<_>>().repeat(size / 251 + 1);
             bytes.truncate(size);
+            if *MODE == "data" {
+                return json!({ "data": base64::encode(&bytes) });
+            }
             answer(&[outputs.keep(bytes, "Song.wav", "audio/wav")])
         }
     }

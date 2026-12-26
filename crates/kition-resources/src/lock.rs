@@ -121,15 +121,13 @@ impl LockedFile {
         if !self.path.contains('/') || !self.path.split('/').all(plain) {
             return Err("is no path of the form <kind>/<file>");
         }
-        // A folder's name, and a part of an address, on every system.
-        if !self.kind().bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') {
+        if !is_kind(self.kind()) {
             return Err("has a kind that is not lower-case letters, digits and hyphens");
         }
-        let extension = self.extension();
-        if extension.is_empty() || !extension.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()) {
+        if !is_extension(self.extension()) {
             return Err("has no plain, lower-case extension");
         }
-        if self.sha256.len() != 64 || !self.sha256.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+        if !is_hash(&self.sha256) {
             return Err("`sha256` is not 64 lower-case hexadecimal digits");
         }
         if self.size == 0 {
@@ -137,6 +135,25 @@ impl LockedFile {
         }
         Ok(())
     }
+}
+
+/// A folder's name, and a part of an address, on every system.
+fn is_kind(text: &str) -> bool {
+    !text.is_empty() && text.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+fn is_extension(text: &str) -> bool {
+    !text.is_empty() && text.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+}
+
+fn is_hash(text: &str) -> bool {
+    text.len() == 64 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// Whether `name` is one a file has in the folder ([`LockedFile::name`]), and no other path.
+pub(crate) fn is_name(name: &str) -> bool {
+    let file = |file: &str| file.split_once('.').is_some_and(|(hash, extension)| is_hash(hash) && is_extension(extension));
+    name.split_once('/').is_some_and(|(kind, rest)| is_kind(kind) && file(rest))
 }
 
 #[cfg(test)]

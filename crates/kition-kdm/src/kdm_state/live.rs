@@ -2,6 +2,8 @@
 //! Ordered batches and the local suffix that follows the last agreed version.
 
 use super::*;
+use crate::stamp::{goes_back, later_writes, made_anew};
+use crate::store::Object;
 use crate::store::transform::live_pair;
 
 #[derive(Clone, Copy)]
@@ -10,6 +12,31 @@ pub(super) struct Live {
     pub(super) agreed: u64,
     server_seq: u64,
     agreed_schema: Option<u32>,
+}
+
+/// What the pending makings and deletions of one object did on the agreed line so far, for a pending
+/// undo of one ([`Op::Create`] and [`Op::Delete`] say which is an undo). An undo runs backwards, so
+/// it takes back the last one.
+#[derive(Default)]
+struct Life {
+    /// For each making that no undo took back yet, whether it made the object: where others had
+    /// made it already, theirs stayed.
+    made: Vec<bool>,
+    /// What each deletion took.
+    taken: Vec<Taken>,
+}
+
+/// An object a pending change deleted: as its author had it, and as the deletion took it from the
+/// agreed document (none where the object is gone there).
+struct Taken {
+    was: Box<Object>,
+    now: Option<Box<Object>>,
+}
+
+/// The object a pending undo gives back: the last of its deletions that took this object. None: it was
+/// deleted before the agreed version, so it is as it was taken.
+fn taken_as<'a>(lives: &'a BTreeMap<ObjectId, Life>, id: &ObjectId, object: &Object) -> Option<&'a Taken> {
+    lives.get(id)?.taken.iter().rev().find(|taken| *taken.was == *object)
 }
 
 impl KdmState {
@@ -23,7 +50,7 @@ impl KdmState {
             };
         }
         self.end_undo_group();
-        self.undo = Histories::default();
+        self.undo.clear();
         self.live = Some(Live { lineage: self.lineage, agreed: self.seq, server_seq, agreed_schema: self.author_schema });
         self.log.retain_from = Some(self.seq);
         Ok(())
@@ -89,6 +116,7 @@ impl KdmState {
         for history in [&mut self.undo.person, &mut self.undo.agent] {
             history.group_submission(live.agreed, end);
         }
+        self.log.keep_named_after(end);
         self.set_agreed(live, seq, end);
         Ok(())
     }
@@ -155,37 +183,126 @@ impl KdmState {
             .filter(|part| part.seq > live.agreed)
             .map(|part| (part.seq, &part.ops))
             .collect();
-        let mut rewritten = BTreeMap::new();
+        let mut rewritten: BTreeMap<u64, Rebased> = BTreeMap::new();
+        let mut lives: BTreeMap<ObjectId, Life> = BTreeMap::new();
+        // Only a making asks what a deletion took: a large deletion alone keeps no copies.
+        let makes = pending.iter().any(|entry| entry.ops.makes_objects());
+        // Which of the objects the pending changes make or delete their author had, at the point the
+        // replay has come to; any other object is as in the author's document now.
+        let mut had: HashMap<&ObjectId, bool> = HashMap::new();
+        for step in pending.iter().flat_map(|entry| entry.ops.steps()) {
+            match step {
+                ObjectStep::Made(id) => had.entry(id).or_insert(false),
+                ObjectStep::Deleted(id) => had.entry(id).or_insert(true),
+                ObjectStep::Placed(_) => continue,
+            };
+        }
+        // The first change of a pending step whose taking back follows it at once. The two leave the
+        // author's document as it was, so what comes after them is carried over what others did as
+        // that was `before` the step: what the step did too (the same deletion) is theirs alone now.
+        let given_up_at_once = |entry: &Entry| {
+            let first = entry.cancels.first().copied().filter(|first| entry.taken_back && *first > live.agreed)?;
+            entry.cancels.iter().copied().eq(first..entry.seq).then_some(first)
+        };
+        let given_up: HashSet<u64> = pending.iter().filter_map(|entry| given_up_at_once(entry)).collect();
+        let mut before: Vec<Op> = Vec::new();
         for entry in pending {
+            // The items the author put in a list while there was no such object: one made later, or
+            // none at all, which a list may name (rule M4a).
+            let mut unmade = HashSet::new();
+            for step in entry.ops.steps() {
+                match step {
+                    ObjectStep::Made(id) => {
+                        had.insert(id, true);
+                    }
+                    ObjectStep::Deleted(id) => {
+                        had.insert(id, false);
+                    }
+                    ObjectStep::Placed(item) => {
+                        if !had.get(item).copied().unwrap_or_else(|| self.store.contains(item)) {
+                            unmade.insert(item);
+                        }
+                    }
+                }
+            }
             let authored = personal.get(&entry.seq).copied();
-            let (ops, shifted) = live_pair(authored.unwrap_or(&entry.ops).forward_placed(), remote);
+            let local = authored.unwrap_or(&entry.ops).forward_placed();
+            if given_up.contains(&entry.seq) {
+                before.clone_from(&remote);
+            }
+            let (ops, shifted) = live_pair(local, remote);
             remote = shifted;
+            // An object this undo would give back, and others deleted: what it put in a list goes too.
+            for op in &ops {
+                if let Op::Create { id, object, undo: true, .. } = op
+                    && taken_as(&lives, id, object).is_some_and(|taken| taken.now.is_none())
+                {
+                    unmade.remove(id);
+                }
+            }
             let mut applied = Vec::new();
             let mut personal_writes = Vec::new();
-            for op in ops {
-                next.promote_live_children(&op, &mut applied)?;
-                if let Op::ListInsert { item, .. } = &op
-                    && !next.store.contains(item)
-                {
-                    continue;
-                }
-                if let Some(op) = next.store.fit(op) {
-                    let property = authored.is_some() && matches!(op, Op::Set { .. } | Op::MapSet { .. } | Op::TextMark { .. });
-                    let personal_write = property.then(|| op.clone());
-                    let logged = next.store.apply_checked(op, &next.schema)?;
-                    if let Some(write) = personal_write
-                        && write != logged
+            // A step given up is given up again here: what lies under it may have come only now,
+            // and an agreed value over it stays.
+            let ops = if entry.taken_back {
+                // The makings it takes back are taken back for a later undo too.
+                for op in &ops {
+                    if let Op::Delete { id, undo: true, .. } = op
+                        && let Some(life) = lives.get_mut(id)
                     {
-                        personal_writes.push((applied.len(), write));
+                        life.made.pop();
                     }
-                    applied.push(logged);
+                }
+                // The log keeps the step ([`Log::named`]). Without it nobody can tell what others wrote
+                // over it, so the step stays rather than their values go, and the positions after it
+                // are carried over its return.
+                match next.logged(entry.cancels.iter().filter_map(|seq| new_seq(*seq, live.agreed, &rewritten))) {
+                    Some(own) => {
+                        applied = next.take_out_of_state(&own).0;
+                        if given_up_at_once(entry).is_some() {
+                            remote = mem::take(&mut before);
+                        }
+                    }
+                    None => remote.extend(inverse_with_places(ops.iter())),
+                }
+                Vec::new()
+            } else {
+                ops
+            };
+            for op in ops {
+                for op in replayed(op, &next.store, &next.schema, &mut lives, makes) {
+                    next.promote_live_children(&op, &mut applied)?;
+                    // Others deleted the object; one the author did not have yet is not missing.
+                    if let Op::ListInsert { item, .. } = &op
+                        && !next.store.contains(item)
+                        && !unmade.contains(item)
+                    {
+                        continue;
+                    }
+                    // A stamp a slower clock gave stays out where the agreed one is later (rule L5).
+                    if let Some(op) = next.store.fit(op).filter(|op| !goes_back(&next.store, &next.schema, op)) {
+                        let property = authored.is_some() && matches!(op, Op::Set { .. } | Op::MapSet { .. } | Op::TextMark { .. });
+                        let personal_write = property.then(|| op.clone());
+                        let logged = next.store.apply_checked(op, &next.schema)?;
+                        if let Op::Delete { id, was: Some(now), undo: false, .. } = &logged
+                            && let Some(taken) = lives.get_mut(id).and_then(|life| life.taken.last_mut())
+                        {
+                            taken.now = Some(now.clone());
+                        }
+                        if let Some(write) = personal_write
+                            && write != logged
+                        {
+                            personal_writes.push((applied.len(), write));
+                        }
+                        applied.push(logged);
+                    }
                 }
             }
             if applied.is_empty() {
                 continue;
             }
             let touched = changes_of(&applied).into_objects();
-            let mut tx = Tx::new(&next.store, &next.schema);
+            let mut tx = Tx::new(&next.store, &next.schema).live(true);
             repair(&mut tx, &touched)?;
             let more = next.store.apply_all(tx.finish(), &next.schema)?;
             remote.extend(more.iter().cloned());
@@ -196,13 +313,14 @@ impl KdmState {
             let at = next.commit(&entry.origin, ops.clone(), entry.schema_version, cancels);
             if let Some(rebased) = next.log.entries.back_mut() {
                 rebased.actor = entry.actor;
+                rebased.taken_back = entry.taken_back;
             }
             for (index, write) in personal_writes {
                 if let Some(slot) = Arc::make_mut(&mut ops.ops).get_mut(index) {
                     *slot = write;
                 }
             }
-            rewritten.insert(entry.seq, Part { seq: at, ops });
+            rewritten.insert(entry.seq, Rebased { seq: at, ops });
         }
         read::check_projected_storage(&next.store, &next.schema)?;
         next.undo = self.undo.clone();
@@ -214,7 +332,8 @@ impl KdmState {
                             return true;
                         }
                         if let Some(new) = rewritten.get(&part.seq) {
-                            *part = new.clone();
+                            // The step is still the one it was made as.
+                            *part = Part { seq: new.seq, ops: new.ops.clone(), step: part.step };
                             merge_undo_touches(&mut step.touches, &touches_of(&new.ops.ops));
                             true
                         } else {
@@ -225,6 +344,8 @@ impl KdmState {
                 stack.retain(|s| !s.parts.is_empty());
             }
         }
+        next.log.keep_named_after(end);
+        next.log.trim();
         next.undo.drop_before(next.log.base);
         next.grouping = self.grouping;
         let objects = next.changed.objects().clone();
@@ -234,7 +355,7 @@ impl KdmState {
 
     /// A concurrent placement can give a formerly empty node children. Keep those children
     /// as roots and record their moves before taking their parent out.
-    fn promote_live_children(&mut self, op: &Op, applied: &mut Vec<Op>) -> Result<()> {
+    pub(super) fn promote_live_children(&mut self, op: &Op, applied: &mut Vec<Op>) -> Result<()> {
         let (node, places) = match op {
             Op::Delete { id, .. } => (id, self.store.holders(id).to_vec()),
             Op::TreeDelete { id, field, node, .. } => (node, vec![(id.clone(), field.clone())]),
@@ -251,8 +372,59 @@ impl KdmState {
     }
 }
 
-fn new_seq(seq: u64, agreed: u64, rewritten: &BTreeMap<u64, Part>) -> Option<u64> {
-    if seq <= agreed { Some(seq) } else { rewritten.get(&seq).map(|part| part.seq) }
+/// What a pending operation does on the agreed document, where it makes or deletes an object that
+/// others may have made, deleted or written meanwhile. (Any other operation does what it did.)
+///
+/// - A making that finds the object there leaves it, with the later times of both (rule L5), and
+///   the undo of that making leaves it too: the object is not its author's to take away.
+/// - The undo of a deletion gives back the object the deletion took there, with what others wrote
+///   to it before (rule L8); where it took none, nothing (rule L6).
+/// - An object made anew under the id of one its author deleted is another object, and replaces it.
+fn replayed(op: Op, store: &Store, schema: &Schema, lives: &mut BTreeMap<ObjectId, Life>, makes: bool) -> Vec<Op> {
+    match op {
+        Op::Create { id, object, trees, undo } => {
+            let held = store.object(&id);
+            if !undo {
+                lives.entry(id.clone()).or_default().made.push(held.is_none());
+            }
+            if let Some(held) = held {
+                return later_writes(&id, held, &object, schema);
+            }
+            if undo {
+                match taken_as(lives, &id, &object) {
+                    Some(Taken { now: Some(now), .. }) => vec![Op::Create { id, object: now.clone(), trees, undo }],
+                    Some(Taken { now: None, .. }) => Vec::new(),
+                    None => vec![Op::Create { id, object, trees, undo }],
+                }
+            } else {
+                match lives.get(&id).and_then(|life| life.taken.last()) {
+                    Some(Taken { was, now: Some(now) }) => {
+                        vec![Op::Create { id, object: Box::new(made_anew(*object, was, now, schema)), trees, undo }]
+                    }
+                    _ => vec![Op::Create { id, object, trees, undo }],
+                }
+            }
+        }
+        Op::Delete { ref id, undo: true, .. } => {
+            let made = lives.get_mut(id).and_then(|life| life.made.pop());
+            if made == Some(false) { Vec::new() } else { vec![op] }
+        }
+        Op::Delete { ref id, was: Some(ref was), undo: false, .. } if makes => {
+            lives.entry(id.clone()).or_default().taken.push(Taken { was: was.clone(), now: None });
+            vec![op]
+        }
+        op => vec![op],
+    }
+}
+
+/// A pending change carried over an agreed batch: its new number in the log and its operations there.
+struct Rebased {
+    seq: u64,
+    ops: Ops,
+}
+
+fn new_seq(seq: u64, agreed: u64, rewritten: &BTreeMap<u64, Rebased>) -> Option<u64> {
+    if seq <= agreed { Some(seq) } else { rewritten.get(&seq).map(|new| new.seq) }
 }
 
 impl History {
@@ -263,13 +435,6 @@ impl History {
             let boundary = step.parts.partition_point(|p| p.seq <= end);
             if boundary > 0 && boundary < step.parts.len() {
                 let later = step.parts.split_off(boundary);
-                let footprint = |parts: &[Part]| {
-                    let mut touches = Vec::new();
-                    for part in parts {
-                        merge_undo_touches(&mut touches, &touches_of(&part.ops.ops));
-                    }
-                    touches
-                };
                 step.touches = footprint(&step.parts);
                 let touches = footprint(&later);
                 self.undo.insert(i + 1, Step { parts: later, touches });

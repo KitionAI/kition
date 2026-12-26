@@ -13,7 +13,7 @@
 //! for when no Kition is running; it uses the headless kits).
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use base64::Engine as _;
 use kition_kit_host::client::RequestControl;
@@ -28,6 +28,15 @@ use crate::tools;
 
 /// MCP revisions this server speaks, newest first.
 const PROTOCOL_VERSIONS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
+
+/// What [`on_tool_call`] registered.
+static ON_TOOL_CALL: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+
+/// Calls `heard` whenever a client of this process's servers calls a tool, before the tool runs.
+/// The first registration stands.
+pub fn on_tool_call(heard: impl Fn() + Send + Sync + 'static) {
+    let _ = ON_TOOL_CALL.set(Box::new(heard));
+}
 
 /// The version `serverInfo` reports (KHP A34: a kit's server reports its manifest's version):
 /// the kit's when the server serves one kit, this server's own when it serves several or none,
@@ -99,7 +108,7 @@ fn instructions_with(kits: &KitManager, draft_mode: bool) -> String {
         " How to start with a kit that ships a guide is below, under the kit's name; read it before you plan, and its full guide is the resource `khp://kits/<id>/agent/guide.md`."
     };
     format!(
-        "Kition kits edit workspace files that are not text: {edits}.{later} Inspect existing files with `<kit>_inspect`. For a new file, call `<kit>_create` and pass the `revision` it answers as `basis` to `<kit>_run`.{guides} Look up unfamiliar commands with `<kit>_commands`. Kits with an object model also offer `<kit>_query` (read objects by id or by following fields from the root){batch}, and their objects as `kit://` resources. After editing, call `<kit>_check` to list what the kit finds wrong with the file (each diagnostic has a stable `code`, a `severity`, a `target`, and maybe a `fix` command) and fix the errors. Failed calls answer `error.code` (for example `not-found`, `read-only`, `unknown-command`) and `error.index`. Answers on a file carry `revision`: pass the latest one as `basis` on your next call on it, and the answer lists what others changed since (`others`); a write refused with `conflict` ran nothing because others deleted, moved or changed what it acts on: look at `others` and `conflicts`, then decide again.{drafts} A file open in Kition is edited live in its editor.{starts}"
+        "Kition kits edit workspace files that are not text: {edits}.{later} Inspect existing files with `<kit>_inspect`. For a new file, call `<kit>_create` and pass the `revision` it answers as `basis` to `<kit>_run`.{guides} Look up unfamiliar commands with `<kit>_commands`. Kits with an object model also offer `<kit>_query` (read objects by id or by following fields from the root){batch}, and their objects as `kit://` resources. After editing, call `<kit>_check` to list what the kit finds wrong with the file (each diagnostic has a stable `code`, a `severity`, a `target`, and maybe a `fix` command) and fix the errors. Failed calls answer `error.code` (for example `not-found`, `read-only`, `unknown-command`) and `error.index`. Answers on a file carry `revision`: pass the latest one as `basis` on your next call on it, and the answer lists what others changed since (`others`); a write refused with `conflict` ran nothing because others, or an earlier call on this connection after that revision, deleted, moved or changed what it acts on: look at `others` and `conflicts`, then decide again. Agents that edit one file at the same time: give each its own sheet, slide or page, and name objects by id.{drafts} A file open in Kition is edited live in its editor.{starts}"
     )
 }
 
@@ -202,8 +211,7 @@ fn tool_list(kits: &KitManager) -> Value {
 fn tool_result(outcome: tools::KitToolResult) -> Value {
     match outcome {
         Ok(output) => {
-            // The answer's times as their exact seconds (`tools::time`).
-            let mut content = vec![json!({ "type": "text", "text": format!("{}\n{}", output.summary, tools::time::to_string(&output.output)) })];
+            let mut content = vec![json!({ "type": "text", "text": output.text() })];
             for preview in &output.previews {
                 content.push(json!({ "type": "text", "text": preview.caption }));
                 content.push(
@@ -468,6 +476,9 @@ async fn handle_inner(kits: &KitManager, session: &Session, message: &Value, opt
         "ping" => response(id, json!({})),
         "tools/list" => response(id, tool_list(kits)),
         "tools/call" => {
+            if let Some(heard) = ON_TOOL_CALL.get() {
+                heard();
+            }
             let Some(name) = params.get("name").and_then(Value::as_str) else {
                 return Some(error(id, -32602, "tools/call needs a `name`"));
             };

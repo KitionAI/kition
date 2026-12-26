@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kdm/src/kdm_state.rs by scripts/sync-kit-host.mjs; change it there, not here.
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::mem;
 use std::sync::Arc;
 
@@ -11,7 +11,8 @@ use crate::content::{self, ContentVersion};
 use crate::ids::new_lineage;
 use crate::merge::MergeConflict;
 use crate::read;
-use crate::store::op::{Change, Op, inverse_all};
+use crate::settled::settled;
+use crate::store::op::{Change, Op, inverse, inverse_all};
 use crate::store::scalar::Scalar;
 use crate::store::transform::{edits_any, exclude, inverse_with_places, sequences_of, through};
 use crate::store::{Field, Store};
@@ -214,6 +215,29 @@ impl Ops {
         if self.inverted { self.ops.as_ref().clone() } else { inverse_all(self.ops.iter()) }
     }
 
+    /// [`Ops::backward`], where a mark names what the change wrote too (`was`), as a register's
+    /// and a map key's write does.
+    fn backward_naming_marks(&self) -> Vec<Op> {
+        if self.inverted {
+            return self.backward();
+        }
+        self.ops
+            .iter()
+            .rev()
+            .flat_map(|op| {
+                let mut back = inverse(op);
+                if let Op::TextMark { value: wrote, .. } = op {
+                    for mark in &mut back {
+                        if let Op::TextMark { start, end, was, .. } = mark {
+                            *was = vec![(*start, *end, wrote.clone())];
+                        }
+                    }
+                }
+                back
+            })
+            .collect()
+    }
+
     fn inverse(&self) -> Self {
         Self { ops: Arc::clone(&self.ops), inverted: !self.inverted }
     }
@@ -222,15 +246,41 @@ impl Ops {
         self.ops.is_empty()
     }
 
+    /// Whether the change makes an object, anew or back.
+    fn makes_objects(&self) -> bool {
+        self.ops.iter().any(|op| if self.inverted { matches!(op, Op::Delete { .. }) } else { matches!(op, Op::Create { .. }) })
+    }
+
+    /// What [`Ops::forward`] makes, deletes and puts in lists, in its order, without copying it.
+    fn steps(&self) -> impl Iterator<Item = ObjectStep<'_>> {
+        let (count, inverted) = (self.ops.len(), self.inverted);
+        (0..count).filter_map(move |at| match (self.ops.get(if inverted { count - 1 - at } else { at })?, inverted) {
+            (Op::Create { id, .. }, false) | (Op::Delete { id, .. }, true) => Some(ObjectStep::Made(id)),
+            (Op::Create { id, .. }, true) | (Op::Delete { id, .. }, false) => Some(ObjectStep::Deleted(id)),
+            (Op::ListInsert { item, .. }, false) | (Op::ListRemove { item: Some(item), .. }, true) | (Op::ListMove { item: Some(item), .. }, _) => {
+                Some(ObjectStep::Placed(item))
+            }
+            _ => None,
+        })
+    }
+
     /// The operations of [`Ops::forward`] that edit the positions of `fields`, for a transform:
     /// an undo's read with every position it frees or takes ([`inverse_with_places`]).
-    fn forward_in(&self, fields: &std::collections::HashSet<(&ObjectId, &str)>) -> Vec<Op> {
+    fn forward_in(&self, fields: &HashSet<(&ObjectId, &str)>) -> Vec<Op> {
         if self.inverted {
             inverse_with_places(self.ops.iter()).into_iter().filter(|op| edits_any(op, fields)).collect()
         } else {
             self.ops.iter().filter(|op| edits_any(op, fields)).cloned().collect()
         }
     }
+}
+
+/// What an operation does to an object as a whole, or to its place in a list.
+enum ObjectStep<'a> {
+    Made(&'a ObjectId),
+    Deleted(&'a ObjectId),
+    /// Put in a list, or moved in one.
+    Placed(&'a ObjectId),
 }
 
 /// One change of the log.
@@ -244,6 +294,9 @@ struct Entry {
     /// For an undo or a redo: the changes (by `seq`) it took back. Composed with them it changes
     /// nothing, so a later undo is carried over neither ([`KdmState::carried_over`]).
     cancels: Vec<u64>,
+    /// Whether it gave up the step `cancels` names ([`KdmState::take_back_step`]). While it is
+    /// pending in live editing it is made again over each agreed batch, not carried over it.
+    taken_back: bool,
     /// About the memory it holds, for the log's limit.
     size: usize,
 }
@@ -257,6 +310,9 @@ struct Log {
     bytes: usize,
     /// Earliest record needed by a live export or a rebase in progress.
     retain_from: Option<u64>,
+    /// The lowest change that a pending taking back names ([`Entry::taken_back`]): each agreed batch
+    /// reads it again, also when the server agreed to it long before.
+    named: Option<u64>,
     /// Whether nothing is dropped, for the open undo group: the group may be taken back whole, and
     /// with it come the steps its first transactions took off the histories
     /// ([`KdmState::cancel_undo_group`]), which need the changes before it.
@@ -265,7 +321,7 @@ struct Log {
 
 impl Log {
     fn starting_at(base: u64) -> Self {
-        Self { base, entries: VecDeque::new(), bytes: 0, retain_from: None, held: false }
+        Self { base, entries: VecDeque::new(), bytes: 0, retain_from: None, named: None, held: false }
     }
 
     fn push(&mut self, entry: Entry) {
@@ -278,14 +334,20 @@ impl Log {
         if self.held {
             return;
         }
+        let needed = self.retain_from.into_iter().chain(self.named).min();
         while self.entries.len() > LOG_CHANGES || (self.bytes > LOG_BYTES && self.entries.len() > 1) {
-            if self.retain_from.is_some_and(|seq| self.entries.front().is_some_and(|entry| entry.seq >= seq)) {
+            if needed.is_some_and(|seq| self.entries.front().is_some_and(|entry| entry.seq >= seq)) {
                 break;
             }
             let Some(first) = self.entries.pop_front() else { break };
             self.bytes -= first.size;
             self.base = first.seq;
         }
+    }
+
+    /// Keeps what the takings back after `agreed`, which are pending, name, and no more than that.
+    fn keep_named_after(&mut self, agreed: u64) {
+        self.named = self.after(agreed).filter(|entry| entry.taken_back).flat_map(|entry| entry.cancels.iter().copied()).min();
     }
 
     /// Whether the log holds every change after `seq`.
@@ -569,7 +631,7 @@ impl KdmState {
     pub fn transact<R>(&mut self, origin: &Origin, f: impl FnOnce(&mut Tx<'_>) -> Result<R>) -> Result<R> {
         let schema = Arc::clone(&self.schema);
         let (value, ops) = {
-            let mut tx = Tx::new(&self.store, &schema);
+            let mut tx = Tx::new(&self.store, &schema).live(self.live.is_some());
             let value = f(&mut tx)?;
             (value, tx.finish())
         };
@@ -585,7 +647,7 @@ impl KdmState {
         let ops = Ops::plain(applied);
         let seq = self.commit(origin, ops.clone(), self.schema.schema_version, Vec::new());
         if let (Some(scope), Some(touches)) = (UndoScope::of(origin.kind), touches) {
-            self.undo.record(scope, Part { seq, ops }, touches, self.grouping);
+            self.undo.record(scope, seq, ops, touches, self.grouping);
         }
         Ok(value)
     }
@@ -603,7 +665,7 @@ impl KdmState {
         self.author_schema = self.author_schema.max(Some(schema_version));
         let base = self.log.base;
         let size = size + 8 * cancels.len();
-        self.log.push(Entry { seq: self.seq, actor: self.actor, origin: origin.clone(), schema_version, ops, cancels, size });
+        self.log.push(Entry { seq: self.seq, actor: self.actor, origin: origin.clone(), schema_version, ops, cancels, taken_back: false, size });
         if self.log.base != base {
             self.undo.drop_before(self.log.base);
         }
@@ -838,6 +900,7 @@ impl KdmState {
                         schema_version: change.schema_version,
                         ops,
                         cancels: Vec::new(),
+                        taken_back: false,
                         size,
                     });
                     if self.log.base != base {
@@ -957,7 +1020,7 @@ impl KdmState {
         self.lineage = version.lineage;
         self.seq = version.seq;
         self.log = Log::starting_at(version.seq);
-        self.undo = Histories::default();
+        self.undo.clear();
         self.end_undo_group();
         self.changed.extend(Changes::from(changed.clone()));
         Ok(changed)
@@ -1014,6 +1077,223 @@ impl KdmState {
         self.undo_or_redo(scope, false)
     }
 
+    /// The number of `scope`'s last undo step, for [`KdmState::take_back_step`]; 0 when there is
+    /// none. Every step gets a number of its own when it is made (a redo makes one too), higher
+    /// than those before it and never given again by this KDM state. A transaction that joins a
+    /// step ([`KdmState::begin_undo_group`], [`KdmState::transact_in_step`]) leaves its number, and
+    /// so does everything that is no step of the scope: an import, a batch received or agreed to in
+    /// live editing, a step of the other scope.
+    pub fn undo_step(&self, scope: UndoScope) -> u64 {
+        self.undo.get(scope).undo.last().map_or(0, Step::number)
+    }
+
+    /// Takes back the step `step` of `scope` ([`KdmState::undo_step`]), keeping the changes made
+    /// since, and forgets it: it is not left to redo. For an edit whose next value takes its place,
+    /// such as a preview's, or that is given up. Answers whether it did: `false`, with nothing
+    /// changed, when `step` is not the scope's last one any more, or when live editing no longer
+    /// holds what the step wrote over.
+    ///
+    /// It takes back that step alone. An undo passes over a step with nothing left to change (its
+    /// object deleted since) and goes on to the one below it; this one ends there, and the step is
+    /// gone. And steps that one agreed batch of live editing made into one ([`KdmState::accept_live`])
+    /// are parted again for it.
+    ///
+    /// The document is then as if the step had not been: in live editing too a register, a map key
+    /// or a character's mark that someone else wrote since keeps that value, and one whose agreed
+    /// value came under the step shows it, where an undo puts back what the author saw (rules L8
+    /// and L11). Only a time the step wrote to a bookkeeping field stays while others edit (L5).
+    pub fn take_back_step(&mut self, scope: UndoScope, step: u64) -> Result<bool> {
+        if step == 0 || self.undo_step(scope) != step {
+            return Ok(false);
+        }
+        let parts: Vec<(u64, Ops)> = self
+            .undo
+            .get(scope)
+            .undo
+            .iter()
+            .flat_map(|held| &held.parts)
+            .filter(|part| part.step == step)
+            .map(|part| (part.seq, part.ops.clone()))
+            .collect();
+        // In live editing the history holds what the author saw, and the log what was agreed.
+        let own = match self.logged(parts.iter().map(|(seq, _)| *seq)) {
+            Some(own) => own,
+            None if self.live.is_none() => parts,
+            None => return Ok(false),
+        };
+        self.end_undo_group();
+        // More than one entry of the stack only for a group the server agreed to in part.
+        while self.undo_step(scope) == step {
+            let history = self.undo.of(scope);
+            history.part_off(step);
+            history.pop(true);
+        }
+        let (applied, kept) = self.take_out_of_state(&own);
+        self.changed.extend(kept);
+        self.changed.extend(changes_of(&applied));
+        if !applied.is_empty() {
+            let kind = if scope == UndoScope::Agent { OriginKind::Agent } else { OriginKind::Person };
+            let origin = Origin::new(kind, "kdm").with_label("undo");
+            let cancels: Vec<u64> = own.iter().map(|(seq, _)| *seq).collect();
+            if self.live.is_some() {
+                self.log.named = self.log.named.into_iter().chain(cancels.iter().copied()).min();
+            }
+            self.commit(&origin, Ops::plain(applied), self.schema.schema_version, cancels);
+            if let Some(entry) = self.log.entries.back_mut() {
+                entry.taken_back = true;
+            }
+        }
+        Ok(true)
+    }
+
+    /// The changes `seqs` with their operations as the log has them; `None` when it holds not all.
+    fn logged(&self, seqs: impl Iterator<Item = u64>) -> Option<Vec<(u64, Ops)>> {
+        seqs.map(|seq| self.log.get(seq).map(|entry| (seq, entry.ops.clone()))).collect()
+    }
+
+    /// Takes the changes `own` (in the log's order, with their operations) out of the state: their
+    /// inverses, last first, carried over the changes made since and fitted to the state as an
+    /// undo's are ([`KdmState::undo_or_redo`]), but only where what they wrote still stands. An object
+    /// deleted since is not listed again. While others edit, no bookkeeping time goes back (L5), and
+    /// what others put under a node the changes made stays as a root (L6). Answers the operations
+    /// applied, for the caller to log, and what kept a later value.
+    fn take_out_of_state(&mut self, own: &[(u64, Ops)]) -> (Vec<Op>, Changes) {
+        use crate::store::transform::{Tie, through_with};
+        let schema = Arc::clone(&self.schema);
+        let tie = if self.live.is_some() { Tie::Live } else { Tie::Undo };
+        let mut applied: Vec<Op> = Vec::new();
+        let mut kept = Changes::default();
+        let mut cancelled: Vec<u64> = Vec::new();
+        for (seq, ops) in own.iter().rev() {
+            let backward = ops.backward_naming_marks();
+            let later = self.carried_over(*seq, &backward, &cancelled);
+            let (carried, _) = through_with(backward, &later, tie);
+            let mut deleted: Option<HashSet<ObjectId>> = None;
+            for op in carried {
+                if self.live.is_some() && self.promote_live_children(&op, &mut applied).is_err() {
+                    continue;
+                }
+                // An operation with nothing left to act on (its object gone) is skipped.
+                let Some(fitted) = self.store.fit(op) else { continue };
+                // A list may name an object that never was (rule M4a), and does again.
+                if let Op::ListInsert { item, .. } = &fitted
+                    && !self.store.contains(item)
+                    && deleted.get_or_insert_with(|| self.deleted_since(*seq)).contains(item)
+                {
+                    continue;
+                }
+                if self.live.is_some() && crate::stamp::goes_back(&self.store, &schema, &fitted) {
+                    continue;
+                }
+                if matches!(fitted, Op::TextMark { .. }) {
+                    let (marks, whole) = self.still_marked(&fitted);
+                    if !whole {
+                        self.note_kept(&fitted, &mut kept);
+                    }
+                    for mark in marks {
+                        applied.extend(self.store.apply(mark, &schema).ok());
+                    }
+                } else if self.holds_what_it_replaces(&fitted) {
+                    applied.extend(self.store.apply(fitted, &schema).ok());
+                } else {
+                    self.note_kept(&fitted, &mut kept);
+                }
+            }
+            cancelled.push(*seq);
+        }
+        (applied, kept)
+    }
+
+    /// The objects deleted after the change `seq`, and not given back since. An object made after it
+    /// and taken back is not one of them: that leaves the object as it was before the making, deleted
+    /// or never made.
+    fn deleted_since(&self, seq: u64) -> HashSet<ObjectId> {
+        let mut deleted: HashSet<ObjectId> = HashSet::new();
+        // For each making that nothing took back so far, whether the object was deleted before it.
+        let mut makings: HashMap<ObjectId, Vec<bool>> = HashMap::new();
+        for op in self.log.after(seq).flat_map(|entry| entry.ops.forward()) {
+            match op {
+                Op::Create { id, undo, .. } => {
+                    let was = deleted.remove(&id);
+                    if !undo {
+                        makings.entry(id).or_default().push(was);
+                    }
+                }
+                Op::Delete { id, undo, .. } => {
+                    // A making taken back that is not among these is from before `seq`.
+                    if !undo || makings.get_mut(&id).and_then(Vec::pop).unwrap_or(true) {
+                        deleted.insert(id);
+                    }
+                }
+                _ => {}
+            }
+        }
+        deleted
+    }
+
+    /// The parts of a mark about to be written back whose characters still hold what the change
+    /// wrote there (`was`), the others holding a later one; and whether that is all of it.
+    fn still_marked(&self, op: &Op) -> (Vec<Op>, bool) {
+        let Op::TextMark { id, field, start, end, key, value, was } = op else { return (Vec::new(), true) };
+        let runs = match self.store.field(id, field) {
+            Some(Field::Text(text)) => text.runs(),
+            _ => Vec::new(),
+        };
+        let mut pieces: Vec<(usize, usize)> = Vec::new();
+        let mut from = 0;
+        for run in runs {
+            let to = from + run.insert.chars().count();
+            for (wrote_from, wrote_to, wrote) in was {
+                let first = from.max(*start).max(*wrote_from);
+                let last = to.min(*end).min(*wrote_to);
+                let stands = match run.attributes.get(key) {
+                    Some(now) => now == wrote,
+                    None => wrote.is_null(),
+                };
+                if first < last && stands {
+                    match pieces.last_mut() {
+                        Some(piece) if piece.1 == first => piece.1 = last,
+                        _ => pieces.push((first, last)),
+                    }
+                }
+            }
+            from = to;
+        }
+        let whole = pieces == [(*start, *end)];
+        let marks = pieces
+            .into_iter()
+            .map(|(start, end)| Op::TextMark {
+                id: id.clone(),
+                field: field.clone(),
+                start,
+                end,
+                key: key.clone(),
+                value: value.clone(),
+                was: Vec::new(),
+            })
+            .collect();
+        (marks, whole)
+    }
+
+    /// Notes in `kept` what `op` is not to write over, with the value it keeps, which is what the
+    /// KDM state holds.
+    fn note_kept(&self, op: &Op, kept: &mut Changes) {
+        match op {
+            Op::MapSet { id, field, key, .. } => {
+                let now = match self.store.field(id, field) {
+                    Some(Field::Map(entries)) => entries.get_text(key).map(Scalar::to_value),
+                    _ => None,
+                };
+                kept.insert_map_write(id, field, key, now);
+            }
+            other => {
+                if let Some(id) = other.object() {
+                    kept.insert_object(id.clone());
+                }
+            }
+        }
+    }
+
     /// Takes back the top step of `scope`'s undo (or redo) stack as one new change: its parts'
     /// inverses, last first, carried over the changes made since ([`through`]), each fitted to
     /// the state ([`Store::fit`]); a register or map key someone else wrote since keeps that
@@ -1055,22 +1335,13 @@ impl KdmState {
                         exact = false;
                         continue;
                     };
+                    // While others edit, an undo is one more change of the document: a time the
+                    // kit stamped stays (`KitModel` M4d, data model L5).
+                    if self.live.is_some() && crate::stamp::goes_back(&self.store, &schema, &fitted) {
+                        continue;
+                    }
                     if self.live.is_none() && !self.holds_what_it_replaces(&fitted) {
-                        // Kept: reported with the value it keeps, which is what the KDM state holds.
-                        match &fitted {
-                            Op::MapSet { id, field, key, .. } => {
-                                let now = match self.store.field(id, field) {
-                                    Some(Field::Map(entries)) => entries.get_text(key).map(Scalar::to_value),
-                                    _ => None,
-                                };
-                                kept_changes.insert_map_write(id, field, key, now);
-                            }
-                            other => {
-                                if let Some(id) = other.object() {
-                                    kept_changes.insert_object(id.clone());
-                                }
-                            }
-                        }
+                        self.note_kept(&fitted, &mut kept_changes);
                         kept = true;
                         exact = false;
                         continue;
@@ -1112,6 +1383,7 @@ impl KdmState {
             Some(ops) => ops,
             None => Ops::plain(applied),
         };
+        let step = self.undo.next_number();
         let parts = if ops.is_empty() {
             Vec::new()
         } else {
@@ -1121,7 +1393,7 @@ impl KdmState {
                 "redo"
             });
             let seq = self.commit(&origin, ops.clone(), self.schema.schema_version, cancelled);
-            vec![Part { seq, ops }]
+            vec![Part { seq, ops, step }]
         };
         self.undo.of(scope).push_replayed(undo, Step { parts, touches });
         Ok(outcome)
@@ -1534,7 +1806,8 @@ impl KdmState {
     }
 
     /// The version a draft's `changes` follow and their operations after it, checked to be of
-    /// this document and line and not ahead of this KDM state.
+    /// this document and line and not ahead of this KDM state, without what an undo in the draft
+    /// took back ([`settled`]): the log, a later undo and the merge know only what the draft did.
     fn draft_ops(&self, changes: &[u8]) -> Result<(u64, Vec<Op>)> {
         let value = content::parse(changes, "KDM changes")?;
         let doc_id =
@@ -1560,21 +1833,30 @@ impl KdmState {
             return Err(KdmError::Stale(format!("the draft follows version {base}; this KDM state is at {}", self.seq)));
         }
         let drafted = list.iter().map(|change| Change::from_json(change, &self.schema)).collect::<Result<Vec<_>>>()?;
-        Ok((base, drafted.into_iter().filter(|change| change.seq > base).flat_map(|change| change.ops).collect()))
+        Ok((base, settled(drafted.into_iter().filter(|change| change.seq > base).flat_map(|change| change.ops).collect())))
     }
 
     /// A draft's operations `ops` (made at `base`) as they apply to this KDM state now (data model
     /// 6.6, rules D1 to D8), or the collisions that refuse them.
     fn merge_plan(&self, base: u64, ops: Vec<Op>) -> Result<std::result::Result<Vec<Op>, Vec<MergeConflict>>> {
+        let planned = self.compared_with_changes_since(base, ops)?;
+        // Accepting a draft is a write like another: while others edit it takes no time back (L5).
+        if self.live.is_none() {
+            return Ok(planned);
+        }
+        Ok(planned.map(|ops| crate::merge::without_earlier_stamps(ops, &self.store, &self.schema)))
+    }
+
+    fn compared_with_changes_since(&self, base: u64, ops: Vec<Op>) -> Result<std::result::Result<Vec<Op>, Vec<MergeConflict>>> {
         if base == self.seq {
             return Ok(Ok(ops));
         }
         if !self.log.covers(base) {
             return Err(KdmError::Stale(BEFORE_LOG.into()));
         }
-        let ours: Vec<Op> = self.log.after(base).flat_map(|entry| entry.ops.forward_placed()).collect();
+        let ours = settled(self.log.after(base).flat_map(|entry| entry.ops.forward_placed()).collect());
         let before = self.store_at(base)?;
-        Ok(crate::merge::plan(ops, &ours, &before, &self.store))
+        Ok(crate::merge::plan(ops, &ours, &before, &self.store, &self.schema))
     }
 
     /// Takes a draft's changes (made on a [`KdmState::fork`] of this KDM state) into this one as one
@@ -1639,7 +1921,7 @@ impl KdmState {
         }
         let merged = changes_of(&applied).objects().clone();
         let repaired = {
-            let mut tx = Tx::new(&self.store, &schema);
+            let mut tx = Tx::new(&self.store, &schema).live(self.live.is_some());
             repair(&mut tx, &merged).map(|()| tx.finish())
         };
         let mut applied = applied;
@@ -1676,7 +1958,7 @@ impl KdmState {
         let ops = Ops::plain(applied);
         let seq = self.commit(origin, ops.clone(), schema.schema_version, Vec::new());
         if let Some(scope) = scope {
-            self.undo.record(scope, Part { seq, ops }, touches, self.grouping);
+            self.undo.record(scope, seq, ops, touches, self.grouping);
         }
         Ok(DraftMerge { objects, scope })
     }
@@ -1716,7 +1998,7 @@ impl KdmState {
     pub fn transact_unless_unchanged<R>(&mut self, origin: &Origin, f: impl FnOnce(&mut Tx<'_>) -> Result<R>) -> Result<(R, bool)> {
         let schema = Arc::clone(&self.schema);
         let (value, ops) = {
-            let mut tx = Tx::new(&self.store, &schema);
+            let mut tx = Tx::new(&self.store, &schema).live(self.live.is_some());
             let value = f(&mut tx)?;
             (value, tx.finish())
         };
@@ -1736,7 +2018,7 @@ impl KdmState {
         let ops = Ops::plain(applied);
         let seq = self.commit(origin, ops.clone(), schema.schema_version, Vec::new());
         if let (Some(scope), Some(touches)) = (UndoScope::of(origin.kind), touches) {
-            self.undo.record(scope, Part { seq, ops }, touches, self.grouping);
+            self.undo.record(scope, seq, ops, touches, self.grouping);
         }
         Ok((value, true))
     }
@@ -1779,7 +2061,7 @@ impl KdmState {
         }
         let schema = Arc::clone(&self.schema);
         let (value, ops) = {
-            let mut tx = Tx::new(&self.store, &schema);
+            let mut tx = Tx::new(&self.store, &schema).live(self.live.is_some());
             let value = f(&mut tx)?;
             (value, tx.finish())
         };
@@ -1798,7 +2080,8 @@ impl KdmState {
         let Some(step) = self.undo.of(scope).undo.last_mut().filter(|step| step.parts.last().is_some_and(|part| part.seq == newest)) else {
             return Ok((value, None));
         };
-        step.parts.push(Part { seq, ops });
+        let number = step.number();
+        step.parts.push(Part { seq, ops, step: number });
         merge_undo_touches(&mut step.touches, &touches);
         if self.top_step_changes_nothing(scope) {
             let history = self.undo.of(scope);
@@ -2014,6 +2297,8 @@ fn applying_failed(error: KdmError) -> KdmError {
 struct Histories {
     person: History,
     agent: History,
+    /// How many steps were ever made: the number of the last one ([`KdmState::undo_step`]).
+    made: u64,
 }
 
 /// The undo and redo steps of one scope, last on top.
@@ -2046,14 +2331,44 @@ struct Step {
     touches: Vec<UndoTouch>,
 }
 
+impl Step {
+    /// The number it was made with ([`KdmState::undo_step`]): its last part's, since steps that
+    /// became one in live editing keep each their own.
+    fn number(&self) -> u64 {
+        self.parts.last().map_or(0, |part| part.step)
+    }
+}
+
 /// One change of a step: its number in the log and its operations.
 #[derive(Clone)]
 struct Part {
     seq: u64,
     ops: Ops,
+    /// The number of the step it was made in ([`KdmState::undo_step`]).
+    step: u64,
+}
+
+/// The write footprint of `parts` together.
+fn footprint(parts: &[Part]) -> Vec<UndoTouch> {
+    let mut touches = Vec::new();
+    for part in parts {
+        merge_undo_touches(&mut touches, &touches_of(&part.ops.ops));
+    }
+    touches
 }
 
 impl Histories {
+    /// Forgets every step of both scopes; the numbers go on, so none is given twice.
+    fn clear(&mut self) {
+        *self = Self { made: self.made, ..Self::default() };
+    }
+
+    /// The number of the step being made.
+    fn next_number(&mut self) -> u64 {
+        self.made += 1;
+        self.made
+    }
+
     fn get(&self, scope: UndoScope) -> &History {
         match scope {
             UndoScope::Person => &self.person,
@@ -2099,7 +2414,8 @@ impl Histories {
 
     /// Notes a new transaction of `scope` with its footprint: a new undo step, or the open group's
     /// step of the scope when `grouping`. Clears the scope's redo steps.
-    fn record(&mut self, scope: UndoScope, part: Part, touches: Vec<UndoTouch>, grouping: bool) {
+    fn record(&mut self, scope: UndoScope, seq: u64, ops: Ops, touches: Vec<UndoTouch>, grouping: bool) {
+        let made = self.next_number();
         let history = self.of(scope);
         let redo = mem::take(&mut history.redo);
         if grouping && history.before.is_none() {
@@ -2109,12 +2425,13 @@ impl Histories {
             && history.grouped
             && let Some(step) = history.undo.last_mut()
         {
-            step.parts.push(part);
+            let number = step.number();
+            step.parts.push(Part { seq, ops, step: number });
             merge_undo_touches(&mut step.touches, &touches);
             return;
         }
         history.grouped = grouping;
-        history.push(Step { parts: vec![part], touches });
+        history.push(Step { parts: vec![Part { seq, ops, step: made }], touches });
     }
 }
 
@@ -2137,6 +2454,17 @@ impl History {
         if let Some(oldest) = before.oldest {
             self.undo.insert(0, oldest);
         }
+    }
+
+    /// Makes the step `number` at the end of the top undo step one of its own again, when a batch
+    /// the server agreed to made it one with those before it ([`History::group_submission`]).
+    fn part_off(&mut self, number: u64) {
+        let Some(step) = self.undo.last_mut() else { return };
+        let Some(before) = step.parts.iter().rposition(|part| part.step != number) else { return };
+        let own = step.parts.split_off(before + 1);
+        step.touches = footprint(&step.parts);
+        let touches = footprint(&own);
+        self.undo.push(Step { parts: own, touches });
     }
 
     /// The top undo step (`undo`) or redo step.
@@ -2244,6 +2572,56 @@ mod tests {
         mine.import_changes(&theirs.export_changes(&mine.version()).unwrap()).unwrap();
         assert!(mine.undo().unwrap().is_done());
         assert_eq!(mine.map_get(&sheet, "cells", "c1").unwrap(), json!("theirs"));
+    }
+
+    /// The log keeps the step a pending taking back names. Were it gone all the same, the step stays and
+    /// what others wrote over it too, and the author's changes after it are where they belong.
+    #[test]
+    fn a_taking_back_without_its_step_in_the_log_applies_nothing() {
+        let person = Origin::person("user:test");
+        let mut line = kdm_state();
+        let (page, shape) = line
+            .transact(&person, |tx| {
+                let page = tx.create("Page", json!({ "title": "before" }).as_object().unwrap().clone())?;
+                let shape = tx.create("Shape", json!({ "kind": "rect", "x": 0, "y": 0 }).as_object().unwrap().clone())?;
+                tx.text_insert(&shape, "label", 0, "abc")?;
+                Ok((page, shape))
+            })
+            .unwrap();
+        let editor = |id: u64| {
+            let mut state = line.fork(ActorId::from_u64(id).unwrap()).unwrap();
+            state.start_live(0).unwrap();
+            state
+        };
+        let agree = |author: &mut KdmState, other: &mut KdmState, seq: u64| {
+            let batch = author.export_live().unwrap();
+            author.accept_live(seq, &batch).unwrap();
+            other.receive_live(seq, &batch).unwrap();
+        };
+        for lost in [false, true] {
+            let (mut mine, mut peer) = (editor(2), editor(3));
+            mine.transact(&person, |tx| {
+                tx.set(&page, "title", json!("mine"))?;
+                tx.text_delete(&shape, "label", 0, 1)
+            })
+            .unwrap();
+            agree(&mut mine, &mut peer, 1);
+            assert!(mine.take_back_step(UndoScope::Person, mine.undo_step(UndoScope::Person)).unwrap());
+            assert_eq!((mine.get(&page, "title").unwrap(), mine.text(&shape, "label").unwrap()), (json!("before"), "abc".to_owned()));
+            assert_eq!(mine.log.named, mine.log.entries.front().map(|step| step.seq));
+            mine.transact(&person, |tx| tx.text_delete(&shape, "label", 1, 1)).unwrap();
+            if lost {
+                mine.log.named = None;
+                mine.log.base = mine.log.entries.pop_front().unwrap().seq;
+            }
+            peer.transact(&person, |tx| tx.set(&page, "title", json!("theirs"))).unwrap();
+            agree(&mut peer, &mut mine, 2);
+            assert_eq!(mine.get(&page, "title").unwrap(), json!("theirs"));
+            assert_eq!(mine.text(&shape, "label").unwrap(), if lost { "c" } else { "ac" });
+            agree(&mut mine, &mut peer, 3);
+            assert_eq!(mine.snapshot().unwrap(), peer.snapshot().unwrap());
+            assert_eq!(mine.log.named, None);
+        }
     }
 
     /// The log keeps at most its number of changes: older versions answer a snapshot and

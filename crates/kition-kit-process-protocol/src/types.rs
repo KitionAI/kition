@@ -51,7 +51,7 @@ pub struct InitializeParams {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub host_services: Vec<String>,
     /// Protocol features the client asks for on this connection (section 4), among them
-    /// [`TIME_SECONDS_FEATURE`]. A kit answers the ones it grants in `capabilities.features` and
+    /// [`TIME_SECONDS_FEATURE`] and [`ANSWER_PARTS_FEATURE`]. A kit answers the ones it grants in `capabilities.features` and
     /// ignores the others.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub features: Vec<String>,
@@ -62,6 +62,11 @@ pub struct InitializeParams {
 /// (`unit: tick`, `kdm.Tick`): the kit converts at the connection ([`crate::seconds`] with the
 /// `seconds` feature). A kit that grants it lists it in that connection's `capabilities.features`.
 pub const TIME_SECONDS_FEATURE: &str = "time.seconds";
+
+/// The feature a client asks for at `kit.initialize` (`features`) to get an answer longer than a
+/// message in parts (`kit.answerPart`, [`crate::answer_parts`]) instead of an error. A kit that
+/// grants it lists it in that connection's `capabilities.features`.
+pub const ANSWER_PARTS_FEATURE: &str = "answer.parts";
 
 /// The host serves `storage.*` to the kit (`KitFiles 1.1` FA12); every host does.
 pub const HOST_SERVICE_FILES: &str = "storage";
@@ -463,6 +468,17 @@ pub struct ProgressParams {
     pub done: bool,
 }
 
+/// The next part of an answer longer than a message ([`ANSWER_PARTS_FEATURE`]).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnswerPartParams {
+    /// The id of the request it answers.
+    pub id: RequestId,
+    /// The next piece of the answer's text, at most [`FILE_CHUNK`] bytes.
+    pub text: String,
+    /// The answer is whole with this part.
+    pub done: bool,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LogLevel {
@@ -711,9 +727,10 @@ pub enum ResourceStatus {
 #[serde(rename_all = "camelCase")]
 pub struct FontFamilyEntry {
     pub font_family: String,
-    /// The family's name in the person's language when the font has one ("宋体" for SimSun).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub local_name: Option<String>,
+    /// The family's names in other languages, every one the font gives it ("宋體-簡" and "宋体-简"
+    /// for Songti SC): a document may name it by any of them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub local_names: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

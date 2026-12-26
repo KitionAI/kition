@@ -27,15 +27,22 @@ fn agent() -> ureq::Agent {
         .new_agent()
 }
 
+/// `location` as a message may show it: an address without the name, password and query it may carry, a
+/// file as it is.
+pub fn shown(location: &str) -> String {
+    if is_url(location) { kition_resources::registry::shown(location) } else { location.to_owned() }
+}
+
 fn open(location: &str) -> Result<Box<dyn Read>, String> {
+    let shown = shown(location);
     if is_url(location) {
         let response = agent().get(location).call().map_err(|error| match error {
-            ureq::Error::StatusCode(status) => format!("{location} answered HTTP {status}"),
-            other => format!("cannot reach {location}: {other}"),
+            ureq::Error::StatusCode(status) => format!("{shown} answered HTTP {status}"),
+            other => format!("cannot reach {shown}: {}", other.to_string().replace(location, &shown)),
         })?;
         Ok(Box::new(response.into_body().into_reader()))
     } else {
-        let file = std::fs::File::open(location).map_err(|error| format!("cannot read {location}: {error}"))?;
+        let file = std::fs::File::open(location).map_err(|error| format!("cannot read {shown}: {error}"))?;
         Ok(Box::new(file))
     }
 }
@@ -43,9 +50,9 @@ fn open(location: &str) -> Result<Box<dyn Read>, String> {
 /// The text at `location`, at most `limit` bytes.
 pub fn read_text(location: &str, limit: u64) -> Result<String, String> {
     let mut text = String::new();
-    open(location)?.take(limit + 1).read_to_string(&mut text).map_err(|error| format!("cannot read {location}: {error}"))?;
+    open(location)?.take(limit + 1).read_to_string(&mut text).map_err(|error| format!("cannot read {}: {error}", shown(location)))?;
     if text.len() as u64 > limit {
-        return Err(format!("{location} is larger than {limit} bytes"));
+        return Err(format!("{} is larger than {limit} bytes", shown(location)));
     }
     Ok(text)
 }

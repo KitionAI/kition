@@ -223,9 +223,11 @@ pub(crate) async fn capture(kits: &KitManager, key: &str, view: &DocumentView) {
 
 pub(crate) async fn capture_from(kits: &KitManager, key: &str, reader: super::guard::Reader<'_>) {
     let Some(described) = reader.described(kits).await else { return };
-    let Some(objects) = super::guard::objects_from(kits, reader).await else { return };
+    let Some((objects, complete)) = super::guard::whole_from(kits, reader).await else { return };
     let basis = kits.inner.journals.revision(key);
-    kits.inner.history.remember_snapshot(key, &basis, objects.clone());
+    if complete {
+        kits.inner.history.remember_snapshot(key, &basis, objects.clone());
+    }
     if described["blobBytes"] != true {
         return;
     }

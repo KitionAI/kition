@@ -730,6 +730,27 @@ pub trait KitDocument: Sized {
     }
     /// Runs a command; unknown commands and bad parameters are errors.
     fn execute(&mut self, command: &str, params: Value) -> Result<Value, String>;
+    /// The number of the person's last undo step (engine contract E14b), for
+    /// [`KitDocument::take_back_step`]; `Some(0)` when there is nothing to undo. Every step has a
+    /// number of its own, higher than those made before it and never given again in this document;
+    /// a redo makes a step too. Nothing else moves it: not a co-editor's change, not an agent's
+    /// step, not a view change or a font that came, though these move `revision`. An editor tells
+    /// by it whether a command made a step, and whether that step is still the person's last one.
+    /// `KitSession::undo_step` answers it for a kit whose undo history is its KDM state's. `None`
+    /// by default: the kit cannot tell, and no value of an edit under way takes another's place.
+    fn undo_step(&self) -> Option<u64> {
+        None
+    }
+    /// Takes back the person's last step when its number is `step` ([`KitDocument::undo_step`]), as
+    /// `edit.undo` does (what others changed since stays), and forgets it: it is not left to redo.
+    /// For a value shown by a dialog's preview or a drag, whose next value takes its place, or that
+    /// the person gives up. That step alone: an undo that passes over a step with nothing left to
+    /// change goes on to the one below it, this does not. Answers whether it took it back; `false`,
+    /// with nothing changed, when the person's last step is another one.
+    /// [`testing::check_take_back`] checks both. An error by default, as `undo_step` answers `None`.
+    fn take_back_step(&mut self, _step: u64) -> Result<bool, String> {
+        Err("this kit cannot take back one step of its undo history".into())
+    }
     /// The document as JSON. It must include `canUndo` and `canRedo`; the rest is the kit's own.
     fn inspect(&self) -> Result<Value, String>;
     /// Every command, including `edit.undo` and `edit.redo`.
@@ -1144,7 +1165,7 @@ pub fn __command_fonts<D: KitDocument>(document: &D, command: &str, params: &str
 #[doc(hidden)]
 pub fn __set_font_families<D: KitDocument>(families: &str) -> Result<(), String> {
     let families: Vec<fonts::FontFamilyEntry> =
-        serde_json::from_str(families).map_err(|error| format!("setFontFamilies takes [{{fontFamily, localName?}}]: {error}"))?;
+        serde_json::from_str(families).map_err(|error| format!("setFontFamilies takes [{{fontFamily, localNames?}}]: {error}"))?;
     D::set_font_families(&families);
     Ok(())
 }
@@ -1450,6 +1471,20 @@ macro_rules! __export_kit_document_paste {
                     $crate::KitDocument::execute(&mut self.0, command, params).map(|value| value.to_string()).map_err(error)
                 }
 
+                /// The number of the person's last undo step (`KitDocument::undo_step`, E14b):
+                /// `undefined` for a kit that cannot tell, `0n` with nothing to undo.
+                #[wasm_bindgen(js_name = undoStep)]
+                pub fn undo_step(&self) -> Option<u64> {
+                    $crate::KitDocument::undo_step(&self.0)
+                }
+
+                /// Takes back the person's last step, when it is `step`, and leaves nothing of it to
+                /// redo (`KitDocument::take_back_step`, E14b); answers whether it did.
+                #[wasm_bindgen(js_name = takeBackStep)]
+                pub fn take_back_step(&mut self, step: u64) -> Result<bool, JsError> {
+                    $crate::KitDocument::take_back_step(&mut self.0, step).map_err(error)
+                }
+
                 /// One line on what the document is (`KitDocument::summary`).
                 pub fn summary(&self) -> String {
                     $crate::KitDocument::summary(&self.0)
@@ -1582,7 +1617,7 @@ macro_rules! __export_kit_document_paste {
                     $crate::KitDocument::resources_came(&mut self.0);
                 }
 
-                /// The families the host can lend, as JSON `[{fontFamily, localName?}]`
+                /// The families the host can lend, as JSON `[{fontFamily, localNames?}]`
                 /// (`KitDocument::set_font_families`, E9b).
                 #[wasm_bindgen(js_name = setFontFamilies)]
                 pub fn set_font_families(families: &str) -> Result<(), JsError> {

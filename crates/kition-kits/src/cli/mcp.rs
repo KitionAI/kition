@@ -86,9 +86,10 @@ server options:
                          unless a call says `draft: false`
   --guard <mode>         how a write that passes `basis` (the `revision` of an earlier answer) is
                          checked against what others changed since: `premise` (the default)
-                         refuses it as `conflict` when others deleted, moved or changed what it
-                         acts on; `epoch` when anyone else changed the document at all; `off`
-                         never refuses. Every mode answers what others changed (`others`)
+                         refuses it as `conflict` when others, or an earlier call on the same
+                         connection, deleted, moved or changed what it acts on; `epoch` when
+                         anyone else changed the document at all; `off` never refuses. Every mode
+                         answers what others changed (`others`)
   --require-basis        refuse `_run` and `_batch` without `basis` (`invalid-params`)
   --sandbox              run every kit process under the platform's sandbox: it reads the system's
                          files and its package, keeps its state in its private folder, and reaches

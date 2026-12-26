@@ -231,7 +231,7 @@
             "required": ["fontFamily"],
             "properties": {
               "fontFamily": { "type": "string" },
-              "localName": { "description": "Its name in another language, when the font has one.", "type": "string" }
+              "localNames": { "description": "Its names in other languages, every one the font gives it.", "type": "array", "items": { "type": "string" } }
             }
           }
         }
