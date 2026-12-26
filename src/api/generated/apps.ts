@@ -50,10 +50,14 @@ export type AppsCommand = {
 
 export type AppsProblem = {
   /**
-   * write: the system did not let Kition write the path. run: the program at the path does not run. silent: it did not answer in time. wrong: it runs and is not the command this Kition brings. theirs: a file or folder that Kition did not put there is at the path. gone: it was in place and something deleted it. busy: another Kition is putting its own in place.
+   * write: the system did not let Kition write the path. run: the program at the path does not run. silent: it did not answer in time. wrong: it runs and is not the command this Kition brings. theirs: a file or folder that Kition did not put there, or that was changed since, is at the path. damaged: Kition's list of what it put there cannot be read; it begins again once the path and also are deleted. gone: it was in place and something deleted it. busy: another Kition is putting its own in place.
    */
-  kind: "write" | "run" | "silent" | "wrong" | "theirs" | "gone" | "busy"
+  kind: "write" | "run" | "silent" | "wrong" | "theirs" | "damaged" | "gone" | "busy"
   path: string | null
+  /**
+   * The second file that is to be deleted, for damaged.
+   */
+  also?: string
   /**
    * The system's reason, in its words.
    */

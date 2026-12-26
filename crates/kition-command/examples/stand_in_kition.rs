@@ -8,6 +8,8 @@
 //! kition echo <words>       input to output, the words to the error output, ends with code 7
 //! kition agent <words>      leaves the words in `said` beside the program
 //! ```
+//!
+//! Like the program, it does nothing while somebody has its version alone.
 
 use std::fs::File;
 use std::io;
@@ -33,6 +35,18 @@ fn act(words: &[String]) -> io::Result<u8> {
         .unwrap_or_default()
         .to_string_lossy()
         .into_owned();
+    let used = folder.with_file_name(format!("{version}.use"));
+    let held = File::open(&used).ok();
+    if let Some(held) = &held {
+        let mut left = 60;
+        while held.try_lock_shared().is_err() {
+            left -= 1;
+            if left == 0 {
+                return Err(io::Error::other("this version is being replaced"));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    }
     match words.first().map(String::as_str) {
         Some("--version") if version.ends_with("-refused") => {
             eprintln!("this system does not allow it");
@@ -54,7 +68,8 @@ fn act(words: &[String]) -> io::Result<u8> {
             Ok(0)
         }
         Some("hold") => {
-            let hold = File::create(folder.with_file_name(format!("{version}.use")))?;
+            drop(held);
+            let hold = File::create(used)?;
             hold.lock_shared()?;
             println!("held");
             io::copy(&mut io::stdin(), &mut io::sink())?;

@@ -232,7 +232,7 @@ describe('Settings, AI apps', () => {
     expect(find('ai-apps-none')).not.toBeNull()
   })
 
-  it.each([['silent', 'did not answer in time'], ['wrong', 'it is version 1.1.0'], ['theirs', `${PATH} was there before`], ['busy', 'Another Kition']] as const)(
+  it.each([['silent', 'did not answer in time'], ['wrong', 'it is version 1.1.0'], ['theirs', `${PATH} did not come from Kition, or was changed since`], ['busy', 'Another Kition']] as const)(
     'does not ask to allow a command that was not refused (%s)',
     async (kind, said) => {
       await mount(answer({ state: 'failed', path: null, version: null, problem: { kind, path: kind === 'busy' ? null : PATH, why: 'it is version 1.1.0' } }))
@@ -240,6 +240,12 @@ describe('Settings, AI apps', () => {
       expect(find('ai-apps-problem')!.textContent).not.toContain('Allow')
     },
   )
+
+  it('names both things to delete when its list of files is damaged', async () => {
+    const problem = { kind: 'damaged', path: '/home/ana/.kition/desktop', also: '/home/ana/.kition/kits/host.json', why: null } as const
+    await mount(answer({ state: 'failed', path: null, version: null, problem }))
+    expect(find('ai-apps-problem')!.textContent).toContain(`Delete ${problem.path} and ${problem.also}, then try again`)
+  })
 
   it.each([['darwin', true], ['linux', true], ['win32', false]] as const)(
     'says to turn the command off before Kition is deleted where no uninstaller does it (%s)',

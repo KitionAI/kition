@@ -78,7 +78,7 @@ function CommandProblem({ command, store }: { command: AppsCommand; store: AiApp
     <div className="settings-page-note is-error flex items-center justify-between gap-3" role="alert" data-testid="ai-apps-problem">
       <div className="min-w-0 space-y-0.5 break-words">
         <strong className="font-medium">{t(command.offBy ? 'apps.left' : 'apps.failed')}</strong>
-        <p>{t(`apps.problem.${problem.kind}`, { path: problem.path ?? '', why: problem.why ?? '' })}</p>
+        <p>{t(`apps.problem.${problem.kind}`, { path: problem.path ?? '', also: problem.also ?? '', why: problem.why ?? '' })}</p>
         <p>{t('apps.works')}</p>
       </div>
       <Button size="sm" variant="secondary" className="shrink-0" onClick={() => void store.retry()} data-testid="ai-apps-retry">

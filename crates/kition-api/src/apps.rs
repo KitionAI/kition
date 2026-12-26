@@ -291,6 +291,11 @@ fn problem(error: &PlaceError) -> Value {
         PlaceError::Silent { program } => told("silent", Some(program), None),
         PlaceError::Wrong { program, why } => told("wrong", Some(program), Some(why)),
         PlaceError::NotOurs { path } => told("theirs", Some(path), None),
+        PlaceError::Damaged { folder, told: also } => {
+            let mut problem = told("damaged", Some(folder), None);
+            problem["also"] = text(also).into();
+            problem
+        }
         // A command that was turned off meanwhile is there again at the next try.
         PlaceError::Busy | PlaceError::TurnedOff => told("busy", None, None),
     }
@@ -339,6 +344,7 @@ mod tests {
     use axum::http::{Method, Request, StatusCode};
     use http_body_util::BodyExt;
     use kition_http::gate::Access;
+    use sha2::{Digest, Sha256};
     use std::collections::HashMap;
     use std::fs;
     use std::sync::Mutex;
@@ -413,18 +419,33 @@ mod tests {
         good(fs::write(&entry, "the entry"));
         good(fs::write(entry.with_file_name("current"), version));
         let home = entry.ancestors().nth(3).unwrap_or(&entry);
-        let placed = [&program, &entry, &entry.with_file_name("current")].map(|path| {
-            let path = path.strip_prefix(home).unwrap_or(path).to_string_lossy();
-            path.replace('\\', "/")
-        });
-        let mut files: serde_json::Map<String, Value> =
-            placed.into_iter().map(|path| (path, Value::Null)).collect();
-        files.insert("kits/host.json".into(), Value::Null);
-        let list = json!({ "format": 1, "files": files });
-        good(fs::write(
-            home.join("desktop").join("placed.json"),
-            list.to_string(),
-        ));
+        let list = home.join("desktop").join("placed.json");
+        if !list.is_file() {
+            good(fs::write(&list, r#"{ "format": 1, "files": {} }"#));
+        }
+        for path in [&program, &entry, &entry.with_file_name("current")] {
+            enlist(home, path);
+        }
+    }
+
+    /// Kition's list of what it put in `home`, when there is one, has what is at `path`
+    /// (`kition-command`, `ours.rs`).
+    fn enlist(home: &Path, path: &Path) {
+        let list = home.join("desktop").join("placed.json");
+        let Ok(files) = fs::read_to_string(&list) else {
+            return;
+        };
+        let mut files: Value = good(serde_json::from_str(&files));
+        let is = match fs::read_link(path) {
+            Ok(link) => format!("link {}", text(&link)),
+            Err(_) => {
+                let bytes = Sha256::digest(good(fs::read(path)));
+                format!("sha256-{}", hex::encode(bytes))
+            }
+        };
+        let name = text(path.strip_prefix(home).unwrap_or(path)).replace('\\', "/");
+        files["files"][name] = json!({ "is": is });
+        good(fs::write(&list, files.to_string()));
     }
 
     /// What the Kition `app` tells the command line in the file `told`, as it writes it.
@@ -433,6 +454,7 @@ mod tests {
         let kits = host_pins(&[], "1.2.0", app);
         assert!(kits["host"].is_string() && kits["version"] == "1.2.0");
         good(fs::write(told, kits.to_string()));
+        enlist(told.ancestors().nth(2).unwrap_or(told), told);
     }
 
     struct Desk {
@@ -963,6 +985,16 @@ mod tests {
             desk.stand.set(CommandState::Refused(error));
             assert_eq!(desk.look().await["command"]["problem"]["kind"], kind);
         }
+
+        // Kition begins again when both of these are gone.
+        let (folder, told) = (desk.state.home.join("desktop"), &desk.stand.told);
+        let problem =
+            json!({ "kind": "damaged", "path": text(&folder), "also": text(told), "why": null });
+        desk.stand.set(CommandState::Refused(PlaceError::Damaged {
+            folder,
+            told: told.clone(),
+        }));
+        assert_eq!(desk.look().await["command"]["problem"], problem);
     }
 
     #[tokio::test]

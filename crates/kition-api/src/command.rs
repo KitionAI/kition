@@ -327,11 +327,14 @@ pub(crate) mod tests {
             for off in [Off::Build, Off::Environment] {
                 command.development = off == Off::Build;
                 command.env = |name| (name == kition_command::NO_COMMAND).then(|| "1".into());
+                let unchanged = || {
+                    assert_eq!(mark.exists(), turned_off, "{off:?}");
+                    assert_eq!(command.there.in_place(), version, "{off:?}");
+                    assert_eq!(told_in(folder.path()), told, "{off:?}");
+                };
                 for enabled in [true, false] {
                     assert_eq!(command.set_enabled(enabled), Err(PlaceError::TurnedOff));
-                    assert_eq!(mark.exists(), turned_off, "{off:?} {enabled}");
-                    assert_eq!(command.there.in_place(), version);
-                    assert_eq!(told_in(folder.path()), told);
+                    unchanged();
                 }
             }
             command.development = false;
@@ -345,20 +348,23 @@ pub(crate) mod tests {
     fn a_kition_that_is_uninstalled_takes_its_command_with_it() {
         let folder = good(tempfile::tempdir());
         let mut command = installed(folder.path(), |_| None);
+        command.brought.kits = host_pins(&[], "1.2.3", &command.own).to_string();
         assert_eq!(command.settle(PATIENCE), CommandState::Placed);
         let home = folder.path().join("home");
         let told = home.join("kits").join("host.json");
         let version = command.there.in_place();
 
         // Another Kition was started since: the command is told its kits.
-        let other = folder.path().join("Kition Beta");
-        good(fs::write(&other, "Kition"));
-        let tell = |app: &Path| good(fs::write(&told, host_pins(&[], "1.2.3", app).to_string()));
-        tell(&other);
+        let beside = folder.path().join("Kition Beta");
+        let mut other = installed_for(&home, &beside, true, |_| None);
+        let app = beside.join("Kition");
+        good(fs::write(&app, "Kition"));
+        other.brought.kits = host_pins(&[], "1.2.3", &app).to_string();
+        assert_eq!(other.settle(PATIENCE), CommandState::Placed);
         assert_eq!(command.uninstall(PATIENCE), Ok(false));
         assert_eq!(command.there.in_place(), version);
         // This one is only being developed.
-        tell(&command.own);
+        assert_eq!(command.settle(PATIENCE), CommandState::Placed);
         command.development = true;
         assert_eq!(command.uninstall(PATIENCE), Ok(false));
         assert_eq!(command.there.in_place(), version);
