@@ -19,6 +19,8 @@ use axum::Router;
 use axum::extract::{FromRef, State};
 use axum::response::Response;
 use axum::routing::{get, post, put};
+use kition_cli::home::Home;
+use kition_cli::host_pins::HostPins;
 use kition_command::{DesktopCommand, Off, PlaceError, line};
 use kition_core::{AppError, AppResult};
 use kition_http::{AuthConfig, JsonBody, ok};
@@ -26,7 +28,7 @@ use semver::Version;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::kit_programs::{Window, host_pins_file, on_disk, this_app};
+use crate::kit_programs::{Window, on_disk, this_app};
 
 /// The apps `kition agent add` connects, by the names it takes.
 const APPS: [(&str, &str); 3] = [
@@ -173,17 +175,12 @@ impl AppsState {
             .filter(|seen| note["format"] == 1 && note["app"] == id && (0..=now()).contains(seen))
     }
 
-    /// Another installed Kition that provides the command now: the one started last does.
+    /// Another installed Kition that provides the command now, by the rules the command goes by: the one
+    /// started last does.
     fn other(&self) -> Option<PathBuf> {
-        let told: Value =
-            serde_json::from_slice(&std::fs::read(host_pins_file(&self.home)).ok()?).ok()?;
-        let provider = PathBuf::from(
-            told["executable"]
-                .as_str()
-                .filter(|_| told["format"] == 1)?,
-        );
+        let provider = HostPins::read(&Home::at(&self.home))?.executable;
         let own = self.own.as_ref()?;
-        (provider.is_file() && real(&provider) != real(own)).then_some(provider)
+        (real(&provider) != real(own)).then_some(provider)
     }
 
     /// What typing `kition` in a terminal starts, and which it is unless it is the one Kition put in
@@ -331,7 +328,7 @@ fn npm_version(program: &Path) -> Option<String> {
 mod tests {
     use super::*;
     use crate::command::tests::installed_for;
-    use crate::kit_programs::host_pins;
+    use crate::kit_programs::{host_pins, host_pins_file};
     use axum::body::Body;
     use axum::http::{Method, Request, StatusCode};
     use http_body_util::BodyExt;

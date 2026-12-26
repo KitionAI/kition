@@ -151,6 +151,7 @@ fn host_kits(kits: &[&KitDefinition], locks: &[(String, Lock)], pins: &str) -> V
 }
 
 /// The file in the Kition home that tells the `kition` command line what this Kition wants.
+#[cfg(test)]
 pub(crate) fn host_pins_file(home: &Path) -> PathBuf {
     Home::at(home).kits().join("host.json")
 }
@@ -483,6 +484,54 @@ mod tests {
         });
         let told = host_pins_of(&kits, &pins.to_string(), "0.2.2026122611", &app);
         assert_eq!(told, expected);
+    }
+
+    /// Every pinned kit with a program for this machine, as `kition` reads the file. It takes the file
+    /// whole or not at all.
+    #[test]
+    fn the_command_line_reads_what_this_kition_writes() {
+        let pins: BTreeMap<String, Value> =
+            serde_json::from_str(PINS).unwrap_or_else(|error| panic!("{error}"));
+        let pinned: Vec<(&String, Pin)> = pins
+            .iter()
+            .filter(|(_, pin)| pin.is_object())
+            .map(|(kit, pin)| {
+                let pin = Pin::deserialize(pin).unwrap_or_else(|error| panic!("{kit}: {error}"));
+                (kit, pin)
+            })
+            .collect();
+        let manifests: Vec<String> = pinned
+            .iter()
+            .map(|(kit, _)| formats(kit, json!([kit]), json!(["ods"])))
+            .collect();
+        let kits: Vec<&KitDefinition> = manifests
+            .iter()
+            .map(|text| {
+                KitDefinition::from_manifest_text(text).unwrap_or_else(|error| panic!("{error}"))
+            })
+            .collect();
+        let folder = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let app = folder.path().join("Kition");
+        let told = host_pins_file(folder.path());
+        for (file, text) in [
+            (&app, "Kition".to_owned()),
+            (&told, host_pins(&kits, "1.2.3", &app).to_string()),
+        ] {
+            std::fs::create_dir_all(file.parent().unwrap_or(file))
+                .and_then(|()| std::fs::write(file, text))
+                .unwrap_or_else(|error| panic!("{error}"));
+        }
+        let read = kition_cli::host_pins::HostPins::read(&Home::at(folder.path()))
+            .unwrap_or_else(|| panic!("kition does not take it"));
+        assert_eq!(
+            (read.executable.as_path(), read.version.as_str()),
+            (app.as_path(), "1.2.3")
+        );
+        for (kit, pin) in &pinned {
+            let wanted = read.wanted(kit).map(|version| version.to_string());
+            assert_eq!(wanted.as_ref(), Some(&pin.version), "{kit}");
+        }
+        assert_eq!(read.index.kits.len(), pinned.len());
     }
 
     #[test]
