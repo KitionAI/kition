@@ -22,11 +22,12 @@
 //!
 //! # Files that are not whole
 //!
-//! A log that cannot be read whole counts as far as it can be read, and nobody removes it. One
-//! that has not come to the event that parts its chat from another looks like that other one, and
-//! does not count until it has. What contradicts itself is left out: a first line of another chat,
-//! lines beyond the number the first one says, a file larger than a chat can be. A mark counts
-//! word for word or not at all, and until it can be read its folder is left as it is.
+//! A log that cannot be read whole counts as far as it can be read, and nobody removes it but the
+//! computer that wrote it, with a chat that was deleted there. One that has not come to the event
+//! that parts its chat from another looks like that other one, and does not count until it has.
+//! What contradicts itself is left out: a first line of another chat, lines beyond the number the
+//! first one says, a file larger than a chat can be. A mark counts word for word or not at all, and
+//! until it can be read its folder is left as it is.
 //!
 //! # Deleting
 //!
@@ -39,7 +40,9 @@
 //! # A running turn
 //!
 //! It goes on from the log it read when it began. So a look adds nothing to its chat before it has
-//! ended ([`StateMirror::set_turns`]); then the two histories are one chat, or two that parted.
+//! ended ([`StateMirror::set_turns`]); then the two histories are one chat, or two that parted. The
+//! chats that parted from it wait with it, for they get their ids together; only what the person
+//! deleted is told meanwhile.
 //!
 //! # A look
 //!
@@ -169,6 +172,13 @@ impl Files {
         !self.unsure.contains(&chat) && self.folder(chat).is_none_or(|folder| !folder.closed)
     }
 
+    /// Whether the person deleted the chat of this history on this computer.
+    fn is_deleted_here(&self, history: &History) -> bool {
+        self.mine
+            .values()
+            .any(|mark| self.deleted_here.contains(&mark.chat) && mark.covers(history))
+    }
+
     /// What a file held when it was read; `None` when it was not there.
     fn before(&self, chat: ChatId, name: &str) -> Option<&Digest> {
         self.folder(chat)?.digests.get(name)
@@ -188,7 +198,7 @@ struct Known {
 #[derive(Default)]
 struct Rows {
     settled: Vec<Settled>,
-    /// Whether a chat waits for its turn to end.
+    /// Whether a chat waits for its turn to end; then nothing was done to any row.
     waits: bool,
     /// The chats that are added to begin no turn before the rows are written.
     held: Vec<Box<dyn Any>>,
@@ -200,6 +210,16 @@ struct Settled {
     history: History,
     events: Vec<Event>,
     about: About,
+}
+
+/// Where a chat's words are after a look at its folder.
+enum Place {
+    /// In this computer's log; whether it had to be written.
+    Here { written: bool },
+    /// In another computer's.
+    There,
+    /// Not in its folder as the chat is now: that cannot be written, or not yet.
+    Nowhere,
 }
 
 impl StateMirror {
@@ -398,6 +418,7 @@ impl StateMirror {
             .collect();
         let mut mine: BTreeMap<ChatId, Mark> = BTreeMap::new();
         let mut deleted_here = BTreeSet::new();
+        let mut untold = Vec::new();
         let mut live = Vec::new();
         let sessions = rows::select::<AgentSession>(
             &tx,
@@ -416,24 +437,29 @@ impl StateMirror {
                 live.push((chat, session));
                 continue;
             }
-            // An earlier version kept nothing about a deletion, and nobody else is told of it: they
-            // may have gone on with the chat. `null` is a chat this computer had nothing of.
-            let kept: Option<Option<Vec<String>>> = serde_json::from_str(&session.kept_chats).ok();
-            let told = match &kept {
-                Some(Some(_)) => true,
-                Some(None) => held.iter().any(|folder| folder.chat == chat),
-                None => false,
+            // `null` is a chat this computer had nothing of.
+            let Ok(kept) = serde_json::from_str::<Option<Vec<String>>>(&session.kept_chats) else {
+                untold.push(chat);
+                continue;
             };
             let mark = Mark {
                 chat,
-                kept: ids(kept.iter().flatten().flatten()),
+                kept: ids(kept.iter().flatten()),
             };
             marks.insert(mark.clone());
-            if told {
+            if kept.is_some() || held.iter().any(|folder| folder.chat == chat) {
                 mine.entry(chat).or_insert(mark);
                 deleted_here.extend(session.deleted_here.then_some(chat));
             }
         }
+        // An earlier version kept nothing about a deletion. Nobody else is told of it: they may have
+        // gone on with the chat. And what is still here, the person kept.
+        let here: BTreeSet<ChatId> = live.iter().map(|(chat, _)| *chat).collect();
+        marks.extend(untold.into_iter().map(|chat| Mark {
+            chat,
+            kept: here.clone(),
+        }));
+        let deleted = mine.clone();
 
         // This computer's own mark is written again from its row, when it has one.
         let own_mark = files::own_mark(&self.computer);
@@ -499,12 +525,21 @@ impl StateMirror {
             }
         }
         let rows = self.settle_rows(&tx, origin, &known, open, &given)?;
-        tx.commit()?;
-        drop(rows.held);
-        // Its row says less than the files do until its turn has ended.
         if rows.waits {
+            tx.rollback()?;
+            let files = Files {
+                origin,
+                held,
+                marks: deleted.values().cloned().collect(),
+                unsure,
+                mine: deleted,
+                deleted_here,
+            };
+            self.settle_files(&files, &[])?;
             return Ok(false);
         }
+        tx.commit()?;
+        drop(rows.held);
         let files = Files {
             origin,
             held,
@@ -551,8 +586,28 @@ impl StateMirror {
                 None => tracing::debug!(chat = %chat, "two rows of one chat"),
             }
         }
-        let user_id = users::find_local_user(conn)?.map_or(1, |user| user.id);
+        let events_of = |place: usize| -> &[Event] {
+            let known = known.get(place).map(|known| known.events.as_slice());
+            known.unwrap_or_default()
+        };
         let mut done = Rows::default();
+        for chat in &chats {
+            let Some((place, session)) = row_of.get(&chat.id) else {
+                continue;
+            };
+            if events_of(chat.whole).len() > events_of(*place).len() {
+                match self.turns.get().map(|hold| hold(session.id)) {
+                    Some(None) => {
+                        return Ok(Rows {
+                            waits: true,
+                            ..Rows::default()
+                        });
+                    }
+                    held => done.held.extend(held.flatten()),
+                }
+            }
+        }
+        let user_id = users::find_local_user(conn)?.map_or(1, |user| user.id);
         let mut made = Vec::new();
         for chat in &chats {
             let Some(whole) = known.get(chat.whole) else {
@@ -563,20 +618,8 @@ impl StateMirror {
                 made.push((about, chat, whole));
                 continue;
             };
-            let mut events = known
-                .get(place)
-                .map(|row| row.events.clone())
-                .unwrap_or_default();
+            let mut events = events_of(place).to_vec();
             let missing = whole.events.get(events.len()..).unwrap_or_default();
-            if !missing.is_empty() {
-                match self.turns.get().map(|hold| hold(session.id)) {
-                    Some(None) => {
-                        done.waits = true;
-                        continue;
-                    }
-                    held => done.held.extend(held.flatten()),
-                }
-            }
             events.extend(append(conn, session.id, missing)?);
             let mut row = with_about(&session, &about);
             row.chat_id = chat.id.to_string();
@@ -624,10 +667,16 @@ impl StateMirror {
         let own_log = files::own_log(&self.computer);
         let mut changed = false;
         let mut current = BTreeSet::new();
+        // The chats that have all their words in their own folder.
+        let mut placed = BTreeSet::new();
         for chat in settled {
-            if let Some(written) = self.write_log(files, chat)? {
+            let place = self.write_log(files, chat, settled, &placed)?;
+            if let Place::Here { written } = place {
                 changed |= written;
                 current.insert(chat.chat);
+            }
+            if !matches!(place, Place::Nowhere) {
+                placed.insert(chat.chat);
             }
         }
         let own_mark = files::own_mark(&self.computer);
@@ -645,18 +694,25 @@ impl StateMirror {
             let deleting = Some(&folder.chat)
                 .filter(|chat| files.deleted_here.contains(chat))
                 .and_then(|chat| files.mine.get(chat));
-            // Nobody knows what else a log says that is not read whole.
-            let old = |log: &&Log| log.whole && Some(&log.name) != new;
+            let old = |log: &&Log| Some(&log.name) != new;
             let mut gone = folder.unfinished.len();
             for name in &folder.unfinished {
                 std::fs::remove_file(folder.path.join(name))?;
             }
             for log in folder.logs.iter().filter(old) {
-                let goes = if log.own {
-                    covering(&files.marks, &log.history).is_some()
-                        || has_moved(files, folder, log, settled)
-                } else {
-                    deleting.is_some_and(|mark| mark.covers(&log.history))
+                let goes = match (log.whole, log.own) {
+                    (true, true) => {
+                        covering(&files.marks, &log.history).is_some()
+                            || has_moved(folder.chat, log, settled, &placed)
+                    }
+                    (true, false) => deleting.is_some_and(|mark| mark.covers(&log.history)),
+                    // This computer wrote it from its rows, and what the person kept is in one. Nobody
+                    // knows what else another computer's says, or whole lines that cannot be read.
+                    (false, true) if log.read && !log.torn => match log.about {
+                        Some(_) => files.is_deleted_here(&log.history),
+                        None => deleting.is_some(),
+                    },
+                    (false, _) => false,
                 };
                 if goes {
                     files::remove(&folder.path, &log.name, folder.digests.get(&log.name))?;
@@ -692,15 +748,29 @@ impl StateMirror {
         Ok(true)
     }
 
-    /// Writes this computer's log of a chat, unless another computer's says all of it. `None`
-    /// when it is not there as the chat is now; else whether it had to be written.
-    fn write_log(&self, files: &Files, chat: &Settled) -> AppResult<Option<bool>> {
+    /// Writes this computer's log of a chat, unless another computer's says all of it. `placed` are
+    /// the chats of `settled` that were written before it.
+    fn write_log(
+        &self,
+        files: &Files,
+        chat: &Settled,
+        settled: &[Settled],
+        placed: &BTreeSet<ChatId>,
+    ) -> AppResult<Place> {
         if !writes(chat) || !files.open(chat.chat) {
-            return Ok(None);
+            return Ok(Place::Nowhere);
         }
         let name = files::own_log(&self.computer);
         let mut before = files.before(chat.chat, &name);
+        let mut aside = None;
         if let Some(folder) = files.folder(chat.chat) {
+            let own = folder.logs.iter().find(|log| log.name == name);
+            // One that cannot be opened now is looked at again before it is written over.
+            if own.is_some_and(|log| !log.read) {
+                return Ok(Place::Nowhere);
+            }
+            // It is of another chat, or is cut.
+            let wrong = own.filter(|log| !log.whole || !log.history.begins(&chat.history));
             let about = chat.about.text();
             let said_by_another = folder.logs.iter().any(|log| {
                 !log.own
@@ -708,24 +778,29 @@ impl StateMirror {
                     && log.about.as_ref().is_some_and(|log| log.text() == about)
                     && log.history == chat.history
             });
-            let own = folder.logs.iter().find(|log| log.name == name);
-            // It is of another chat, or is cut and so would be nobody's to remove.
-            let wrong = own.is_some_and(|log| !log.whole || !log.history.begins(&chat.history));
-            // One that cannot be opened now is looked at again before it is written over.
-            if (said_by_another && !wrong) || own.is_some_and(|log| !log.read) {
-                return Ok(None);
+            if said_by_another && wrong.is_none() {
+                return Ok(Place::There);
             }
-            if own.is_some_and(|log| !log.whole && log.torn) {
-                files::put_aside(&folder.path, &self.computer)?;
-                before = None;
-            }
+            aside = wrong
+                .filter(|log| {
+                    log.torn
+                        || (!log.history.begins(&chat.history)
+                            && covering(&files.marks, &log.history).is_none()
+                            && !is_placed(log, settled, placed))
+                })
+                .map(|_| &folder.path);
         }
         let text = files::log_text(chat.chat, files.origin, &chat.about, &chat.events);
         if u64::try_from(text.len()).is_ok_and(|len| len > files::LARGEST) {
             tracing::warn!(chat = %chat.chat, "a chat grew too large to be kept in the workspace");
-            return Ok(None);
+            return Ok(Place::Nowhere);
         }
-        self.write(chat.chat, &name, before, &text).map(Some)
+        if let Some(folder) = aside {
+            files::put_aside(folder, &self.computer)?;
+            before = None;
+        }
+        let written = self.write(chat.chat, &name, before, &text)?;
+        Ok(Place::Here { written })
     }
 
     /// Removes the folder an earlier version kept a chat in (`<number>/`, one log for every
@@ -930,19 +1005,22 @@ fn covering<'a>(marks: &'a BTreeSet<Mark>, history: &History) -> Option<&'a Mark
         .min_by_key(|mark| history.depth(mark.chat))
 }
 
-/// Whether a whole log of this computer is of a chat that has another folder now, and is in it.
-fn has_moved(files: &Files, folder: &Held, log: &Log, settled: &[Settled]) -> bool {
-    let mut chats = settled
-        .iter()
-        .filter(|chat| log.history.begins(&chat.history))
-        .peekable();
-    chats.peek().is_some()
-        && chats.all(|chat| {
-            let there = files.folder(chat.chat);
-            chat.chat != folder.chat
-                && files.open(chat.chat)
-                && there.is_none_or(|there| !there.unread)
-        })
+/// The chats that begin with what the log says.
+fn chats_of<'a>(log: &'a Log, settled: &'a [Settled]) -> impl Iterator<Item = &'a Settled> {
+    let chats = settled.iter();
+    chats.filter(move |chat| log.history.begins(&chat.history))
+}
+
+/// Whether every chat that begins with what the log says has all its words in its own folder.
+fn is_placed(log: &Log, settled: &[Settled], placed: &BTreeSet<ChatId>) -> bool {
+    chats_of(log, settled).next().is_some()
+        && chats_of(log, settled).all(|chat| placed.contains(&chat.chat))
+}
+
+/// Whether a whole log of this computer in the folder of `folder` is of a chat that has another
+/// one now, and is in it.
+fn has_moved(folder: ChatId, log: &Log, settled: &[Settled], placed: &BTreeSet<ChatId>) -> bool {
+    is_placed(log, settled, placed) && chats_of(log, settled).all(|chat| chat.chat != folder)
 }
 
 /// Whether there is anything to keep of a chat in the folder yet.

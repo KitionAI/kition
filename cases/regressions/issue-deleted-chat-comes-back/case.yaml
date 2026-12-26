@@ -6,7 +6,8 @@ intent: >-
   workspace, and a turn that was still running filled it again. Its words leave the database, a mark without a
   title or a text tells every computer, also when Kition stops right after, each removes its own files, the one it
   was deleted on those of all, and what comes late is refused. A chat that parted from it and that the person kept
-  stays. An unused chat that goes when the person chooses another agent is no deletion, and a used one stays.
+  stays, and a turn of it that runs does not hold the deletion back. An unused chat that goes when the person chooses
+  another agent is no deletion, and one that is used, or that a message is on its way to, stays.
 layer: gate
 source:
   kind: synthetic
@@ -22,8 +23,11 @@ steps:
   - cargo-test: { package: kition-workspacestorage, test: computers, filter: two_chats_that_parted_are_deleted_in_any_order }
   - cargo-test: { package: kition-workspacestorage, test: mirror, filter: who_deletes_a_chat_clears_its_folder_and_who_is_told_answers_for_its_own }
   - cargo-test: { package: kition-workspacestorage, test: mirror, filter: a_deletion_that_was_not_published_is_at_the_next_start }
+  - cargo-test: { package: kition-workspacestorage, test: computers, filter: a_deletion_does_not_wait_for_the_turn_of_a_chat_that_parted }
+  - cargo-test: { package: kition-workspacestorage, test: computers, filter: a_deletion_with_an_earlier_version_takes_no_other_chat_with_it }
   - cargo-test: { package: kition-api, filter: "server::tests::stopping_brings_what_was_just_done_into_the_workspace" }
   - cargo-test: { package: kition-agent, test: agent_flow, filter: an_unused_chat_goes_without_a_deletion_and_any_other_stays }
+  - cargo-test: { package: kition-agent, filter: "run::tests::a_send_has_the_turn_before_it_reads_its_chat" }
 expected:
   - actual: out:cargo-test
     compare: exit

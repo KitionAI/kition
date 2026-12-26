@@ -9,6 +9,7 @@ use std::time::SystemTime;
 
 use kition_core::AppResult;
 use kition_harness::events::EventBody;
+use serde::de::IgnoredAny;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value, json};
 use sha2::{Digest as _, Sha256};
@@ -26,8 +27,13 @@ const UNFINISHED: &str = "tmp";
 /// in it, so no chat a person had is near it, and a computer can hold it in memory.
 pub const LARGEST: u64 = 64 * 1024 * 1024;
 
-/// Numbers above it are not exact in every reader of JSON.
+/// Numbers above it are not exact in every reader of JSON. No event has such a number, and no
+/// time is one.
 const LAST_NUMBER: i64 = (1 << 53) - 1;
+
+fn in_range(number: i64) -> bool {
+    (0..=LAST_NUMBER).contains(&number)
+}
 
 /// What an exported image block becomes: inline image data would bloat the
 /// workspace file.
@@ -89,6 +95,13 @@ impl About {
     pub fn text(&self) -> String {
         sorted_json(&json!(self))
     }
+
+    /// Whether its times can be: of two the later one counts, and a new one is later still.
+    fn is_timed(&self) -> bool {
+        let session = &self.session;
+        let times = [session.created_at, session.updated_at];
+        times.into_iter().all(in_range) && in_range(self.own_title.at) && in_range(self.pinned.at)
+    }
 }
 
 /// One event: what it says (with its `type`), its number and its time.
@@ -145,11 +158,7 @@ impl Event {
         if matches!(known, EventBody::SystemMessage { .. }) {
             return None;
         }
-        let number = |value: Value| {
-            value
-                .as_i64()
-                .filter(|number| (0..=LAST_NUMBER).contains(number))
-        };
+        let number = |value: Value| value.as_i64().filter(|number| in_range(*number));
         Some(Self {
             seq: number(said.shift_remove("seq")?)?,
             at: number(said.shift_remove("at")?)?,
@@ -358,9 +367,11 @@ struct MarkText {
     kept: Vec<String>,
 }
 
-/// The mark of `chat` that the bytes are.
+/// The mark of `chat` that the bytes are: an object, for a list of the same four would do for the
+/// decoder.
 fn read_mark(bytes: &[u8], chat: ChatId, origin: ChatId) -> Option<Mark> {
-    let text: MarkText = serde_json::from_slice(bytes).ok()?;
+    let object = bytes.trim_ascii_start().starts_with(b"{");
+    let text: MarkText = serde_json::from_slice(object.then_some(bytes)?).ok()?;
     let kept: Option<BTreeSet<ChatId>> = text.kept.iter().map(|id| ChatId::parse(id)).collect();
     let right = text.format == FORMAT
         && ChatId::parse(&text.chat) == Some(chat)
@@ -552,7 +563,7 @@ pub struct Log {
     pub read: bool,
     /// Whether all of it is read, and it is what its first line says.
     pub whole: bool,
-    /// Whether it has lines that are not read, besides one that is cut at the end.
+    /// Whether it has whole lines that are not read. One that is cut at the end is none.
     pub torn: bool,
     /// `None` when nothing in it counts: line 1 cannot be read or is another chat's, or the event
     /// that parts the chat from its origin has not come, so that it looks like that one.
@@ -562,7 +573,8 @@ pub struct Log {
 }
 
 impl Log {
-    /// Takes what the lines after the first one say; an error when they contradict it.
+    /// Takes what the lines after the first one say; an error when they contradict it, or it cannot
+    /// be true.
     fn take(
         &mut self,
         head: Head,
@@ -570,6 +582,9 @@ impl Log {
         chat: ChatId,
         origin: ChatId,
     ) -> Result<(), &'static str> {
+        if !head.about.is_timed() {
+            return Err("its first line has a time that cannot be");
+        }
         let events: Vec<Event> = lines
             .iter()
             .take(head.events)
@@ -582,7 +597,7 @@ impl Log {
             return Err("its events are another chat's than its first line says");
         }
         let unread = lines.get(events.len()..).unwrap_or_default();
-        self.torn = unread.len() > 1 || unread.iter().any(|line| line.ends_with(b"\n"));
+        self.torn = unread.iter().any(|line| is_whole_line(line));
         if !parted {
             return Ok(());
         }
@@ -597,6 +612,11 @@ impl Log {
     }
 }
 
+/// Whether a line of a log is all there: it has its end, or says something without.
+fn is_whole_line(line: &[u8]) -> bool {
+    line.ends_with(b"\n") || serde_json::from_slice::<IgnoredAny>(line).is_ok()
+}
+
 pub fn own_log(computer: &str) -> String {
     format!("{computer}.{LOG}")
 }
@@ -605,8 +625,8 @@ pub fn own_mark(computer: &str) -> String {
     format!("{computer}.{MARK}")
 }
 
-/// Puts this computer's own log aside: it holds lines that cannot be read and may be the only
-/// ones there are.
+/// Puts this computer's own log aside, for what it says may be nowhere else: lines that cannot be
+/// read, or a chat that has no place of its own.
 pub fn put_aside(folder: &Path, computer: &str) -> io::Result<()> {
     let names = std::iter::once(format!("{computer}.damaged.{LOG}"))
         .chain((2..).map(|count| format!("{computer}.damaged-{count}.{LOG}")));

@@ -67,7 +67,9 @@ fn computer_name_of(machine: Option<&str>, database: &Path) -> String {
     if let Some(machine) = machine {
         return name_of(machine, database);
     }
-    let kept = database.with_extension("computer");
+    // Added to its name, whatever that ends with: in place of the ending it could be the database.
+    let mut kept = database.as_os_str().to_owned();
+    kept.push(".computer");
     let name = std::fs::read_to_string(&kept).unwrap_or_default();
     let mut digits = name.bytes();
     if name.len() == 16 && digits.all(|digit| matches!(digit, b'0'..=b'9' | b'a'..=b'f')) {
@@ -213,12 +215,18 @@ mod tests {
     #[test]
     fn a_computer_without_an_id_draws_a_name_and_keeps_it() {
         let folder = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
-        let database = folder.path().join("desktop.db");
+        // The database may have any name.
+        let database = folder.path().join("desktop.computer");
+        std::fs::write(&database, "the chats").unwrap_or_else(|err| panic!("{err}"));
         let name = computer_name_of(None, &database);
+        assert_eq!(
+            std::fs::read_to_string(&database).unwrap_or_default(),
+            "the chats"
+        );
         assert!(name.len() == 16 && name.chars().all(|c| c.is_ascii_hexdigit()));
         assert_eq!(computer_name_of(None, &database), name);
         // Another computer whose database is at the same path.
-        std::fs::remove_file(folder.path().join("desktop.computer"))
+        std::fs::remove_file(folder.path().join("desktop.computer.computer"))
             .unwrap_or_else(|err| panic!("{err}"));
         assert_ne!(computer_name_of(None, &database), name);
         let known = Some("a1b2c3d4-0000");

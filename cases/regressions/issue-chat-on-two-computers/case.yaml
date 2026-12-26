@@ -6,7 +6,8 @@ intent: >-
   back to the other's older log, two chats of one number were taken for one, and the last writer won. A chat has
   an id of its own, a computer writes only the files with its own name, and what a chat holds is worked out from
   all of them: what goes on from another is the same chat, two that part are both there, with the same ids on
-  every computer; a chat whose turn runs here is added to when it has ended. In random runs with two and three computers nobody loses a word, whatever comes when.
+  every computer; a chat whose turn runs here is added to when it has ended, and those that parted from it wait with
+  it. In random runs with two and three computers nobody loses a word, whatever comes when.
 layer: gate
 source:
   kind: synthetic
@@ -21,6 +22,7 @@ steps:
   - cargo-test: { package: kition-workspacestorage, test: computers, filter: computers_lose_nothing_and_bring_nothing_back_whatever_the_order }
   - cargo-test: { package: kition-workspacestorage, filter: "history::tests::" }
   - cargo-test: { package: kition-workspacestorage, test: computers, filter: a_chat_that_answers_is_added_to_when_its_turn_has_ended }
+  - cargo-test: { package: kition-workspacestorage, test: computers, filter: chats_that_parted_wait_together_for_a_turn }
   - cargo-test: { package: kition-desktop, filter: "instance::tests::a_computer_without_an_id_draws_a_name_and_keeps_it" }
 expected:
   - actual: out:cargo-test

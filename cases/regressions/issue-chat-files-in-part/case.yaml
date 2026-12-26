@@ -6,7 +6,8 @@ intent: >-
   was written over, and one broken chat stopped the others. It counts as far as it can be read, is no reason to
   write or remove anything, and the other chats and the mirroring go on. A log that has not come to the event that
   parts its chat from another is no chat yet, and the mark of a deletion counts word for word or not at all. What
-  contradicts itself is left out and said once. A log of this computer that is damaged is put aside.
+  contradicts itself is left out and said once. A log of this computer that is damaged is put aside, and one that is
+  cut goes with the chat the person deletes here. A chat that cannot be written to its folder keeps the copy it had.
 layer: gate
 source:
   kind: synthetic
@@ -27,6 +28,9 @@ steps:
   - cargo-test: { package: kition-workspacestorage, test: mirror, filter: a_cut_log_of_this_computer_is_made_whole_and_goes_with_its_chat }
   - cargo-test: { package: kition-workspacestorage, test: mirror, filter: a_file_larger_than_a_chat_can_be_is_left_alone }
   - cargo-test: { package: kition-workspacestorage, test: mirror, filter: a_session_with_odd_data_stops_nobody }
+  - cargo-test: { package: kition-workspacestorage, test: mirror, filter: a_time_that_cannot_be_costs_only_its_file }
+  - cargo-test: { package: kition-workspacestorage, test: mirror, filter: a_folder_where_a_log_belongs_stays_and_stops_nobody }
+  - cargo-test: { package: kition-workspacestorage, test: mirror, filter: a_chat_that_cannot_be_written_to_its_folder_keeps_its_earlier_copy }
 expected:
   - actual: out:cargo-test
     compare: exit

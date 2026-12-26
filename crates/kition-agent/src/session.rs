@@ -134,12 +134,12 @@ pub async fn prepare(
     session_id: i64,
     request: StreamRequest,
 ) -> AppResult<Prepared> {
-    let session = owned_session(agent, session_id, user_id).await?;
-    // Taken here, not when the turn starts, so no second request can slip
-    // in between the check and the turn.
+    // Taken here, not when the turn starts, so no second request can slip in between the check
+    // and the turn; and before the row is read, so that an unused chat is not taken away under it.
     let turn = agent
         .hold_turn(session_id)
         .ok_or_else(|| AppError::conflict(BUSY))?;
+    let session = owned_session(agent, session_id, user_id).await?;
     let content = request.content.trim().to_owned();
     if content.is_empty() {
         return Err(AppError::bad_request("Message content cannot be empty"));

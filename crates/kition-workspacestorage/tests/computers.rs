@@ -6,11 +6,11 @@ mod support;
 use std::collections::{BTreeMap, BTreeSet};
 
 use kition_store::rows::AgentSession;
-use kition_workspacestorage::history::{ChatId, History, Mark};
+use kition_workspacestorage::history::{ChatId, History};
 use serde_json::{Map, Value};
 use support::{
-    ANN, BEN, CAT, Computer, EMPTY, Random, Shared, Shown, id, is_whole, lines, locked, message,
-    ok, shown,
+    ANN, BEN, CAT, Computer, EMPTY, Random, Shared, Shown, chat_id, id, is_of, is_whole, lines,
+    locked, message, ok, shown,
 };
 
 fn log_of(computer: &str, chat: &str) -> String {
@@ -503,6 +503,91 @@ fn a_chat_that_answers_is_added_to_when_its_turn_has_ended() {
     );
 }
 
+/// The chats that parted from one get their ids together. While one of them answers it keeps its
+/// own, so a look that gave it to the other had two chats of one id, and a deletion took both.
+#[test]
+fn chats_that_parted_wait_together_for_a_turn() {
+    let mut shared = Shared::new(&[ANN, BEN, CAT]);
+    shared.computers[0].chat_with(1, "Plan", &["one"]);
+    shared.rest();
+    shared.computers[0].say(1, &["ben"]);
+    shared.look(0);
+    shared.push(0, 100);
+    shared.pull(1, 100, 0);
+    shared.look(1);
+    shared.computers[1].say(1, &["more"]);
+    shared.computers[2].say(1, &["ann"]);
+    for place in [1, 2] {
+        shared.look(place);
+        shared.push(place, 100);
+    }
+    shared.pull(0, 100, 0);
+    // The chat that answers is to go on, and Cat's gets the id it has now.
+    locked(&shared.computers[0].answering).insert(1);
+    for _ in 0..2 {
+        shared.look(0);
+        assert_eq!(
+            shared.computers[0].history(),
+            [shown("Plan", &["one", "ben"])]
+        );
+    }
+    let ann = &shared.computers[0];
+    locked(&ann.answering).clear();
+    shared.look(0);
+    let ann = &shared.computers[0];
+    assert_eq!(ann.said(1), ["one", "ben", "more"]);
+    assert_eq!(chat_ids(ann).len(), 2);
+    ann.delete(ann.number(&id(1)));
+    shared.rest();
+    assert_eq!(
+        everybodys(&shared),
+        [shown("Plan", &["one", "ben", "more"])]
+    );
+}
+
+#[test]
+fn a_deletion_does_not_wait_for_the_turn_of_a_chat_that_parted() {
+    let (mut shared, second) = parted();
+    shared.computers[1].say(1, &["more"]);
+    shared.look(1);
+    shared.push(1, 100);
+    shared.pull(0, 100, 0);
+    let ann = &shared.computers[0];
+    let row = ann.number(&second);
+    locked(&ann.answering).insert(row);
+    ann.delete(ann.number(&id(1)));
+    shared.look(0);
+    let ann = &shared.computers[0];
+    let files: Vec<String> = ann.files().into_keys().collect();
+    assert!(files.contains(&mark_of(ANN, &id(1))), "{files:?}");
+    assert!(!files.contains(&log_of(ANN, &id(1))), "{files:?}");
+    assert_eq!(ann.said(row), ["one", "ben"]);
+    locked(&ann.answering).clear();
+    shared.rest();
+    assert_eq!(
+        everybodys(&shared),
+        [shown("Plan", &["one", "ben", "more"])]
+    );
+}
+
+/// It ran in between, and kept nothing of the chats that the person still had.
+#[test]
+fn a_deletion_with_an_earlier_version_takes_no_other_chat_with_it() {
+    let (mut shared, _) = parted();
+    ok(shared.computers[0].conn().execute(
+        "UPDATE agent_sessions SET deleted_at = 9 WHERE chat_id = ?1",
+        [id(1)],
+    ));
+    shared.look(0);
+    shared.rest();
+    let [ann, ben] = &shared.computers[..] else {
+        panic!("two computers")
+    };
+    assert_eq!(ann.history(), [shown("Plan", &["one", "ben"])]);
+    assert_eq!(ben.history().len(), 2, "nobody is told");
+    assert!(ann.files().keys().all(|file| !file.ends_with(".deleted")));
+}
+
 /// Both deletions reach a new computer late, and in either order, after the logs of before.
 #[test]
 fn two_chats_that_parted_are_deleted_in_any_order() {
@@ -592,11 +677,27 @@ struct Told {
     /// Histories that somebody wrote, with the chat each began as.
     words: Vec<(ChatId, Vec<String>)>,
     renames: Vec<(ChatId, (i64, String), Vec<String>)>,
-    marks: Vec<(ChatId, Mark)>,
+    deletions: Vec<Deletion>,
 }
 
-fn chat_id(text: &str) -> ChatId {
-    ChatId::parse(text).unwrap_or_else(|| panic!("{text} is no id"))
+/// A chat a person deleted, and what they still had, written down before the code is asked to.
+struct Deletion {
+    origin: ChatId,
+    /// The words the chat began with, up to the one it has its id from.
+    began: Vec<String>,
+    /// The chats of the same origin beside it: what each began with, and all that was said in it.
+    kept: Vec<(Vec<String>, Vec<String>)>,
+}
+
+impl Deletion {
+    /// Whether a history goes with the chat: it goes on from where that began, and not on into one
+    /// that was kept.
+    fn takes(&self, origin: ChatId, said: &[String]) -> bool {
+        let kept = |(began, _): &(Vec<String>, Vec<String>)| {
+            began.len() > self.began.len() && said.starts_with(began)
+        };
+        self.origin == origin && said.starts_with(&self.began) && !self.kept.iter().any(kept)
+    }
 }
 
 fn origin(row: &AgentSession) -> ChatId {
@@ -614,10 +715,8 @@ fn history(origin: ChatId, said: &[String]) -> History {
 
 impl Told {
     fn deleted(&self, origin: ChatId, said: &[String]) -> bool {
-        let history = history(origin, said);
-        self.marks
-            .iter()
-            .any(|(of, mark)| *of == origin && mark.covers(&history))
+        let mut deletions = self.deletions.iter();
+        deletions.any(|deletion| deletion.takes(origin, said))
     }
 }
 
@@ -642,13 +741,20 @@ fn holds(shared: &Shared, place: usize) -> Vec<Held> {
 
 fn delete(shared: &Shared, place: usize, row: &AgentSession, told: &mut Told) {
     let computer = &shared.computers[place];
-    computer.delete(row.id);
-    let kept: Option<Vec<String>> = ok(serde_json::from_str(&computer.row(row.id).kept_chats));
-    let mark = Mark {
-        chat: chat_id(&row.chat_id),
-        kept: kept.iter().flatten().map(|id| chat_id(id)).collect(),
+    let words = |row: &AgentSession| -> (Vec<String>, Vec<String>) {
+        let said = computer.said(row.id);
+        let depth = history(origin(row), &said).depth(chat_id(&row.chat_id));
+        let began = said.iter().take(depth.unwrap_or_default());
+        (began.cloned().collect(), said)
     };
-    told.marks.push((origin(row), mark));
+    let beside = computer.rows().into_iter();
+    let kept = beside.filter(|other| other.id != row.id && origin(other) == origin(row));
+    told.deletions.push(Deletion {
+        origin: origin(row),
+        began: words(row).0,
+        kept: kept.map(|other| words(&other)).collect(),
+    });
+    computer.delete(row.id);
 }
 
 /// Stops the computer in the middle of a look: before any file was written, or before what was to
@@ -730,6 +836,8 @@ fn step(shared: &mut Shared, told: &mut Told, made: &mut u64, clock: &mut i64, c
         (72..84, _) => shared.push(place, 70),
         (84..97, _) => shared.pull(place, 60, if cuts { 25 } else { 0 }),
         (97, _) => {
+            // Kition ends its turns, and brings what they said into the folder, before it stops.
+            locked(&shared.computers[place].answering).clear();
             shared.look(place);
             shared.lose_database(place);
             shared.look(place);
@@ -783,6 +891,18 @@ fn run(names: &[&str], seed: u64) -> (bool, bool) {
             .any(|(_, held, ..)| held.starts_with(said));
         assert!(there || told.deleted(*origin, said), "{said:?} is lost");
     }
+    // What the person still had goes with no deletion but its own.
+    for (place, deletion) in told.deletions.iter().enumerate() {
+        for (_, said) in &deletion.kept {
+            let there = everybodys
+                .iter()
+                .any(|(_, held, ..)| held.starts_with(said));
+            let mut others = told.deletions.iter().enumerate();
+            let deleted =
+                others.any(|(other, later)| other != place && later.takes(deletion.origin, said));
+            assert!(there || deleted, "{said:?} went with another chat");
+        }
+    }
     let mut parted = false;
     let mut families: BTreeMap<ChatId, Vec<&Held>> = BTreeMap::new();
     for row in shared.computers[0].rows() {
@@ -801,7 +921,10 @@ fn run(names: &[&str], seed: u64) -> (bool, bool) {
                 "{title:?} is another chat's name"
             );
         }
-        let marked = told.marks.iter().any(|(of, _)| of == origin);
+        let marked = told
+            .deletions
+            .iter()
+            .any(|deletion| deletion.origin == *origin);
         if let ([(.., title, _)], false) = (&chats[..], marked) {
             let last = renames().map(|(_, title, _)| title.clone()).max();
             assert_eq!(*title, last.unwrap_or_default(), "the last title counts");
@@ -810,17 +933,24 @@ fn run(names: &[&str], seed: u64) -> (bool, bool) {
     let live: BTreeSet<&String> = everybodys.iter().flat_map(|(_, said, ..)| said).collect();
     for word in told.words.iter().flat_map(|(_, said)| said) {
         for computer in shared.computers.iter().filter(|_| !live.contains(word)) {
-            // Nobody removes a log that is cut: it may say more than can be read.
-            let there = computer.files().into_iter().any(|(file, text)| {
-                text.contains(word) && (is_whole(&text) || !file.ends_with(".jsonl"))
-            });
+            // Nobody removes a log that is cut, for it may say more than can be read; but the
+            // computer that wrote it does, with a chat that was deleted there.
+            let may_stay = |file: &str, text: &str| {
+                let (chat, name) = file.split_once('/').unwrap_or_default();
+                let own = is_of(file, &computer.name) && computer.deletion(chat).is_some();
+                name.ends_with(".jsonl") && !is_whole(text) && !own
+            };
+            let mut files = computer.files().into_iter();
+            let there = files.any(|(file, text)| text.contains(word) && !may_stay(&file, &text));
             assert!(!there, "a file still says {word}");
             assert!(!computer.database_holds(word), "a database holds {word}");
         }
     }
     (
         parted,
-        told.marks.iter().any(|(_, mark)| !mark.kept.is_empty()),
+        told.deletions
+            .iter()
+            .any(|deletion| !deletion.kept.is_empty()),
     )
 }
 

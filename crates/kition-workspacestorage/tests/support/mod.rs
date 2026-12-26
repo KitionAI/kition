@@ -12,8 +12,9 @@ use kition_store::rows::{self, AgentSession};
 use kition_store::{Db, chats};
 use kition_workspace::AssetStore;
 use kition_workspacestorage::StateMirror;
+use kition_workspacestorage::history::{ChatId, History, Mark};
 use rusqlite::params;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use tempfile::TempDir;
 
 pub const ANN: &str = "aaaaaaaaaaaaaaaa";
@@ -27,6 +28,10 @@ pub fn ok<T, E: Display>(result: Result<T, E>) -> T {
 /// The id of the `number`th chat of a test.
 pub fn id(number: u64) -> String {
     format!("{number:032x}")
+}
+
+pub fn chat_id(text: &str) -> ChatId {
+    ChatId::parse(text).unwrap_or_else(|| panic!("{text} is no id"))
 }
 
 /// A chat as the history shows it: its name, its pin and what was said in it.
@@ -190,15 +195,20 @@ impl Computer {
         row.unwrap_or_else(|| panic!("no chat {chat}")).id
     }
 
-    /// Whether the person deleted the chat on this computer.
-    pub fn deleted_here(&self, chat: &str) -> bool {
+    /// What the person deleted with the chat, when they did so on this computer.
+    pub fn deletion(&self, chat: &str) -> Option<Mark> {
         let rows: Vec<AgentSession> = ok(rows::select(
             &self.conn(),
             "deleted_here = 1 AND chat_id = ?1",
             &[chat.to_owned().into()],
             "id",
         ));
-        !rows.is_empty()
+        let row = rows.into_iter().next()?;
+        let kept: Option<Vec<String>> = ok(serde_json::from_str(&row.kept_chats));
+        Some(Mark {
+            chat: chat_id(chat),
+            kept: kept.iter().flatten().map(|id| chat_id(id)).collect(),
+        })
     }
 
     /// The row's events, with their numbers and times.
@@ -298,6 +308,24 @@ pub fn files(workspace: &Path) -> BTreeMap<String, String> {
         }
     }
     found
+}
+
+/// What was said in a whole log.
+fn history_of(log: &str) -> History {
+    let mut lines = lines(log).into_iter();
+    let head = lines.next().unwrap_or_default();
+    let events: Vec<Map<String, Value>> = lines
+        .filter_map(|line| {
+            let Value::Object(mut event) = line else {
+                return None;
+            };
+            event.remove("seq");
+            event.remove("at");
+            Some(event)
+        })
+        .collect();
+    let origin = head["origin"].as_str().unwrap_or_default();
+    History::new(chat_id(origin), &events)
 }
 
 /// Whether a log is all there, as its first line counts it.
@@ -405,6 +433,8 @@ pub struct Shared {
     pub cloud: BTreeMap<String, String>,
     /// What it brought to each computer.
     brought: Vec<BTreeMap<String, String>>,
+    /// The files of these that the computer removed, as it may.
+    removed: Vec<Mutex<BTreeSet<String>>>,
     /// What it took from each computer.
     taken: Vec<BTreeMap<String, String>>,
     /// Files get a time each, so that two never have the same by chance.
@@ -419,6 +449,7 @@ impl Shared {
             folders: Vec::new(),
             cloud: BTreeMap::new(),
             brought: Vec::new(),
+            removed: Vec::new(),
             taken: Vec::new(),
             clock: 0,
         };
@@ -430,6 +461,7 @@ impl Shared {
             shared.computers.push(Computer::start(name, folder.path()));
             shared.folders.push(folder);
             shared.brought.push(BTreeMap::new());
+            shared.removed.push(Mutex::default());
             shared.taken.push(BTreeMap::new());
         }
         shared
@@ -499,6 +531,7 @@ impl Shared {
         for (file, text) in brought {
             if !there.contains_key(&file) && self.random.chance(percent) {
                 self.brought[place].remove(&file);
+                locked(&self.removed[place]).remove(&file);
                 // A newer one that its computer wrote meanwhile stays, and comes again.
                 if self.cloud.get(&file) == Some(&text) {
                     self.cloud.remove(&file);
@@ -529,6 +562,7 @@ impl Shared {
                 text.truncate(self.random.below(text.len()));
             }
             self.place(place, &file, text.as_deref());
+            locked(&self.removed[place]).remove(&file);
             match text {
                 Some(text) => self.brought[place].insert(file, text),
                 None => self.brought[place].remove(&file),
@@ -545,9 +579,17 @@ impl Shared {
         }
     }
 
+    /// The files the client brought to the computer, without those that went as they may.
+    fn others(&self, place: usize) -> BTreeMap<String, String> {
+        let mut files = self.brought[place].clone();
+        let removed = locked(&self.removed[place]);
+        files.retain(|file, _| !removed.contains(file));
+        files
+    }
+
     /// The computer looks. No row loses an event or comes back, a chat that answers is not added
-    /// to, and nobody else's file changes: at most the log of a chat goes that the person deleted
-    /// on this computer.
+    /// to, and nobody else's file changes: at most a whole log goes that says nothing but what the
+    /// person deleted on this computer.
     pub fn look(&self, place: usize) {
         let computer = &self.computers[place];
         let logs = |computer: &Computer| -> BTreeMap<i64, Vec<(i64, i64, Value)>> {
@@ -563,16 +605,12 @@ impl Shared {
             ));
             deleted.into_iter().map(|row| row.id).collect()
         };
-        let others = || {
+        let there = || {
             let mut files = computer.files();
             files.retain(|file, _| !is_of(file, &computer.name));
             files
         };
-        let there = others();
-        for (file, text) in &there {
-            let brought = self.brought[place].get(file);
-            assert_eq!(Some(text), brought, "{file} changed without a look");
-        }
+        assert_eq!(there(), self.others(place), "changed without a look");
         let (before, gone) = (logs(computer), deleted());
         computer.look();
         let (after, gone_now) = (logs(computer), deleted());
@@ -585,23 +623,25 @@ impl Shared {
                 None => assert!(gone_now.contains(&id), "the row {id} is gone"),
             }
         }
-        let mut left = others();
-        for (file, text) in &there {
-            if !left.contains_key(file) {
+        let left = there();
+        for (file, text) in self.others(place) {
+            if !left.contains_key(&file) {
                 let (chat, _) = file.split_once('/').unwrap_or_default();
-                let (whole, deleted) = (is_whole(text), computer.deleted_here(chat));
+                let deletion = computer.deletion(chat);
+                let (name, whole) = (&computer.name, is_whole(&text));
+                assert!(whole, "{name} removed {file}, which is cut");
                 assert!(
-                    whole && deleted,
-                    "{} removed {file}: whole {whole}, deleted here {deleted}",
-                    computer.name
+                    deletion.is_some_and(|mark| mark.covers(&history_of(&text))),
+                    "{name} removed {file}, which nobody deleted there"
                 );
-                left.insert(file.clone(), text.clone());
+                locked(&self.removed[place]).insert(file);
             }
         }
+        let name = &computer.name;
         assert_eq!(
-            left, there,
-            "{} changed another computer's file",
-            computer.name
+            left,
+            self.others(place),
+            "{name} changed another computer's file"
         );
     }
 
@@ -628,7 +668,7 @@ impl Shared {
 }
 
 /// Whether a file of the chats carries the computer's name.
-fn is_of(file: &str, computer: &str) -> bool {
+pub fn is_of(file: &str, computer: &str) -> bool {
     file.rsplit('/')
         .next()
         .is_some_and(|name| name.trim_start_matches('.').starts_with(computer))

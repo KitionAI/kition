@@ -105,14 +105,18 @@ look: the database, then the logs, the marks, and what is to go; and which rows 
 The rules to keep when you change it:
 
 - What cannot be read is no reason to write or to remove: a log that is not read whole stays, also in a
-  deleted chat's folder. A mark counts word for word or not at all. A file of a newer format closes the
-  chat's folder.
+  deleted chat's folder. Only the computer where the person deleted the chat removes its own when that
+  was cut. A mark counts word for word or not at all. A file of a newer format closes the chat's folder.
+- A log is written over, or removed because its chat has another folder now, only when that chat is all
+  there; else it is put aside.
 - A log that has not come to the event that parts its chat from another is no chat yet. What
   contradicts itself, or is larger than `LARGEST`, is left out and said once.
 - A file is written beside its place under a drawn name, and takes it only while the file there is the
   one that was read. When it is not, or anything else is unsure, the chat waits for the next look.
 - No link is followed, and a folder that is not the workspace any more is not looked at.
-- A chat whose turn runs is added to when the turn has ended.
+- A chat whose turn runs is added to when the turn has ended, and the chats that parted from it wait
+  with it: they get their ids together. A deletion does not wait. Who needs a chat to stay takes its
+  turn (`Agent::hold_turn`) before reading its row.
 - Events taken from a file are numbered on without holes: the page waits for a number that is missing.
 - Raise `FORMAT` when an older version would misread the files.
 - A deletion empties the row and its log at once (`kition_store::chats`); triggers refuse what a
@@ -120,10 +124,12 @@ The rules to keep when you change it:
   `DELETE /agent/sessions/{id}?unused=true`, without a mark.
 - The runtime looks once more before it stops, for a few seconds at most; the next start does the rest.
 - The title a person gives and the pin have a time each; `PATCH /agent/sessions/{id}` sets them
-  (`contracts/runtime/agent-sessions.schema.json`).
+  (`contracts/runtime/agent-sessions.schema.json`). What an earlier version kept has none, so any other
+  counts before it.
 
 `tests/computers.rs` runs two and three computers with a sync client that brings files late and in
-part; its random runs have fixed seeds, and a failure names the seed.
+part; its random runs have fixed seeds, and a failure names the seed. What a deletion may take is written
+down there before the code is asked, so that the runs do not judge the code by itself.
 
 ## Checks
 

@@ -677,6 +677,27 @@ mod tests {
         })
     }
 
+    /// An unused chat goes only while no turn of it runs. A send that had read the row by then, and
+    /// not said yet that it is there, would answer a chat that is gone.
+    #[tokio::test]
+    async fn a_send_has_the_turn_before_it_reads_its_chat() {
+        let dirs: Vec<tempfile::TempDir> = (0..2)
+            .map(|_| tempfile::tempdir().unwrap_or_else(|error| panic!("{error}")))
+            .collect();
+        let agent = test_agent(&dirs);
+        let request = crate::session::StreamRequest::default();
+        let mut send = std::pin::pin!(crate::session::prepare(&agent, 1, 7, request));
+        // It comes as far as the database.
+        tokio::select! {
+            biased;
+            _ = &mut send => panic!("the database answers later"),
+            () = std::future::ready(()) => {}
+        }
+        assert!(agent.hold_turn(7).is_none());
+        assert!(send.await.is_err(), "there is no chat 7");
+        assert!(agent.hold_turn(7).is_some());
+    }
+
     #[test]
     fn a_deleted_session_drops_its_stream_revision_and_lock() {
         let dirs: Vec<tempfile::TempDir> = (0..2)
