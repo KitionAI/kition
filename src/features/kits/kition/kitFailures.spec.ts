@@ -52,6 +52,12 @@ describe('saveFailureText', () => {
     expect(saveFailureText(new TypeError('Failed to fetch'))).toBe("Kition can't reach its file service right now. Your changes are kept; save again in a moment.")
   })
 
+  it('says another program changed the file, and that nothing is lost', () => {
+    const text = 'Another program changed this file while it was being saved, and that change was not replaced. Your changes are kept.'
+    expect(saveFailureText(failed(409, '`Plan.docx` changed since the editor read it'))).toBe(text)
+    expect(saveFailureText(new Error('WORKSPACE_SAVE_CONFLICT'))).toBe(text)
+  })
+
   it('falls back to a plain message for any other failure', () => {
     expect(saveFailureText(failed(500, 'Internal server error'))).toBe('The file could not be saved. Your changes are kept; try saving again.')
   })

@@ -260,6 +260,7 @@
     "openTooLargeNoLimitMessage": "Ce fichier est trop volumineux pour l’éditeur {{type}}. Il n’a pas été modifié.",
     "tryAgain": "Réessayer",
     "saveFailed": {
+      "changed": "Un autre programme a modifié ce fichier pendant l’enregistrement, et cette modification n’a pas été remplacée. Vos modifications sont conservées.",
       "diskFull": "Il n'y a plus d'espace sur ce disque. Libérez de l'espace, puis enregistrez à nouveau.",
       "notAllowed": "Kition n'est pas autorisé à écrire ce fichier. Vérifiez ses autorisations, puis enregistrez à nouveau.",
       "unreachable": "Kition ne parvient pas à joindre son service de fichiers pour le moment. Vos modifications sont conservées ; réessayez dans un instant.",

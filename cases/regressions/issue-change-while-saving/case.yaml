@@ -1,0 +1,26 @@
+format: 1
+id: regressions/issue-change-while-saving
+feature: kition.kits.file-writes
+intent: >-
+  A save replaced what another program (a sync folder, an agent's run) wrote to the open file after
+  its editor had last asked for the file's version: seconds for a large document. The page now names
+  the version its editor holds, and the file is asked again just before it is replaced: a file that
+  changed is left as it is, and the person reads that it changed outside. The same holds for a file
+  outside the workspace, and a document written where none was does not replace one made meanwhile.
+layer: gate
+dimension: data-safety
+source:
+  kind: probe
+  from: review before the launch 2026-12-25
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-kits-http, test: kits, filter: a_save_does_not_replace_a_file_that_changed_since_its_editor_read_it }
+  - cargo-test: { package: kition-app, filter: replaces_a_file_only_while_it_may }
+  - cargo-test: { package: kition-app, filter: a_missing_document_is_written_only_where_none_is }
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/KitFrame.spec.tsx, src/features/kits/kition/kitFailures.spec.ts]
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-25"
+timeout_s: 900

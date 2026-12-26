@@ -147,6 +147,19 @@ pub fn copy_atomically(path: &Path, content: &mut impl Read) -> io::Result<()> {
     write_through(path, content, |temporary| fs::rename(temporary, path))
 }
 
+/// [`write_atomically`] that asks `still` last, when the content is on the disk and only the move into
+/// place is left: its error leaves the file as it is.
+pub fn replace_atomically(
+    path: &Path,
+    mut content: &[u8],
+    still: impl FnOnce() -> io::Result<()>,
+) -> io::Result<()> {
+    write_through(path, &mut content, |temporary| {
+        still()?;
+        fs::rename(temporary, path)
+    })
+}
+
 /// [`copy_atomically`] to a name no file may have: fails with `AlreadyExists` when one does, also
 /// one made while the content was copied, which is left as it is.
 pub fn create_atomically(path: &Path, content: &mut impl Read) -> io::Result<()> {
@@ -287,6 +300,25 @@ mod tests {
             .map(|entries| entries.count())
             .unwrap_or_default();
         assert_eq!(leftovers, 1);
+    }
+
+    /// A change made while the new content was written to the disk is not replaced, and nothing is
+    /// left beside the file.
+    #[test]
+    fn replaces_a_file_only_while_it_may() {
+        let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+        let file = dir.path().join("Budget.xlsx");
+        fs::write(&file, "as read").unwrap_or_else(|err| panic!("{err}"));
+        let refused = replace_atomically(&file, b"mine", || {
+            fs::write(&file, "theirs")?;
+            Err(io::Error::other("changed"))
+        });
+        assert!(refused.is_err());
+        assert_eq!(fs::read_to_string(&file).ok().as_deref(), Some("theirs"));
+        replace_atomically(&file, b"mine", || Ok(())).unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!(fs::read_to_string(&file).ok().as_deref(), Some("mine"));
+        let left = fs::read_dir(dir.path()).map(Iterator::count);
+        assert_eq!(left.unwrap_or_default(), 1);
     }
 
     /// A file made while a copy was on its way is left as it is.

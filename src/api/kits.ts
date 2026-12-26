@@ -44,13 +44,14 @@ export type { KitsBridgeChanged, KitsBridgeCommand, KitsBridgeDocument, KitsBrid
 /**
  * Writes `bytes` to a workspace file: with `document` (the document an in-page editor opened, and
  * `path` must be it) it saves that document; without, it makes a new file (a new document or an
- * export), and the runtime refuses to replace an existing one. The bytes are the request body as they are: wrapping them in a Blob would copy a file of up to
+ * export), and the runtime refuses to replace an existing one. `expected` is the version of the document its
+ * editor holds: when the file is another one by the time it would be replaced, it is left as it is (409). The bytes are the request body as they are: wrapping them in a Blob would copy a file of up to
  * 2 GiB once more, and WebKit's network inspection (which the e2e specs read saves through)
  * does not report a Blob body.
  */
-export function writeKitFile(path: string, bytes: Uint8Array, { document }: { document?: string } = {}) {
+export function writeKitFile(path: string, bytes: Uint8Array, { document, expected }: { document?: string; expected?: string | null } = {}) {
   return request.put('/v1/kits/files', bytes, {
-    params: document ? { path, document } : { path },
+    params: document ? { path, document, ...(expected ? { expected } : {}) } : { path },
     headers: { 'Content-Type': 'application/octet-stream' },
     timeout: 10 * 60_000,
     suppressErrorMessage: true,

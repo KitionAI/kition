@@ -1396,17 +1396,26 @@ fn scratch(folder: &Path, target: &Path) -> std::io::Result<Staging> {
 /// leaves a part of either. With `new`, a file that is there is never replaced, not even one made
 /// meanwhile (`AlreadyExists`).
 pub fn write_whole(target: &Path, bytes: &[u8], new: bool) -> std::io::Result<()> {
+    write_whole_if(target, bytes, new, || true).map(|_| ())
+}
+
+/// [`write_whole`] that asks `still` last, when the bytes are on the disk and only the move into place
+/// is left: on `false` the target stays as it is, and so does the answer.
+pub fn write_whole_if(target: &Path, bytes: &[u8], new: bool, still: impl FnOnce() -> bool) -> std::io::Result<bool> {
     let folder = target.parent().unwrap_or(Path::new("."));
     let mut staging = scratch(folder, target)?;
     staging.file.write_all(bytes)?;
     staging.file.sync_all()?;
+    if !still() {
+        return Ok(false);
+    }
     if new {
         place_new(&staging.temp, target)?
     } else {
         std::fs::rename(&staging.temp, target)?
     }
     sync_folder(folder);
-    Ok(())
+    Ok(true)
 }
 
 /// Keeps a rename in `folder` across a crash, where the system can.

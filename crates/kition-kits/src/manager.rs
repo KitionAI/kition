@@ -32,10 +32,31 @@ fn taken(path: &str) -> KitError {
 /// What [`KitManager::write_file`] may do to its target.
 #[derive(Debug, Clone, Copy)]
 pub enum FileWrite<'a> {
-    /// Saves `document`, the file an editor opened: only that file is replaced.
-    Save { document: &'a str },
+    /// Saves `document`, the file an editor opened: only that file is replaced, and only while it is
+    /// the version `expected` names, when it names one.
+    Save { document: &'a str, expected: Option<ExpectedVersion<'a>> },
     /// Makes a new file (a new document, or an export); an existing file is never replaced.
     New,
+}
+
+/// The version of a file an editor read, for its save ([`FileWrite::Save`]).
+#[derive(Debug, Clone, Copy)]
+pub struct ExpectedVersion<'a> {
+    /// The version as the editor holds it.
+    pub stamp: &'a str,
+    /// How the host that served the file writes a file's version.
+    pub of: fn(&std::fs::Metadata) -> String,
+}
+
+impl ExpectedVersion<'_> {
+    /// Whether a save may replace `file`: it is this version, or not there any more, so the save loses
+    /// nobody's change.
+    fn allows(&self, file: &Path) -> bool {
+        match std::fs::metadata(file) {
+            Ok(metadata) => metadata.is_file() && (self.of)(&metadata) == self.stamp,
+            Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+        }
+    }
 }
 
 /// The optional parameters of [`KitManager::instantiate`] (`KitTemplates 1.0` TI5): the properties
@@ -866,16 +887,24 @@ impl KitManager {
     /// SHA-256 is `expected` (what a check that it did not change read); `Ok(false)`, nothing
     /// written, when it changed since. The comparison is made just before the write.
     pub(crate) fn replace_file_if(&self, path: &str, bytes: &[u8], expected: &str) -> Result<bool, KitError> {
-        let current = std::fs::read(self.resolve(path)?).map_err(|error| KitError::Kit {
+        let file = self.resolve(path)?;
+        let unread = |error: std::io::Error| KitError::Kit {
             reason: Some(ErrorReason::IoError),
             message: format!("could not read `{path}`: {}", error.kind()),
             errors: Vec::new(),
             step: None,
-        })?;
+        };
+        // Its version is taken first, so a change during the read is one after it.
+        let stamp = std::fs::metadata(&file).map(|metadata| kition_document_store::file_stamp(&metadata)).map_err(unread)?;
+        let current = std::fs::read(&file).map_err(unread)?;
         if crate::drafts::sha256(&current) != expected {
             return Ok(false);
         }
-        self.write_file(path, bytes, FileWrite::Save { document: path }).map(|()| true)
+        let expected = ExpectedVersion { stamp: &stamp, of: kition_document_store::file_stamp };
+        match self.write_file(path, bytes, FileWrite::Save { document: path, expected: Some(expected) }) {
+            Err(KitError::Kit { reason: Some(ErrorReason::FileConflict), .. }) => Ok(false),
+            written => written.map(|()| true),
+        }
     }
 
     /// Whether the headless document of the workspace file `path` has work no file or store holds
@@ -2228,7 +2257,8 @@ impl KitManager {
 
     /// Writes `bytes` to the workspace file `path`, whole or not at all
     /// ([`kition_kit_host::files::write_whole`]). `write` says what the write may do: a
-    /// save replaces only the document it names, which some kit edits; any other write makes a new
+    /// save replaces only the document it names, which some kit edits, and none that changed since the
+    /// version it names (`ErrorReason::FileConflict`); any other write makes a new
     /// file and never replaces one (the in-page editors' `host/write` modes, Kit UI protocol). So
     /// one kit's editor never overwrites another file, its own kind or another kit's. The file a
     /// save replaces is kept unless Kition wrote it (document-data standard, D20).
@@ -2236,7 +2266,7 @@ impl KitManager {
         let edited = self.editor_for_path(path).is_some();
         let target = self.resolve(path)?;
         match write {
-            FileWrite::Save { document } => {
+            FileWrite::Save { document, .. } => {
                 if !edited {
                     return Err(KitError::InvalidPath(format!("no kit edits `{path}`")));
                 }
@@ -2266,11 +2296,25 @@ impl KitManager {
             }
         }
         let new = matches!(write, FileWrite::New);
+        let still = || match write {
+            FileWrite::Save { expected: Some(expected), .. } => expected.allows(&target),
+            _ => true,
+        };
+        let changed = || KitError::Kit {
+            reason: Some(ErrorReason::FileConflict),
+            message: format!("`{path}` changed since the editor read it: reload it, or save elsewhere"),
+            errors: Vec::new(),
+            step: None,
+        };
+        if !still() {
+            return Err(changed());
+        }
         let commits = self.inner.originals.as_deref().map(|originals| originals as &dyn kition_kit_host::files::Commits);
         if let Some(commits) = commits.filter(|_| !new) {
             commits.replacing(&target);
         }
-        kition_kit_host::files::write_whole(&target, bytes, new).map_err(|error| match error.kind() {
+        // Asked again once the bytes are on the disk: a large file takes a while.
+        let written = kition_kit_host::files::write_whole_if(&target, bytes, new, still).map_err(|error| match error.kind() {
             std::io::ErrorKind::AlreadyExists if new => taken(path),
             kind => KitError::Kit {
                 reason: Some(ErrorReason::IoError),
@@ -2279,6 +2323,9 @@ impl KitManager {
                 step: None,
             },
         })?;
+        if !written {
+            return Err(changed());
+        }
         if let Some(commits) = commits {
             if new { commits.made(&target) } else { commits.replaced(&target) }
         }

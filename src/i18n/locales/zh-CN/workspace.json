@@ -260,6 +260,7 @@
     "openTooLargeNoLimitMessage": "此文件超出了 {{type}} 编辑器能打开的大小。文件未被更改。",
     "tryAgain": "重试",
     "saveFailed": {
+      "changed": "保存时，另一个程序改了这个文件，那份改动没有被覆盖。你的改动还在。",
       "diskFull": "磁盘空间已满。请清理出空间后再保存。",
       "notAllowed": "Kition 没有写入这个文件的权限。请检查文件权限后再保存。",
       "unreachable": "Kition 暂时无法连接文件服务。你的改动还在，请稍后再保存。",

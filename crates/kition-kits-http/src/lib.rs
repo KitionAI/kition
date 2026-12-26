@@ -16,7 +16,7 @@ use kition_kit_process_protocol::ErrorReason;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use kition_kits::{Caller, FileWrite, KitError, KitManager};
+use kition_kits::{Caller, ExpectedVersion, FileWrite, KitError, KitManager};
 
 #[derive(Clone)]
 pub struct KitsState {
@@ -435,6 +435,22 @@ struct WriteFileQuery {
     /// The document an in-page editor opened, when the write saves it: only that file is
     /// replaced. Without it the write makes a new file (a new document or an export).
     document: Option<String>,
+    /// The version the editor holds of the document it saves, as the page made it from the
+    /// workspace file service's answer (`served_version`): the save is refused (409) when the file
+    /// is another version now, so what another program wrote meanwhile is not replaced.
+    expected: Option<String>,
+}
+
+/// A file's version as `/workspace-files/` tells it: its `Last-Modified` and `Content-Length`,
+/// joined as the editors do (`stampFromHeaders` of `@kition/sdk`).
+fn served_version(file: &std::fs::Metadata) -> String {
+    format!("{}|{}", served_time(file), file.len())
+}
+
+fn served_time(file: &std::fs::Metadata) -> String {
+    file.modified()
+        .map(httpdate::fmt_http_date)
+        .unwrap_or_default()
 }
 
 async fn write_file(
@@ -444,7 +460,22 @@ async fn write_file(
     body: axum::body::Bytes,
 ) -> AppResult<Response> {
     let write = match query.document.as_deref() {
-        Some(document) => FileWrite::Save { document },
+        Some(document) => FileWrite::Save {
+            document,
+            expected: query
+                .expected
+                .as_deref()
+                .filter(|expected| !expected.is_empty())
+                .map(|stamp| ExpectedVersion {
+                    stamp,
+                    // An answer without its length leaves the time alone.
+                    of: if stamp.contains('|') {
+                        served_version
+                    } else {
+                        served_time
+                    },
+                }),
+        },
         None => FileWrite::New,
     };
     state

@@ -3250,6 +3250,7 @@ dependencies = [
  "axum",
  "http",
  "http-body-util",
+ "httpdate",
  "jsonschema",
  "kition-core",
  "kition-http",
@@ -3264,6 +3265,7 @@ dependencies = [
  "tokio",
  "tokio-stream",
  "tower",
+ "tower-http",
 ]
 
 [[package]]

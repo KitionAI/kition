@@ -672,6 +672,7 @@ features:
       - crates/kition-workspace/src/fsutil.rs
     cases:
       - kition.kits.file-writes/path-escapes
+      - regressions/issue-change-while-saving
     since: "2026-11-06"
   - id: kition.kits.host-protocol
     title: Kition hosts kits on Kit Process Protocol 2, naming files to them only by handles

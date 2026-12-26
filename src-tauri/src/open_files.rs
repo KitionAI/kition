@@ -21,7 +21,7 @@ use crate::desktop::{Desktop, MAIN_WINDOW, blocking};
 use crate::kit_files::workspace_relative;
 use crate::originals;
 use crate::workspace::guarded::SAVE_CONFLICT;
-use crate::workspace::safety::{invalid, write_atomically};
+use crate::workspace::safety::{invalid, replace_atomically};
 use crate::workspace::{files, formats};
 
 #[derive(Default)]
@@ -163,7 +163,8 @@ fn unchanged(path: &Path, expected: Option<&str>) -> io::Result<()> {
 /// `expected` (`unchanged`).
 fn save_external(path: &Path, expected: Option<&str>, bytes: &[u8]) -> io::Result<String> {
     unchanged(path, expected)?;
-    write_atomically(path, bytes)?;
+    // Asked again once the bytes are on the disk: a large file on a slow disk takes a while.
+    replace_atomically(path, bytes, || unchanged(path, expected))?;
     Ok(version_of(path)?.unwrap_or_default())
 }
 

@@ -138,13 +138,13 @@ async function readForKit(path: string, { path: wanted, offset, length }: Parame
 /**
  * `host/write` from the kit editing `path`: a save writes only that document; exports and new
  * files are new files under unused names. The runtime holds both rules too: a save names its
- * document, and no other write replaces a file.
+ * document and the version its editor holds of it, and no other write replaces a file.
  */
-async function writeForKit(path: string, readOnly: boolean, { path: wanted, bytes, mode }: Parameters<KitHostHandlers['write']>[0]) {
+async function writeForKit(path: string, readOnly: boolean, { path: wanted, bytes, mode, expected }: Parameters<KitHostHandlers['write']>[0]) {
   if (mode === 'save' && readOnly) throw new Error(`${path} is open read-only`)
   const target = mode === 'save' ? documentPath(wanted, path) : await unusedPath(workspacePath(wanted))
   try {
-    await writeKitFile(target, new Uint8Array(bytes), mode === 'save' ? { document: target } : {})
+    await writeKitFile(target, new Uint8Array(bytes), mode === 'save' ? { document: target, expected } : {})
   } catch (error) {
     throw new Error(saveFailureText(error))
   }

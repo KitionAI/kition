@@ -627,6 +627,12 @@ describe('KitFrame', () => {
     )
   })
 
+  it('saves over the version its editor holds only', async () => {
+    await mount()
+    await opened[0].write({ path: PATH, bytes: new ArrayBuffer(1), mode: 'save', expected: 'v7' })
+    expect(writes).toEqual([{ path: PATH, document: PATH, expected: 'v7' }])
+  })
+
   it('writes exports and new files as new files only, never naming a document', async () => {
     await mount()
     await opened[0].write({ path: 'Shared/Poster.mp4', bytes: new ArrayBuffer(1), mode: 'export' })

@@ -260,6 +260,7 @@
     "openTooLargeNoLimitMessage": "Este archivo es más grande de lo que abre el editor de {{type}}. No se ha modificado.",
     "tryAgain": "Reintentar",
     "saveFailed": {
+      "changed": "Otro programa cambió este archivo mientras se guardaba, y ese cambio no se reemplazó. Tus cambios se conservan.",
       "diskFull": "No queda espacio en este disco. Libera espacio y vuelve a guardar.",
       "notAllowed": "Kition no tiene permiso para escribir este archivo. Revisa sus permisos y vuelve a guardar.",
       "unreachable": "Kition no puede conectar ahora con su servicio de archivos. Tus cambios se conservan; vuelve a guardar en un momento.",

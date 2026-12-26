@@ -578,3 +578,81 @@ async fn a_missing_kit_reports_not_installed() {
         "the person is never told to set a variable: {error}"
     );
 }
+
+/// The page makes a file's version of the workspace file service's answer (`Last-Modified` and
+/// `Content-Length`), and its save names it: a file another program wrote since is left as it is.
+#[tokio::test]
+async fn a_save_does_not_replace_a_file_that_changed_since_its_editor_read_it() {
+    let Some(f) = fixture() else { return };
+    let note = f.dir.path().join("art/note.mocktext");
+    let version = || {
+        let files = tower_http::services::ServeDir::new(f.dir.path());
+        async move {
+            let request = Request::builder()
+                .method("HEAD")
+                .uri("/art/note.mocktext")
+                .body(Body::empty())
+                .unwrap_or_else(|err| panic!("{err}"));
+            let answer = files
+                .oneshot(request)
+                .await
+                .unwrap_or_else(|err| panic!("{err}"));
+            let header = |name: &str| {
+                let value = answer
+                    .headers()
+                    .get(name)
+                    .and_then(|value| value.to_str().ok());
+                value.unwrap_or_else(|| panic!("no {name}")).to_owned()
+            };
+            format!("{}|{}", header("last-modified"), header("content-length"))
+        }
+    };
+    let save = |expected: String| {
+        let encoded = expected
+            .replace(' ', "%20")
+            .replace(',', "%2C")
+            .replace('|', "%7C");
+        let request = Request::builder()
+            .method("PUT")
+            .uri(format!(
+                "/kits/files?path=art/note.mocktext&document=art/note.mocktext&expected={encoded}"
+            ))
+            .body(Body::from("mine"))
+            .unwrap_or_else(|err| panic!("{err}"));
+        let app = f.app.clone();
+        async move {
+            app.oneshot(request)
+                .await
+                .unwrap_or_else(|err| panic!("{err}"))
+                .status()
+        }
+    };
+    let read = version().await;
+    std::fs::write(&note, "another program's work").unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(save(read).await, StatusCode::CONFLICT);
+    assert_eq!(
+        std::fs::read_to_string(&note).unwrap_or_default(),
+        "another program's work"
+    );
+    let now = version().await;
+    // An answer without its length leaves the time alone.
+    let time = now.split('|').next().unwrap_or_default().to_owned();
+    assert_eq!(save(now).await, StatusCode::OK);
+    assert_eq!(
+        save(
+            version()
+                .await
+                .replace(&time, "Thu, 01 Jan 1970 00:00:00 GMT")
+        )
+        .await,
+        StatusCode::CONFLICT
+    );
+    let time = version()
+        .await
+        .split('|')
+        .next()
+        .unwrap_or_default()
+        .to_owned();
+    assert_eq!(save(time).await, StatusCode::OK);
+    assert_eq!(std::fs::read_to_string(&note).unwrap_or_default(), "mine");
+}

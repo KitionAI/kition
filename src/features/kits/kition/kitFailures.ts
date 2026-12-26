@@ -36,6 +36,7 @@ export function saveFailureText(error: unknown) {
   const status = (error as { response?: { status?: number } } | null)?.response?.status
   const reason = error instanceof Error ? error.message : String(error)
   console.warn('[kit save] failed:', reason)
+  if (status === 409 || reason.includes('WORKSPACE_SAVE_CONFLICT')) return t('workspace:kitEditor.saveFailed.changed')
   if (status === 507 || DISK_FULL.test(reason)) return t('workspace:kitEditor.saveFailed.diskFull')
   if (status === 403 || NOT_ALLOWED.test(reason)) return t('workspace:kitEditor.saveFailed.notAllowed')
   if (!status && openFailureKind(reason) === 'unreachable') return t('workspace:kitEditor.saveFailed.unreachable')
