@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-reply-loads-images
+feature: kition.agent.message-actions
+intent: >-
+  An image, a film's poster or a background in a reply was loaded from the network by itself, so a
+  document that told the agent to put what it read in the address sent that to a stranger. Nothing
+  in a reply loads from the network until the person asks for that image; pictures of this computer
+  show as before.
+layer: gate
+dimension: security
+source:
+  kind: probe
+  from: review before the launch 2026-12-25
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/agent/components/InteractiveAgentMarkdown.spec.tsx]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-25"
+timeout_s: 900

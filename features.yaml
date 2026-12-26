@@ -1407,6 +1407,7 @@ features:
       - regressions/issue-90
       - kition.agent.composer-queue/late-answers
       - kition.agent.composer-queue/messages-kept
+      - regressions/issue-queued-messages-lost
     since: "2026-12-18"
   - id: kition.agent.message-actions
     title: AI Chat replies have Copy, Regenerate and Branch, the person's messages Copy and Edit; Markdown renders as React components with code blocks that show their language, copy and highlight in view, tables that scroll and diagrams drawn in view
@@ -1432,6 +1433,7 @@ features:
     cases:
       - kition.agent.message-actions/actions-and-code
       - regressions/issue-windows-clipboard-crlf
+      - regressions/issue-reply-loads-images
     since: "2026-12-18"
   - id: kition.agent.empty-state
     title: AI Chat before the first message names the document and the agent and offers three starters for the open kit (or the workspace), each saying what it will change; a starter fills the composer

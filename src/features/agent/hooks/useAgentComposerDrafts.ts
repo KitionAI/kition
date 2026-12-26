@@ -14,6 +14,12 @@ import type { AgentWorkspace } from './useAgentWorkspace'
 /** A queued message keeps what it is about from when it was queued. */
 export type QueuedMessage = AgentQueuedMessage<AgentTurnSnapshot>
 
+/** Puts messages not sent, and after them the draft with `pasted` (the texts pasted to it), in the chat's composer as `root` keeps it on this computer. */
+function keepInComposer(root: string, sessionId: number, messages: string[], pasted = '') {
+  const draft = readAgentDraftsForWorkspace(root)[sessionId] || ''
+  writeAgentDraftForSession(root, sessionId, [...messages, draft, pasted].filter((text) => text.trim()).join('\n\n'))
+}
+
 /**
  * What each chat's composer holds: the typed draft (kept on this computer, under the workspace's root), the long
  * texts pasted as chips, and the messages queued while the agent works.
@@ -30,8 +36,10 @@ export function useAgentComposerDrafts({ workspace, takeAgentTurn }: {
   agentDraftsRef.current = agentDrafts
   const agentPastedTextsRef = useRef(agentPastedTexts)
   agentPastedTextsRef.current = agentPastedTexts
+  const agentQueuesRef = useRef<Record<number, QueuedMessage[]>>({})
   // Messages typed while each chat's agent works; one is sent each time a turn ends.
   const [agentQueues, setAgentQueues] = useState<Record<number, QueuedMessage[]>>({})
+  agentQueuesRef.current = agentQueues
   // Chats whose queue waits for the person: their last turn was stopped or failed.
   const [agentQueueHeld, setAgentQueueHeld] = useState<Set<number>>(() => new Set())
   // Chats deleted from the history whose Undo has not passed: their queue sends nothing.
@@ -75,9 +83,12 @@ export function useAgentComposerDrafts({ workspace, takeAgentTurn }: {
     removePastedTexts(sessionId)
     // The message is about the documents of now, not of when the queue sends it; one without them takes
     // those of its send.
-    const generation = workspace.generation
+    const { generation, root } = workspace
     void takeAgentTurn(sessionId).catch(() => undefined).then((turn) => {
-      if (workspace.generation !== generation) return
+      if (workspace.generation !== generation) {
+        keepInComposer(root, sessionId, [text])
+        return
+      }
       updateAgentQueue(sessionId, (queue) => enqueueAgentMessage(queue, text, { ...options, turn }))
     })
   }, [agentDrafts, agentPastedTexts, removePastedTexts, storeAgentDraft, takeAgentTurn, updateAgentQueue, workspace])
@@ -164,8 +175,17 @@ export function useAgentComposerDrafts({ workspace, takeAgentTurn }: {
     })
   }, [storeAgentDraft])
 
-  /** Another workspace: its chats' drafts, as this computer kept them; nothing pasted or queued. */
-  const resetComposerDrafts = useCallback((root: string) => {
+  /**
+   * Another workspace: its chats' drafts, as this computer kept them; nothing pasted or queued. What was queued or
+   * pasted in the workspace left (`left`) waits in its composers, for the person to send when they come back.
+   */
+  const resetComposerDrafts = useCallback((root: string, left: string) => {
+    if (left) {
+      for (const sessionId of new Set([...Object.keys(agentQueuesRef.current), ...Object.keys(agentPastedTextsRef.current)].map(Number))) {
+        const typed = composeAgentMessage('', agentPastedTextsRef.current[sessionId])
+        keepInComposer(left, sessionId, (agentQueuesRef.current[sessionId] || []).map((message) => message.text), typed)
+      }
+    }
     setAgentDrafts(readAgentDraftsForWorkspace(root))
     setAgentPastedTexts({})
     setAgentQueues({})

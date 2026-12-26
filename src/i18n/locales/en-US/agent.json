@@ -778,7 +778,9 @@
   },
   "markdown": {
     "code": "Code",
-    "copyCode": "Copy code"
+    "copyCode": "Copy code",
+    "image": "Image",
+    "showImage": "Show “{{name}}” from {{host}}"
   },
   "chatHistory": {
     "untitled": "New chat",

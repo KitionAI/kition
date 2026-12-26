@@ -185,9 +185,9 @@ export function WorkspaceScreen({
     },
     getTurnContext: getAgentTurnContext,
   })
-  // An agent on this computer asks the window to open the documents it makes or works on.
+  // An agent, Kition's own or one on this computer, asks the window to open the documents it makes or works on.
   useRuntimeOpenRequests({
-    enabled: workspaceAgent.agentSessions.some((session) => sessionAgentId(session) !== 'kition'),
+    enabled: workspaceAgent.agentSessions.length > 0,
     makeDocument: makeKitDocument,
     openDocument,
     refreshTree: (path) => refreshWorkspaceDocumentsRef.current(path, { silent: true, treeOnly: true }),

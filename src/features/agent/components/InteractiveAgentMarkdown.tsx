@@ -1,4 +1,5 @@
-import { Fragment, memo, useMemo, type MouseEvent, type ReactNode } from 'react'
+import { Fragment, memo, useMemo, useState, type MouseEvent, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 
 import { htmlToReactNodes, type HtmlElementOverride } from '@/lib/markdown/htmlToReact'
 import { markdownToHtml, markdownToInteractiveHtml, splitMarkdownBlocks, type WorkspacePathChips } from '@/lib/markdown/markdownRenderer'
@@ -22,9 +23,48 @@ function codeLanguage(code: Element) {
   return match ? match[1] : ''
 }
 
-/** Code blocks, diagrams and tables are drawn by their own components; the rest as the renderer wrote it. */
+/** The host of an image that comes from the network; null for one of this computer (the runtime's, the workspace's, inline). */
+function remoteImageHost(src: string) {
+  let url: URL
+  try {
+    url = new URL(src, window.location.href)
+  } catch {
+    return null
+  }
+  const local = url.origin === window.location.origin || ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)
+  return /^https?:$/.test(url.protocol) && !local ? url.host : null
+}
+
+/** What else of an element loads from the network by itself: another size of an image, a film's poster, a background. */
+const LOADING_ATTRIBUTES = ['srcset', 'poster', 'background']
+
+/** Takes from `element` what would load from the network by itself; an image's `src` is asked for (`RemoteImage`). */
+function dropNetworkLoads(element: Element) {
+  const drop = (name: string) => element.removeAttribute(name)
+  for (const name of LOADING_ATTRIBUTES) if (/^\s*https?:|\/\//i.test(element.getAttribute(name) || '')) drop(name)
+  if (/url\s*\(|image-set\s*\(|\\/i.test(element.getAttribute('style') || '')) drop('style')
+  if (element.localName !== 'img' && remoteImageHost(element.getAttribute('src') || '')) drop('src')
+}
+
+/**
+ * An image a message takes from the network, shown when the person asks. Its address may hold what the agent read (a
+ * document can ask for that), and loading it would send that to the host.
+ */
+function RemoteImage({ src, alt, host }: { src: string; alt: string; host: string }) {
+  const { t } = useTranslation('agent')
+  const [shown, setShown] = useState(false)
+  if (shown) return <img src={src} alt={alt} referrerPolicy="no-referrer" />
+  return (
+    <button type="button" className="agent-remote-image" title={src} onClick={() => setShown(true)}>
+      {t('markdown.showImage', { name: alt || t('markdown.image'), host })}
+    </button>
+  )
+}
+
+/** Code blocks, diagrams, tables and images from the network are drawn by their own components; the rest as the renderer wrote it. */
 function overrideFor(streaming: boolean): HtmlElementOverride {
   return (element, children, key) => {
+    dropNetworkLoads(element)
     const source = mermaidPlaceholderSource(element)
     if (source) return <AgentMermaidBlock key={key} source={source} streaming={streaming} />
     if (element.localName === 'pre') {
@@ -38,6 +78,11 @@ function overrideFor(streaming: boolean): HtmlElementOverride {
           streaming={streaming}
         />
       )
+    }
+    if (element.localName === 'img') {
+      const src = element.getAttribute('src') || ''
+      const host = remoteImageHost(src)
+      return host ? <RemoteImage key={key} src={src} alt={element.getAttribute('alt') || ''} host={host} /> : undefined
     }
     if (element.localName === 'table') {
       // A wide table scrolls on its own, not the message.

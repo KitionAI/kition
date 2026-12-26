@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-queued-messages-lost
+feature: kition.agent.composer-queue
+intent: >-
+  Messages queued while the agent worked, and texts pasted to a chat, were gone after a switch to
+  another workspace and back. They wait in the chat's composer, in their order, for the person to
+  send.
+layer: gate
+dimension: data-safety
+source:
+  kind: probe
+  from: review before the launch 2026-12-25
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/agent/hooks/useWorkspaceAgent.queue.spec.ts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-25"
+timeout_s: 900

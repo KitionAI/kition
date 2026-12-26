@@ -788,7 +788,9 @@
   },
   "markdown": {
     "code": "Code",
-    "copyCode": "Copier le code"
+    "copyCode": "Copier le code",
+    "image": "Image",
+    "showImage": "Afficher « {{name}} » depuis {{host}}"
   },
   "chatHistory": {
     "untitled": "Nouvelle discussion",

@@ -72,6 +72,11 @@
   color: hsl(var(--destructive));
 }
 
+/* An image from the network, before the person shows it. */
+.agent-remote-image {
+  @apply inline-flex max-w-full items-center truncate rounded-md border border-border bg-muted px-2 py-1 text-sm text-muted-foreground hover:text-foreground;
+}
+
 /* A wide table scrolls on its own; a long cell still wraps. */
 .agent-table-scroll {
   @apply my-3 max-w-full overflow-x-auto;

@@ -814,7 +814,9 @@
   },
   "markdown": {
     "code": "Код",
-    "copyCode": "Копировать код"
+    "copyCode": "Копировать код",
+    "image": "Изображение",
+    "showImage": "Показать «{{name}}» с {{host}}"
   },
   "chatHistory": {
     "untitled": "Новый чат",

@@ -760,7 +760,9 @@
   },
   "markdown": {
     "code": "代码",
-    "copyCode": "复制代码"
+    "copyCode": "复制代码",
+    "image": "图片",
+    "showImage": "显示来自 {{host}} 的“{{name}}”"
   },
   "chatHistory": {
     "untitled": "新对话",

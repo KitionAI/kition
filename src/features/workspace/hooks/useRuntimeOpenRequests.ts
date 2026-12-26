@@ -10,8 +10,8 @@ import { runtimeBridge, type BridgeChannel } from '@/services/runtimeBridge'
  * (`crates/kition-agent/src/context.rs`). The tree learns of a new file from the workspace
  * watcher, so it is refreshed before the file opens.
  *
- * Only while the workspace has a chat with such an agent (`enabled`): the channel opens the
- * window's bridge stream, which otherwise opens with the first kit editor.
+ * Only while the workspace has a chat (`enabled`): the channel opens the window's bridge stream,
+ * which otherwise opens with the first kit editor.
  */
 export function useRuntimeOpenRequests({
   enabled,

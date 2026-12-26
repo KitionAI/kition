@@ -75,16 +75,22 @@ function openTurns() {
 async function mountHook(rootPath = '/test/workspace') {
   const { useWorkspaceAgent } = await import('./useWorkspaceAgent')
   const latest: { current: any } = { current: null }
-  function Harness() {
-    latest.current = useWorkspaceAgent({ settings, rootPath, onError: vi.fn(), onFeedback: vi.fn() } as any)
+  function Harness({ folder }: { folder: string }) {
+    latest.current = useWorkspaceAgent({ settings, rootPath: folder, onError: vi.fn(), onFeedback: vi.fn() } as any)
     return null
   }
   const container = document.createElement('div')
   document.body.appendChild(container)
   const root = createRoot(container)
-  await act(async () => root.render(createElement(Harness)))
+  const show = (folder: string) => act(async () => {
+    root.render(createElement(Harness, { folder }))
+    await flushAsyncWork()
+  })
+  await show(rootPath)
   return {
     latest,
+    /** Another workspace in the same window. */
+    show,
     unmount: async () => {
       await act(async () => root.unmount())
       container.remove()
@@ -114,6 +120,25 @@ describe('useWorkspaceAgent composer queue', () => {
     mocks.listAgentSessionEvents.mockResolvedValue({ items: [] })
     mocks.cancelAgentTurn.mockResolvedValue({ cancelled: true })
     window.localStorage.clear()
+  })
+
+  it('keeps what was queued and pasted when the workspace is left, in the composer it comes back to', async () => {
+    openTurns()
+    const { latest, show, unmount } = await mountHook('/test/a')
+    await typeAndSend(latest, 7, 'Write the outline')
+    await typeAndQueue(latest, 7, 'Then add a summary')
+    await typeAndQueue(latest, 7, 'And a title')
+    await act(async () => latest.current.setAgentDraft(7, 'Half a thought'))
+    await act(async () => latest.current.addAgentPastedText(9, 'A long text'))
+    await show('/test/b')
+    expect(latest.current.agentQueues).toEqual({})
+    expect(latest.current.agentDrafts).toEqual({})
+    await show('/test/a')
+    // Nothing is sent by itself: the person reads it first.
+    expect(latest.current.agentQueues).toEqual({})
+    expect(latest.current.agentDrafts[7]).toBe('Then add a summary\n\nAnd a title\n\nHalf a thought')
+    expect(latest.current.agentDrafts[9]).toContain('A long text')
+    await unmount()
   })
 
   it('queues what is typed while the agent works and sends it when the turn ends; ⌘↩ puts a message first', async () => {

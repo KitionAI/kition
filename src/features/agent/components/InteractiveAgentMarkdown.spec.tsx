@@ -162,6 +162,26 @@ describe('AI Chat Markdown', () => {
     expect(image.getAttribute('loading')).toBe('lazy')
   })
 
+  it('loads nothing from the network by itself, and an image once the person asks', async () => {
+    const address = 'https://example.test/p?d=secret'
+    await render({ content: [
+      `![Chart](${address})`,
+      `<img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" srcset="${address} 2x">`,
+      `<video src="${address}" poster="${address}"></video><audio src="${address}"></audio>`,
+      `<picture><source srcset="//example.test/p"><img src="//example.test/p" alt="Other"></picture>`,
+      `<p style="background-image: url(${address})">Text</p>`,
+      `<table background="${address}"><tr><td background="${address}">Cell</td></tr></table>`,
+    ].join('\n\n') })
+    const loading = () => [...container.querySelectorAll('*')].flatMap((element) => ['src', 'srcset', 'poster', 'background', 'style'].map((name) => element.getAttribute(name) || '')).filter((value) => value.includes('example.test'))
+    expect(loading()).toEqual([])
+    expect(container.textContent).toContain('Cell')
+    const show = container.querySelector<HTMLButtonElement>('button.agent-remote-image')!
+    expect(show.textContent).toContain('example.test')
+    await act(async () => show.click())
+    expect(loading()).toEqual([address])
+    expect(container.querySelector(`img[src="${address}"]`)?.getAttribute('alt')).toBe('Chart')
+  })
+
   it('removes executable HTML from untrusted Markdown', async () => {
     await render({ content: '<img src="missing.png" onerror="window.__kition_xss = true">\n<script>window.__kition_xss = true</script>' })
     expect(container.querySelector('img')?.getAttribute('src')).toBe('missing.png')

@@ -105,6 +105,7 @@ export function useWorkspaceAgent({
     if (lastLoadedRootPathRef.current === nextRoot) {
       return
     }
+    const leftRoot = lastLoadedRootPathRef.current ?? ''
     lastLoadedRootPathRef.current = nextRoot
     workspace.root = nextRoot
     workspace.generation += 1
@@ -112,7 +113,7 @@ export function useWorkspaceAgent({
     resetChats(nextRoot)
     resetSending()
     resetReceipts()
-    resetComposerDrafts(nextRoot)
+    resetComposerDrafts(nextRoot, leftRoot)
     resetDocumentContexts(nextRoot)
 
     if (!nextRoot || isWebPreviewMode()) {
