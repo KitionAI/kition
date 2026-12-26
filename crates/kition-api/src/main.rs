@@ -31,12 +31,7 @@ fn main() -> Result<()> {
     init_logging(&config.log_level);
 
     match cli.command {
-        Command::All => {
-            let runtime = tokio::runtime::Builder::new_multi_thread()
-                .enable_all()
-                .build()?;
-            runtime.block_on(kition_api::run(config))
-        }
+        Command::All => kition_api::runtime()?.block_on(kition_api::run(config)),
     }
 }
 

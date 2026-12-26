@@ -13,6 +13,16 @@ use tokio::sync::oneshot;
 
 use crate::app;
 
+/// The runtime the API is served on. Its workers have the stack that the kits' own executables give
+/// theirs: a tool call outgrows Tokio's default in an unoptimized build, which ends the process.
+pub fn runtime() -> std::io::Result<tokio::runtime::Runtime> {
+    tokio::runtime::Builder::new_multi_thread()
+        .thread_stack_size(kition_kits::WORKER_STACK)
+        .thread_name("kition-runtime-worker")
+        .enable_all()
+        .build()
+}
+
 /// Serves until Ctrl-C or SIGTERM. Used by the standalone binary.
 pub async fn run(config: AppConfig) -> Result<()> {
     let (router, listener, chats) = prepare(config).await?;
@@ -114,11 +124,7 @@ pub fn start(config: AppConfig) -> Result<RunningServer> {
     let thread = std::thread::Builder::new()
         .name("kition-runtime".into())
         .spawn(move || {
-            let runtime = match tokio::runtime::Builder::new_multi_thread()
-                .enable_all()
-                .thread_name("kition-runtime-worker")
-                .build()
-            {
+            let runtime = match runtime() {
                 Ok(runtime) => runtime,
                 Err(err) => {
                     let _ = ready_tx.send(Err(err.into()));
@@ -228,6 +234,43 @@ mod tests {
         server.stop();
         assert!(folder.is_dir());
         Ok(())
+    }
+
+    /// The worker is tried in a process of its own: a stack that is too small ends the process, and
+    /// CI gives this one's threads a larger one.
+    #[test]
+    fn a_worker_has_the_stack_a_kits_tool_call_takes() -> Result<()> {
+        const ALONE: &str = "KITION_TEST_WORKER_STACK";
+        if std::env::var_os(ALONE).is_some() {
+            let calls = runtime()?.block_on(async { tokio::spawn(async { deep(384) }).await })?;
+            assert_eq!(calls, 384);
+            return Ok(());
+        }
+        let ran = std::process::Command::new(std::env::current_exe()?)
+            .args([
+                "--exact",
+                "server::tests::a_worker_has_the_stack_a_kits_tool_call_takes",
+            ])
+            .env(ALONE, "1")
+            .env_remove("RUST_MIN_STACK")
+            .output()?;
+        let said = String::from_utf8_lossy(&ran.stdout);
+        assert!(
+            ran.status.success() && said.contains("1 passed"),
+            "{said}{}",
+            String::from_utf8_lossy(&ran.stderr)
+        );
+        Ok(())
+    }
+
+    /// Calls itself `calls` times, each with 8 KiB on the stack: 384 are 3 MiB, over Tokio's 2.
+    fn deep(calls: usize) -> usize {
+        let room = [1_u8; 8 * 1024];
+        let room = std::hint::black_box(&room);
+        if calls == 0 {
+            return 0;
+        }
+        deep(calls - 1) + usize::from(room[0])
     }
 
     #[tokio::test(flavor = "multi_thread")]

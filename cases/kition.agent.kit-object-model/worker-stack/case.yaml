@@ -1,0 +1,19 @@
+format: 1
+id: kition.agent.kit-object-model/worker-stack
+feature: kition.agent.kit-object-model
+intent: >-
+  An agent's call of a kit's tool does not end Kition: the threads it runs on have the stack that the
+  kits' own executables give theirs, which an unoptimized build needs.
+layer: unit
+dimension: function
+source:
+  kind: synthetic
+  from: crates/kition-api/src/server.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-api, filter: "server::tests::a_worker_has_the_stack_a_kits_tool_call_takes" }
+expected:
+  - actual: out:exit
+    compare: exit
+since: "2026-12-26"
