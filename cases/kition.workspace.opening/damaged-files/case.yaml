@@ -1,0 +1,21 @@
+format: 1
+id: kition.workspace.opening/damaged-files
+feature: kition.workspace.opening
+intent: >-
+  A workspace whose .kition/workspace.json is empty, cut off or no manifest at all still opens: the file is
+  put aside and a new one is made; one of another form is refused and left alone. A file of an unusual
+  name among the attachments of an older version is kept where it is.
+layer: gate
+dimension: robustness
+source:
+  kind: synthetic
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-workspace, filter: a_manifest_that_cannot_be_read }
+  - cargo-test: { package: kition-workspace, filter: keeps_an_old_asset_whose_name_is_cut }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-25"

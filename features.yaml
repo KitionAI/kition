@@ -629,6 +629,16 @@ features:
     cases:
       - kition.agent.long-chats/read-in-parts
     since: "2026-12-25"
+  - id: kition.workspace.opening
+    title: A workspace opens although a file Kition keeps in it is damaged
+    dimension: [robustness, data-safety]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-workspace/src/assets.rs
+    cases:
+      - kition.workspace.opening/damaged-files
+    since: "2026-12-25"
   - id: kition.agent.model-replies
     title: A model's reply that stops in the middle is never taken for a finished one, on every provider wire
     dimension: [ai, data-safety, robustness]

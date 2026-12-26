@@ -261,10 +261,12 @@ impl AssetStore {
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let (hash, extension) = file_name.split_at(file_name.len().min(64));
-        if !is_hash(hash) || !(extension.is_empty() || extension.starts_with('.')) {
+        let named = file_name.split_at_checked(64).filter(|(hash, extension)| {
+            is_hash(hash) && (extension.is_empty() || extension.starts_with('.'))
+        });
+        let Some((hash, extension)) = named else {
             return Err("not named by a SHA-256".into());
-        }
+        };
         let bytes = std::fs::read(path).map_err(|err| err.to_string())?;
         if hex::encode(Sha256::digest(&bytes)) != hash {
             return Err("its bytes do not hash to its name".into());
@@ -286,7 +288,9 @@ impl AssetStore {
     }
 
     /// Reads the workspace manifest, creating it with a random 16-hex-digit
-    /// workspace ID when absent.
+    /// workspace ID when absent. One that is damaged (cut off, or no manifest
+    /// at all) is put aside first, so that the workspace still opens; one of
+    /// another form than this version's is refused and left as it is.
     pub fn ensure_manifest(&self) -> AppResult<Manifest> {
         let path = self.workspace_dir.join(".kition/workspace.json");
         match std::fs::read(&path) {
@@ -300,22 +304,33 @@ impl AssetStore {
                     {
                         Ok(m)
                     }
-                    _ => Err(AppError::internal("workspace manifest is invalid")),
+                    _ if serde_json::from_slice::<serde_json::Value>(&data)
+                        .is_ok_and(|value| value.is_object()) =>
+                    {
+                        Err(AppError::internal("workspace manifest is invalid"))
+                    }
+                    _ => {
+                        std::fs::rename(&path, path.with_file_name("workspace.damaged.json"))?;
+                        new_manifest(&path)
+                    }
                 }
             }
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-                let id: [u8; 8] = rand::random();
-                let manifest = Manifest {
-                    schema_version: 1,
-                    storage_version: STORAGE_VERSION,
-                    workspace_id: hex::encode(id),
-                };
-                write_json_atomic(&path, &manifest)?;
-                Ok(manifest)
-            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => new_manifest(&path),
             Err(err) => Err(err.into()),
         }
     }
+}
+
+/// Writes a manifest with a workspace ID of its own.
+fn new_manifest(path: &Path) -> AppResult<Manifest> {
+    let id: [u8; 8] = rand::random();
+    let manifest = Manifest {
+        schema_version: 1,
+        storage_version: STORAGE_VERSION,
+        workspace_id: hex::encode(id),
+    };
+    write_json_atomic(path, &manifest)?;
+    Ok(manifest)
 }
 
 fn valid_workspace_id(value: &str) -> bool {
@@ -548,5 +563,39 @@ mod tests {
             .ensure_manifest()
             .unwrap_or_else(|err| panic!("{err}"));
         assert_eq!(first, second);
+    }
+
+    #[test]
+    fn keeps_an_old_asset_whose_name_is_cut_inside_a_letter() {
+        let (dir, store) = store();
+        let old = dir.path().join(OLD_ASSETS_DIR).join("sha256/2c");
+        std::fs::create_dir_all(&old).unwrap_or_else(|err| panic!("{err}"));
+        let name = format!("{}\u{6587}.png", "a".repeat(63));
+        std::fs::write(old.join(&name), b"hello").unwrap_or_else(|err| panic!("{err}"));
+        let report = ok(store.merge_old_assets());
+        assert_eq!((report.moved, report.kept.len()), (0, 1));
+        assert!(old.join(&name).is_file());
+    }
+
+    #[test]
+    fn a_manifest_that_cannot_be_read_is_put_aside_and_made_anew() {
+        let (dir, store) = store();
+        ok(store.ensure_manifest());
+        let path = dir.path().join(".kition/workspace.json");
+        for damaged in ["", "{\"schema_version\": 1, \"works", "[]"] {
+            std::fs::write(&path, damaged).unwrap_or_else(|err| panic!("{err}"));
+            let made = ok(store.ensure_manifest());
+            assert_eq!(ok(store.ensure_manifest()), made);
+            let aside = dir.path().join(".kition/workspace.damaged.json");
+            assert_eq!(
+                std::fs::read_to_string(aside).ok().as_deref(),
+                Some(damaged)
+            );
+        }
+        // One of another form is not damaged: it stays as it is.
+        let other = "{\"schema_version\": 2, \"workspace_id\": \"x\"}";
+        std::fs::write(&path, other).unwrap_or_else(|err| panic!("{err}"));
+        assert!(store.ensure_manifest().is_err());
+        assert_eq!(std::fs::read_to_string(&path).ok().as_deref(), Some(other));
     }
 }
