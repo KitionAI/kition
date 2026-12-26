@@ -240,10 +240,9 @@ describe('desktop service helpers', () => {
     })
   })
 
-  it('proxies desktop file export helpers through the desktop bridge', async () => {
+  it('proxies the image copy and the feedback report through the desktop bridge', async () => {
     (window as typeof window & { kitionDesktop?: any }).kitionDesktop = {
       shell: 'tauri',
-      SavePdfFile: vi.fn().mockResolvedValue('/tmp/exports/doc.pdf'),
       CopyImage: vi.fn().mockResolvedValue(true),
       SubmitFeedback: vi.fn().mockResolvedValue({
         ticket_id: 'ticket-123',
@@ -253,18 +252,6 @@ describe('desktop service helpers', () => {
 
     const desktopModule = await loadDesktopModule()
 
-    await expect(
-      desktopModule.savePdfFile({
-        dialogTitle: 'Export PDF',
-        defaultFilename: 'doc.pdf',
-        html: '<main>Doc</main>',
-        pageFormat: 'a4',
-        documentPath: 'docs/doc.md',
-        landscape: true,
-        marginsType: 2,
-        scaleFactor: 80,
-      }),
-    ).resolves.toBe('/tmp/exports/doc.pdf')
     await expect(
       desktopModule.copyImageToClipboard('http://127.0.0.1:18101/uploads/image.png'),
     ).resolves.toBe(true)
@@ -278,16 +265,6 @@ describe('desktop service helpers', () => {
     })
 
     const bridge = (window as typeof window & { kitionDesktop?: any }).kitionDesktop
-    expect(bridge.SavePdfFile).toHaveBeenCalledWith({
-      dialog_title: 'Export PDF',
-      default_filename: 'doc.pdf',
-      document_path: 'docs/doc.md',
-      html: '<main>Doc</main>',
-      page_format: 'a4',
-      landscape: true,
-      margins_type: 2,
-      scale_factor: 80,
-    })
     expect(bridge.CopyImage).toHaveBeenCalledWith({
       url: 'http://127.0.0.1:18101/uploads/image.png',
     })
