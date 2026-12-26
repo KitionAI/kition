@@ -14,6 +14,7 @@ import {
 import type { SettingsSearchResult } from '@/features/settings/search/settingsIndex'
 import { AboutSettings } from '@/features/settings/sections/AboutSettings'
 import { AccountSettings } from '@/features/settings/sections/AccountSettings'
+import { AiAppsSettings } from '@/features/settings/sections/AiAppsSettings'
 import { DeveloperSettings } from '@/features/settings/sections/DeveloperSettings'
 import { DisplaySettings } from '@/features/settings/sections/DisplaySettings'
 import { ExtensionsSettings } from '@/features/settings/sections/ExtensionsSettings'
@@ -38,6 +39,7 @@ const pages: Record<SettingsSectionKey, () => JSX.Element> = {
   display: DisplaySettings,
   models: AiModelsPane,
   agents: LocalAgentsSection,
+  apps: AiAppsSettings,
   account: AccountSettings,
   files: FilesSettings,
   notifications: NotificationsSettings,

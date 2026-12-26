@@ -7,6 +7,7 @@
 import type { TFunction } from 'i18next'
 
 import {
+  hasSettingsSection,
   isAdvancedSettingsSection,
   settingsSections,
   type SettingsRowKey,
@@ -15,6 +16,7 @@ import {
 import { aboutSearch } from './about.search'
 import { accountSearch } from './account.search'
 import { agentsSearch } from './agents.search'
+import { appsSearch } from './apps.search'
 import { developerSearch } from './developer.search'
 import { displaySearch } from './display.search'
 import { extensionsSearch } from './extensions.search'
@@ -35,6 +37,7 @@ const pageSearches: Record<SettingsSectionKey, SettingsPageSearch> = {
   display: displaySearch,
   models: modelsSearch,
   agents: agentsSearch,
+  apps: appsSearch,
   account: accountSearch,
   files: filesSearch,
   notifications: notificationsSearch,
@@ -85,11 +88,12 @@ function read(t: TFunction, key: string | undefined): string {
   return String(t(key)).replace(/\{\{[^}]*\}\}/g, '').replace(/\s+/g, ' ').trim()
 }
 
-/** Every page and every row, read through `t` (the `settings` namespace) in the language shown. */
+/** Every page this Kition has and every row, read through `t` (the `settings` namespace) in the language shown. */
 export function buildSettingsEntries(t: TFunction): SettingsSearchEntry[] {
   const advanced = read(t, 'sections.advanced.label')
   const entries: SettingsSearchEntry[] = []
   for (const search of settingsPageSearches) {
+    if (!hasSettingsSection(search.page)) continue
     const pageTitle = read(t, search.title)
     const pageDescription = read(t, search.description)
     const inAdvanced = isAdvancedSettingsSection(search.page)

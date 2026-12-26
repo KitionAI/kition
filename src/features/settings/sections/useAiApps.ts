@@ -1,0 +1,83 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { aiApps, retryAppsCommand, setAppsCommand, type AppsState } from '@/api/apps'
+
+/** How often the state is read while the command is being put in place (ms). */
+const POLL_MS = 1000
+
+export type AiAppsStore = {
+  /** `null` until it was read. */
+  state: AppsState | null
+  /** It could not be read. */
+  failed: boolean
+  /** What the person asked for and is not answered yet: the command on, or off. */
+  wanted: boolean | null
+  /** Why the last change was refused. */
+  refused: string | null
+  refresh: () => void
+  retry: () => Promise<void>
+  setEnabled: (enabled: boolean) => Promise<void>
+}
+
+/**
+ * The AI apps on this computer and the `kition` command. The person runs an app's line in a terminal
+ * and comes back, so they are read again when the window gets the focus back.
+ */
+export function useAiApps(): AiAppsStore {
+  const [state, setState] = useState<AppsState | null>(null)
+  const [failed, setFailed] = useState(false)
+  const [wanted, setWanted] = useState<boolean | null>(null)
+  const [refused, setRefused] = useState<string | null>(null)
+  // Answers may come in another order than they were asked for: an older one never replaces a newer.
+  const asked = useRef(0)
+  const shown = useRef(0)
+  const mounted = useRef(true)
+
+  const take = useCallback(async (ask: () => Promise<AppsState>) => {
+    const turn = asked.current += 1
+    const next = await ask()
+    if (!mounted.current || turn < shown.current) return
+    shown.current = turn
+    setState(next)
+    setFailed(false)
+  }, [])
+
+  const refresh = useCallback(() => {
+    void take(aiApps).catch(() => {
+      if (mounted.current) setFailed(true)
+    })
+  }, [take])
+
+  const change = useCallback(async (enabled: boolean, ask: () => Promise<AppsState>) => {
+    setRefused(null)
+    setWanted(enabled)
+    try {
+      await take(ask)
+    } catch (error) {
+      if (mounted.current) setRefused(error instanceof Error ? error.message : String(error))
+    } finally {
+      if (mounted.current) setWanted(null)
+    }
+  }, [take])
+
+  const retry = useCallback(() => change(true, retryAppsCommand), [change])
+  const setEnabled = useCallback((enabled: boolean) => change(enabled, () => setAppsCommand(enabled)), [change])
+
+  useEffect(() => {
+    mounted.current = true
+    refresh()
+    window.addEventListener('focus', refresh)
+    return () => {
+      mounted.current = false
+      window.removeEventListener('focus', refresh)
+    }
+  }, [refresh])
+
+  const placing = state?.command.state === 'placing'
+  useEffect(() => {
+    if (!placing) return
+    const timer = window.setInterval(refresh, POLL_MS)
+    return () => window.clearInterval(timer)
+  }, [placing, refresh])
+
+  return { state, failed, wanted, refused, refresh, retry, setEnabled }
+}

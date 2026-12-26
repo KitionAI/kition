@@ -369,7 +369,12 @@ features:
     paths:
       - crates/kition-api/src/apps.rs
       - contracts/runtime/apps.schema.json
+      - src/api/apps.ts
+      - src/features/settings/sections/AiAppsSettings.tsx
+      - src/features/settings/sections/useAiApps.ts
+      - src/features/settings/search/apps.search.ts
     cases:
+      - kition.settings.apps/page
       - kition.settings.apps/state
     since: "2026-12-26"
   - id: kition.settings.shortcuts

@@ -8,6 +8,7 @@ use tauri_plugin_opener::OpenerExt;
 use url::Url;
 
 use crate::desktop::{Desktop, MAIN_WINDOW};
+use crate::env::env_value;
 use crate::external::{is_trusted_navigation, normalize_external_url};
 
 const LIGHT_BACKGROUND: Color = Color(0xff, 0xff, 0xff, 0xff);
@@ -31,6 +32,7 @@ fn bootstrap_script(desktop: &Desktop) -> String {
         "shell": "tauri",
         "backendOrigin": env.backend_url,
         "platform": env.platform,
+        "oneInstall": kition_core::config::one_install(&|name| Some(env_value(name))),
     });
     let token = json!(desktop.supervisor.api_token());
     format!(

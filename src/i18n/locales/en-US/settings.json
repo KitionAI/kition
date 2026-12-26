@@ -12,6 +12,9 @@
     "agents": {
       "label": "Local agents"
     },
+    "apps": {
+      "label": "AI apps"
+    },
     "account": {
       "label": "Account & credits"
     },
@@ -650,6 +653,50 @@
     "ready": "Ready · {{detail}} · {{seconds}} s",
     "kitEditModeDescription": "Edit directly changes the open document; Draft first lets you review the edits, then merge or discard them."
   },
+  "apps": {
+    "paneTitle": "AI apps",
+    "paneDescription": "Claude Code, Codex and Cursor can edit your documents with Kition. Copy the line of an app, run it once in a terminal, then restart the app.",
+    "loading": "Loading…",
+    "loadFailed": "Could not read what is on this computer.",
+    "retry": "Try again",
+    "copy": "Copy",
+    "copied": "Copied",
+    "placed": "The kition command is in place",
+    "placedDescription": "AI apps start it to edit your documents. Its path stays the same when Kition updates.",
+    "placing": "Putting the kition command in place…",
+    "copyPath": "Copy the path of the kition command",
+    "failed": "The kition command could not be put in place",
+    "works": "Kition itself works as usual.",
+    "problem": {
+      "write": "This computer did not let Kition write {{path}}: {{why}}",
+      "run": "This computer did not let it run: {{why}}. Allow {{path}} to run, then try again.",
+      "gone": "{{path}} is no longer there; security software may have removed it. Allow it there, then try again.",
+      "busy": "Another Kition was doing the same at that moment. Try again."
+    },
+    "earlier": "Version {{version}} from before still works",
+    "absent": "This Kition does not bring the kition command",
+    "keep": "Kition command on this computer",
+    "keepDescription": "When this is off, Kition removes the command, and AI apps can no longer edit documents with it.",
+    "environment": "Turned off on this computer with KITION_NO_COMMAND.",
+    "off": "The kition command is turned off",
+    "other": "Another Kition provides the command now: {{path}}",
+    "section": "AI apps on this computer",
+    "sectionDescription": "Paste the line of an app into a terminal and press Enter.",
+    "copyLine": "Copy the line that connects {{app}}",
+    "noLine": "Its line appears here once the kition command is in place.",
+    "used": "Used · {{when}}",
+    "justNow": "just now",
+    "none": "Claude Code, Codex and Cursor were not found on this computer. After you install one, open this page again.",
+    "terminal": "In a terminal",
+    "typing": "Typing kition",
+    "terminalNone": "Typing kition in a terminal does not find this command yet. Copy the path above, or install the command with npm:",
+    "copyNpm": "Copy the npm command",
+    "terminalNpm": "The kition in your terminal is version {{version}}, installed with npm.",
+    "terminalOther": "The kition in your terminal is version {{version}}: {{path}}",
+    "terminalUnknown": "The kition in your terminal is another one: {{path}}",
+    "both": "Kition brings version {{version}}. Both work.",
+    "terminalOlder": "The one in your terminal is older. Its “kition kit upgrade” may remove what Kition downloaded; Kition downloads it again when it is needed."
+  },
   "updatesPage": {
     "paneTitle": "Updates",
     "paneDescription": "How Kition Desktop keeps itself up to date.",
@@ -756,6 +803,7 @@
       "display": "appearance, look, theme, dark mode, light mode, zoom, font, motion, animation",
       "models": "AI, model, provider, LLM, API key, endpoint, base URL, credentials",
       "agents": "agent, local agent, terminal, command line, edit mode, draft",
+      "apps": "AI app, Claude Code, Codex, Cursor, MCP, connect, terminal, command line, kition",
       "account": "sign in, sign out, log in, login, credits, plan, subscription, billing, profile",
       "files": "data, folder, storage, cache, logs, exports, sample data, location",
       "updates": "update, upgrade, version, release, beta, check for updates",

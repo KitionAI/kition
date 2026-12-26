@@ -21,6 +21,8 @@ export type TauriDesktopGlobals = {
   shell: 'tauri'
   backendOrigin: string
   platform: string
+  /** Kition brings the `kition` command line for other AI apps (`KITION_ONE_INSTALL=1`). */
+  oneInstall?: boolean
 }
 
 type Invoke = (command: string, args?: Record<string, unknown> | Uint8Array, options?: { headers: Record<string, string> }) => Promise<unknown>

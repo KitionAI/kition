@@ -12,6 +12,9 @@
     "agents": {
       "label": "Agentes locais"
     },
+    "apps": {
+      "label": "Apps de IA"
+    },
     "account": {
       "label": "Conta e créditos"
     },
@@ -650,6 +653,50 @@
     "ready": "Pronto · {{detail}} · {{seconds}} s",
     "kitEditModeDescription": "Editar diretamente altera o documento aberto; Rascunho primeiro deixa você revisar as edições e depois mesclá-las ou descartá-las."
   },
+  "apps": {
+    "paneTitle": "Apps de IA",
+    "paneDescription": "O Claude Code, o Codex e o Cursor podem editar seus documentos com o Kition. Copie a linha de um app, execute-a uma vez em um terminal e reinicie o app.",
+    "loading": "Carregando…",
+    "loadFailed": "Não foi possível ler o que há neste computador.",
+    "retry": "Tentar de novo",
+    "copy": "Copiar",
+    "copied": "Copiado",
+    "placed": "O comando kition está instalado",
+    "placedDescription": "Os apps de IA o iniciam para editar seus documentos. O caminho dele não muda quando o Kition é atualizado.",
+    "placing": "Instalando o comando kition…",
+    "copyPath": "Copiar o caminho do comando kition",
+    "failed": "Não foi possível instalar o comando kition",
+    "works": "O Kition funciona normalmente.",
+    "problem": {
+      "write": "Este computador não deixou o Kition gravar {{path}}: {{why}}",
+      "run": "Este computador não deixou que ele fosse executado: {{why}}. Permita a execução de {{path}} e tente de novo.",
+      "gone": "{{path}} não está mais lá; um programa de segurança pode tê-lo removido. Permita-o nesse programa e tente de novo.",
+      "busy": "Outro Kition estava fazendo o mesmo naquele momento. Tente de novo."
+    },
+    "earlier": "A versão {{version}} de antes ainda funciona",
+    "absent": "Este Kition não traz o comando kition",
+    "keep": "Comando kition neste computador",
+    "keepDescription": "Quando isto está desligado, o Kition remove o comando e os apps de IA não podem mais editar documentos com ele.",
+    "environment": "Desligado neste computador com KITION_NO_COMMAND.",
+    "off": "O comando kition está desligado",
+    "other": "Outro Kition fornece o comando agora: {{path}}",
+    "section": "Apps de IA neste computador",
+    "sectionDescription": "Cole a linha de um app em um terminal e pressione Enter.",
+    "copyLine": "Copiar a linha que conecta o {{app}}",
+    "noLine": "A linha dele aparece aqui quando o comando kition estiver instalado.",
+    "used": "Usado · {{when}}",
+    "justNow": "agora mesmo",
+    "none": "O Claude Code, o Codex e o Cursor não foram encontrados neste computador. Depois de instalar um deles, abra esta página de novo.",
+    "terminal": "Em um terminal",
+    "typing": "Digitar kition",
+    "terminalNone": "Digitar kition em um terminal ainda não encontra este comando. Copie o caminho acima ou instale o comando com o npm:",
+    "copyNpm": "Copiar o comando do npm",
+    "terminalNpm": "O kition do seu terminal é a versão {{version}}, instalada com o npm.",
+    "terminalOther": "O kition do seu terminal é a versão {{version}}: {{path}}",
+    "terminalUnknown": "O kition do seu terminal é outro: {{path}}",
+    "both": "O Kition traz a versão {{version}}. As duas funcionam.",
+    "terminalOlder": "O do seu terminal é mais antigo. O “kition kit upgrade” dele pode remover o que o Kition baixou; o Kition baixa de novo quando for necessário."
+  },
   "updatesPage": {
     "paneTitle": "Atualizações",
     "paneDescription": "Como o Kition Desktop se mantém atualizado.",
@@ -756,6 +803,7 @@
       "display": "aparência, visual, tema, modo escuro, modo claro, zoom, fonte, movimento, animação",
       "models": "IA, modelo, provedor, LLM, chave de API, endpoint, URL base, credenciais",
       "agents": "agente, agente local, terminal, linha de comando, modo de edição, rascunho",
+      "apps": "app de IA, Claude Code, Codex, Cursor, MCP, conectar, terminal, linha de comando, kition",
       "account": "entrar, sair, login, créditos, plano, assinatura, cobrança, perfil",
       "files": "dados, pasta, armazenamento, cache, logs, exportações, dados de exemplo, local",
       "updates": "atualização, atualizar, versão, lançamento, beta, verificar atualizações",

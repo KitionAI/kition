@@ -12,6 +12,9 @@
     "agents": {
       "label": "本地智能体"
     },
+    "apps": {
+      "label": "AI 应用"
+    },
     "account": {
       "label": "账户与额度"
     },
@@ -650,6 +653,50 @@
     "ready": "可用 · {{detail}} · {{seconds}} 秒",
     "kitEditModeDescription": "「直接编辑」会修改打开的文档；「先出草稿」让你先审阅修改，再合并或放弃。"
   },
+  "apps": {
+    "paneTitle": "AI 应用",
+    "paneDescription": "Claude Code、Codex 和 Cursor 可以用 Kition 编辑你的文档。复制应用的那一行，在终端里运行一次，再重新打开那个应用。",
+    "loading": "正在读取…",
+    "loadFailed": "无法读取这台电脑上的内容。",
+    "retry": "重试",
+    "copy": "复制",
+    "copied": "已复制",
+    "placed": "kition 命令已放好",
+    "placedDescription": "AI 应用编辑文档时会启动它。Kition 更新后，路径不变。",
+    "placing": "正在放 kition 命令…",
+    "copyPath": "复制 kition 命令的路径",
+    "failed": "没能放好 kition 命令",
+    "works": "Kition 照常可用。",
+    "problem": {
+      "write": "这台电脑不让 Kition 写入 {{path}}：{{why}}",
+      "run": "这台电脑不让它运行：{{why}}。请允许运行 {{path}}，然后重试。",
+      "gone": "{{path}} 不见了，可能被安全软件删除。请在安全软件里允许它，然后重试。",
+      "busy": "另一份 Kition 正好也在放。请重试。"
+    },
+    "earlier": "之前的 {{version}} 版仍然可用",
+    "absent": "这份 Kition 没有自带 kition 命令",
+    "keep": "在这台电脑上放 kition 命令",
+    "keepDescription": "关掉后，Kition 会删除这个命令，AI 应用不能再用它编辑文档。",
+    "environment": "这台电脑用 KITION_NO_COMMAND 关掉了它。",
+    "off": "kition 命令已关掉",
+    "other": "另一份 Kition 正在提供这个命令：{{path}}",
+    "section": "这台电脑上的 AI 应用",
+    "sectionDescription": "把应用的那一行粘贴到终端里，按回车。",
+    "copyLine": "复制连接 {{app}} 的那一行",
+    "noLine": "kition 命令放好后，这里会显示它的那一行。",
+    "used": "用过 · {{when}}",
+    "justNow": "刚刚",
+    "none": "这台电脑上没有找到 Claude Code、Codex 或 Cursor。装好其中一个后，再打开这一页。",
+    "terminal": "在终端里用",
+    "typing": "直接输入 kition",
+    "terminalNone": "在终端里直接输入 kition 还找不到这个命令。可以复制上面的路径，或者用 npm 装一个：",
+    "copyNpm": "复制 npm 命令",
+    "terminalNpm": "终端里的 kition 是 npm 装的 {{version}} 版。",
+    "terminalOther": "终端里的 kition 是 {{version}} 版：{{path}}",
+    "terminalUnknown": "终端里的 kition 是另外一个：{{path}}",
+    "both": "Kition 自带的是 {{version}} 版，两个都能用。",
+    "terminalOlder": "终端里的那个比较旧，它的“kition kit upgrade”可能删掉 Kition 下载的版本；Kition 需要时会重新下载。"
+  },
   "updatesPage": {
     "paneTitle": "更新",
     "paneDescription": "Kition Desktop 如何保持最新。",
@@ -756,6 +803,7 @@
       "display": "外观, 主题, 深色模式, 浅色模式, 暗色, 缩放, 字体, 动画, 动效",
       "models": "AI, 模型, 服务商, 大模型, API 密钥, 接口地址, 凭据",
       "agents": "智能体, 代理, 本地智能体, 终端, 命令行, 编辑方式, 草稿",
+      "apps": "AI 应用, Claude Code, Codex, Cursor, MCP, 连接, 终端, 命令行, kition",
       "account": "登录, 退出登录, 账号, 积分, 套餐, 订阅, 付费, 个人资料",
       "files": "数据, 文件夹, 存储, 缓存, 日志, 导出, 示例数据, 位置",
       "updates": "更新, 升级, 版本, 发布, 测试版, 检查更新",

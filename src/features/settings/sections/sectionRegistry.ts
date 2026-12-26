@@ -2,6 +2,7 @@ import {
   BellIcon as Bell,
   BlocksIcon as Blocks,
   BotIcon as Bot,
+  CableIcon as Cable,
   CircleUserRoundIcon as CircleUserRound,
   CodeXmlIcon as Code2,
   DatabaseIcon as Database,
@@ -58,6 +59,7 @@ export const settingsSections = [
     ],
   },
   { key: 'agents', icon: Terminal, group: 'ai', settingKeys: ['agents.defaultAgent', 'agents.kitEditMode'] },
+  { key: 'apps', icon: Cable, group: 'ai', settingKeys: [] },
   { key: 'account', icon: CircleUserRound, group: 'account', settingKeys: [] },
   { key: 'files', icon: Database, group: 'app', settingKeys: [] },
   {
@@ -100,13 +102,20 @@ export type SettingsSectionDefinition = typeof settingsSections[number]
 /** A setting's row: its `settingKey`, the target of a search result and of a deep link. */
 export type SettingsRowKey = typeof settingsSections[number]['settingKeys'][number]
 
+/** Whether this Kition has `page`: AI apps only where the shell brings the `kition` command, which it says before any module runs. */
+export function hasSettingsSection(page: SettingsSectionKey): boolean {
+  return page !== 'apps' || (typeof window !== 'undefined' && window.__KITION_DESKTOP__?.oneInstall === true)
+}
+
+const shownSections = settingsSections.filter((section) => hasSettingsSection(section.key))
+
 /** Every page outside Advanced, in order (About last). */
-export const primarySettingsSections = settingsSections.filter((section) => section.group !== 'advanced')
-export const advancedSettingsSections = settingsSections.filter((section) => section.group === 'advanced')
+export const primarySettingsSections = shownSections.filter((section) => section.group !== 'advanced')
+export const advancedSettingsSections = shownSections.filter((section) => section.group === 'advanced')
 
 /** The page a `/settings?section=` names; General for anything else. */
 export function resolveSettingsSection(section: unknown): SettingsSectionKey {
-  return settingsSections.find((item) => item.key === section)?.key ?? 'general'
+  return shownSections.find((item) => item.key === section)?.key ?? 'general'
 }
 
 /** The row `row` names when it is a setting of `page` (`/settings?section=&row=`); else none. */
@@ -126,6 +135,7 @@ export const settingsSectionContentSources: Record<SettingsSectionKey, Array<{ n
   display: [{ ns: 'settings', path: 'display' }],
   models: [{ ns: 'settings', path: 'models' }],
   agents: [{ ns: 'settings', path: 'agents' }],
+  apps: [{ ns: 'settings', path: 'apps' }],
   account: [{ ns: 'settings', path: 'account' }],
   files: [{ ns: 'settings', path: 'runtime' }],
   notifications: [{ ns: 'settings', path: 'notificationsPage' }],

@@ -1,0 +1,27 @@
+format: 1
+id: kition.settings.apps/page
+feature: kition.settings.apps
+intent: >-
+  Settings, AI apps shows where the kition command line Kition brings is, to copy; the system's reason
+  and Try again when it could not be put there, with an earlier one that still works kept in view;
+  and a switch that takes the command away and puts it back. Each AI app on the computer has the line
+  that connects it, to copy, and says when it used the command only once it did. The page names
+  another Kition that provides the command and the kition a terminal finds, and says what to do when
+  there is neither an app nor a kition in the terminal. While Kition brings no command the page is
+  not in the navigation, the search or a link; its texts are in all six languages.
+layer: gate
+source:
+  kind: issue
+  from: KitionAI/kition#110
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/settings/sections/AiAppsSettings.spec.tsx, src/features/settings/sections/aiAppsInSettings.spec.ts, src/api/apps.spec.ts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [headless]
+since: "2026-12-26"
+timeout_s: 60

@@ -2767,6 +2767,20 @@
     @apply text-muted-foreground;
   }
 
+  /* Settings › AI apps: a line to paste elsewhere and its Copy, on their own line under the row's text. */
+  .settings-row-control:has(> .settings-copy-text) {
+    grid-column: 1 / -1;
+    @apply mt-1 w-full justify-self-stretch;
+  }
+
+  .settings-copy-text {
+    @apply flex w-full min-w-0 items-center gap-2;
+  }
+
+  .settings-copy-text > code {
+    @apply min-w-0 flex-1 select-text break-all rounded-md bg-muted px-2 py-1.5 font-mono text-xs text-foreground;
+  }
+
   /* Settings › Kits: a kit's icon, name and files, which open its page. */
   .settings-kit-open {
     @apply -mx-2 -my-1 flex min-w-0 items-center gap-3 rounded-md px-2 py-1 text-left transition-colors duration-fast ease-standard hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring;

@@ -12,6 +12,9 @@
     "agents": {
       "label": "Agents locaux"
     },
+    "apps": {
+      "label": "Applications d’IA"
+    },
     "account": {
       "label": "Compte et crédits"
     },
@@ -650,6 +653,50 @@
     "ready": "Prêt · {{detail}} · {{seconds}} s",
     "kitEditModeDescription": "Modifier directement change le document ouvert ; Brouillon d'abord vous laisse relire les modifications, puis les fusionner ou les abandonner."
   },
+  "apps": {
+    "paneTitle": "Applications d’IA",
+    "paneDescription": "Claude Code, Codex et Cursor peuvent modifier vos documents avec Kition. Copiez la ligne d’une application, exécutez-la une fois dans un terminal, puis redémarrez l’application.",
+    "loading": "Chargement…",
+    "loadFailed": "Impossible de lire ce qui se trouve sur cet ordinateur.",
+    "retry": "Réessayer",
+    "copy": "Copier",
+    "copied": "Copié",
+    "placed": "La commande kition est installée",
+    "placedDescription": "Les applications d’IA la lancent pour modifier vos documents. Son chemin ne change pas quand Kition est mis à jour.",
+    "placing": "Installation de la commande kition…",
+    "copyPath": "Copier le chemin de la commande kition",
+    "failed": "La commande kition n’a pas pu être installée",
+    "works": "Kition fonctionne comme d’habitude.",
+    "problem": {
+      "write": "Cet ordinateur n’a pas laissé Kition écrire {{path}} : {{why}}",
+      "run": "Cet ordinateur ne l’a pas laissée s’exécuter : {{why}}. Autorisez {{path}} à s’exécuter, puis réessayez.",
+      "gone": "{{path}} n’est plus là ; un logiciel de sécurité l’a peut-être supprimé. Autorisez-le dans ce logiciel, puis réessayez.",
+      "busy": "Un autre Kition faisait la même chose à ce moment-là. Réessayez."
+    },
+    "earlier": "La version {{version}} d’avant fonctionne encore",
+    "absent": "Ce Kition ne fournit pas la commande kition",
+    "keep": "Commande kition sur cet ordinateur",
+    "keepDescription": "Si vous la désactivez, Kition supprime la commande et les applications d’IA ne peuvent plus modifier de documents avec elle.",
+    "environment": "Désactivée sur cet ordinateur avec KITION_NO_COMMAND.",
+    "off": "La commande kition est désactivée",
+    "other": "Un autre Kition fournit la commande en ce moment : {{path}}",
+    "section": "Applications d’IA sur cet ordinateur",
+    "sectionDescription": "Collez la ligne d’une application dans un terminal et appuyez sur Entrée.",
+    "copyLine": "Copier la ligne qui connecte {{app}}",
+    "noLine": "Sa ligne s’affichera ici quand la commande kition sera installée.",
+    "used": "Utilisé · {{when}}",
+    "justNow": "à l’instant",
+    "none": "Claude Code, Codex et Cursor sont introuvables sur cet ordinateur. Après en avoir installé un, rouvrez cette page.",
+    "terminal": "Dans un terminal",
+    "typing": "Saisir kition",
+    "terminalNone": "Saisir kition dans un terminal ne trouve pas encore cette commande. Copiez le chemin ci-dessus, ou installez la commande avec npm :",
+    "copyNpm": "Copier la commande npm",
+    "terminalNpm": "Le kition de votre terminal est la version {{version}}, installée avec npm.",
+    "terminalOther": "Le kition de votre terminal est la version {{version}} : {{path}}",
+    "terminalUnknown": "Le kition de votre terminal en est un autre : {{path}}",
+    "both": "Kition fournit la version {{version}}. Les deux fonctionnent.",
+    "terminalOlder": "Celui de votre terminal est plus ancien. Son « kition kit upgrade » peut supprimer ce que Kition a téléchargé ; Kition le télécharge à nouveau en cas de besoin."
+  },
   "updatesPage": {
     "paneTitle": "Mises à jour",
     "paneDescription": "Comment Kition Desktop se tient à jour.",
@@ -756,6 +803,7 @@
       "display": "apparence, aspect, thème, mode sombre, mode clair, zoom, police, mouvement, animation",
       "models": "IA, modèle, fournisseur, LLM, clé API, point de terminaison, URL de base, identifiants",
       "agents": "agent, agent local, terminal, ligne de commande, mode d’édition, brouillon",
+      "apps": "application d’IA, Claude Code, Codex, Cursor, MCP, connecter, terminal, ligne de commande, kition",
       "account": "se connecter, se déconnecter, connexion, crédits, forfait, abonnement, facturation, profil",
       "files": "données, dossier, stockage, cache, journaux, exports, données d’exemple, emplacement",
       "updates": "mise à jour, mettre à niveau, version, publication, bêta, rechercher des mises à jour",

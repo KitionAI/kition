@@ -12,6 +12,9 @@
     "agents": {
       "label": "Agentes locales"
     },
+    "apps": {
+      "label": "Aplicaciones de IA"
+    },
     "account": {
       "label": "Cuenta y créditos"
     },
@@ -650,6 +653,50 @@
     "ready": "Listo · {{detail}} · {{seconds}} s",
     "kitEditModeDescription": "Editar directamente cambia el documento abierto; Borrador primero te deja revisar los cambios y luego combinarlos o descartarlos."
   },
+  "apps": {
+    "paneTitle": "Aplicaciones de IA",
+    "paneDescription": "Claude Code, Codex y Cursor pueden editar tus documentos con Kition. Copia la línea de una aplicación, ejecútala una vez en una terminal y reinicia la aplicación.",
+    "loading": "Cargando…",
+    "loadFailed": "No se pudo leer lo que hay en este equipo.",
+    "retry": "Reintentar",
+    "copy": "Copiar",
+    "copied": "Copiado",
+    "placed": "El comando kition está instalado",
+    "placedDescription": "Las aplicaciones de IA lo inician para editar tus documentos. Su ruta no cambia cuando Kition se actualiza.",
+    "placing": "Instalando el comando kition…",
+    "copyPath": "Copiar la ruta del comando kition",
+    "failed": "No se pudo instalar el comando kition",
+    "works": "Kition funciona como siempre.",
+    "problem": {
+      "write": "Este equipo no permitió a Kition escribir {{path}}: {{why}}",
+      "run": "Este equipo no permitió ejecutarlo: {{why}}. Permite que se ejecute {{path}} y vuelve a intentarlo.",
+      "gone": "{{path}} ya no está; puede que lo haya eliminado un programa de seguridad. Permítelo allí y vuelve a intentarlo.",
+      "busy": "Otro Kition estaba haciendo lo mismo en ese momento. Vuelve a intentarlo."
+    },
+    "earlier": "La versión {{version}} de antes sigue funcionando",
+    "absent": "Este Kition no incluye el comando kition",
+    "keep": "Comando kition en este equipo",
+    "keepDescription": "Si lo desactivas, Kition elimina el comando y las aplicaciones de IA ya no pueden editar documentos con él.",
+    "environment": "Desactivado en este equipo con KITION_NO_COMMAND.",
+    "off": "El comando kition está desactivado",
+    "other": "Otro Kition proporciona ahora el comando: {{path}}",
+    "section": "Aplicaciones de IA en este equipo",
+    "sectionDescription": "Pega la línea de una aplicación en una terminal y pulsa Intro.",
+    "copyLine": "Copiar la línea que conecta {{app}}",
+    "noLine": "Su línea aparecerá aquí cuando el comando kition esté instalado.",
+    "used": "Usado · {{when}}",
+    "justNow": "ahora mismo",
+    "none": "No se encontraron Claude Code, Codex ni Cursor en este equipo. Cuando instales uno, vuelve a abrir esta página.",
+    "terminal": "En una terminal",
+    "typing": "Escribir kition",
+    "terminalNone": "Si escribes kition en una terminal, todavía no se encuentra este comando. Copia la ruta de arriba o instala el comando con npm:",
+    "copyNpm": "Copiar el comando de npm",
+    "terminalNpm": "El kition de tu terminal es la versión {{version}}, instalada con npm.",
+    "terminalOther": "El kition de tu terminal es la versión {{version}}: {{path}}",
+    "terminalUnknown": "El kition de tu terminal es otro: {{path}}",
+    "both": "Kition incluye la versión {{version}}. Las dos funcionan.",
+    "terminalOlder": "El de tu terminal es más antiguo. Su «kition kit upgrade» puede eliminar lo que Kition descargó; Kition lo descarga de nuevo cuando hace falta."
+  },
   "updatesPage": {
     "paneTitle": "Actualizaciones",
     "paneDescription": "Cómo se mantiene al día Kition Desktop.",
@@ -756,6 +803,7 @@
       "display": "apariencia, aspecto, tema, modo oscuro, modo claro, zoom, fuente, movimiento, animación",
       "models": "IA, modelo, proveedor, LLM, clave de API, endpoint, URL base, credenciales",
       "agents": "agente, agente local, terminal, línea de comandos, modo de edición, borrador",
+      "apps": "aplicación de IA, Claude Code, Codex, Cursor, MCP, conectar, terminal, línea de comandos, kition",
       "account": "iniciar sesión, cerrar sesión, acceso, créditos, plan, suscripción, facturación, perfil",
       "files": "datos, carpeta, almacenamiento, caché, registros, exportaciones, datos de ejemplo, ubicación",
       "updates": "actualización, actualizar, versión, lanzamiento, beta, buscar actualizaciones",
