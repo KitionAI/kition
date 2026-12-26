@@ -1,7 +1,9 @@
+import i18next from 'i18next'
 import { endKitFileSession, grantKitFile, openKitFileSession, writeKitFileChunk } from '@/api/kits'
 import { WORKSPACE_RELOAD_EVENT } from '@/api/invalidation'
 import { getDesktopBridge } from '@/services/desktopClient/bridge'
 import { listWorkspaceDocuments, type WorkspaceDocumentTreeItem } from '@/services/desktop'
+import { hasSpaceAround } from '@/services/workspaceFiles'
 import { FILE_ERROR_REASONS, KitRpcError, type KitFileErrorReason, type KitFilesPickParams } from '@kition/sdk/protocol'
 import { fileError, type KitFileEntry, type KitFilesManifest, type KitFilesOptions, type KitFilesStorage } from '@kition/sdk/host'
 import { openWithUnsavedEdits } from './kitBridge'
@@ -154,6 +156,8 @@ function kitionFilesStorage({ kit, document, manifest, readOnly }: { kit: string
         return { version }
       }
       if (!visiblePath(ref)) throw fileError('not-allowed', 'this file is not available to the kit')
+      // The grant would be on the neighbour. The name alone: a kit is told no path.
+      if (hasSpaceAround(ref)) throw fileError('not-allowed', i18next.t('kitHost.spaceAroundName', { ns: 'workspace', name: ref.split('/').find(hasSpaceAround) }))
       let id: string
       let handle: string
       let expected: string | null = null

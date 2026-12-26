@@ -142,6 +142,12 @@ export function normalizeWorkspacePath(path: string) {
   return pathSegments(String(path || '').trim())
 }
 
+/**
+ * Whether `path` begins or ends with a space. The runtime and the document store leave the spaces
+ * around a path out, so it would name the neighbour without it. Those inside a path are kept.
+ */
+export const hasSpaceAround = (path: string) => path !== path.trim()
+
 /** The segments of a workspace path, each name as it is: ` Plan.docx` and `Plan.docx` are two files. */
 function pathSegments(path: string) {
   const parts: string[] = []

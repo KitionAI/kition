@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { openFileSession } from '@kition/sdk/host'
+import { i18nReady } from '@/i18n'
 import { kitionFilesOption } from './kitionFiles'
 
 const written = vi.hoisted(() => [] as string[])
@@ -45,5 +46,20 @@ describe('kitionFilesOption', () => {
       await session.end()
       await files!.end()
     }
+  })
+
+  it('writes nothing where the space around the path would be lost: that is the neighbour', async () => {
+    await i18nReady
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ files: { create: ['pdf'] } })))
+    const files = await kitionFilesOption({ kit: 'kit.note', dir: 'note', document: 'Shared/Poster.md', readOnly: false, principal: 'user:1', pick: async () => [] })
+    const { storage } = files!.option
+    const bytes = new TextEncoder().encode('PDF bytes')
+    await expect(storage.commit(' Reports/A.pdf', bytes, { mode: 'create' })).rejects.toMatchObject({ data: { reason: 'not-allowed' }, message: expect.stringContaining('begins or ends with a space') })
+    await expect(storage.commit(' Reports/A.pdf', bytes, { mode: 'replace', expected: 'v1' })).rejects.toThrow('begins or ends with a space')
+    expect(written).toEqual([])
+    // A space inside the path is kept by all, and names its own file.
+    await storage.commit('My reports/A plan.pdf', bytes, { mode: 'create' })
+    expect(written).toEqual(['My reports/A plan.pdf'])
+    await files!.end()
   })
 })

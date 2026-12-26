@@ -2,7 +2,7 @@ import i18next from 'i18next'
 import { writeKitFile } from '@/api/kits'
 import { bindDocumentId, recognizeDocumentId } from '@/lib/documentIndex'
 import { NOTHING_STORED, isDocumentStoreDamaged, readDocumentComments, readDocumentCommentsAt, readDocumentIndex, readDocumentStore, uint8ArrayToBase64, writeDocumentStore, type DocumentCheckpointInput, type KitKdmStateMeta } from '@/services/desktop'
-import { resolveKitFilesRootURL, resolveKitFileURL, resolveWorkspaceFileURL } from '@/services/workspaceFiles'
+import { hasSpaceAround, resolveKitFilesRootURL, resolveKitFileURL, resolveWorkspaceFileURL } from '@/services/workspaceFiles'
 import { stampFromHeaders, type KitHost } from '@kition/sdk/editor/engine'
 import type { KdmStateAndComments, KitCheckpoint, KitionComments, WrittenKdmState } from '@kition/sdk/host'
 import type { StoredCommentsOnly } from '@kition/sdk/protocol'
@@ -38,9 +38,8 @@ async function stampFile(url: string) {
  * through the kit file service, which never serves hidden paths or `.kition/` (rule LR2).
  */
 export const KITION_KIT_HOST: KitHost = {
-  // The runtime and the document store leave the spaces around a path out: they would save the neighbour.
   read: async (path) => {
-    if (path !== path.trim()) throw new Error(i18next.t('kitHost.spaceAroundName', { ns: 'workspace', name: path }))
+    if (hasSpaceAround(path)) throw new Error(i18next.t('kitHost.spaceAroundName', { ns: 'workspace', name: path }))
     return readFile(resolveWorkspaceFileURL(path), path)
   },
   stamp: (path) => stampFile(resolveWorkspaceFileURL(path)),

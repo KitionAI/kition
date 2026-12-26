@@ -4,6 +4,7 @@ import { FileIcon as File, FolderIcon as Folder, UploadIcon as Upload } from '@k
 import { Button, Modal, ModalContent, ModalDescription, ModalFooter, ModalHeader, ModalTitle, TextInput } from '@kition/tessera/ui'
 import { cn } from '@/lib/cn'
 import { listWorkspaceDocuments, type WorkspaceDocumentTreeItem } from '@/services/desktop'
+import { hasSpaceAround } from '@/services/workspaceFiles'
 import { extensionOf, sanitizeFileName } from '@kition/sdk/host'
 import type { KitFilesPickParams, KitLinksPickParams } from '@kition/sdk/protocol'
 import { visiblePath } from './kitionFiles'
@@ -48,6 +49,7 @@ function WorkspaceFilePicker({ request, documentPath, onSettle }: { request: Wor
   const multiple = files && Boolean(request.multiple)
   const [importing, setImporting] = useState(false)
   const [outsideFolder, setOutsideFolder] = useState(false)
+  const [spaced, setSpaced] = useState<string | null>(null)
   const accept = request.accept.map((extension) => extension.toLowerCase())
 
   useEffect(() => {
@@ -73,7 +75,14 @@ function WorkspaceFilePicker({ request, documentPath, onSettle }: { request: Wor
       .sort((a, b) => a.path.localeCompare(b.path))
   }, [accept, documentPath, entries, files, query, request.mode])
 
+  /** Answers the kit with `paths`, unless one would be taken for its neighbour (`hasSpaceAround`): the person hears why. */
+  const settle = (paths: string[]) => {
+    const refused = paths.find(hasSpaceAround) ?? null
+    setSpaced(refused)
+    if (refused === null) onSettle(paths)
+  }
   const choose = (path: string) => {
+    setSpaced(null)
     if (request.mode === 'save') setFolder(path)
     else setChosen((current) => (multiple ? (current.includes(path) ? current.filter((item) => item !== path) : [...current, path]) : [path]))
   }
@@ -83,8 +92,8 @@ function WorkspaceFilePicker({ request, documentPath, onSettle }: { request: Wor
   const target = folder ? `${folder}/${savedName}` : savedName
   const replaces = request.mode === 'save' && canSave && Boolean(entries?.some((entry) => entry.kind === 'file' && entry.path === target))
   const confirm = () => {
-    if (request.mode === 'save' && replaces) request.confirmReplacement?.(target)
-    onSettle(request.mode === 'save' ? (canSave ? [target] : []) : chosen)
+    if (request.mode === 'save' && replaces && !hasSpaceAround(target)) request.confirmReplacement?.(target)
+    settle(request.mode === 'save' ? (canSave ? [target] : []) : chosen)
   }
   // The system's own dialog (KitFiles 1.2 FA6): files to open (copied in from outside the
   // workspace), a folder of the workspace, or a place to save anywhere on this computer.
@@ -95,7 +104,7 @@ function WorkspaceFilePicker({ request, documentPath, onSettle }: { request: Wor
     setOutsideFolder(false)
     try {
       const { refs, refused } = await pickFromComputer(documentPath, { ...request, accept, ...(savedName ? { suggestedName: savedName } : {}) })
-      if (refs.length) onSettle(multiple ? refs : refs.slice(0, 1))
+      if (refs.length) settle(multiple ? refs : refs.slice(0, 1))
       else if (refused) setOutsideFolder(true)
     } finally {
       setImporting(false)
@@ -120,7 +129,7 @@ function WorkspaceFilePicker({ request, documentPath, onSettle }: { request: Wor
         <TextInput size="md" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t('kitEditor.filePicker.search')} aria-label={t('kitEditor.filePicker.search')} data-testid="kit-file-picker-search" />
         <div className="max-h-72 min-h-32 overflow-auto rounded-lg border border-border" role="listbox" aria-label={title} aria-multiselectable={multiple ? true : undefined}>
           {request.mode === 'save' ? (
-            <PickerRow icon={<Folder className="size-4" />} name={t('kitEditor.filePicker.workspaceRoot')} detail="" selected={folder === ''} onSelect={() => setFolder('')} testId="kit-file-picker-root" />
+            <PickerRow icon={<Folder className="size-4" />} name={t('kitEditor.filePicker.workspaceRoot')} detail="" selected={folder === ''} onSelect={() => choose('')} testId="kit-file-picker-root" />
           ) : null}
           {entries === null ? <p className="px-3 py-4 text-[13px] text-muted-foreground">{t('kitEditor.filePicker.loading')}</p> : null}
           {entries !== null && !shown.length && request.mode !== 'save' ? <p className="px-3 py-4 text-[13px] text-muted-foreground" data-testid="kit-file-picker-empty">{t('kitEditor.filePicker.empty')}</p> : null}
@@ -132,12 +141,13 @@ function WorkspaceFilePicker({ request, documentPath, onSettle }: { request: Wor
               detail={entry.folder}
               selected={selected(entry.path)}
               onSelect={() => choose(entry.path)}
-              onConfirm={request.mode === 'save' ? undefined : () => onSettle([entry.path])}
+              onConfirm={request.mode === 'save' ? undefined : () => settle([entry.path])}
               testId="kit-file-picker-entry"
             />
           ))}
         </div>
         {outsideFolder ? <p className="text-[13px] text-muted-foreground" data-testid="kit-file-picker-outside">{t('kitEditor.filePicker.outsideWorkspace')}</p> : null}
+        {spaced !== null ? <p className="text-[13px] text-muted-foreground" role="alert" data-testid="kit-file-picker-space">{t('kitHost.spaceAroundName', { name: spaced })}</p> : null}
         {replaces ? <p className="text-[13px] text-muted-foreground" data-testid="kit-file-picker-replaces">{t('kitEditor.filePicker.replaces', { name: savedName })}</p> : null}
         <ModalFooter>
           {fromComputer ? (

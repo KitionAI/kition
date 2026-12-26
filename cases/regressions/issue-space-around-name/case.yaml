@@ -4,7 +4,8 @@ feature: kition.kits.files-desktop
 intent: >-
   A document whose name begins or ends with a space was read, and could be saved, as the file without
   it. The address of a file keeps the spaces of its name, and an editor says that such a document has to
-  be renamed first.
+  be renamed first. The workspace picker and the write of a kit's export say the same: the version
+  checked was that of the file chosen, and the file replaced was its neighbour.
 layer: gate
 dimension: data-safety
 source:
@@ -14,7 +15,7 @@ source:
 input: []
 steps:
   - exec:
-      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/services/workspaceFiles.spec.ts, src/features/kits/kition/kitionHost.spec.ts]
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/services/workspaceFiles.spec.ts, src/features/kits/kition/kitionHost.spec.ts, src/features/kits/kition/kitionFiles.spec.ts, src/features/kits/kition/WorkspaceFilePicker.spec.tsx]
 expected:
   - actual: out:exec
     compare: exit
