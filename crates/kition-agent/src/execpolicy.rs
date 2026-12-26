@@ -851,10 +851,13 @@ mod tests {
 
     #[test]
     fn suggests_the_program_name() {
-        assert_eq!(suggested_prefix(&argv("npm install x"), false), ["npm"]);
+        assert_eq!(
+            suggested_prefix(&argv("npm install x"), false),
+            ["npm", "install"]
+        );
         assert_eq!(
             suggested_prefix(&["make test && ls".to_owned()], true),
-            ["make"]
+            ["make", "test"]
         );
         assert_eq!(blocked_pattern("sudo rm -rf /"), Some("rm -rf /"));
     }
@@ -901,7 +904,10 @@ mod tests {
             let line = [command.to_owned()];
             assert_eq!(suggested_prefix(&line, true), none, "{command}");
         }
-        assert_eq!(suggested_prefix(&argv("cargo build"), false), ["cargo"]);
+        assert_eq!(
+            suggested_prefix(&argv("cargo build"), false),
+            ["cargo", "build"]
+        );
     }
 
     #[test]
