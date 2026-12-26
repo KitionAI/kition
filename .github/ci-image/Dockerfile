@@ -10,7 +10,7 @@ FROM mcr.microsoft.com/playwright:v${PLAYWRIGHT}-noble
 
 LABEL org.opencontainers.image.source=https://github.com/KitionAI/kition
 LABEL org.opencontainers.image.description="Kition kit CI: Playwright, Rust with wasm32, wasm-pack, xz"
-LABEL org.opencontainers.image.licenses=MIT
+LABEL org.opencontainers.image.licenses=Apache-2.0
 
 ARG WASM_PACK=v0.13.1
 

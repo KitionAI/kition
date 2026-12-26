@@ -1,10 +1,11 @@
-//! An anonymous, stable name for this computer, sent to Kition Cloud
+//! A stable name for this computer, sent to Kition Cloud
 //! (`X-Kition-Instance`) with update checks and sign-in so active installs
 //! can be counted and a signed-in account linked to the machine.
 //!
-//! It is an HMAC-SHA256 of the operating system's machine id under a
-//! Kition-only key: the same after reinstalling Kition, not reversible to
-//! the machine id, and useless to anyone else. Nothing is sent until the
+//! It is an HMAC-SHA256 of the operating system's machine id under a key
+//! of its own (below, so no secret): the same after reinstalling Kition, not
+//! reversible to the machine id, and another name than any other program
+//! gives this computer. Nothing is sent until the
 //! window has reported the person's choice (Settings, General, Privacy), and nothing
 //! when they turned it off.
 
