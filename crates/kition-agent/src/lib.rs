@@ -9,6 +9,7 @@ pub use context::SHOW as OPEN_DOCUMENT_TOOL;
 pub mod execpolicy;
 pub mod external;
 mod fuzzy;
+mod git;
 mod log;
 pub mod mcp;
 mod model;

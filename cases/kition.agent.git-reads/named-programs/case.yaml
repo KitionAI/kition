@@ -1,0 +1,25 @@
+format: 1
+id: kition.agent.git-reads/named-programs
+feature: kition.agent.git-reads
+intent: >-
+  A folder's own Git settings, its hooks or a submodule's settings name a program (a file monitor, a
+  differ, a text converter, a content filter): `git status`, `log`, `diff` and `show` start none of them
+  without asking, nor do the tools that read an attached folder, while a plain repository is read without
+  a question. No tool of the agent writes into a `.git` folder, and a program that runs whatever it is
+  handed, such as a shell, is never allowed for good.
+layer: gate
+dimension: security
+source:
+  kind: synthetic
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-agent, filter: "exec::tests::git_reads" }
+  - cargo-test: { package: kition-agent, filter: a_program_the_folder_names_never_runs }
+  - cargo-test: { package: kition-agent, filter: no_tool_writes_into_a_git_folder }
+  - cargo-test: { package: kition-agent, filter: a_program_that_runs_anything }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-25"

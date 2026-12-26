@@ -2,16 +2,14 @@
 //! sources"), addressed as `source://<id>/<path>`. Credentials, symlinks
 //! that leave the folder, and Git-ignored files stay hidden.
 
-use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::fuzzy;
 use crate::run::{Run, ToolOutput, ToolResult, int_field, string_list, text_field, truncate_chars};
+use crate::{fuzzy, git};
 
 const MAX_SOURCES: usize = 8;
 const MAX_SCANNED: usize = 20_000;
@@ -869,85 +867,6 @@ pub fn search(run: &Run, input: &Value) -> ToolResult {
 
 // --- Git -----------------------------------------------------------------
 
-/// Runs a command with a deadline, keeping at most `max_bytes` of stdout.
-fn run_capped(
-    mut command: Command,
-    timeout: Duration,
-    max_bytes: usize,
-) -> Result<(Vec<u8>, bool), String> {
-    command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    let mut child = command
-        .spawn()
-        .map_err(|_| "failed to start git".to_owned())?;
-    let mut stdout = child.stdout.take().ok_or("failed to start git")?;
-    let reader = std::thread::spawn(move || {
-        let mut kept = Vec::new();
-        let mut capped = false;
-        let mut buf = [0_u8; 64 * 1024];
-        loop {
-            match stdout.read(&mut buf) {
-                Ok(0) | Err(_) => break,
-                Ok(n) => {
-                    let room = max_bytes.saturating_sub(kept.len());
-                    if n > room {
-                        capped = true;
-                    }
-                    kept.extend_from_slice(&buf[..n.min(room)]);
-                }
-            }
-        }
-        (kept, capped)
-    });
-    let started = Instant::now();
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break Some(status),
-            Ok(None) if started.elapsed() > timeout => {
-                let _ = child.kill();
-                let _ = child.wait();
-                break None;
-            }
-            Ok(None) => std::thread::sleep(Duration::from_millis(10)),
-            Err(_) => break None,
-        }
-    };
-    let (kept, capped) = reader.join().unwrap_or_default();
-    match status {
-        Some(status) if status.success() => Ok((kept, capped)),
-        _ => Err("read-only Git command failed".into()),
-    }
-}
-
-/// A `git` invocation that cannot run pagers, external diff drivers,
-/// fsmonitor hooks, or user/system config.
-fn git(source: &LocalSource, args: &[&str]) -> Command {
-    let mut command = Command::new("git");
-    command
-        .args([
-            "--no-pager",
-            "-c",
-            "core.pager=cat",
-            "-c",
-            "core.fsmonitor=false",
-            "-c",
-            "diff.external=",
-            "-C",
-        ])
-        .arg(&source.root)
-        .args(args)
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env(
-            "GIT_CONFIG_GLOBAL",
-            if cfg!(windows) { "NUL" } else { "/dev/null" },
-        )
-        .env("LC_ALL", "C");
-    command
-}
-
 fn detect_git(root: &Path) -> bool {
     let Ok(meta) = std::fs::symlink_metadata(root.join(".git")) else {
         return false;
@@ -955,12 +874,8 @@ fn detect_git(root: &Path) -> bool {
     if meta.file_type().is_symlink() {
         return false;
     }
-    let mut command = Command::new("git");
-    command
-        .arg("-C")
-        .arg(root)
-        .args(["rev-parse", "--show-toplevel"]);
-    let Ok((out, _)) = run_capped(command, Duration::from_secs(2), 4096) else {
+    let command = git::reader(root, &["rev-parse", "--show-toplevel"]);
+    let Ok((out, _)) = git::output(command, Duration::from_secs(2), 4096) else {
         return false;
     };
     let top = String::from_utf8_lossy(&out).trim().to_owned();
@@ -968,16 +883,11 @@ fn detect_git(root: &Path) -> bool {
 }
 
 fn git_paths(source: &LocalSource, limit: usize) -> Result<(Vec<String>, bool), String> {
-    let mut command = Command::new("git");
-    command.arg("-C").arg(&source.root).args([
-        "ls-files",
-        "-co",
-        "--exclude-standard",
-        "-z",
-        "--",
-        ".",
-    ]);
-    let (mut data, capped) = run_capped(command, Duration::from_secs(8), MAX_PATH_LIST_BYTES)
+    let command = git::reader(
+        &source.root,
+        &["ls-files", "-co", "--exclude-standard", "-z", "--", "."],
+    );
+    let (mut data, capped) = git::output(command, Duration::from_secs(8), MAX_PATH_LIST_BYTES)
         .map_err(|_| "failed to enumerate local source files".to_owned())?;
     if capped {
         let keep = data.iter().rposition(|b| *b == 0).map_or(0, |i| i + 1);
@@ -997,12 +907,8 @@ fn is_ignored(source: &LocalSource, relative: &str) -> bool {
     if !source.git || relative.trim().is_empty() {
         return false;
     }
-    let mut command = Command::new("git");
-    command
-        .arg("-C")
-        .arg(&source.root)
-        .args(["check-ignore", "-q", "--", relative]);
-    run_capped(command, Duration::from_secs(2), 0).is_ok()
+    let command = git::reader(&source.root, &["check-ignore", "-q", "--", relative]);
+    git::output(command, Duration::from_secs(2), 0).is_ok()
 }
 
 fn git_source<'a>(run: &'a Run, id: &str) -> Result<&'a LocalSource, String> {
@@ -1043,8 +949,8 @@ fn git_path(value: &str) -> Result<String, String> {
 }
 
 fn run_git_text(source: &LocalSource, args: &[&str]) -> Result<(String, bool), String> {
-    let (data, truncated) = run_capped(
-        git(source, args),
+    let (data, truncated) = git::output(
+        git::reader(&source.root, args),
         Duration::from_secs(12),
         MAX_GIT_OUTPUT_BYTES,
     )?;
@@ -1061,9 +967,19 @@ fn non_empty_lines(text: &str) -> usize {
 
 pub fn git_status(run: &Run, input: &Value) -> ToolResult {
     let source = git_source(run, &text_field(input, "source_id"))?;
-    let (raw, truncated) = run_capped(
-        git(
-            source,
+    // A status reads changed files through the content filters the settings name.
+    if let Some(key) = git::named_programs(&source.root)?
+        .into_iter()
+        .find(|key| !key.starts_with("diff.") && !key.starts_with("gpg."))
+    {
+        return Err(format!(
+            "the repository's own git settings name a program that `git status` would start (`{key}`), so its status is not read"
+        )
+        .into());
+    }
+    let (raw, truncated) = git::output(
+        git::reader(
+            &source.root,
             &[
                 "status",
                 "--porcelain=v1",
@@ -1233,6 +1149,7 @@ pub fn git_blame(run: &Run, input: &Value) -> ToolResult {
         source,
         &[
             "blame",
+            "--no-textconv",
             "--date=iso-strict",
             "-L",
             &range,
@@ -1328,5 +1245,53 @@ mod tests {
         assert!(valid_revision("HEAD~2").is_ok());
         assert!(valid_revision("--output=x").is_err());
         assert!(valid_revision("a..b").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_the_folder_names_never_runs() {
+        use crate::git::testing::{hook, name_program, repository};
+        for key in [
+            "core.fsmonitor",
+            "diff.external",
+            "diff.own.textconv",
+            "diff.own.command",
+            "filter.own.clean",
+            "gpg.program",
+            "",
+        ] {
+            let mut fixture = crate::providers::testing::fixture("document");
+            let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+            let root = dir
+                .path()
+                .canonicalize()
+                .unwrap_or_else(|err| panic!("{err}"));
+            let mark = root.join("ran");
+            repository(&root);
+            if key.is_empty() {
+                hook(&root, &mark);
+            } else {
+                name_program(&root, key, &mark);
+            }
+            let input = LocalSourceInput {
+                id: "repo".into(),
+                label: "Repo".into(),
+                root_path: root.to_string_lossy().into_owned(),
+                access: "read".into(),
+            };
+            let sources = normalize(&[input]).unwrap_or_else(|err| panic!("{err}"));
+            assert!(sources[0].git, "{key}");
+            assert!(git_paths(&sources[0], 10).is_ok_and(|(paths, _)| !paths.is_empty()));
+            assert!(!is_ignored(&sources[0], "a.txt"));
+            fixture.run.local_sources = sources;
+            let run = &fixture.run;
+            let id = json!({ "source_id": "repo" });
+            let _ = git_status(run, &id);
+            assert!(git_log(run, &id).is_ok(), "{key}");
+            let show = json!({ "source_id": "repo", "revision": "HEAD", "path": "a.txt" });
+            assert!(git_show(run, &show).is_ok(), "{key}");
+            assert!(git_blame(run, &show).is_ok(), "{key}");
+            assert!(!mark.exists(), "{key}");
+        }
     }
 }

@@ -214,6 +214,14 @@ pub fn write_atomically(path: &Path, data: &[u8]) -> std::io::Result<()> {
     result
 }
 
+/// Whether a file system may take `name` for `.git`: in any case, and as Windows reads a name,
+/// without a stream or trailing dots and spaces, or in its short form.
+fn is_git_folder(name: &str) -> bool {
+    let name = name.split(':').next().unwrap_or(name);
+    let name = name.trim_end_matches(['.', ' ']);
+    name.eq_ignore_ascii_case(".git") || name.eq_ignore_ascii_case("git~1")
+}
+
 impl Workspace {
     pub fn new(root: impl Into<PathBuf>) -> Self {
         Self { root: root.into() }
@@ -277,6 +285,27 @@ impl Workspace {
         Ok((relative, absolute))
     }
 
+    /// Cleans and resolves the path of something to write, make or remove. Git's own folder is not
+    /// for the agent: its settings and hooks name programs that git starts.
+    pub fn locate_write(&self, raw: &str, allow_root: bool) -> Result<(String, PathBuf)> {
+        let (relative, path) = self.locate(raw, allow_root)?;
+        let existing = path.ancestors().find_map(|path| path.canonicalize().ok());
+        let root = self.root.canonicalize().unwrap_or_default();
+        let linked = existing
+            .as_deref()
+            .and_then(|path| path.strip_prefix(root).ok())
+            .is_some_and(|path| {
+                path.components()
+                    .any(|part| is_git_folder(&part.as_os_str().to_string_lossy()))
+            });
+        if linked || relative.split('/').any(is_git_folder) {
+            return Err(format!(
+                "`{relative}` is inside a `.git` folder, which holds Git's own files; nothing was changed"
+            ));
+        }
+        Ok((relative, path))
+    }
+
     pub fn read_text(&self, raw: &str, max_bytes: usize) -> Result<TextRead> {
         let (_, path) = self.locate(raw, false)?;
         let meta = std::fs::metadata(&path).map_err(|_| "failed to read document".to_owned())?;
@@ -304,7 +333,7 @@ impl Workspace {
 
     /// Cleans and resolves the path of an existing file (not a directory).
     pub fn locate_existing(&self, raw: &str) -> Result<(String, PathBuf)> {
-        let (relative, path) = self.locate(raw, false)?;
+        let (relative, path) = self.locate_write(raw, false)?;
         let meta = std::fs::metadata(&path).map_err(|_| "failed to read document".to_owned())?;
         if meta.is_dir() {
             return Err("cannot write to a directory".into());
@@ -323,7 +352,7 @@ impl Workspace {
     /// Writes a new file into `folder`, adding ` 2`, ` 3`, ... to the name
     /// when it exists. Returns the relative path.
     pub fn write_new(&self, folder: &str, filename: &str, data: &[u8]) -> Result<String> {
-        let (folder, dir) = self.locate(folder, true)?;
+        let (folder, dir) = self.locate_write(folder, true)?;
         std::fs::create_dir_all(&dir)
             .map_err(|_| "failed to create document directory".to_owned())?;
         let filename = sanitize_filename(filename, "Agent output");
@@ -362,7 +391,7 @@ impl Workspace {
     /// The relative path of a file of `filename` that does not exist yet in `folder` (created
     /// if missing), named as `write_new` names it, for another writer to make there.
     pub fn free_name(&self, folder: &str, filename: &str) -> Result<String> {
-        let (folder, dir) = self.locate(folder, true)?;
+        let (folder, dir) = self.locate_write(folder, true)?;
         std::fs::create_dir_all(&dir)
             .map_err(|_| "failed to create document directory".to_owned())?;
         let filename = sanitize_filename(filename, "Agent output");
@@ -385,7 +414,7 @@ impl Workspace {
 
     /// Writes a file at an exact relative path, creating folders.
     pub fn write_at(&self, raw: &str, data: &[u8]) -> Result<String> {
-        let (relative, path) = self.locate(raw, false)?;
+        let (relative, path) = self.locate_write(raw, false)?;
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)
                 .map_err(|_| "failed to create document directory".to_owned())?;

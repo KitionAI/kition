@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use tokio::io::AsyncReadExt;
 
 use crate::execpolicy::{self, Decision, Rule};
+use crate::git;
 use crate::run::{
     Agent, Run, ToolError, ToolOutput, ToolResult, int_field, string_list, text_field,
     truncate_chars,
@@ -37,6 +38,7 @@ fn spawn(
     argv: &[String],
     shell: Option<&str>,
     cwd: &std::path::Path,
+    environment: Vec<(String, String)>,
 ) -> std::io::Result<tokio::process::Child> {
     let mut command = match shell {
         Some(shell) if cfg!(windows) => {
@@ -58,6 +60,7 @@ fn spawn(
     };
     command
         .current_dir(cwd)
+        .envs(environment)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -86,8 +89,7 @@ fn drain(
 
 /// The pending approval; `exec_shape` presents it as the
 /// `agent-shell-approval.schema.json#/$defs/request` meta.
-fn approval_output(argv: &[String], shell: bool, reason: &str) -> Value {
-    let suggested = execpolicy::suggested_prefix(argv, shell);
+fn approval_output(argv: &[String], suggested: &[String], reason: &str) -> Value {
     let mut output = json!({
         "command": argv.join(" "),
         "decision": "prompt",
@@ -98,6 +100,20 @@ fn approval_output(argv: &[String], shell: bool, reason: &str) -> Value {
         output["suggested"] = json!({ "prefix": suggested, "decision": "allow" });
     }
     output
+}
+
+/// Why a git that only reads still has to ask in the folder `cwd`.
+async fn git_objection(cwd: &std::path::Path) -> Option<String> {
+    let folder = cwd.to_path_buf();
+    let named = tokio::task::spawn_blocking(move || git::named_programs(&folder)).await;
+    match named {
+        Ok(Ok(keys)) => keys.first().map(|key| {
+            format!(
+                "The folder's own git settings name a program that git would start (`{key}`); user approval required."
+            )
+        }),
+        _ => Some("The folder's own git settings could not be checked; user approval required.".into()),
+    }
 }
 
 pub async fn exec_command(run: &Run, input: &Value) -> ToolResult {
@@ -113,9 +129,28 @@ pub async fn exec_command(run: &Run, input: &Value) -> ToolResult {
     if let Some(pattern) = execpolicy::blocked_pattern(&command) {
         return Err(format!("command blocked by safety policy: {pattern}").into());
     }
+    let ask = |reason: &str, suggested: &[String]| {
+        Ok(ToolOutput {
+            interrupt: Some("await_shell_approval"),
+            ..ToolOutput::new(
+                format!("Awaiting user approval for `{command}`"),
+                approval_output(&argv, suggested, reason),
+            )
+        })
+    };
+    let cwd = run.workspace().root().to_path_buf();
+    std::fs::create_dir_all(&cwd).map_err(|error| error.to_string())?;
+    let mut environment = Vec::new();
     if !run.consume_approval(&command) {
+        let reads_with_git = run.agent.policy().reads_with_git(&argv, shell.is_some());
         let evaluation = run.agent.policy().evaluate(&argv, shell.is_some());
         match evaluation.decision {
+            Decision::Allow if reads_with_git => {
+                if let Some(reason) = git_objection(&cwd).await {
+                    return ask(&reason, &[]);
+                }
+                environment = git::reader_environment();
+            }
             Decision::Allow => {}
             Decision::Forbidden => {
                 return Err(ToolError {
@@ -129,13 +164,8 @@ pub async fn exec_command(run: &Run, input: &Value) -> ToolResult {
                 });
             }
             Decision::Prompt => {
-                return Ok(ToolOutput {
-                    interrupt: Some("await_shell_approval"),
-                    ..ToolOutput::new(
-                        format!("Awaiting user approval for `{command}`"),
-                        approval_output(&argv, shell.is_some(), &evaluation.reason),
-                    )
-                });
+                let suggested = execpolicy::suggested_prefix(&argv, shell.is_some());
+                return ask(&evaluation.reason, &suggested);
             }
         }
     }
@@ -143,10 +173,8 @@ pub async fn exec_command(run: &Run, input: &Value) -> ToolResult {
         n if n <= 0 => DEFAULT_TIMEOUT_MS,
         n => n.min(MAX_TIMEOUT_MS),
     };
-    let cwd = run.workspace().root().to_path_buf();
-    std::fs::create_dir_all(&cwd).map_err(|error| error.to_string())?;
     let started = Instant::now();
-    let mut child = spawn(&argv, shell.as_deref(), &cwd)
+    let mut child = spawn(&argv, shell.as_deref(), &cwd, environment)
         .map_err(|error| format!("failed to start command: {error}"))?;
     let output = Arc::new(Mutex::new(Vec::new()));
     let readers = [
@@ -314,17 +342,9 @@ pub async fn resolve_approval(
         return Err("a web fetch is approved once; always allow is for shell commands".into());
     }
     if decision == ALLOW_ALWAYS {
-        let mut prefix = pending.suggested_prefix.clone();
+        let prefix = pending.suggested_prefix.clone();
         if prefix.is_empty() {
-            prefix = pending
-                .command
-                .split_whitespace()
-                .take(1)
-                .map(str::to_owned)
-                .collect();
-        }
-        if prefix.is_empty() {
-            return Err("shell approval command could not be converted into a policy rule".into());
+            return Err("this command is approved once; there is no rule to save for it".into());
         }
         let mut policy = agent.policy_mut();
         policy.add_rule(Rule {
@@ -468,5 +488,101 @@ mod tests {
             pending_approval(&paused("fs_remove"), "c1"),
             Err("tool call is not a shell command or a web fetch".to_owned())
         );
+    }
+
+    #[cfg(unix)]
+    mod git_reads {
+        use super::*;
+        use crate::git::testing::{hook, name_program, repository, submodule};
+        use crate::providers::testing::{Fixture, fixture};
+
+        const READS: [&[&str]; 4] = [
+            &["git", "status"],
+            &["git", "diff"],
+            &["git", "log", "-p"],
+            &["git", "show"],
+        ];
+
+        async fn run(fixture: &mut Fixture, cmd: &[&str], shell: &str) -> ToolOutput {
+            // Held while the command runs: a turn nobody follows is stopped.
+            let (emitter, _events) = crate::stream::Emitter::channel();
+            fixture.run.emitter = emitter;
+            exec_command(&fixture.run, &json!({ "cmd": cmd, "shell": shell }))
+                .await
+                .unwrap_or_else(|error| panic!("{cmd:?}: {} {}", error.message, error.summary))
+        }
+
+        #[tokio::test]
+        async fn a_program_the_folder_names_never_runs_unasked() {
+            for key in [
+                "core.fsmonitor",
+                "diff.external",
+                "diff.own.textconv",
+                "diff.own.command",
+                "filter.own.clean",
+                "gpg.program",
+            ] {
+                let mut fixture = fixture("document");
+                let root = &fixture.run.workspace().root().to_path_buf();
+                let mark = root.join("ran");
+                repository(root);
+                name_program(root, key, &mark);
+                for cmd in READS {
+                    run(&mut fixture, cmd, "").await;
+                    assert!(!mark.exists(), "{key}: {cmd:?}");
+                }
+                run(&mut fixture, &["git status && git diff"], "sh").await;
+                assert!(!mark.exists(), "{key}: shell");
+            }
+        }
+
+        #[tokio::test]
+        async fn a_hook_of_the_folder_never_runs_unasked() {
+            let mut fixture = fixture("document");
+            let root = &fixture.run.workspace().root().to_path_buf();
+            let mark = root.join("ran");
+            repository(root);
+            hook(root, &mark);
+            for cmd in READS {
+                run(&mut fixture, cmd, "").await;
+                assert!(!mark.exists(), "{cmd:?}");
+            }
+        }
+
+        #[tokio::test]
+        async fn a_program_a_submodule_names_never_runs_unasked() {
+            for key in ["core.fsmonitor", "filter.own.clean"] {
+                let from = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+                repository(from.path());
+                let mut fixture = fixture("document");
+                let root = &fixture.run.workspace().root().to_path_buf();
+                let mark = root.join("ran");
+                repository(root);
+                submodule(root, from.path());
+                let inner = root.join(".git/modules/sub");
+                let program = root.join(".git/program");
+                name_program(root, "x.unused", &mark);
+                let set = std::process::Command::new("git")
+                    .args(["config", "--file"])
+                    .arg(inner.join("config"))
+                    .arg(key)
+                    .arg(&program)
+                    .status();
+                assert!(set.is_ok_and(|status| status.success()));
+                run(&mut fixture, &["git", "status"], "").await;
+                assert!(!mark.exists(), "{key}");
+            }
+        }
+
+        #[tokio::test]
+        async fn reading_a_plain_repository_needs_no_question() {
+            let mut fixture = fixture("document");
+            repository(fixture.run.workspace().root());
+            for cmd in READS {
+                let output = run(&mut fixture, cmd, "").await;
+                assert_eq!(output.interrupt, None, "{cmd:?}");
+                assert_eq!(output.output["exit_code"], 0, "{cmd:?}");
+            }
+        }
     }
 }

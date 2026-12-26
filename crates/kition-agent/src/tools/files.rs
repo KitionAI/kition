@@ -125,7 +125,9 @@ pub fn list(run: &Run, input: &Value) -> ToolResult {
 }
 
 pub fn mkdir(run: &Run, input: &Value) -> ToolResult {
-    let (relative, path) = run.workspace().locate(&text_field(input, "path"), false)?;
+    let (relative, path) = run
+        .workspace()
+        .locate_write(&text_field(input, "path"), false)?;
     std::fs::create_dir_all(&path)
         .map_err(|error| format!("failed to create directory: {error}"))?;
     Ok(ToolOutput::new(
@@ -135,7 +137,9 @@ pub fn mkdir(run: &Run, input: &Value) -> ToolResult {
 }
 
 pub fn remove(run: &Run, input: &Value) -> ToolResult {
-    let (relative, path) = run.workspace().locate(&text_field(input, "path"), false)?;
+    let (relative, path) = run
+        .workspace()
+        .locate_write(&text_field(input, "path"), false)?;
     let meta =
         std::fs::symlink_metadata(&path).map_err(|_| format!("path does not exist: {relative}"))?;
     let is_dir = meta.is_dir();
@@ -182,7 +186,9 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
 
 pub fn copy(run: &Run, input: &Value) -> ToolResult {
     let (src, src_path) = run.workspace().locate(&text_field(input, "src"), false)?;
-    let (dst, dst_path) = run.workspace().locate(&text_field(input, "dst"), false)?;
+    let (dst, dst_path) = run
+        .workspace()
+        .locate_write(&text_field(input, "dst"), false)?;
     let meta = std::fs::metadata(&src_path).map_err(|_| format!("source not found: {src}"))?;
     if dst_path.exists() && !bool_field(input, "overwrite") {
         return Err(format!("destination already exists: {dst} (overwrite=false)").into());
@@ -386,5 +392,70 @@ mod tests {
             let kept = std::fs::read_to_string(&path).unwrap_or_default();
             assert_eq!(kept, "one", "{dst}");
         }
+    }
+
+    #[tokio::test]
+    async fn no_tool_writes_into_a_git_folder() {
+        use crate::tools::{apply_patch, documents};
+        let fixture = fixture("document");
+        let run = &fixture.run;
+        let root = run.workspace().root().to_path_buf();
+        for folder in [".git/hooks", "work/.git"] {
+            std::fs::create_dir_all(root.join(folder)).unwrap_or_else(|err| panic!("{err}"));
+        }
+        let config = root.join(".git/config");
+        for (path, text) in [(&config, "[core]\n"), (&root.join("evil"), "evil")] {
+            std::fs::write(path, text).unwrap_or_else(|err| panic!("{err}"));
+        }
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(".git", root.join("link")).unwrap_or_else(|err| panic!("{err}"));
+        let patch =
+            |body: &str| json!({ "patch": format!("*** Begin Patch\n{body}\n*** End Patch") });
+        let mut done = Vec::new();
+        for body in [
+            "*** Add File: .git/new\n+x",
+            "*** Add File: work/.GIT/config\n+x",
+            "*** Update File: .git/config\n@@\n-[core]\n+[x]",
+            "*** Delete File: .git/config",
+            "*** Update File: evil\n*** Move to: .git/evil\n@@\n-evil\n+x",
+            #[cfg(unix)]
+            "*** Add File: link/new\n+x",
+        ] {
+            done.push((body.to_owned(), apply_patch::apply(run, &patch(body)).await));
+        }
+        for path in [".git/new", "fresh/.git", "fresh/.Git/hooks"] {
+            done.push((path.to_owned(), mkdir(run, &json!({ "path": path }))));
+        }
+        done.push((
+            "remove".into(),
+            remove(run, &json!({ "path": ".git/config" })),
+        ));
+        done.push((
+            "remove folder".into(),
+            remove(run, &json!({ "path": "work/.git" })),
+        ));
+        for dst in [".git/evil", ".git/config"] {
+            let input = json!({ "src": "evil", "dst": dst, "overwrite": true });
+            done.push((dst.to_owned(), copy(run, &input)));
+        }
+        let artifact = json!({ "path": ".git/hooks/note.txt", "content": "x" });
+        done.push((
+            "artifact".into(),
+            documents::artifact_write(run, &artifact).await,
+        ));
+        for (what, result) in done {
+            let error = result.err().map(|error| error.message).unwrap_or_default();
+            assert!(error.contains(".git"), "{what}: {error:?}");
+        }
+        assert!(run.workspace().free_name(".git", "a.docx").is_err());
+        assert_eq!(
+            std::fs::read_to_string(&config).unwrap_or_default(),
+            "[core]\n"
+        );
+        assert!(root.join("work/.git").is_dir());
+        assert!(!root.join("fresh").exists());
+        // Its own files beside the folder stay writable.
+        let ignore = patch("*** Add File: .gitignore\n+target");
+        assert!(apply_patch::apply(run, &ignore).await.is_ok());
     }
 }

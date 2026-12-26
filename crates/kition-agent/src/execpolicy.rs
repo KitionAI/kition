@@ -401,6 +401,24 @@ impl Policy {
             reason: "Empty command; user approval required.".into(),
         })
     }
+
+    /// Whether the command runs `git` because a built-in rule lets it read, not because of a rule
+    /// the person saved.
+    pub fn reads_with_git(&self, argv: &[String], shell: bool) -> bool {
+        let segments = if shell {
+            split_shell(&argv.join(" ")).unwrap_or_default()
+        } else {
+            vec![argv.to_vec()]
+        };
+        segments.iter().any(|tokens| {
+            tokens.first().is_some_and(|program| program == "git")
+                && !self.rules.iter().any(|rule| {
+                    rule.decision == Decision::Allow
+                        && !Self::is_builtin(rule)
+                        && rule.matches(tokens)
+                })
+        })
+    }
 }
 
 /// Forbidden over prompt over allow.
@@ -438,18 +456,62 @@ fn package_install(tokens: &[String]) -> Option<String> {
     None
 }
 
-/// The first argv token as a suggested `allow` rule.
+/// Whether `program` runs whatever program or code its arguments hold, so a rule that allows it
+/// allows everything.
+fn runs_anything(program: &str) -> bool {
+    let name = program.rsplit(['/', '\\']).next().unwrap_or(program);
+    let name = name.to_lowercase();
+    let name = name.strip_suffix(".exe").unwrap_or(&name);
+    matches!(
+        name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.'),
+        "sh" | "bash"
+            | "zsh"
+            | "dash"
+            | "ksh"
+            | "fish"
+            | "cmd"
+            | "powershell"
+            | "pwsh"
+            | "python"
+            | "node"
+            | "deno"
+            | "bun"
+            | "ruby"
+            | "perl"
+            | "php"
+            | "lua"
+            | "osascript"
+            | "awk"
+            | "env"
+            | "xargs"
+            | "eval"
+            | "exec"
+            | "command"
+            | "nohup"
+            | "nice"
+            | "time"
+            | "timeout"
+            | "npx"
+            | "bunx"
+            | "uvx"
+            | "ssh"
+    )
+}
+
+/// The first argv token as a suggested `allow` rule; none for a program that runs anything.
 pub fn suggested_prefix(argv: &[String], shell: bool) -> Vec<String> {
-    if shell {
+    let program = if shell {
         split_shell(&argv.join(" "))
             .ok()
             .and_then(|segments| segments.into_iter().next())
             .and_then(|tokens| tokens.into_iter().next())
-            .into_iter()
-            .collect()
     } else {
-        argv.first().cloned().into_iter().collect()
-    }
+        argv.first().cloned()
+    };
+    program
+        .filter(|program| !runs_anything(program))
+        .into_iter()
+        .collect()
 }
 
 /// Splits a shell command line into simple commands on `;`, `&&`, `||`,
@@ -692,5 +754,37 @@ mod tests {
             ["make"]
         );
         assert_eq!(blocked_pattern("sudo rm -rf /"), Some("rm -rf /"));
+    }
+
+    #[test]
+    fn a_program_that_runs_anything_is_never_allowed_for_good() {
+        for command in [
+            "bash run.sh",
+            "/bin/sh -c ls",
+            "python3 build.py",
+            "/opt/python3.12 build.py",
+            "node x.js",
+            "Python.exe x.py",
+            "env ls",
+            "npx prettier .",
+        ] {
+            let none: [&str; 0] = [];
+            assert_eq!(suggested_prefix(&argv(command), false), none, "{command}");
+            let line = [command.to_owned()];
+            assert_eq!(suggested_prefix(&line, true), none, "{command}");
+        }
+        assert_eq!(suggested_prefix(&argv("cargo build"), false), ["cargo"]);
+    }
+
+    #[test]
+    fn a_saved_rule_for_git_is_more_than_reading() {
+        let mut policy = Policy::default();
+        let line = ["ls && git status".to_owned()];
+        assert!(policy.reads_with_git(&argv("git diff"), false));
+        assert!(policy.reads_with_git(&line, true));
+        assert!(!policy.reads_with_git(&argv("grep git ."), false));
+        policy.add_rule(Rule::new(&["git"], Decision::Allow, "trusted"));
+        assert!(!policy.reads_with_git(&argv("git diff"), false));
+        assert!(!policy.reads_with_git(&line, true));
     }
 }

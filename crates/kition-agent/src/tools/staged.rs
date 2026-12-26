@@ -54,7 +54,7 @@ impl<'a> Staged<'a> {
 
     /// The cleaned path of `raw` and the file there.
     fn file(&mut self, raw: &str) -> Result<(String, usize), String> {
-        let (relative, path) = self.workspace.locate(raw, false)?;
+        let (relative, path) = self.workspace.locate_write(raw, false)?;
         let key = key(&path);
         if let Some(index) = self.files.iter().position(|file| file.key == key) {
             return Ok((relative, index));
@@ -109,8 +109,8 @@ impl<'a> Staged<'a> {
 
     /// Moves the file at `from` to `to`, where none may be, with new content.
     pub fn rename(&mut self, from: &str, to: &str, content: Vec<u8>) -> Result<(), String> {
-        let (_, from_path) = self.workspace.locate(from, false)?;
-        let (_, to_path) = self.workspace.locate(to, false)?;
+        let (_, from_path) = self.workspace.locate_write(from, false)?;
+        let (_, to_path) = self.workspace.locate_write(to, false)?;
         // `Budget.txt` and `budget.txt` are one file on a disk that does not tell case apart.
         let same_file =
             key(&from_path) == key(&to_path) && !is_link(&from_path) && !is_link(&to_path);

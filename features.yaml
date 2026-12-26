@@ -557,6 +557,20 @@ features:
       - regressions/issue-security-web-fetch
       - regressions/issue-security-url-tools
     since: "2026-11-06"
+  - id: kition.agent.git-reads
+    title: The agent looks at a Git folder without starting a program the folder names, and never writes into its .git folder
+    dimension: [security, ai]
+    priority: P0
+    status: has
+    paths:
+      - crates/kition-agent/src/git.rs
+      - crates/kition-agent/src/sources.rs
+      - crates/kition-agent/src/execpolicy.rs
+      - crates/kition-agent/src/tools/exec.rs
+      - crates/kition-agent/src/workspace.rs
+    cases:
+      - kition.agent.git-reads/named-programs
+    since: "2026-12-25"
   - id: kition.agent.file-writes
     title: The agent's file tools never lose what a person's file holds (missing arguments, a stale or partial read, an encoding, a file that is no text)
     dimension: [data-safety, ai]
