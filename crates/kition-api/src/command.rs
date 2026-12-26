@@ -495,9 +495,17 @@ pub(crate) mod tests {
         assert_eq!(installed(folder.path(), |_| None).settle(PATIENCE), off);
         // The files that a running command holds its version by stay always.
         let bin = folder.path().join("home").join("desktop").join("bin");
-        let left = good(fs::read_dir(bin)).flatten();
-        let names = left.map(|entry| entry.file_name().to_string_lossy().into_owned());
-        assert!(names.into_iter().all(|name| name.ends_with(".use")));
+        let mut left = Vec::new();
+        for entry in good(fs::read_dir(bin)) {
+            let entry = good(entry);
+            assert!(good(entry.file_type()).is_file(), "{entry:?}");
+            left.push(entry.file_name().to_string_lossy().into_owned());
+        }
+        left.sort();
+        let version = command.brought.version.as_str();
+        let mut held = ["0.0.9", version].map(|version| format!("{version}.use"));
+        held.sort();
+        assert_eq!(left, held);
     }
 
     /// An installation without the program, on every system: the reason is the state.

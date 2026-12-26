@@ -631,14 +631,20 @@ fn the_command_is_taken_away_but_for_what_is_in_use() {
     ok(fs::create_dir_all(
         computer.home().join("kits").join("sheet"),
     ));
-    ok(fs::write(&pins, "{}"));
-    // A file a stopped Kition left.
+    // A Kition that was stopped while it wrote `current`: its list has what was to come.
+    let list = computer.home().join("desktop").join("placed.json");
+    let mut files: serde_json::Value = ok(serde_json::from_slice(&ok(fs::read(&list))));
+    files["files"]["desktop/bin/current"]["next"] = "sha256-0".into();
+    ok(fs::write(&list, files.to_string()));
     ok(fs::write(computer.bin().join(".kition-current"), "half"));
+    // The name alone says nothing: this one is a person's.
+    let half = computer.bin().join(".kition-half");
+    ok(fs::write(&half, "a person's own"));
 
     ok(computer.command.turn_off());
     assert_eq!(
         computer.names(),
-        ["1.0.0", "1.0.0.use", "2.0.0.use"].map(String::from)
+        [".kition-half", "1.0.0", "1.0.0.use", "2.0.0.use"].map(String::from)
     );
     assert_eq!(computer.command.current(), None);
     assert!(!pins.exists());
@@ -648,8 +654,9 @@ fn the_command_is_taken_away_but_for_what_is_in_use() {
     ok(computer.command.remove());
     assert_eq!(
         computer.names(),
-        ["1.0.0.use", "2.0.0.use"].map(String::from)
+        [".kition-half", "1.0.0.use", "2.0.0.use"].map(String::from)
     );
+    assert_eq!(ok(fs::read_to_string(&half)), "a person's own");
 }
 
 /// Another Kition was about to put its command there when the person turned it off.
