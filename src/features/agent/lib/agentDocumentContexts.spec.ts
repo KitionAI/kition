@@ -4,28 +4,33 @@ import {
   attachAgentDocumentContext,
   detachAgentDocumentContext,
   isAgentDocumentDismissed,
-  readAgentDocumentContextsForWorkspace,
+  keptAgentDocumentContexts,
   releaseClosedAgentDocumentDismissals,
   resolveAgentDocumentContextPath,
   resolveAgentDocumentContextPaths,
-  writeAgentDocumentContextsForSession,
 } from './agentDocumentContexts'
+import { nameAgentChats } from './agentChatStorage'
+import { chatIdentity } from './__fixtures__/chatIdentity'
 
 describe('agent document context persistence', () => {
-  beforeEach(() => window.localStorage.clear())
+  beforeEach(() => {
+    window.localStorage.clear()
+    nameAgentChats([
+      { id: 7, ...chatIdentity(7, 'alpha') }, { id: 8, ...chatIdentity(8, 'alpha') }, { id: 9, ...chatIdentity(7, 'beta') },
+    ])
+  })
 
   it('persists attached and detached session context per workspace', () => {
-    writeAgentDocumentContextsForSession('/workspaces/alpha', 7, { attached: [], dismissed: ['Docs/Current.md'] })
-    writeAgentDocumentContextsForSession('/workspaces/alpha', 8, {
+    keptAgentDocumentContexts.write(7, { attached: [], dismissed: ['Docs/Current.md'] })
+    keptAgentDocumentContexts.write(8, {
       attached: ['Docs/Brief.md', 'Notes/Research.md'],
       dismissed: [],
     })
 
-    expect(readAgentDocumentContextsForWorkspace('/workspaces/alpha')).toEqual({
+    expect(keptAgentDocumentContexts.readAll([7, 8, 9])).toEqual({
       7: { attached: [], dismissed: ['Docs/Current.md'] },
       8: { attached: ['Docs/Brief.md', 'Notes/Research.md'], dismissed: [] },
     })
-    expect(readAgentDocumentContextsForWorkspace('/workspaces/beta')).toEqual({})
   })
 
   it('falls back to the active editor unless the session dismissed it', () => {
@@ -106,13 +111,13 @@ describe('the open document follows the active tab (issue #90)', () => {
   })
 
   it('issue #90: stored items that are not paths are left out', () => {
-    window.localStorage.setItem('kition.agent.document-contexts.v2', JSON.stringify({
-      '/workspaces/alpha': {
-        7: { attached: [{ toString: null }, 4, null, 'Notes/Brief.md'], dismissed: [{ toString: null }, 'Draft.md'] },
+    window.localStorage.setItem('kition.agent.document-contexts.v3', JSON.stringify({
+      [`alpha/${chatIdentity(7).chat_id}`]: {
+        attached: [{ toString: null }, 4, null, 'Notes/Brief.md'], dismissed: [{ toString: null }, 'Draft.md'],
       },
     }))
 
-    expect(readAgentDocumentContextsForWorkspace('/workspaces/alpha')).toEqual({
+    expect(keptAgentDocumentContexts.readAll([7])).toEqual({
       7: { attached: ['Notes/Brief.md'], dismissed: ['Draft.md'] },
     })
   })

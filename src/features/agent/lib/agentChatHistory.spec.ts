@@ -5,11 +5,12 @@ import {
   agentChatPromptContext,
   agentConversationParts,
   agentTranscriptUpTo,
-  readAgentChatHistoriesForWorkspace,
+  keptAgentChatHistories,
   replaceAgentTurns,
-  writeAgentChatHistoryForSession,
 } from './agentChatHistory'
+import { nameAgentChats } from './agentChatStorage'
 import { applySessionEvent, emptyAgentSessionView } from './agentSessionView'
+import { chatIdentity } from './__fixtures__/chatIdentity'
 
 function chatOf(turns: [string, string][]) {
   let seq = 0
@@ -85,13 +86,19 @@ describe('agentChatHistory', () => {
   })
 
   it('keeps each workspace\'s histories on this computer and forgets one on request', () => {
-    writeAgentChatHistoryForSession('/a', 7, { replaced: [{ from: 1, to: 2 }] })
-    writeAgentChatHistoryForSession('/b', 7, { replaced: [], branch: { title: 'T', transcript: [{ role: 'user', text: 'Hi' }] } })
-    expect(readAgentChatHistoriesForWorkspace('/a')).toEqual({ 7: { replaced: [{ from: 1, to: 2 }] } })
-    expect(readAgentChatHistoriesForWorkspace('/b')[7].branch?.title).toBe('T')
-    writeAgentChatHistoryForSession('/a', 7, undefined)
-    expect(readAgentChatHistoriesForWorkspace('/a')).toEqual({})
-    window.localStorage.setItem('kition.agent.chat-history.v1', '{"/c":{"3":{"replaced":[{"from":"x"}]}}}')
-    expect(readAgentChatHistoriesForWorkspace('/c')).toEqual({})
+    // The same chat in two workspaces, and one of which nothing readable is kept.
+    nameAgentChats([
+      { id: 7, ...chatIdentity(7, 'a') }, { id: 8, ...chatIdentity(7, 'b') }, { id: 3, ...chatIdentity(3, 'c') },
+    ])
+    keptAgentChatHistories.write(7, { replaced: [{ from: 1, to: 2 }] })
+    keptAgentChatHistories.write(8, { replaced: [], branch: { title: 'T', transcript: [{ role: 'user', text: 'Hi' }] } })
+    expect(keptAgentChatHistories.readAll([7])).toEqual({ 7: { replaced: [{ from: 1, to: 2 }] } })
+    expect(keptAgentChatHistories.read(8)?.branch?.title).toBe('T')
+    keptAgentChatHistories.write(7, undefined)
+    expect(keptAgentChatHistories.readAll([7])).toEqual({})
+    window.localStorage.setItem('kition.agent.chat-history.v2', JSON.stringify({
+      [`c/${chatIdentity(3).chat_id}`]: { replaced: [{ from: 'x' }] },
+    }))
+    expect(keptAgentChatHistories.readAll([3])).toEqual({})
   })
 })

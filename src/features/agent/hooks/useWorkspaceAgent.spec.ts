@@ -1,6 +1,7 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { chatIdentity } from '@/features/agent/lib/__fixtures__/chatIdentity'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -115,6 +116,7 @@ async function flushAsyncWork() {
 function sessionRecord(id: number) {
   return {
     id,
+    ...chatIdentity(id),
     user_id: 1,
     title: 'New chat',
     status: 'idle',
@@ -988,7 +990,7 @@ describe('useWorkspaceAgent hosted console restore', () => {
   it('issue #90: a send keeps the documents of the moment Send was pressed, and dismissals end with the tab', async () => {
     window.localStorage.clear()
     const { useWorkspaceAgent } = await import('./useWorkspaceAgent')
-    const { readAgentDocumentContextsForWorkspace } = await import('@/features/agent/lib/agentDocumentContexts')
+    const { keptAgentDocumentContexts } = await import('@/features/agent/lib/agentDocumentContexts')
     let latest: any = null
     let activePath = 'Docs/Other.md'
     const turnContexts = vi.fn(() => ({ activeDocumentPath: activePath, activeDocumentFormat: 'markdown' as const }))
@@ -999,6 +1001,7 @@ describe('useWorkspaceAgent hosted console restore', () => {
     })
     mocks.createAgentSession.mockResolvedValue({
       id: 91,
+      ...chatIdentity(91),
       user_id: 1,
       title: 'New chat',
       status: 'idle',
@@ -1068,7 +1071,7 @@ describe('useWorkspaceAgent hosted console restore', () => {
     await act(async () => {
       latest.followAgentOpenDocument('')
     })
-    expect(readAgentDocumentContextsForWorkspace('/test/issue-90-send')).toEqual({})
+    expect(keptAgentDocumentContexts.read(91)).toBeUndefined()
     await act(async () => {
       latest.followAgentOpenDocument('Docs/Other.md')
     })
@@ -1081,7 +1084,7 @@ describe('useWorkspaceAgent hosted console restore', () => {
   // Issue #90: a chat made for one workspace finished after a switch and joined the next one.
   it('issue #90: a chat that is made after a workspace switch stays out of the next workspace', async () => {
     window.localStorage.clear()
-    const { readAgentDocumentContextsForWorkspace } = await import('@/features/agent/lib/agentDocumentContexts')
+    const { keptAgentDocumentContexts } = await import('@/features/agent/lib/agentDocumentContexts')
     let rootPath = '/test/issue-90-a'
     let made: (value: unknown) => void = () => {}
     mocks.createAgentSession.mockImplementation(() => new Promise((resolve) => { made = resolve }))
@@ -1102,7 +1105,8 @@ describe('useWorkspaceAgent hosted console restore', () => {
     expect(state.latest.agentSessions).toEqual([])
     expect(state.latest.pendingFocusedSessionId).toBeNull()
     expect(state.latest.agentDocumentContexts).toEqual({})
-    expect(readAgentDocumentContextsForWorkspace('/test/issue-90-b')).toEqual({})
+    // It is kept for the chat, which its own workspace lists.
+    expect(keptAgentDocumentContexts.read(92)).toEqual({ attached: ['Draft.md'], dismissed: [] })
     await unmount()
   })
 

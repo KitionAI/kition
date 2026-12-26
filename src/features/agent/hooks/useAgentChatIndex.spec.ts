@@ -19,7 +19,9 @@ vi.mock('@/lib/notify', () => ({ notify: { info: mocks.info, dismiss: mocks.dism
 
 import type { AgentSession, AgentSessionChange } from '@/api/agent'
 import type { AgentSessionView, AgentTurnView } from '@/features/agent/lib/agentSessionView'
-import { readAgentDraftsForWorkspace, writeAgentDraftForSession } from '@/features/agent/lib/agentComposerStore'
+import { chatIdentity } from '@/features/agent/lib/__fixtures__/chatIdentity'
+import { nameAgentChats } from '@/features/agent/lib/agentChatStorage'
+import { keptAgentDrafts } from '@/features/agent/lib/agentComposerStore'
 import { mayLeaveDesktop } from '@/services/desktopLeave'
 import { AGENT_CHAT_UNDO_MS, useAgentChatIndex, type AgentChatIndex } from './useAgentChatIndex'
 
@@ -282,10 +284,11 @@ describe('useAgentChatIndex delete with undo', () => {
 
   it('deletes a chat still waiting for its Undo in its own workspace when another workspace opens', async () => {
     vi.useFakeTimers()
-    writeAgentDraftForSession('/a', 4, 'half a message')
+    nameAgentChats([4, 40].map((id) => ({ id, ...chatIdentity(id) })))
+    keptAgentDrafts.write(4, 'half a message')
     // An earlier version kept the chat's name in this window.
     window.localStorage.setItem('kition.agent.chat-index.v1', JSON.stringify({ '/a': { 4: { title: 'Gone' } } }))
-    writeAgentDraftForSession('/b', 40, 'a draft of B')
+    keptAgentDrafts.write(40, 'a draft of B')
     const inA = render({ rootPath: '/a', sessions: [session(4, 'Gone')] })
     act(() => index.remove(inA.sessions[0]))
 
@@ -298,9 +301,8 @@ describe('useAgentChatIndex delete with undo', () => {
     expect(inB.deleteChat).not.toHaveBeenCalled()
     expect(mocks.deleteAgentSession).toHaveBeenCalledWith(4)
     expect(mocks.dismiss).toHaveBeenCalledWith('agent-chat-delete-4')
-    expect(readAgentDraftsForWorkspace('/a')).toEqual({})
+    expect(keptAgentDrafts.readAll([4, 40])).toEqual({ 40: 'a draft of B' })
     expect(window.localStorage.getItem('kition.agent.chat-index.v1')).toBeNull()
-    expect(readAgentDraftsForWorkspace('/b')).toEqual({ 40: 'a draft of B' })
     expect(index.sessions.map((each) => each.id)).toEqual([40])
 
     act(() => vi.advanceTimersByTime(AGENT_CHAT_UNDO_MS * 2))
@@ -321,7 +323,8 @@ describe('useAgentChatIndex delete with undo', () => {
   it('runs and waits for the deletes still waiting for their Undo before the window leaves', async () => {
     const chats = [session(1, 'Keep'), session(2, 'Drop')]
     render({ sessions: chats })
-    writeAgentDraftForSession('/ws', 2, 'unsent')
+    nameAgentChats([{ id: 2, ...chatIdentity(2) }])
+    keptAgentDrafts.write(2, 'unsent')
     const runtime = deferred<{ deleted: boolean }>()
     mocks.deleteAgentSession.mockReturnValue(runtime.promise)
     act(() => index.remove(chats[1]))
@@ -337,7 +340,7 @@ describe('useAgentChatIndex delete with undo', () => {
     runtime.resolve({ deleted: true })
     await leaving
     expect(left).toBe(true)
-    expect(readAgentDraftsForWorkspace('/ws')).toEqual({})
+    expect(keptAgentDrafts.read(2)).toBeUndefined()
   })
 })
 

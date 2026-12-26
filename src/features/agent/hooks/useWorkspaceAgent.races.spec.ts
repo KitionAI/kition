@@ -6,6 +6,7 @@
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { chatIdentity } from '@/features/agent/lib/__fixtures__/chatIdentity'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -55,7 +56,7 @@ const WORKSPACE_A = '/test/workspace-a'
 const WORKSPACE_B = '/test/workspace-b'
 
 function chat(id: number) {
-  return { id, user_id: 1, title: 'Launch plan', agent: 'kition', created_at: 1, updated_at: 1 }
+  return { id, ...chatIdentity(id), user_id: 1, title: 'Launch plan', agent: 'kition', created_at: 1, updated_at: 1 }
 }
 
 async function flushAsyncWork() {
@@ -123,8 +124,8 @@ describe('useWorkspaceAgent with answers that come late', () => {
   })
 
   it('keeps a branch created after its workspace was left with that workspace, and out of the one shown', async () => {
-    const { readAgentChatHistoriesForWorkspace } = await import('@/features/agent/lib/agentChatHistory')
-    const { readAgentDocumentContextsForWorkspace } = await import('@/features/agent/lib/agentDocumentContexts')
+    const { keptAgentChatHistories } = await import('@/features/agent/lib/agentChatHistory')
+    const { keptAgentDocumentContexts } = await import('@/features/agent/lib/agentDocumentContexts')
     const { latest, onError, render, unmount } = await mountHook()
     mocks.createAgentSession.mockResolvedValueOnce(chat(1))
     await act(async () => { await latest.current.createNewAgentChat({ documentPaths: ['Plan.md'] }) })
@@ -152,22 +153,20 @@ describe('useWorkspaceAgent with answers that come late', () => {
     expect(latest.current.agentSessionViews[2]).toBeUndefined()
     expect(latest.current.agentDocumentContexts[2]).toBeUndefined()
     expect(latest.current.pendingFocusedSessionId).toBeNull()
-    expect(readAgentChatHistoriesForWorkspace(WORKSPACE_B)[2]).toBeUndefined()
-    expect(readAgentDocumentContextsForWorkspace(WORKSPACE_B)[2]).toBeUndefined()
     // The workspace it was branched in keeps the conversation and the documents, for when it is open again.
-    expect(readAgentChatHistoriesForWorkspace(WORKSPACE_A)[2]).toEqual({
+    expect(keptAgentChatHistories.read(2)).toEqual({
       replaced: [],
       branch: {
         title: 'Launch plan',
         transcript: [{ role: 'user', text: 'Draft a launch note' }, { role: 'assistant', text: 'First draft.' }],
       },
     })
-    expect(readAgentDocumentContextsForWorkspace(WORKSPACE_A)[2]).toEqual({ attached: ['Plan.md'], dismissed: [] })
+    expect(keptAgentDocumentContexts.read(2)).toEqual({ attached: ['Plan.md'], dismissed: [] })
     await unmount()
   })
 
   it('keeps the open document a chat left out of a branch made while it is open, in the workspace and on this computer', async () => {
-    const { readAgentDocumentContextsForWorkspace } = await import('@/features/agent/lib/agentDocumentContexts')
+    const { keptAgentDocumentContexts } = await import('@/features/agent/lib/agentDocumentContexts')
     const { latest, unmount } = await mountHook()
     mocks.createAgentSession.mockResolvedValueOnce(chat(1)).mockResolvedValueOnce(chat(2))
     await act(async () => { await latest.current.createNewAgentChat() })
@@ -181,7 +180,7 @@ describe('useWorkspaceAgent with answers that come late', () => {
     await act(async () => { await latest.current.branchAgentChat(1, 1) })
 
     expect(latest.current.resolveAgentDocumentContexts(2, 'Secret.md')).toEqual([])
-    expect(readAgentDocumentContextsForWorkspace(WORKSPACE_A)[2]).toEqual({ attached: [], dismissed: ['Secret.md'] })
+    expect(keptAgentDocumentContexts.read(2)).toEqual({ attached: [], dismissed: ['Secret.md'] })
     await unmount()
   })
 
