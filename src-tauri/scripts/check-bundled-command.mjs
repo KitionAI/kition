@@ -21,7 +21,7 @@ import path from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { COMMAND_LOCK, readCommandLock } from '../../scripts/lib/kitionCommand.mjs'
-import { lineProblem, otherProcessor } from './bundled-command.mjs'
+import { lineProblem, otherProcessor, versionProblem } from './bundled-command.mjs'
 import { describeTarget } from './release-artifacts.mjs'
 
 const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -65,10 +65,7 @@ function packaged() {
 const entryIn = (home) => path.join(home, 'desktop', 'bin', windows ? 'kition.exe' : 'kition')
 const toldIn = (home) => path.join(home, 'kits', 'host.json')
 
-function states(program) {
-  const ran = spawnSync(program, ['--version'], { encoding: 'utf8' })
-  assert.ok(ran.stdout?.startsWith(`kition ${version} `), `${program} is not kition ${version}: ${ran.error ?? ran.stdout + ran.stderr}`)
-}
+const states = (program) => assert.equal(versionProblem(program, version), null, `${program} is not kition ${version}`)
 
 /** `Kition --kition-place-command` in `home`: it ends well, and in time. */
 function place(home, on) {

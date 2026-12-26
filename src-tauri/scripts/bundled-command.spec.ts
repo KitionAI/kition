@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { integrityOf } from '../../scripts/lib/kitNpm.mjs'
-import { bringCommand, commandBundle, commandPlatform, lineProblem, lineWords, otherProcessor, PLACE_COMMAND_HOOK, REMOVE_COMMAND_HOOK } from './bundled-command.mjs'
+import { bringCommand, commandBundle, commandPlatform, lineProblem, lineWords, otherProcessor, PLACE_COMMAND_HOOK, REMOVE_COMMAND_HOOK, versionProblem } from './bundled-command.mjs'
 import { describeTarget } from './release-artifacts.mjs'
 
 let work: string
@@ -69,6 +69,19 @@ describe('the kition command in the installers', () => {
     expect(otherProcessor(undefined)).toBe(false)
   })
 
+  it.skipIf(process.platform === 'win32')('is of the version it says only when it also ends well', () => {
+    const program = path.join(work, 'kition')
+    const problem = (commands: string) => {
+      fs.writeFileSync(program, `#!/bin/sh\n${commands}\n`, { mode: 0o755 })
+      return versionProblem(program, '1.2.0')
+    }
+    const said = "echo 'kition 1.2.0 (kit protocol 3, index format 1)'"
+    expect(problem(said)).toBeNull()
+    expect(problem(`${said}; exit 3`)).toBe('it does not run: it ended with 3')
+    expect(problem("echo 'kition 1.2.01 (kit protocol 3)'")).toBe('it is another version')
+    expect(versionProblem(path.join(work, 'nothing'), '1.2.0')).toContain('ENOENT')
+  })
+
   it.skipIf(process.platform === 'win32')('is connected by the line of Settings, or the check says what is wrong', () => {
     expect(fs.readFileSync('crates/kition-command/src/lib.rs', 'utf8')).toContain(`format!("${lineWords('{id}').join(' ')}")`)
     const [bin, person] = ['bin', 'person'].map((name) => path.join(work, name))
@@ -82,9 +95,13 @@ describe('the kition command in the installers', () => {
       fs.writeFileSync(path.join(bin, '1.2.0', 'kition'), `#!/bin/sh\n[ "$*" = '${lineWords('cursor').join(' ')}' ] || exit 2\necho '${text}' > "$HOME/.cursor/mcp.json"\n${after}\n`, { mode: 0o755 })
       return lineProblem(program, person)
     }
-    const args = ['mcp', '--app', 'cursor']
+    const args = ['mcp', '--app', 'cursor', '--workspace', '${workspaceFolder}']
     expect(outcome({ command: program, args })).toBeNull()
-    expect(outcome({ command: program, args: ['mcp'] })).toContain('Cursor is told to start')
+    for (const damaged of [undefined, [], ['mcp'], ['cursor', ...args], args.slice(1), args.slice(0, 3), args.toSpliced(1, 1), args.with(2, 'claude')]) {
+      expect(outcome({ command: program, args: damaged }), String(damaged)).toContain('Cursor is told to start')
+    }
+    // What a person has in it, such as a key, is not said.
+    expect(outcome({ command: program, args: ['mcp'], env: { KEY: 'secret' } })).not.toContain('secret')
     expect(outcome({ command: path.join(bin, '1.2.0', 'kition'), args })).toContain('Cursor is told to start')
     expect(outcome({ command: program, args }, 'echo "unknown flag --app" >&2; exit 1')).toBe('the line does not run: unknown flag --app')
   })

@@ -11,6 +11,7 @@
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { commandFile, commandProblem, fetchCommand } from '../../scripts/lib/kitionCommand.mjs'
 
 /** The npm platform of `describeTarget`'s answer: `darwin-arm64`. */
@@ -61,13 +62,20 @@ export const REMOVE_COMMAND_HOOK = ['  ${If} $UpdateMode <> 1', ...runKition('--
 /** Whether a program did not start for being another processor's: macOS's EBADARCH, which Node has no name for. */
 export const otherProcessor = (error) => error?.errno === -86
 
+/** What is wrong with the program at `program`, which is to be `kition` `version`, or null. */
+export function versionProblem(program, version) {
+  const ran = spawnSync(program, ['--version'], { encoding: 'utf8', timeout: 60_000 })
+  if (ran.error || ran.status !== 0) return `it does not run: ${ran.error?.message ?? `it ended with ${ran.status}`}`
+  return ran.stdout.startsWith(`kition ${version} `) ? null : 'it is another version'
+}
+
 /** What the line of an app in Settings, AI apps gives the command (`line` in crates/kition-command). */
 export const lineWords = (app) => ['agent', 'add', app, '--scope', 'user', '--app', app]
 
 /**
  * Runs the line that connects Cursor with the command at `program`, the path that stays, for a person whose
  * home folder is `person`. Answers what is wrong with it, or null when Cursor would start the command there
- * and the command would know that it is Cursor.
+ * with every word of its registration: the command knows then that it is Cursor, and in which folder.
  */
 export function lineProblem(program, person) {
   const ran = spawnSync(program, lineWords('cursor'), { cwd: person, encoding: 'utf8', env: { ...process.env, HOME: person, USERPROFILE: person }, timeout: 60_000 })
@@ -78,9 +86,10 @@ export function lineProblem(program, person) {
   } catch (error) {
     return `the line connects nothing: ${error.message}`
   }
-  const { command = '', args = [] } = server ?? {}
+  const { command = '', args = null } = server ?? {}
   // By the folder: the path itself is a link to one version, which goes with an update.
   const folder = (file) => (fs.existsSync(path.dirname(file)) ? fs.realpathSync.native(path.dirname(file)) : '')
   const starts = path.basename(command) === path.basename(program) && folder(command) === folder(program)
-  return starts && args[args.indexOf('--app') + 1] === 'cursor' ? null : `Cursor is told to start ${JSON.stringify(server)}`
+  const words = ['mcp', '--app', 'cursor', '--workspace', '${workspaceFolder}']
+  return starts && isDeepStrictEqual(args, words) ? null : `Cursor is told to start ${JSON.stringify({ command, args })}`
 }
