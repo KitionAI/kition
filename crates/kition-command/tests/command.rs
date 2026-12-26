@@ -765,6 +765,198 @@ fn a_file_of_the_person_in_an_old_version_stays() {
     );
 }
 
+/// Everything a place needs, in the way already: a person's own file with Kition's name.
+#[test]
+fn what_kition_did_not_put_there_is_named_and_stays() {
+    let mine = "a person's own";
+    let list = "desktop/placed.json";
+    for file in [
+        format!("desktop/bin/1.0.0/{}", named("kition")),
+        format!("desktop/bin/{}", named("kition")),
+        "desktop/bin/current".into(),
+        "desktop/bin/.kition-current".into(),
+        "kits/host.json".into(),
+        list.into(),
+    ] {
+        let computer = Computer::new();
+        let path = file
+            .split('/')
+            .fold(computer.home(), |path, part| path.join(part));
+        ok(fs::create_dir_all(path.parent().unwrap_or(&path)));
+        ok(fs::write(&path, mine));
+        for _ in 0..2 {
+            assert_eq!(
+                computer.command.place(&computer.brought("1.0.0")),
+                Err(PlaceError::NotOurs { path: path.clone() }),
+            );
+        }
+        assert_eq!(ok(fs::read_to_string(&path)), mine);
+        assert_eq!(
+            computer.command.program("1.0.0").exists(),
+            path == computer.command.program("1.0.0"),
+            "{file}: nothing was begun"
+        );
+        // Neither is it taken away with a command that is turned off.
+        let refused = computer.command.turn_off();
+        assert_eq!(refused.is_ok(), file != list && !file.contains("1.0.0"));
+        assert_eq!(ok(fs::read_to_string(&path)), mine, "{file}");
+    }
+
+    // Beside a command that is there: files Kition would have made under these names.
+    let computer = Computer::new();
+    ok(computer.command.place(&computer.brought("1.0.0")));
+    let older = computer.command.program("0.9.0");
+    let half = computer.home().join("kits").join(".kition-notes");
+    for path in [&older, &half] {
+        ok(fs::create_dir_all(path.parent().unwrap_or(path)));
+        ok(fs::write(path, mine));
+    }
+    ok(computer.command.place(&computer.brought("2.0.0")));
+    assert_eq!(
+        computer.command.turn_off(),
+        Err(PlaceError::NotOurs {
+            path: older.clone()
+        })
+    );
+    assert!(!computer.command.is_left(), "the command is off");
+    for path in [&older, &half] {
+        assert_eq!(ok(fs::read_to_string(path)), mine);
+    }
+}
+
+/// A link in the place of Kition's own folder: nothing is done where it leads.
+#[cfg(unix)]
+#[test]
+fn a_link_to_another_folder_is_not_followed() {
+    use std::os::unix::fs::symlink;
+    let computer = Computer::new();
+    let elsewhere = computer.folder.path().join("elsewhere");
+    ok(fs::create_dir_all(&elsewhere));
+    for folder in ["desktop", "desktop/bin", "desktop/bin/1.0.0"] {
+        let link = computer.home().join(folder);
+        ok(fs::create_dir_all(link.parent().unwrap_or(&link)));
+        ok(symlink(&elsewhere, &link));
+        assert_eq!(
+            computer.command.place(&computer.brought("1.0.0")),
+            Err(PlaceError::NotOurs { path: link.clone() })
+        );
+        assert_eq!(ok(fs::read_dir(&elsewhere)).count(), 0, "{folder}");
+        ok(fs::remove_file(&link));
+    }
+    ok(computer.command.place(&computer.brought("1.0.0")));
+
+    // The kits may be on another disk.
+    let kits = computer.home().join("kits");
+    ok(fs::remove_dir_all(&kits));
+    ok(symlink(&elsewhere, &kits));
+    ok(computer.command.place(&computer.brought("2.0.0")));
+    assert_eq!(computer.told().as_deref(), Some("the kits of 2.0.0"));
+}
+
+/// The program of a version is a script here, so that a test can say what it does.
+#[cfg(unix)]
+fn script(brought: &Brought, commands: &str) {
+    let version = &brought.version;
+    let script = format!("#!/bin/sh\n{commands}\necho kition {version}\n");
+    ok(fs::write(&brought.program, script));
+}
+
+/// Bytes that Kition does not ship and that never ran for it are not started, also when they are in the
+/// program's place and an app has them running, and get no permission to run.
+#[cfg(unix)]
+#[test]
+fn a_program_that_is_not_the_one_kition_ships_is_not_started() {
+    use std::os::unix::fs::PermissionsExt;
+    let computer = Computer::new();
+    let brought = computer.brought("1.0.0");
+    let entry = ok(computer.command.place(&brought)).entry;
+    let program = computer.command.program("1.0.0");
+    let ran = computer.folder.path().join("ran");
+    let other = format!("#!/bin/sh\ntouch '{}'\necho kition 1.0.0\n", ran.display());
+    ok(fs::write(&program, &other));
+    ok(fs::set_permissions(
+        &program,
+        fs::Permissions::from_mode(0o644),
+    ));
+    let used = ok(fs::File::create(computer.bin().join("1.0.0.use")));
+    ok(used.lock_shared());
+    ok(computer.command.place(&brought));
+    assert!(!ran.exists());
+    assert_eq!(version_of(&entry), "1.0.0");
+    assert_eq!(ok(fs::read(&program)), ok(fs::read(&brought.program)));
+
+    // Kition ships nothing that runs: what is there stays as it is.
+    ok(fs::write(&program, &other));
+    ok(fs::set_permissions(
+        &program,
+        fs::Permissions::from_mode(0o644),
+    ));
+    script(&brought, "exit 3");
+    assert!(computer.command.place(&brought).is_err());
+    assert_eq!(
+        ok(fs::metadata(&program)).permissions().mode() & 0o777,
+        0o644
+    );
+    assert!(!ran.exists());
+}
+
+/// The system refused the program, and it is there all the same: it is asked again, not taken for good.
+#[cfg(unix)]
+#[test]
+fn a_program_that_was_refused_is_asked_again() {
+    let computer = Computer::new();
+    let blocked = computer.folder.path().join("blocked");
+    let brought = computer.brought("1.0.0");
+    script(
+        &brought,
+        &format!("[ ! -e '{}' ] || exit 3", blocked.display()),
+    );
+    let entry = ok(computer.command.place(&brought)).entry;
+    // A virus scanner takes the program away, and does not let the next one run.
+    ok(fs::remove_file(computer.command.program("1.0.0")));
+    ok(fs::write(&blocked, ""));
+    for _ in 0..3 {
+        let refused = computer.command.place(&brought);
+        assert!(
+            matches!(refused, Err(PlaceError::NotRun { .. })),
+            "{refused:?}"
+        );
+    }
+    ok(fs::remove_file(&blocked));
+    ok(computer.command.place(&brought));
+    assert_eq!(version_of(&entry), "1.0.0");
+}
+
+/// A pipe has nobody at its other end: reading it would keep Kition, and every other, waiting.
+#[cfg(unix)]
+#[test]
+fn a_pipe_in_the_place_of_a_file_is_not_waited_for() {
+    let computer = Computer::new();
+    let brought = computer.brought("1.0.0");
+    let entry = ok(computer.command.place(&brought)).entry;
+    let files = [
+        computer.bin().join("current"),
+        computer.home().join("kits").join("host.json"),
+        computer.command.program("1.0.0"),
+        computer.bin().join("1.0.0.use"),
+    ];
+    for file in &files {
+        let _ = fs::remove_file(file);
+        assert!(ok(Command::new("mkfifo").arg(file).status()).success());
+    }
+    let (send, placed) = std::sync::mpsc::channel();
+    let command = computer.command.clone();
+    thread::spawn(move || {
+        let state = (command.in_place(), command.is_left());
+        let _ = send.send((state, command.place(&brought)));
+    });
+    let (state, placed) = ok(placed.recv_timeout(Duration::from_secs(60)));
+    assert_eq!(state, (None, true));
+    ok(placed);
+    assert_eq!(version_of(&entry), "1.0.0");
+    assert_eq!(computer.told().as_deref(), Some("the kits of 1.0.0"));
+}
+
 #[test]
 fn the_entry_passes_words_input_output_and_code_through() {
     let folder = ok(tempfile::tempdir());

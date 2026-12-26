@@ -9,7 +9,10 @@ intent: >-
   still works, is told what it was told, and the system's reason is kept. Two Kitions starting at
   once leave one whole command, a version in use is neither deleted nor replaced by one that does
   not run, and turning the command off takes away everything but what is in use and what the person
-  put there, stays that way, and is an error when the system does not let it go. On Windows the
+  put there, stays that way, and is an error when the system does not let it go. A file or folder in
+  the way that Kition did not put there is named and stays as it is, a link is not followed, and a
+  program whose bytes are not the ones Kition ships is not started. A Kition that is stopped at any
+  step leaves a command that works, and the next start ends the work. On Windows the
   program at that path passes input, output and the exit code through and takes the real one with it
   when it is stopped. The line the person pastes starts the command in the terminals of the system.
 layer: gate

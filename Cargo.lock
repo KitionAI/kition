@@ -3034,7 +3034,11 @@ dependencies = [
 name = "kition-command"
 version = "0.0.0"
 dependencies = [
+ "hex",
  "semver",
+ "serde",
+ "serde_json",
+ "sha2",
  "tempfile",
  "windows",
 ]

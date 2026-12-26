@@ -22,7 +22,13 @@ unwrap_used = "deny"
 expect_used = "deny"
 
 [dependencies]
+hex = { workspace = true }
 semver = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+
+[dev-dependencies]
 tempfile = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
