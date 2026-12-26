@@ -37,7 +37,7 @@ export type AgentStreamAssistantStreamNotification = {
 }
 
 /**
- * DeepSeek Harness AssistantStreamFrame: one publication of a model attempt. revision counts the frames of a session from 1 for as long as the runtime runs; index counts the chunks of one attempt from 0, and end carries their number.
+ * One publication of a model attempt. revision counts the frames of a session from 1 for as long as the runtime runs; index counts the chunks of one attempt from 0, and end carries their number.
  */
 export type AgentStreamAssistantStreamFrame = {
   type: "start"
@@ -72,7 +72,7 @@ export type AgentStreamStreamOutcome = {
 }
 
 /**
- * DeepSeek Harness StreamChunk. Text uses block index 0; tool call i of the attempt uses 1 + i, and id is the call id it is logged under.
+ * One piece of a model attempt. Text uses block index 0; tool call i of the attempt uses 1 + i, and id is the call id it is logged under.
  */
 export type AgentStreamStreamChunk = {
   type: "text-delta"
@@ -89,6 +89,6 @@ export type AgentStreamStreamChunk = {
 export type AgentStreamNotification = AgentStreamSessionEventNotification | AgentStreamSessionStatusNotification | AgentStreamAssistantStreamNotification
 
 /**
- * POST /agent/sessions/{id}/messages/stream answers NDJSON: one JSON-RPC 2.0 notification per line, in the DeepSeek Harness SDK shapes. session.status says running before the turn and idle once the turn ended and the session row is saved; the stream ends after idle. session.event carries each durable session event as it is appended (the same envelope GET /agent/sessions/{id}/session-events serves). agent/assistant-stream carries live model text and tool-call argument deltas. EOF before idle means the outcome is unknown: the client reads GET /agent/sessions/{id}/session-events?after=<cursor>. A request whose image request_id was already logged with the same settings streams only running and idle. Errors before streaming are HTTP errors; errors after it are turn/end {reason: failed, error}.
+ * POST /agent/sessions/{id}/messages/stream answers NDJSON: one JSON-RPC 2.0 notification per line. session.status says running before the turn and idle once the turn ended and the session row is saved; the stream ends after idle. session.event carries each durable session event as it is appended (the same envelope GET /agent/sessions/{id}/session-events serves). agent/assistant-stream carries live model text and tool-call argument deltas. EOF before idle means the outcome is unknown: the client reads GET /agent/sessions/{id}/session-events?after=<cursor>. A request whose image request_id was already logged with the same settings streams only running and idle. Errors before streaming are HTTP errors; errors after it are turn/end {reason: failed, error}.
  */
 export type AgentStreamContract = AgentStreamNotification

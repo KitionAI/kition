@@ -86,7 +86,6 @@ type McpServerConfig = {
   env?: Record<string, string>
   url?: string
   headers?: Record<string, string>
-  auth_ref?: string
 }
 
 export async function streamAgentMessage(options: {
