@@ -1,0 +1,115 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kition.ai/contracts/runtime/apps.schema.json",
+  "title": "Kition AI Apps",
+  "description": "GET /v1/apps, POST /v1/apps/command/retry and PUT /v1/apps/command: the kition command line Kition brings for other AI apps, and the AI apps on this computer that can use it. Every answer is the state after the request. Kition's own window alone may ask; a Kition that has this turned off answers 404.",
+  "$ref": "#/$defs/state",
+  "$defs": {
+    "state": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["command", "terminal", "apps"],
+      "properties": {
+        "command": { "$ref": "#/$defs/command" },
+        "terminal": {
+          "description": "The kition a terminal finds, when it is another one than Kition's; null when there is none.",
+          "anyOf": [{ "$ref": "#/$defs/terminal" }, { "type": "null" }]
+        },
+        "apps": {
+          "type": "array",
+          "description": "The AI apps found on this computer.",
+          "items": { "$ref": "#/$defs/app" }
+        }
+      }
+    },
+    "command": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "path", "version", "offBy", "problem", "other"],
+      "properties": {
+        "state": {
+          "description": "placing: being put in place now. absent: this build brings no command.",
+          "enum": ["placed", "placing", "failed", "off", "absent"]
+        },
+        "path": {
+          "type": ["string", "null"],
+          "description": "The command's path, which stays the same over updates; null while no command is there. A failed update leaves the older one."
+        },
+        "version": {
+          "type": ["string", "null"],
+          "description": "The version at the path."
+        },
+        "offBy": {
+          "description": "Who turned the command off: the person here, or KITION_NO_COMMAND in Kition's environment.",
+          "enum": ["person", "environment", null]
+        },
+        "problem": {
+          "description": "Why the command is not in place, when it failed.",
+          "anyOf": [{ "$ref": "#/$defs/problem" }, { "type": "null" }]
+        },
+        "other": {
+          "type": ["string", "null"],
+          "description": "The program of another installed Kition that provides the command now."
+        }
+      }
+    },
+    "problem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "path", "why"],
+      "properties": {
+        "kind": {
+          "description": "write: the system did not let Kition write the path. run: the program at the path does not run. gone: it was in place and something deleted it. busy: another Kition is putting its own in place.",
+          "enum": ["write", "run", "gone", "busy"]
+        },
+        "path": { "type": ["string", "null"] },
+        "why": {
+          "type": ["string", "null"],
+          "description": "The system's reason, in its words."
+        }
+      }
+    },
+    "terminal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "version", "npm", "older"],
+      "properties": {
+        "path": { "type": "string", "minLength": 1 },
+        "version": { "type": ["string", "null"] },
+        "npm": {
+          "type": "boolean",
+          "description": "Whether npm installed it."
+        },
+        "older": {
+          "type": "boolean",
+          "description": "Whether it is older than the command Kition put in place."
+        }
+      }
+    },
+    "app": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "line", "used"],
+      "properties": {
+        "id": { "enum": ["claude", "codex", "cursor"] },
+        "name": { "type": "string", "minLength": 1 },
+        "line": {
+          "type": ["string", "null"],
+          "description": "What to paste into a terminal to connect the app; null while no command is there."
+        },
+        "used": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "description": "When the app last used the command (Unix milliseconds); null when it never did."
+        }
+      }
+    },
+    "setCommand": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "PUT /v1/apps/command: turns the command on (it is put in place) or off (it is taken away).",
+      "required": ["enabled"],
+      "properties": { "enabled": { "type": "boolean" } }
+    }
+  }
+}

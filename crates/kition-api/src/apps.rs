@@ -1,0 +1,737 @@
+//! The AI apps on this computer and the `kition` command line Kition brings for them (Settings, AI
+//! apps). The page shows where the command is, which apps are here, and the line that connects each;
+//! the person runs that line. Nothing here changes another app.
+//!
+//! - `GET /apps`: the command and how putting it in place went, the `kition` a terminal finds, and
+//!   the apps.
+//! - `POST /apps/command/retry`: puts the command in place again after a refusal.
+//! - `PUT /apps/command` `{"enabled": bool}`: puts it in place, or takes it away and keeps it away.
+//!
+//! Each answers the state after it (`contracts/runtime/apps.schema.json`). Only Kition's own window,
+//! with this launch's token, may ask. The desktop shell puts the command in place, for it knows where
+//! the installer left the program, and registers itself here ([`register_command`]).
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+
+use axum::Router;
+use axum::extract::{FromRef, State};
+use axum::response::Response;
+use axum::routing::{get, post, put};
+use kition_command::{DesktopCommand, Off, PlaceError};
+use kition_core::{AppError, AppResult};
+use kition_http::{AuthConfig, JsonBody, ok};
+use semver::Version;
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::kit_programs::{Window, host_pins_file, on_disk, write_host_pins};
+
+/// The apps `kition agent add` connects, by the names it takes.
+const APPS: [(&str, &str); 3] = [
+    ("claude", "Claude Code"),
+    ("codex", "Codex"),
+    ("cursor", "Cursor"),
+];
+
+/// How long the `kition` a terminal finds may take to state its version.
+const PATIENCE: Duration = Duration::from_secs(3);
+
+/// The `kition` command of the running Kition. Its methods may take seconds and are called off the
+/// runtime's threads.
+pub trait BroughtCommand: Send + Sync {
+    fn state(&self) -> CommandState;
+    /// Puts it in place now and answers how that went.
+    fn place(&self) -> CommandState;
+    /// The person wants the command, which is put in place, or does not: it is taken away.
+    fn set_enabled(&self, enabled: bool) -> CommandState;
+}
+
+/// How the last attempt to put the command in place went.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CommandState {
+    /// Still at it.
+    Placing,
+    Placed,
+    Refused(PlaceError),
+    /// This Kition puts no command there.
+    Off(Off),
+}
+
+static COMMAND: OnceLock<Arc<dyn BroughtCommand>> = OnceLock::new();
+
+/// The command of the process that embeds the runtime. Registered once, before the runtime starts.
+pub fn register_command(command: Arc<dyn BroughtCommand>) {
+    if COMMAND.set(command).is_err() {
+        tracing::warn!("the kition command was registered twice; the first stays");
+    }
+}
+
+/// Finds an installed program by its name.
+type Find = Arc<dyn Fn(&str) -> Option<PathBuf> + Send + Sync>;
+
+#[derive(Clone)]
+pub(crate) struct AppsState {
+    auth: AuthConfig,
+    /// The Kition home (`~/.kition`).
+    home: PathBuf,
+    /// The person's home folder, where Cursor keeps its settings.
+    person: Option<PathBuf>,
+    /// `None` in a build that brings no command.
+    command: Option<Arc<dyn BroughtCommand>>,
+    find: Find,
+    /// What the command line is told (`kits/host.json`).
+    pins: Option<Arc<Value>>,
+}
+
+impl FromRef<AppsState> for AuthConfig {
+    fn from_ref(state: &AppsState) -> Self {
+        state.auth.clone()
+    }
+}
+
+impl AppsState {
+    pub(crate) fn new(auth: AuthConfig, home: &Path, pins: Option<Value>) -> Self {
+        Self {
+            auth,
+            home: home.to_path_buf(),
+            person: std::env::home_dir(),
+            command: COMMAND.get().cloned(),
+            find: Arc::new(kition_agent::external::locate::find),
+            pins: pins.map(Arc::new),
+        }
+    }
+
+    /// Tells the `kition` command line which kits this Kition uses, unless this Kition puts no command
+    /// there. Kition does without: a command line that cannot be told installs the newest.
+    pub(crate) fn tell_command_line(&self) {
+        let off =
+            |command: &Arc<dyn BroughtCommand>| matches!(command.state(), CommandState::Off(_));
+        let Some(pins) = &self.pins else { return };
+        if self.command.as_ref().is_some_and(off) {
+            return;
+        }
+        if let Err(error) = write_host_pins(&self.home, pins) {
+            tracing::warn!(%error, home = %self.home.display(), "the kition command line could not be told the kits");
+        }
+    }
+
+    fn state(&self) -> Value {
+        let there = DesktopCommand::in_home(&self.home);
+        let version = there.in_place();
+        let entry = version.as_ref().map(|_| there.entry());
+        let (state, off_by, problem) = match self.command.as_ref().map(|command| command.state()) {
+            None | Some(CommandState::Off(Off::Build)) => ("absent", None, None),
+            Some(CommandState::Off(Off::Person)) => ("off", Some("person"), None),
+            Some(CommandState::Off(Off::Environment)) => ("off", Some("environment"), None),
+            Some(CommandState::Placing) => ("placing", None, None),
+            Some(CommandState::Placed) if version.is_some() => ("placed", None, None),
+            Some(CommandState::Placed) => {
+                let gone = json!({ "kind": "gone", "path": text(&there.entry()), "why": null });
+                ("failed", None, Some(gone))
+            }
+            Some(CommandState::Refused(error)) => ("failed", None, Some(problem(&error))),
+        };
+        let apps: Vec<Value> = APPS
+            .into_iter()
+            .filter(|(id, _)| self.is_here(id))
+            .map(|(id, name)| {
+                let line = entry.as_deref().map(|entry| line(entry, id, cfg!(windows)));
+                json!({ "id": id, "name": name, "line": line, "used": self.used(id) })
+            })
+            .collect();
+        json!({
+            "command": {
+                "state": state,
+                "path": entry.as_deref().map(text),
+                "version": version,
+                "offBy": off_by,
+                "problem": problem,
+                "other": self.other().as_deref().map(text),
+            },
+            "terminal": self.terminal(version.as_deref()),
+            "apps": apps,
+        })
+    }
+
+    /// Whether the app is on this computer: its program is, or, for Cursor, whose program in the
+    /// terminal is optional, its settings folder, which is what `kition agent add` writes to.
+    fn is_here(&self, id: &str) -> bool {
+        let settings = || {
+            let person = self.person.as_ref().filter(|_| id == "cursor");
+            person.is_some_and(|person| person.join(".cursor").is_dir())
+        };
+        (self.find)(id).is_some() || settings()
+    }
+
+    /// When the app last used the command, which leaves a note then (kition-sdk, `kition mcp --app`).
+    fn used(&self, id: &str) -> Option<i64> {
+        let note = self.home.join("apps").join(format!("{id}.seen"));
+        let note: Value = serde_json::from_slice(&std::fs::read(note).ok()?).ok()?;
+        note["seen"]
+            .as_i64()
+            .filter(|seen| note["format"] == 1 && *seen >= 0)
+    }
+
+    /// Another installed Kition that provides the command now: the one started last does.
+    fn other(&self) -> Option<PathBuf> {
+        let told: Value =
+            serde_json::from_slice(&std::fs::read(host_pins_file(&self.home)).ok()?).ok()?;
+        let provider = PathBuf::from(told["executable"].as_str()?);
+        let own = PathBuf::from(self.pins.as_ref()?["executable"].as_str()?);
+        (provider.exists() && real(&provider) != real(&own)).then_some(provider)
+    }
+
+    /// The `kition` a terminal finds, when it is not the one Kition put in place.
+    fn terminal(&self, placed: Option<&str>) -> Option<Value> {
+        let path = (self.find)("kition")?;
+        let own = self.home.join("desktop").join("bin");
+        if path.starts_with(&own) || real(&path).starts_with(real(&own)) {
+            return None;
+        }
+        let npm = npm_version(&path);
+        // npm's needs Node, which a program started from the desktop may not find.
+        let version = match &npm {
+            Some(version) => Some(version.clone()),
+            None => kition_command::version_of(&path, PATIENCE).ok(),
+        };
+        let parsed = |version: Option<&str>| version.and_then(|text| Version::parse(text).ok());
+        let older = matches!(
+            (parsed(version.as_deref()), parsed(placed)),
+            (Some(theirs), Some(ours)) if theirs < ours
+        );
+        Some(
+            json!({ "path": text(&path), "version": version, "npm": npm.is_some(), "older": older }),
+        )
+    }
+
+    /// The state after `change`, off the runtime's threads.
+    async fn changed(
+        self,
+        change: impl FnOnce(&dyn BroughtCommand) -> CommandState + Send + 'static,
+    ) -> AppResult<Response> {
+        let Some(command) = self.command.clone() else {
+            return Err(AppError::conflict(
+                "this build of Kition brings no kition command",
+            ));
+        };
+        on_disk(move || {
+            if !matches!(change(command.as_ref()), CommandState::Off(_)) {
+                self.tell_command_line();
+            }
+            self.state()
+        })
+        .await
+        .map(ok)
+    }
+}
+
+pub(crate) fn router(state: AppsState) -> Router {
+    Router::new()
+        .route("/apps", get(apps))
+        .route("/apps/command/retry", post(retry))
+        .route("/apps/command", put(set_command))
+        .with_state(state)
+}
+
+async fn apps(_: Window, State(state): State<AppsState>) -> AppResult<Response> {
+    on_disk(move || state.state()).await.map(ok)
+}
+
+async fn retry(_: Window, State(state): State<AppsState>) -> AppResult<Response> {
+    state.changed(|command| command.place()).await
+}
+
+#[derive(Deserialize)]
+struct SetCommand {
+    enabled: bool,
+}
+
+async fn set_command(
+    _: Window,
+    State(state): State<AppsState>,
+    JsonBody(wanted): JsonBody<SetCommand>,
+) -> AppResult<Response> {
+    state
+        .changed(move |command| command.set_enabled(wanted.enabled))
+        .await
+}
+
+fn text(path: &Path) -> String {
+    path.to_string_lossy().into_owned()
+}
+
+/// `path` with its links followed, for comparing.
+fn real(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+fn problem(error: &PlaceError) -> Value {
+    match error {
+        PlaceError::NotWritten { path, why } => {
+            json!({ "kind": "write", "path": text(path), "why": why })
+        }
+        PlaceError::NotRun { program, why } => {
+            json!({ "kind": "run", "path": text(program), "why": why })
+        }
+        PlaceError::Busy => json!({ "kind": "busy", "path": null, "why": null }),
+    }
+}
+
+/// The line that connects the app `id`, as a person pastes it into a terminal: a path with only
+/// plain characters as it is, any other quoted. On Windows that is cmd or PowerShell, and a quoted
+/// program starts in the first and is mere text in the second, so PowerShell is asked to start it.
+fn line(entry: &Path, id: &str, windows: bool) -> String {
+    let words = format!("agent add {id} --scope user --app {id}");
+    let path = text(entry);
+    let separators = if windows { ":\\" } else { "/" };
+    let plain =
+        |one: char| one.is_alphanumeric() || "._-".contains(one) || separators.contains(one);
+    if path.chars().all(plain) {
+        format!("{path} {words}")
+    } else if windows {
+        let path = path.replace('\'', "''");
+        format!("powershell -NoProfile -Command \"& '{path}' {words}\"")
+    } else {
+        let path = path.replace('\'', r"'\''");
+        format!("'{path}' {words}")
+    }
+}
+
+/// The version of npm's `@kition/cli` when `program` is its `kition`: a link into the package, or on
+/// Windows a script beside `node_modules`.
+fn npm_version(program: &Path) -> Option<String> {
+    let real = real(program);
+    let beside = program
+        .parent()?
+        .join("node_modules")
+        .join("@kition")
+        .join("cli");
+    let package = |folder: &Path| -> Option<String> {
+        let package = std::fs::read(folder.join("package.json")).ok()?;
+        let package: Value = serde_json::from_slice(&package).ok()?;
+        let version = package["version"].as_str()?;
+        (package["name"] == "@kition/cli").then(|| version.to_owned())
+    };
+    real.ancestors()
+        .skip(1)
+        .take(4)
+        .find_map(package)
+        .or_else(|| package(&beside))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::Body;
+    use axum::http::{Method, Request, StatusCode};
+    use http_body_util::BodyExt;
+    use kition_http::gate::Access;
+    use std::collections::HashMap;
+    use std::fs;
+    use std::sync::Mutex;
+    use tower::ServiceExt;
+
+    fn good<T, E: std::fmt::Display>(result: Result<T, E>) -> T {
+        result.unwrap_or_else(|error| panic!("{error}"))
+    }
+
+    /// A command whose attempts go as the test says: it is put in place as a file.
+    struct Stand {
+        command: DesktopCommand,
+        state: Mutex<CommandState>,
+        /// How the next attempt goes.
+        next: Mutex<CommandState>,
+    }
+
+    impl Stand {
+        fn set(&self, state: CommandState) -> CommandState {
+            let mut held = self.state.lock().unwrap_or_else(|error| panic!("{error}"));
+            *held = state.clone();
+            state
+        }
+    }
+
+    impl BroughtCommand for Stand {
+        fn state(&self) -> CommandState {
+            let held = self.state.lock().unwrap_or_else(|error| panic!("{error}"));
+            held.clone()
+        }
+
+        fn place(&self) -> CommandState {
+            let next = self.next.lock().unwrap_or_else(|error| panic!("{error}"));
+            if *next == CommandState::Placed {
+                put(&self.command, "1.2.0");
+            }
+            self.set(next.clone())
+        }
+
+        fn set_enabled(&self, enabled: bool) -> CommandState {
+            if enabled {
+                return self.place();
+            }
+            good(self.command.remove());
+            self.set(CommandState::Off(Off::Person))
+        }
+    }
+
+    /// A command of `version` in place, as files.
+    fn put(command: &DesktopCommand, version: &str) {
+        let program = command.program(version);
+        good(fs::create_dir_all(program.parent().unwrap_or(&program)));
+        good(fs::write(&program, "a program"));
+        good(fs::write(command.entry(), "the entry"));
+        good(fs::write(
+            command.entry().with_file_name("current"),
+            version,
+        ));
+    }
+
+    struct Desk {
+        folder: tempfile::TempDir,
+        stand: Arc<Stand>,
+        state: AppsState,
+    }
+
+    impl Desk {
+        /// A computer where `programs` are installed, by name, with a Kition whose command is `state`.
+        fn new(state: CommandState, programs: &[(&str, PathBuf)]) -> Self {
+            Self::at(good(tempfile::tempdir()), state, programs)
+        }
+
+        fn at(
+            folder: tempfile::TempDir,
+            state: CommandState,
+            programs: &[(&str, PathBuf)],
+        ) -> Self {
+            let person = folder.path().join("Ana Li");
+            let home = person.join(".kition");
+            let own = folder.path().join("Kition");
+            good(fs::create_dir_all(&person));
+            good(fs::write(&own, "Kition"));
+            let stand = Arc::new(Stand {
+                command: DesktopCommand::in_home(&home),
+                state: Mutex::new(state),
+                next: Mutex::new(CommandState::Placed),
+            });
+            let programs: HashMap<String, PathBuf> = programs
+                .iter()
+                .map(|(name, path)| ((*name).to_owned(), path.clone()))
+                .collect();
+            let state = AppsState {
+                auth: AuthConfig {
+                    db: good(kition_store::Db::open_in_memory()),
+                },
+                home,
+                person: Some(person),
+                command: Some(stand.clone()),
+                find: Arc::new(move |name| programs.get(name).cloned()),
+                pins: Some(Arc::new(
+                    json!({ "format": 1, "executable": text(&own), "kits": {} }),
+                )),
+            };
+            Self {
+                folder,
+                stand,
+                state,
+            }
+        }
+
+        async fn ask(
+            &self,
+            access: Option<Access>,
+            method: Method,
+            path: &str,
+            body: &Value,
+        ) -> (StatusCode, Value) {
+            let mut request = good(
+                Request::builder()
+                    .method(method)
+                    .uri(path)
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string())),
+            );
+            if let Some(access) = access {
+                request.extensions_mut().insert(access);
+            }
+            let answer = good(router(self.state.clone()).oneshot(request).await);
+            let status = answer.status();
+            let bytes = good(answer.into_body().collect().await).to_bytes();
+            let answer: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+            (status, answer["data"].clone())
+        }
+
+        /// The state after a request of Kition's own window, as the contract has it.
+        async fn window(&self, method: Method, path: &str, body: Value) -> Value {
+            let (status, state) = self.ask(Some(Access::Token), method, path, &body).await;
+            assert_eq!(status, StatusCode::OK, "{state}");
+            let schema: Value = good(serde_json::from_str(include_str!(
+                "../../../contracts/runtime/apps.schema.json"
+            )));
+            let validator = good(jsonschema::validator_for(&schema));
+            let errors: Vec<String> = validator
+                .iter_errors(&state)
+                .map(|error| format!("{error} at {}", error.instance_path()))
+                .collect();
+            assert!(errors.is_empty(), "{errors:?}\n{state}");
+            state
+        }
+
+        async fn look(&self) -> Value {
+            self.window(Method::GET, "/apps", Value::Null).await
+        }
+    }
+
+    fn refused(desk: &Desk) -> CommandState {
+        CommandState::Refused(PlaceError::NotRun {
+            program: desk.stand.command.program("1.2.0"),
+            why: "blocked by group policy".into(),
+        })
+    }
+
+    #[tokio::test]
+    async fn the_apps_on_this_computer_are_listed_with_the_line_that_connects_each() {
+        let desk = Desk::new(
+            CommandState::Placed,
+            &[
+                ("claude", "/opt/claude".into()),
+                ("cursor", "/opt/cursor".into()),
+            ],
+        );
+        put(&desk.stand.command, "1.2.0");
+        let entry = desk.stand.command.entry();
+        let state = desk.look().await;
+        assert_eq!(state["command"]["state"], "placed");
+        assert_eq!(state["command"]["path"], text(&entry));
+        assert_eq!(state["command"]["version"], "1.2.0");
+        assert_eq!(state["terminal"], Value::Null);
+        let named = |id: &str, name: &str| json!({ "id": id, "name": name, "line": line(&entry, id, cfg!(windows)), "used": null });
+        assert_eq!(
+            state["apps"],
+            json!([named("claude", "Claude Code"), named("cursor", "Cursor")])
+        );
+
+        // Cursor used the command; a note that is not one is no use.
+        let notes = desk.state.home.join("apps");
+        good(fs::create_dir_all(&notes));
+        let note = json!({ "format": 1, "app": "cursor", "seen": 1_766_700_000_000_i64, "version": "1.2.0" });
+        good(fs::write(notes.join("cursor.seen"), note.to_string()));
+        good(fs::write(notes.join("claude.seen"), "half a no"));
+        let state = desk.look().await;
+        assert_eq!(state["apps"][0]["used"], Value::Null);
+        assert_eq!(state["apps"][1]["used"], 1_766_700_000_000_i64);
+    }
+
+    #[tokio::test]
+    async fn cursor_is_found_by_its_settings_folder() {
+        let desk = Desk::new(CommandState::Placed, &[]);
+        assert_eq!(desk.look().await["apps"], json!([]));
+        good(fs::create_dir_all(
+            desk.folder.path().join("Ana Li").join(".cursor"),
+        ));
+        assert_eq!(desk.look().await["apps"][0]["id"], "cursor");
+    }
+
+    #[test]
+    fn the_line_starts_the_command_in_the_terminals_of_the_system() {
+        let words = "agent add cursor --scope user --app cursor";
+        let unix = |path: &str| line(Path::new(path), "cursor", false);
+        assert_eq!(
+            unix("/home/ana/.kition/desktop/bin/kition"),
+            format!("/home/ana/.kition/desktop/bin/kition {words}")
+        );
+        assert_eq!(
+            unix("/Users/Ana Li/.kition/desktop/bin/kition"),
+            format!("'/Users/Ana Li/.kition/desktop/bin/kition' {words}")
+        );
+        assert_eq!(
+            unix("/home/o'neil/$x/kition"),
+            format!(r"'/home/o'\''neil/$x/kition' {words}")
+        );
+        let windows = |path: &str| line(Path::new(path), "cursor", true);
+        assert_eq!(
+            windows(r"C:\Users\王芳\.kition\desktop\bin\kition.exe"),
+            format!(r"C:\Users\王芳\.kition\desktop\bin\kition.exe {words}")
+        );
+        assert_eq!(
+            windows(r"C:\Users\Ana O'Neil\.kition\desktop\bin\kition.exe"),
+            format!(
+                r#"powershell -NoProfile -Command "& 'C:\Users\Ana O''Neil\.kition\desktop\bin\kition.exe' {words}""#
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_command_that_was_refused_says_why_and_can_be_tried_again() {
+        let desk = Desk::new(CommandState::Placing, &[("codex", "/opt/codex".into())]);
+        assert_eq!(desk.look().await["command"]["state"], "placing");
+        desk.stand.set(refused(&desk));
+        let state = desk.look().await;
+        let program = text(&desk.stand.command.program("1.2.0"));
+        assert_eq!(state["command"]["state"], "failed");
+        assert_eq!(state["command"]["path"], Value::Null);
+        assert_eq!(
+            state["command"]["problem"],
+            json!({ "kind": "run", "path": program, "why": "blocked by group policy" })
+        );
+        assert_eq!(state["apps"][0]["line"], Value::Null);
+
+        // An older command still works: so do the lines.
+        put(&desk.stand.command, "1.1.0");
+        let state = desk.look().await;
+        assert_eq!(state["command"]["state"], "failed");
+        assert_eq!(state["command"]["version"], "1.1.0");
+        assert!(state["apps"][0]["line"].is_string());
+
+        let state = desk
+            .window(Method::POST, "/apps/command/retry", Value::Null)
+            .await;
+        assert_eq!(state["command"]["state"], "placed");
+        assert_eq!(state["command"]["version"], "1.2.0");
+        assert_eq!(state["command"]["problem"], Value::Null);
+
+        // Something deleted it since.
+        good(fs::remove_file(desk.stand.command.program("1.2.0")));
+        let state = desk.look().await;
+        assert_eq!(state["command"]["problem"]["kind"], "gone");
+        assert_eq!(state["command"]["path"], Value::Null);
+    }
+
+    #[tokio::test]
+    async fn the_command_is_turned_off_and_on() {
+        let desk = Desk::new(CommandState::Placed, &[]);
+        put(&desk.stand.command, "1.2.0");
+        desk.state.tell_command_line();
+        let told = host_pins_file(&desk.state.home);
+        assert!(told.is_file());
+
+        let set = |enabled: bool| {
+            desk.window(Method::PUT, "/apps/command", json!({ "enabled": enabled }))
+        };
+        let state = set(false).await;
+        assert_eq!(state["command"]["state"], "off");
+        assert_eq!(state["command"]["offBy"], "person");
+        assert_eq!(state["command"]["path"], Value::Null);
+        assert!(!told.exists());
+        // The next start leaves it that way.
+        desk.state.tell_command_line();
+        assert!(!told.exists());
+
+        let state = set(true).await;
+        assert_eq!(state["command"]["state"], "placed");
+        assert!(told.is_file());
+
+        desk.stand.set(CommandState::Off(Off::Environment));
+        assert_eq!(desk.look().await["command"]["offBy"], "environment");
+    }
+
+    #[tokio::test]
+    async fn a_build_without_the_command_says_so() {
+        let mut desk = Desk::new(CommandState::Off(Off::Build), &[]);
+        assert_eq!(desk.look().await["command"]["state"], "absent");
+        desk.state.command = None;
+        assert_eq!(desk.look().await["command"]["state"], "absent");
+        let (status, _) = desk
+            .ask(
+                Some(Access::Token),
+                Method::POST,
+                "/apps/command/retry",
+                &Value::Null,
+            )
+            .await;
+        assert_eq!(status, StatusCode::CONFLICT);
+    }
+
+    #[tokio::test]
+    async fn another_kition_that_provides_the_command_is_named() {
+        let desk = Desk::new(CommandState::Placed, &[]);
+        desk.state.tell_command_line();
+        assert_eq!(desk.look().await["command"]["other"], Value::Null);
+
+        let other = desk.folder.path().join("Kition Beta");
+        let told = json!({ "format": 1, "executable": text(&other), "kits": {} });
+        good(write_host_pins(&desk.state.home, &told));
+        // Uninstalled since.
+        assert_eq!(desk.look().await["command"]["other"], Value::Null);
+        good(fs::write(&other, "Kition"));
+        assert_eq!(desk.look().await["command"]["other"], text(&other));
+    }
+
+    /// npm's `kition` as npm installs it, at `version`: what a terminal finds.
+    fn npm_kition(folder: &Path, version: &str) -> PathBuf {
+        let (package, found) = if cfg!(windows) {
+            (folder.join("node_modules"), folder.join("kition.cmd"))
+        } else {
+            (
+                folder.join("lib").join("node_modules"),
+                folder.join("bin").join("kition"),
+            )
+        };
+        let package = package.join("@kition").join("cli");
+        good(fs::create_dir_all(package.join("dist")));
+        let manifest = json!({ "name": "@kition/cli", "version": version });
+        good(fs::write(
+            package.join("package.json"),
+            manifest.to_string(),
+        ));
+        good(fs::write(package.join("dist").join("cli.js"), "//"));
+        good(fs::create_dir_all(found.parent().unwrap_or(folder)));
+        #[cfg(unix)]
+        good(std::os::unix::fs::symlink(
+            package.join("dist").join("cli.js"),
+            &found,
+        ));
+        #[cfg(windows)]
+        good(fs::write(&found, "@rem npm's"));
+        found
+    }
+
+    #[tokio::test]
+    async fn the_kition_a_terminal_finds_is_named_unless_it_is_ours() {
+        for (version, older) in [("1.1.0", true), ("1.3.0", false)] {
+            let folder = good(tempfile::tempdir());
+            let found = npm_kition(&folder.path().join("npm"), version);
+            let desk = Desk::at(folder, CommandState::Placed, &[("kition", found.clone())]);
+            put(&desk.stand.command, "1.2.0");
+            assert_eq!(
+                desk.look().await["terminal"],
+                json!({ "path": text(&found), "version": version, "npm": true, "older": older })
+            );
+        }
+        // One that is no program: it is named without a version.
+        let folder = good(tempfile::tempdir());
+        let found = folder.path().join("kition");
+        good(fs::write(&found, "not a program"));
+        let desk = Desk::at(folder, CommandState::Placed, &[("kition", found.clone())]);
+        assert_eq!(
+            desk.look().await["terminal"],
+            json!({ "path": text(&found), "version": null, "npm": false, "older": false })
+        );
+        // The folder of Kition's own command is on the PATH.
+        let folder = good(tempfile::tempdir());
+        let own = DesktopCommand::in_home(folder.path().join("Ana Li").join(".kition"));
+        let desk = Desk::at(folder, CommandState::Placed, &[("kition", own.entry())]);
+        put(&own, "1.2.0");
+        assert_eq!(desk.look().await["terminal"], Value::Null);
+    }
+
+    #[tokio::test]
+    async fn only_the_window_asks_for_the_apps() {
+        let desk = Desk::new(CommandState::Placed, &[]);
+        put(&desk.stand.command, "1.2.0");
+        for access in [None, Some(Access::Scoped), Some(Access::Open)] {
+            for (method, path) in [
+                (Method::GET, "/apps"),
+                (Method::POST, "/apps/command/retry"),
+                (Method::PUT, "/apps/command"),
+            ] {
+                let (status, _) = desk
+                    .ask(access, method.clone(), path, &json!({ "enabled": false }))
+                    .await;
+                assert_eq!(status, StatusCode::UNAUTHORIZED, "{method} {path}");
+            }
+        }
+        assert_eq!(desk.stand.command.in_place().as_deref(), Some("1.2.0"));
+    }
+}

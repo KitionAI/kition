@@ -22,7 +22,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use axum::Router;
-use axum::extract::{FromRequestParts, Path as Name, State};
+use axum::extract::{FromRef, FromRequestParts, Path as Name, State};
 use axum::http::request::Parts;
 use axum::response::Response;
 use axum::routing::{get, post};
@@ -67,7 +67,7 @@ pub struct KitProgramsState {
     included: BTreeSet<String>,
 }
 
-impl axum::extract::FromRef<KitProgramsState> for AuthConfig {
+impl FromRef<KitProgramsState> for AuthConfig {
     fn from_ref(state: &KitProgramsState) -> Self {
         state.auth.clone()
     }
@@ -150,6 +150,11 @@ fn host_kits(kits: &[&KitDefinition], locks: &[(String, Lock)], pins: &str) -> V
         .collect()
 }
 
+/// The file in the Kition home that tells the `kition` command line what this Kition wants.
+pub(crate) fn host_pins_file(home: &Path) -> PathBuf {
+    Home::at(home).kits().join("host.json")
+}
+
 /// What this Kition wants of `kits`, as the `kition` command line reads it (kition-sdk,
 /// `kition_cli::host_pins`): each one that has a program for this machine, at the version of its
 /// editor. `version` is Kition's, `app` its file.
@@ -181,7 +186,7 @@ fn host_pins_of(kits: &[&KitDefinition], pins: &str, version: &str, app: &Path) 
 
 /// Leaves `pins` in `home` (`~/.kition`) for the `kition` command line, whole or not at all.
 pub(crate) fn write_host_pins(home: &Path, pins: &Value) -> AppResult<()> {
-    kition_workspace::fsutil::write_json_atomic(&Home::at(home).kits().join("host.json"), pins)
+    kition_workspace::fsutil::write_json_atomic(&host_pins_file(home), pins)
 }
 
 /// The file a person starts this Kition from, which is there while Kition is installed.
@@ -208,15 +213,16 @@ pub fn router(state: KitProgramsState) -> Router {
 }
 
 /// A request of Kition's own window.
-struct Window;
+pub(crate) struct Window;
 
-impl FromRequestParts<KitProgramsState> for Window {
+impl<S> FromRequestParts<S> for Window
+where
+    AuthConfig: FromRef<S>,
+    S: Send + Sync,
+{
     type Rejection = AppError;
 
-    async fn from_request_parts(
-        parts: &mut Parts,
-        state: &KitProgramsState,
-    ) -> Result<Self, AppError> {
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, AppError> {
         CurrentUser::from_request_parts(parts, state).await?;
         match parts.extensions.get::<Access>() {
             Some(Access::Token) => Ok(Self),
@@ -226,7 +232,9 @@ impl FromRequestParts<KitProgramsState> for Window {
 }
 
 /// Runs `work`, which reads or writes the disk, off the runtime's threads.
-async fn on_disk<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> AppResult<T> {
+pub(crate) async fn on_disk<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> AppResult<T> {
     tokio::task::spawn_blocking(work)
         .await
         .map_err(AppError::unhandled)

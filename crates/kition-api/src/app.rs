@@ -188,9 +188,15 @@ fn router_in(deps: &Deps, home: Option<PathBuf>) -> Router {
     let names: Vec<String> = kits.iter().map(|kit| kit.short_name().to_owned()).collect();
     let api = match &home {
         Some(home) => {
-            if deps.config.one_install {
-                tell_command_line(&kits, &deps.config.version, home);
-            }
+            let api = if deps.config.one_install {
+                let pins = crate::kit_programs::this_app()
+                    .map(|app| crate::kit_programs::host_pins(&kits, &deps.config.version, &app));
+                let apps = crate::apps::AppsState::new(deps.auth(), home, pins);
+                apps.tell_command_line();
+                api.merge(crate::apps::router(apps))
+            } else {
+                api
+            };
             let locks = crate::kit_resources::locks_in(&names, &deps.config.kits_dir);
             api.merge(crate::kit_programs::router(
                 crate::kit_programs::KitProgramsState::new(deps.auth(), kits, &locks, home),
@@ -233,16 +239,6 @@ fn router_in(deps: &Deps, home: Option<PathBuf>) -> Router {
         ),
         kition_http::cors::CorsPolicy::new(deps.config.allowed_origins.iter().cloned()),
     )
-}
-
-/// Tells the `kition` command line which kits this Kition uses. Kition does without: a command line that
-/// cannot be told installs the newest.
-fn tell_command_line(kits: &[&kition_kits::KitDefinition], version: &str, home: &Path) {
-    use crate::kit_programs::{host_pins, this_app, write_host_pins};
-    let Some(app) = this_app() else { return };
-    if let Err(error) = write_host_pins(home, &host_pins(kits, version, &app)) {
-        tracing::warn!(%error, home = %home.display(), "the kition command line could not be told the kits");
-    }
 }
 
 /// Moves the attachments an older runtime kept in `.kition/assets/` into the workspace's object
@@ -703,7 +699,8 @@ mod tests {
         .to_string();
         let lifecycle = r#"{"event":"session_started"}"#;
         let picture = r#"{"url":"https://example.com/a.png"}"#;
-        let attacks: [(&str, &str, &str); 10] = [
+        let off = r#"{"enabled":false}"#;
+        let attacks: [(&str, &str, &str); 13] = [
             ("POST", "/api/v1/desktop/hooks", hook.as_str()),
             ("POST", "/api/v1/desktop/hooks/lifecycle", lifecycle),
             ("GET", "/workspace-files/.kition/data/index.json", ""),
@@ -716,6 +713,9 @@ mod tests {
             ),
             ("PUT", "/api/v1/kits/files?path=art/new.txt", "new"),
             ("POST", "/api/v1/kits/images/fetch", picture),
+            ("GET", "/api/v1/apps", ""),
+            ("POST", "/api/v1/apps/command/retry", ""),
+            ("PUT", "/api/v1/apps/command", off),
             ("GET", "/api/v1/desktop/runtime", ""),
             ("GET", "/no/such/route", ""),
         ];

@@ -27,6 +27,7 @@ kition-kits-http = { path = "crates/kition-kits-http" }
 kition-harness = { path = "crates/kition-harness" }
 kition-resources = { path = "crates/kition-resources" }
 kition-cli = { path = "crates/kition-cli", default-features = false }
+kition-command = { path = "crates/kition-command" }
 
 anyhow = "1"
 dom_smoothie = "0.18"

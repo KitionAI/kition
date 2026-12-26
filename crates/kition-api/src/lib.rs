@@ -2,11 +2,13 @@
 
 mod agent;
 mod app;
+mod apps;
 mod kit_images;
 mod kit_programs;
 mod kit_resources;
 mod server;
 mod system;
 
+pub use apps::{BroughtCommand, CommandState, register_command};
 pub use kit_resources::{KitPackages, default_home as kition_home, register_kit_packages};
 pub use server::{RunningServer, run, start};

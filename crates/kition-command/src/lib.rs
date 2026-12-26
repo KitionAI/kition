@@ -119,6 +119,13 @@ impl DesktopCommand {
         Version::parse(version).is_ok().then(|| version.to_owned())
     }
 
+    /// The version in place: the path that stays and the program it starts are both there. A virus
+    /// scanner may have taken one away since.
+    pub fn in_place(&self) -> Option<String> {
+        self.current()
+            .filter(|version| self.program(version).is_file() && self.entry().exists())
+    }
+
     /// Whether this Kition puts its command there.
     pub fn enabled(&self, env: &dyn Fn(&str) -> Option<String>) -> bool {
         self.off(env).is_none()
@@ -424,9 +431,17 @@ fn equal(left: File, right: File) -> io::Result<bool> {
     }
 }
 
-/// Runs `<program> --version`, which has to state `version`. The error is the system's reason or
-/// what the program said.
+/// Whether `program` runs and is `version`; the error is why not.
 fn answers(program: &Path, version: &str) -> Result<(), String> {
+    match version_of(program, PATIENCE)? {
+        stated if stated == version => Ok(()),
+        stated => Err(format!("it is version {stated}, not {version}")),
+    }
+}
+
+/// The version the `kition` at `program` states (`kition --version`: `kition 1.2.3 ...`), waiting
+/// for it no longer than `patience`. The error is the system's reason or what the program said.
+pub fn version_of(program: &Path, patience: Duration) -> Result<String, String> {
     let mut command = Command::new(program);
     command
         .arg("--version")
@@ -439,7 +454,7 @@ fn answers(program: &Path, version: &str) -> Result<(), String> {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         command.creation_flags(CREATE_NO_WINDOW);
     }
-    let deadline = Instant::now() + PATIENCE;
+    let deadline = Instant::now() + patience;
     let mut child = loop {
         match command.spawn() {
             // Linux: Kition is starting another program at this very moment, and that one still has
@@ -460,7 +475,7 @@ fn answers(program: &Path, version: &str) -> Result<(), String> {
             Ok(None) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(format!("no answer within {} seconds", PATIENCE.as_secs()));
+                return Err(format!("no answer within {} seconds", patience.as_secs()));
             }
             Err(error) => return Err(error.to_string()),
         }
@@ -474,10 +489,11 @@ fn answers(program: &Path, version: &str) -> Result<(), String> {
             },
         );
     }
-    if !said.split_whitespace().any(|word| word == version) {
-        return Err(format!("it is not version {version}: {}", said.trim()));
-    }
-    Ok(())
+    said.strip_prefix("kition ")
+        .and_then(|rest| rest.split_whitespace().next())
+        .filter(|version| Version::parse(version).is_ok())
+        .map(str::to_owned)
+        .ok_or_else(|| format!("it is not the kition command: {}", said.trim()))
 }
 
 fn text(output: Option<impl Read>) -> String {

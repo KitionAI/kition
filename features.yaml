@@ -360,6 +360,18 @@ features:
       - kition.command.one-install/host-pins
       - kition.command.one-install/in-place
     since: "2026-12-26"
+  - id: kition.settings.apps
+    title: "Settings › AI apps shows where the kition command line Kition brings is, the AI apps on this computer with the line that connects each, and which have used it; it says why the command could not be put in place, and turns it off and on"
+    dimension: [function, security]
+    priority: P1
+    status: partial
+    gap: Not shown until the installers carry the command; KITION_ONE_INSTALL=1 turns on what is there
+    paths:
+      - crates/kition-api/src/apps.rs
+      - contracts/runtime/apps.schema.json
+    cases:
+      - kition.settings.apps/state
+    since: "2026-12-26"
   - id: kition.settings.shortcuts
     title: Settings lists every keyboard shortcut; a shortcut is changed by pressing its new keys, reset to its default, refused when another has it, and applies at once, also inside an open document unless its editor uses the key
     dimension: [function]

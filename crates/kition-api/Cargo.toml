@@ -20,6 +20,7 @@ path = "src/main.rs"
 kition-agent = { workspace = true }
 kition-ai = { workspace = true }
 kition-cli = { workspace = true }
+kition-command = { workspace = true }
 kition-kit-host = { workspace = true }
 kition-kits = { workspace = true }
 kition-kits-http = { workspace = true }
@@ -49,6 +50,7 @@ tracing-subscriber = { workspace = true }
 
 [dev-dependencies]
 http-body-util = { workspace = true }
+jsonschema = { workspace = true }
 tempfile = { workspace = true }
 tokio-stream = { workspace = true }
 tower = { workspace = true }
