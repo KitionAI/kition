@@ -302,9 +302,8 @@ describe('useAgentChatIndex delete with undo', () => {
     expect(inB.deleteChat).not.toHaveBeenCalled()
     expect(mocks.deleteAgentSession).toHaveBeenCalledWith(4)
     expect(mocks.dismiss).toHaveBeenCalledWith('agent-chat-delete-4')
-    expect(keptByWorkspace('kition.agent.drafts.v2').a).toBeUndefined()
+    expect(keptByWorkspace('kition.agent.drafts.v2')).toEqual({ b: { 40: 'a draft of B' } })
     expect(window.localStorage.getItem('kition.agent.chat-index.v1')).toBeNull()
-    expect(keptByWorkspace('kition.agent.drafts.v2').b).toEqual({ 40: 'a draft of B' })
     expect(index.sessions.map((each) => each.id)).toEqual([40])
 
     act(() => vi.advanceTimersByTime(AGENT_CHAT_UNDO_MS * 2))

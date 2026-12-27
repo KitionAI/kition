@@ -990,7 +990,6 @@ describe('useWorkspaceAgent hosted console restore', () => {
   it('issue #90: a send keeps the documents of the moment Send was pressed, and dismissals end with the tab', async () => {
     window.localStorage.clear()
     const { useWorkspaceAgent } = await import('./useWorkspaceAgent')
-    const { keptAgentDocumentContexts } = await import('@/features/agent/lib/agentDocumentContexts')
     let latest: any = null
     let activePath = 'Docs/Other.md'
     const turnContexts = vi.fn(() => ({ activeDocumentPath: activePath, activeDocumentFormat: 'markdown' as const }))
@@ -1071,7 +1070,7 @@ describe('useWorkspaceAgent hosted console restore', () => {
     await act(async () => {
       latest.followAgentOpenDocument('')
     })
-    expect(keptAgentDocumentContexts.read(91)).toBeUndefined()
+    expect(keptByWorkspace('kition.agent.document-contexts.v3'), 'nothing is kept of any chat').toEqual({})
     await act(async () => {
       latest.followAgentOpenDocument('Docs/Other.md')
     })

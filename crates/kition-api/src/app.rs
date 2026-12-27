@@ -780,6 +780,16 @@ mod tests {
                 ("kition-token", "guess"),
             ],
         ];
+        let with_token = [("kition-token", token.as_str())];
+        // The servers there are, as the token's holder reads them.
+        let servers = || async {
+            let (status, _, answer) =
+                send("GET", "/api/v1/agent/mcp/servers", &with_token, "").await;
+            assert_eq!(status, StatusCode::OK, "{answer}");
+            serde_json::from_str::<serde_json::Value>(&answer)
+                .unwrap_or_else(|err| panic!("{err}: {answer}"))
+        };
+        let servers_before = servers().await;
         for (method, uri, body) in attacks {
             for headers in callers {
                 let (status, answer_headers, answer) = send(method, uri, headers, body).await;
@@ -799,10 +809,7 @@ mod tests {
         }
 
         // Nothing changed.
-        let with_token = [("kition-token", token.as_str())];
-        let (status, _, servers) = send("GET", "/api/v1/agent/mcp/servers", &with_token, "").await;
-        assert_eq!(status, StatusCode::OK);
-        assert!(!servers.contains("pwned"), "{servers}");
+        assert_eq!(servers().await, servers_before);
         assert!(!pwned.exists());
         assert_eq!(
             std::fs::read_to_string(workspace.join("art/note.txt")).unwrap_or_default(),

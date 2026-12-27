@@ -10,7 +10,7 @@ import {
   resolveAgentDocumentContextPaths,
 } from './agentDocumentContexts'
 import { nameAgentChats } from './agentChatStorage'
-import { chatIdentity } from './__fixtures__/chatIdentity'
+import { chatIdentity, keptByWorkspace } from './__fixtures__/chatIdentity'
 
 describe('agent document context persistence', () => {
   beforeEach(() => {
@@ -31,6 +31,7 @@ describe('agent document context persistence', () => {
       7: { attached: [], dismissed: ['Docs/Current.md'] },
       8: { attached: ['Docs/Brief.md', 'Notes/Research.md'], dismissed: [] },
     })
+    expect(Object.keys(keptByWorkspace('kition.agent.document-contexts.v3'))).toEqual(['alpha'])
   })
 
   it('falls back to the active editor unless the session dismissed it', () => {
@@ -111,6 +112,7 @@ describe('the open document follows the active tab (issue #90)', () => {
   })
 
   it('issue #90: stored items that are not paths are left out', () => {
+    nameAgentChats('/workspace', [{ id: 7, ...chatIdentity(7, 'alpha') }])
     window.localStorage.setItem('kition.agent.document-contexts.v3', JSON.stringify({
       [`alpha/${chatIdentity(7).chat_id}`]: {
         attached: [{ toString: null }, 4, null, 'Notes/Brief.md'], dismissed: [{ toString: null }, 'Draft.md'],

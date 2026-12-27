@@ -195,8 +195,7 @@ describe('AI Chat history across workspaces', () => {
     expect(b.current.agent.agentSessions.map((each) => each.id)).toEqual([2])
     expect(b.current.chats.sessions.map((each) => each.id)).toEqual([2])
     expect(b.current.agent.agentDrafts).toEqual({ 2: 'draft of B' })
-    expect(keptByWorkspace('kition.agent.drafts.v2').b).toEqual({ 2: 'draft of B' })
-    expect(keptByWorkspace('kition.agent.drafts.v2').a).toBeUndefined()
+    expect(keptByWorkspace('kition.agent.drafts.v2')).toEqual({ b: { 2: 'draft of B' } })
     expect(keptNames()).toEqual({ '/b': { 2: { title: 'Renamed in B' } } })
   })
 
@@ -225,7 +224,7 @@ describe('AI Chat history across workspaces', () => {
     await expect(answer).resolves.toBe(true)
     expect(b.current.agent.agentSessions.map((each) => each.id)).toEqual([2])
     expect(b.current.agent.agentDrafts).toEqual({ 2: 'draft of B' })
-    expect(keptByWorkspace('kition.agent.drafts.v2').a).toBeUndefined()
+    expect(keptByWorkspace('kition.agent.drafts.v2')).toEqual({ b: { 2: 'draft of B' } })
   })
 
   it('sends nothing a chat queued while its delete waits for Undo, and sends it once Undo brings the chat back', async () => {
@@ -282,7 +281,7 @@ describe('AI Chat history across workspaces', () => {
       ready(false)
       await flushAsyncWork()
     })
-    expect(keptAgentDrafts.read(7)).toBeUndefined()
+    expect(keptByWorkspace('kition.agent.drafts.v2'), 'nothing is kept of any chat').toEqual({})
     expect(ws.current.agent.agentDrafts[7]).toBeUndefined()
     expect(ws.current.agent.agentQueueHeld.has(7)).toBe(false)
     expect(mocks.streamAgentMessage).not.toHaveBeenCalled()

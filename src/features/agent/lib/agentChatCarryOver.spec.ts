@@ -52,14 +52,24 @@ describe('carryOverChatNames', () => {
     await expect(carryOverChatNames('/a')).resolves.toBe(true)
     expect(kept()).toEqual({ '/a': { 4: { title: 'Gone' }, 5: { title: 'Later' } } })
 
-    keep({ '/a': { 5: { title: 'Later' } } })
     mocks.updateAgentSession.mockReset()
-    mocks.updateAgentSession.mockRejectedValueOnce(new Error('no runtime')).mockResolvedValueOnce({ earlier: true })
+    mocks.updateAgentSession.mockRejectedValue(new Error('no runtime'))
     await expect(carryOverChatNames('/a')).resolves.toBe(false)
+    expect(kept()).toEqual({ '/a': { 4: { title: 'Gone' }, 5: { title: 'Later' } } })
+    mocks.updateAgentSession.mockImplementation(async (id: number) => {
+      if (id === 4) throw refused(404)
+      return { earlier: true }
+    })
+    await expect(carryOverChatNames('/a')).resolves.toBe(true)
+    expect(kept()).toEqual({ '/a': { 4: { title: 'Gone' } } })
+    mocks.updateAgentSession.mockResolvedValue({ earlier: true })
     await expect(carryOverChatNames('/a')).resolves.toBe(true)
     expect(mocks.updateAgentSession.mock.calls).toEqual([
+      [4, { own_title: 'Gone', earlier: true }],
       [5, { own_title: 'Later', earlier: true }],
+      [4, { own_title: 'Gone', earlier: true }],
       [5, { own_title: 'Later', earlier: true }],
+      [4, { own_title: 'Gone', earlier: true }],
     ])
     expect(kept()).toBeNull()
   })

@@ -6,7 +6,7 @@ import {
   keptAgentLocalSources,
 } from './agentLocalSources'
 import { nameAgentChats } from './agentChatStorage'
-import { chatIdentity } from './__fixtures__/chatIdentity'
+import { chatIdentity, keptByWorkspace } from './__fixtures__/chatIdentity'
 
 describe('agent local source persistence', () => {
   beforeEach(() => {
@@ -30,6 +30,7 @@ describe('agent local source persistence', () => {
         access: 'read',
       }],
     })
+    expect(Object.keys(keptByWorkspace('kition.agent.local-sources.v2'))).toEqual(['alpha'])
   })
 
   it('removes the device-local grant when the session has no sources', () => {
@@ -41,7 +42,7 @@ describe('agent local source persistence', () => {
     }])
     keptAgentLocalSources.write(7, [])
 
-    expect(keptAgentLocalSources.readAll([7])).toEqual({})
+    expect(keptByWorkspace('kition.agent.local-sources.v2'), 'nothing is kept of any chat').toEqual({})
   })
 })
 

@@ -145,6 +145,14 @@ test.describe('a real runtime', () => {
     // An MCP server is a program that Kition starts as the person.
     const server = JSON.stringify({ name: 'x', transport: 'stdio', command: 'touch', args: [pwned], enabled: true })
 
+    /** The servers there are, as the token's holder reads them. */
+    const servers = async (): Promise<unknown> => {
+      const response = await fetch(`${api}/api/v1/agent/mcp/servers`, { headers: { 'Kition-Token': token } })
+      expect(response.status).toBe(200)
+      return response.json()
+    }
+    const serversBefore = await servers()
+
     // A page served from another local port: the development server here.
     await page.goto(new URL('/logo-mark.png', baseURL).toString())
     const attempts = await page.evaluate(async ({ api, server }) => {
@@ -182,10 +190,8 @@ test.describe('a real runtime', () => {
     expect(attempts.storeImage).toBe('error')
     expect(JSON.stringify(attempts)).not.toContain(token)
 
-    // Nothing changed. The token holder sees no such server, the file as it was, and no command ran.
-    const servers = () => fetch(`${api}/api/v1/agent/mcp/servers`, { headers: { 'Kition-Token': token } })
-    expect((await servers()).status).toBe(200)
-    expect(await servers().then((response) => response.text())).not.toContain('pwned')
+    // Nothing changed. The token holder sees the servers and the file as they were, and no command ran.
+    expect(await servers()).toEqual(serversBefore)
     expect(await fs.readFile(path.join(dir, 'workspace', 'art', 'note.txt'), 'utf8')).toBe('the note')
     expect(existsSync(pwned)).toBe(false)
 
@@ -197,7 +203,7 @@ test.describe('a real runtime', () => {
       fetch(`${api}/workspace-files/.kition/data/index.json`),
     ])
     expect(refused.map((response) => response.status)).toEqual([401, 401, 403, 401])
-    expect(await servers().then((response) => response.text())).not.toContain('pwned')
+    expect(await servers()).toEqual(serversBefore)
     expect(existsSync(pwned)).toBe(false)
   })
 })

@@ -101,8 +101,10 @@ mod tests {
 
     #[test]
     fn reads_members_and_records_problems() {
-        let mut body = Body::parse(br#"{"a":"x","n":{"b":true,"c":3},"list":["p",null],"bad":1}"#);
+        let mut body =
+            Body::parse(br#"{"a":"x","n":{"b":true,"c":3,"s":"deep"},"list":["p",null],"bad":1}"#);
         assert_eq!(body.required("a"), "x");
+        assert_eq!(body.required("n.s"), "deep");
         assert!(body.ok());
         assert_eq!(body.required("missing"), "");
         assert_eq!(body.missing, vec!["missing".to_owned()]);

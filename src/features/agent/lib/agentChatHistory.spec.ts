@@ -10,7 +10,7 @@ import {
 } from './agentChatHistory'
 import { nameAgentChats } from './agentChatStorage'
 import { applySessionEvent, emptyAgentSessionView } from './agentSessionView'
-import { chatIdentity } from './__fixtures__/chatIdentity'
+import { chatIdentity, keptByWorkspace } from './__fixtures__/chatIdentity'
 
 function chatOf(turns: [string, string][]) {
   let seq = 0
@@ -96,6 +96,7 @@ describe('agentChatHistory', () => {
     expect(keptAgentChatHistories.read(8)?.branch?.title).toBe('T')
     keptAgentChatHistories.write(7, undefined)
     expect(keptAgentChatHistories.readAll([7])).toEqual({})
+    expect(Object.keys(keptByWorkspace('kition.agent.chat-history.v2')), 'what is kept of the other stays').toEqual(['b'])
     window.localStorage.setItem('kition.agent.chat-history.v2', JSON.stringify({
       [`c/${chatIdentity(3).chat_id}`]: { replaced: [{ from: 'x' }] },
     }))
