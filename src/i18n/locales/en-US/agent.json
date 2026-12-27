@@ -10,7 +10,7 @@
     "imageEyebrow": "The agent wants to download an image",
     "allowOnce": "Allow once",
     "rememberTitle": "Allow and remember prefix \"{{prefix}}\"",
-    "alwaysAllow": "Always allow \"{{target}}\"",
+    "alwaysAllow": "Always allow \"{{target}}\", also with more arguments",
     "deny": "Deny"
   },
   "modelPicker": {

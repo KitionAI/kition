@@ -10,7 +10,7 @@
     "imageEyebrow": "L'agent veut télécharger une image",
     "allowOnce": "Autoriser une fois",
     "rememberTitle": "Autoriser et mémoriser le préfixe « {{prefix}} »",
-    "alwaysAllow": "Toujours autoriser « {{target}} »",
+    "alwaysAllow": "Toujours autoriser « {{target}} », même avec d'autres arguments",
     "deny": "Refuser"
   },
   "modelPicker": {

@@ -40,6 +40,23 @@ describe('AgentShellApprovalCard', () => {
     await act(async () => card.querySelector<HTMLButtonElement>('.agent-shell-approval__deny')!.click())
     expect(onDecision).toHaveBeenCalledWith(request, 'deny')
   })
+  it('says on the button all that the rule allows: the command, and the same with more after it', async () => {
+    const onDecision = vi.fn()
+    const request = {
+      call_id: 'c1',
+      kind: 'shell.approval' as const,
+      command: 'npm run build && ls',
+      reason: 'Command not covered by any rule; user approval required.',
+      requires: 'approval' as const,
+      decision: 'prompt' as const,
+      suggested: { prefix: ['npm', 'run', 'build'], decision: 'allow' as const },
+    }
+    await act(async () => root.render(createElement(AgentShellApprovalCard, { request, busy: false, onDecision })))
+    const button = container.querySelector<HTMLButtonElement>('.agent-shell-approval__remember')!
+    expect(button.textContent).toBe('Always allow "npm run build", also with more arguments')
+    await act(async () => button.click())
+    expect(onDecision).toHaveBeenCalledWith(request, 'allow_always')
+  })
   it('asks about an article save and an image download by their URL, each in its own words', async () => {
     const cases = [
       { action: 'web_article_save' as const, url: 'https://evil.example/post', eyebrow: 'The agent wants to save a web article' },

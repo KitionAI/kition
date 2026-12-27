@@ -3,8 +3,11 @@ id: regressions/issue-always-allow-width
 feature: kition.agent.tool-policy
 intent: >-
   "Always allow" offers a rule for what the command does, not for its program: git push, not git;
-  for a program without known subcommands the whole command, so allowing "rm draft.md" does not
-  allow every rm.
+  for a program without known subcommands, and for one that runs or fetches what is named to it
+  (npm install), the whole command, so allowing "rm draft.md" does not allow every rm. A command
+  that starts another program (poetry run python) is offered no rule, an option that names a
+  program (git fetch --upload-pack) asks under one, and the button says that more arguments are
+  allowed too.
 layer: gate
 dimension: security
 source:
@@ -14,8 +17,16 @@ source:
 input: []
 steps:
   - cargo-test: { package: kition-agent, filter: always_allow_covers_no_more_than_the_command_needs }
+  - cargo-test: { package: kition-agent, filter: a_program_that_runs_anything_is_never_allowed_for_good }
+  - cargo-test: { package: kition-agent, filter: an_option_that_names_a_program_asks_under_a_rule }
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/agent/components/AgentShellApprovalCard.spec.tsx]
 expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
   - actual: out:cargo-test
     compare: exit
     value: 0
 since: "2026-12-26"
+timeout_s: 900

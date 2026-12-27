@@ -10,7 +10,7 @@
     "imageEyebrow": "El agente quiere descargar una imagen",
     "allowOnce": "Permitir una vez",
     "rememberTitle": "Permitir y recordar el prefijo «{{prefix}}»",
-    "alwaysAllow": "Permitir siempre «{{target}}»",
+    "alwaysAllow": "Permitir siempre «{{target}}», también con más argumentos",
     "deny": "Denegar"
   },
   "modelPicker": {

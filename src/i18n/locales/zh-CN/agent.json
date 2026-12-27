@@ -10,7 +10,7 @@
     "imageEyebrow": "Agent 想要下载一张图片",
     "allowOnce": "允许一次",
     "rememberTitle": "允许并记住前缀“{{prefix}}”",
-    "alwaysAllow": "始终允许“{{target}}”",
+    "alwaysAllow": "始终允许“{{target}}”，后面带其他参数也允许",
     "deny": "拒绝"
   },
   "modelPicker": {

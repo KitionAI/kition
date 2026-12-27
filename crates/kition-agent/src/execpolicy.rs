@@ -110,10 +110,11 @@ fn builtin_rules() -> Vec<Rule> {
 }
 
 /// Arguments that make an otherwise read-only command run programs or
-/// write files.
+/// write files, or that name the program a command runs.
 fn risky_argument(token: &str) -> bool {
+    let name = token.split_once('=').map_or(token, |(name, _)| name);
     matches!(
-        token,
+        name,
         "-exec"
             | "-execdir"
             | "-ok"
@@ -123,22 +124,58 @@ fn risky_argument(token: &str) -> bool {
             | "-fprint0"
             | "-fprintf"
             | "-fls"
+            | "-toolexec"
+            | "-vettool"
             | "--pre"
             | "--ext-diff"
             | "--textconv"
+            | "--exec"
+            | "--extcmd"
+            | "--upload-pack"
+            | "--receive-pack"
     ) || token.starts_with("--output")
-        || token.starts_with("--pre=")
+        || value_of(token).starts_with("ext::")
+}
+
+/// The value of `--flag=value`, else the argument itself.
+fn value_of(token: &str) -> &str {
+    match token.split_once('=') {
+        Some((flag, value)) if flag.starts_with('-') => value,
+        _ => token,
+    }
+}
+
+/// An option by which `git` is told a program to run: `-x` (`difftool`, `rebase`), `-s` (`merge`),
+/// in `clone` also `-u`, a setting there and before the command, and the start of a long one, which
+/// git completes. The commands that only read mean something else by the short ones (`git status -s`).
+fn git_program_option(tokens: &[String]) -> Option<&String> {
+    const LONG: [&str; 4] = ["--exec", "--extcmd", "--upload-pack", "--receive-pack"];
+    let (program, arguments) = tokens.split_first()?;
+    if program_name(program) != "git" {
+        return None;
+    }
+    let command = arguments.first().map_or("", String::as_str);
+    let reads = matches!(command, "status" | "log" | "diff" | "show");
+    let clones = command == "clone";
+    let sets = clones || command.starts_with('-');
+    arguments.iter().find(|token| {
+        let name = token
+            .split_once('=')
+            .map_or(token.as_str(), |(name, _)| name);
+        let short = |option: &str| token.starts_with(option) && !token.starts_with("--");
+        (name.len() > 3 && LONG.iter().any(|long| long.starts_with(name)))
+            || (!reads && (short("-x") || short("-s")))
+            || (clones && short("-u"))
+            || (sets
+                && (short("-c") || matches!(name, "--config" | "--config-env" | "--exec-path")))
+    })
 }
 
 /// Whether an argument names a path outside the agent's working directory (the workspace):
 /// absolute or drive paths, the home directory (`~`), a variable the shell expands, or `..`
 /// climbing above where it starts. The value of `--flag=value` is checked the same way.
 fn leaves_workspace(token: &str) -> bool {
-    let value = match token.split_once('=') {
-        Some((flag, value)) if flag.starts_with('-') => value,
-        _ => token,
-    };
-    let value = value.trim_matches(|c| c == '"' || c == '\'');
+    let value = value_of(token).trim_matches(|c| c == '"' || c == '\'');
     if value.starts_with('/')
         || value.starts_with('\\')
         || value.starts_with('~')
@@ -340,29 +377,13 @@ impl Policy {
                 reason: "Command not covered by any rule; user approval required.".into(),
             };
         };
-        if rule.decision == Decision::Allow {
-            if let Some(install) = package_install(tokens) {
-                return Evaluation {
-                    decision: Decision::Prompt,
-                    reason: format!(
-                        "{install} requires user approval (package installs are never auto-run)"
-                    ),
-                };
-            }
-            if let Some(token) = tokens.iter().find(|token| risky_argument(token)) {
-                return Evaluation {
-                    decision: Decision::Prompt,
-                    reason: format!(
-                        "`{token}` can run programs or write files; user approval required."
-                    ),
-                };
-            }
-            if let Some(token) = tokens.iter().skip(1).find(|token| leaves_workspace(token)) {
-                return Evaluation {
-                    decision: Decision::Prompt,
-                    reason: format!("`{token}` is outside the workspace; user approval required."),
-                };
-            }
+        if rule.decision == Decision::Allow
+            && let Some(reason) = asks_whatever_the_rules(tokens)
+        {
+            return Evaluation {
+                decision: Decision::Prompt,
+                reason,
+            };
         }
         Evaluation {
             decision: rule.decision,
@@ -432,6 +453,23 @@ fn strictest(a: Evaluation, b: Evaluation) -> Evaluation {
     }
 }
 
+/// Why a command asks even where a rule allows it.
+fn asks_whatever_the_rules(tokens: &[String]) -> Option<String> {
+    if let Some(install) = package_install(tokens) {
+        return Some(format!(
+            "{install} requires user approval (package installs are never auto-run)"
+        ));
+    }
+    let risky = tokens.iter().find(|token| risky_argument(token));
+    if let Some(token) = risky.or_else(|| git_program_option(tokens)) {
+        return Some(format!(
+            "`{token}` can run programs or write files; user approval required."
+        ));
+    }
+    let outside = tokens.iter().skip(1).find(|token| leaves_workspace(token));
+    outside.map(|token| format!("`{token}` is outside the workspace; user approval required."))
+}
+
 fn package_install(tokens: &[String]) -> Option<String> {
     for (index, token) in tokens.iter().enumerate() {
         let lower = token.to_lowercase();
@@ -456,11 +494,8 @@ fn package_install(tokens: &[String]) -> Option<String> {
 /// Whether `program` runs whatever program or code its arguments hold, so a rule that allows it
 /// allows everything.
 fn runs_anything(program: &str) -> bool {
-    let name = program.rsplit(['/', '\\']).next().unwrap_or(program);
-    let name = name.to_lowercase();
-    let name = name.strip_suffix(".exe").unwrap_or(&name);
     matches!(
-        name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.'),
+        program_name(program).trim_end_matches(|c: char| c.is_ascii_digit() || c == '.'),
         "sh" | "bash"
             | "zsh"
             | "dash"
@@ -481,23 +516,40 @@ fn runs_anything(program: &str) -> bool {
             | "awk"
             | "env"
             | "xargs"
-            | "eval"
-            | "exec"
-            | "command"
             | "nohup"
             | "nice"
             | "time"
             | "timeout"
+            | "watch"
+            | "setsid"
+            | "stdbuf"
+            | "parallel"
+            | "sudo"
+            | "doas"
+            | "su"
+            | "pkexec"
             | "npx"
             | "bunx"
             | "uvx"
+            | "pipx"
             | "ssh"
+            | "wsl"
+            | "cscript"
+            | "wscript"
     )
 }
 
-/// The rule offered as "always allow": the program and its subcommand (`npm install`) for a program
-/// known to have them, else the whole command; as every rule, it also covers more arguments after
-/// it. None for a program that runs anything, nor where a `|` would read as alternatives.
+/// The name of a program without its folder and `.exe`, in small letters.
+fn program_name(program: &str) -> String {
+    let name = program.rsplit(['/', '\\']).next().unwrap_or(program);
+    let name = name.to_lowercase();
+    name.strip_suffix(".exe").unwrap_or(&name).to_owned()
+}
+
+/// The rule offered as "always allow": the program and its subcommand (`git push`) where that says
+/// what the command does, else the whole command; as every rule, it also covers more arguments after
+/// it. None when it would not let the command run, when a word of it starts whatever program comes
+/// after it (`poetry run python`), nor where a `|` would read as alternatives.
 pub fn suggested_prefix(argv: &[String], shell: bool) -> Vec<String> {
     let tokens = if shell {
         split_line(&argv.join(" "))
@@ -507,50 +559,71 @@ pub fn suggested_prefix(argv: &[String], shell: bool) -> Vec<String> {
     } else {
         argv.to_vec()
     };
-    let Some(program) = tokens.first() else {
-        return Vec::new();
-    };
-    if runs_anything(program) || tokens.iter().any(|token| token.contains('|')) {
+    if asks_whatever_the_rules(&tokens).is_some() {
         return Vec::new();
     }
-    let length = if tokens
-        .get(1)
-        .is_some_and(|word| has_subcommand(program, word))
-    {
-        2
-    } else {
-        tokens.len()
+    let length = match tokens.as_slice() {
+        [program, word, ..] if says_what_it_does(program, word) => 2,
+        whole => whole.len(),
     };
-    tokens.into_iter().take(length).collect()
+    let prefix: Vec<String> = tokens.into_iter().take(length).collect();
+    let open = |token: &String| token.contains('|') || token.split([' ', '=']).any(runs_anything);
+    if prefix.iter().any(open) || awaits_a_program(&prefix) {
+        return Vec::new();
+    }
+    prefix
 }
 
-/// Whether `word` is a subcommand of `program` that says what the command does. One that runs or
-/// sets what comes after it (`npm run`, `git config`) says nothing by itself.
-fn has_subcommand(program: &str, word: &str) -> bool {
-    matches!(
-        program,
-        "git" | "npm" | "pnpm" | "yarn" | "cargo" | "go" | "dotnet" | "brew"
-    ) && word
-        .bytes()
-        .all(|byte| byte.is_ascii_lowercase() || byte == b'-')
-        && !word.starts_with('-')
-        && !matches!(
+/// Whether a program's name is what comes next: after a shell's own word for that at the start, or
+/// a subcommand for it at the end (`uv run`). `cargo run` starts the project's own.
+fn awaits_a_program(prefix: &[String]) -> bool {
+    let [program, rest @ ..] = prefix else {
+        return false;
+    };
+    let program = program_name(program);
+    let last = rest.last().map_or("", String::as_str);
+    matches!(&*program, "eval" | "exec" | "command" | "start" | "call")
+        || (matches!(last, "run" | "exec" | "dlx") && program != "cargo")
+}
+
+/// Whether `word` is a subcommand of `program` that does one thing whatever comes after it. One that
+/// runs or fetches what is named to it (`npm run`, `npm install`, `git clone`) says nothing by itself.
+fn says_what_it_does(program: &str, word: &str) -> bool {
+    match program {
+        "git" => matches!(
             word,
-            "run"
-                | "run-script"
-                | "exec"
-                | "x"
-                | "dlx"
-                | "create"
-                | "init"
-                | "node"
-                | "config"
-                | "tool"
-                | "submodule"
-                | "bisect"
-                | "rebase"
-                | "filter-branch"
-        )
+            "add"
+                | "blame"
+                | "branch"
+                | "checkout"
+                | "cherry-pick"
+                | "commit"
+                | "fetch"
+                | "merge"
+                | "mv"
+                | "pull"
+                | "push"
+                | "reset"
+                | "restore"
+                | "revert"
+                | "rm"
+                | "stash"
+                | "switch"
+                | "tag"
+        ),
+        "npm" | "pnpm" | "yarn" => matches!(
+            word,
+            "audit" | "list" | "ls" | "outdated" | "test" | "version" | "view" | "why"
+        ),
+        "cargo" => matches!(
+            word,
+            "bench" | "build" | "check" | "clean" | "clippy" | "doc" | "fmt" | "test" | "tree"
+        ),
+        "go" => matches!(word, "build" | "doc" | "fmt" | "list" | "test" | "vet"),
+        "dotnet" => matches!(word, "build" | "clean" | "test"),
+        "brew" => matches!(word, "info" | "list" | "outdated" | "search"),
+        _ => false,
+    }
 }
 
 /// The simple commands of a line as this computer's shell reads it: `/bin/sh`, or `cmd.exe` on
@@ -869,8 +942,27 @@ mod tests {
             ("git config user.name x", "git config user.name x"),
             ("rm draft.md", "rm draft.md"),
             ("rg a|b notes", ""),
+            // They run or fetch what is named to them, so the rule names it too.
+            ("npm install x", "npm install x"),
+            ("npm explore x -- ls", "npm explore x -- ls"),
+            ("cargo add x", "cargo add x"),
+            ("cargo run", "cargo run"),
+            ("npm start", "npm start"),
+            ("git clone x.example:notes", "git clone x.example:notes"),
+            ("git difftool HEAD", "git difftool HEAD"),
+            ("poetry run pytest", "poetry run pytest"),
+            // The message is not in the rule.
+            ("git commit -m python", "git commit"),
+            // It asks whatever the rule, so none is offered.
+            ("pip install x", ""),
+            ("git push --receive-pack=x origin", ""),
+            ("rm ../draft.md", ""),
         ] {
-            assert_eq!(suggested_prefix(&argv(command), false), argv(prefix));
+            assert_eq!(
+                suggested_prefix(&argv(command), false),
+                argv(prefix),
+                "{command}"
+            );
         }
         // What was allowed for good is this command, not every command of the program.
         let mut policy = Policy::default();
@@ -895,6 +987,15 @@ mod tests {
             "Python.exe x.py",
             "env ls",
             "npx prettier .",
+            "poetry run python build.py",
+            "uv run python3 build.py",
+            "doas sh",
+            "nix develop --command=bash",
+            "make SHELL=/bin/sh",
+            "cargo watch",
+            "uv run",
+            "pnpm exec",
+            "exec ls",
         ] {
             let none: [&str; 0] = [];
             assert_eq!(suggested_prefix(&argv(command), false), none, "{command}");
@@ -902,6 +1003,53 @@ mod tests {
             assert_eq!(suggested_prefix(&line, true), none, "{command}");
         }
         assert_eq!(suggested_prefix(&argv("cargo build"), false), ["cargo"]);
+    }
+
+    #[test]
+    fn an_option_that_names_a_program_asks_under_a_rule() {
+        let mut policy = Policy::default();
+        for prefix in [&["git"][..], &["go", "test"], &["tar"]] {
+            policy.add_rule(Rule::new(prefix, Decision::Allow, "trusted"));
+        }
+        for command in [
+            "git push --receive-pack=x origin",
+            "git fetch --upload-pack x origin",
+            "git fetch --upload x origin",
+            "git rebase --exec x main",
+            "git rebase -x x main",
+            "git difftool -xls",
+            "git difftool --extcmd=ls",
+            "git merge -s x topic",
+            "git clone -u x notes.git",
+            "git clone -c core.fsmonitor=x notes.git",
+            "git -c core.sshCommand=x push",
+            "git clone ext::x notes",
+            "git remote add x --url=ext::x",
+            "go test -exec=x",
+            "go test -toolexec x",
+        ] {
+            assert_eq!(
+                policy.evaluate(&argv(command), false).decision,
+                Decision::Prompt,
+                "{command}"
+            );
+        }
+        for command in [
+            "git push -u origin main",
+            "git switch -c topic",
+            "git status -s",
+            "git log -s --exclude=x",
+            "git push --force",
+            "tar -x -f notes.tar",
+            "go test -run Open",
+            "grep -s -x todo notes.md",
+        ] {
+            assert_eq!(
+                policy.evaluate(&argv(command), false).decision,
+                Decision::Allow,
+                "{command}"
+            );
+        }
     }
 
     #[test]
