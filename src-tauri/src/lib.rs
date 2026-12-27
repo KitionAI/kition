@@ -125,12 +125,7 @@ fn on_menu_event(app: &AppHandle, event: tauri::menu::MenuEvent) {
         return;
     }
     match menu::action(&event) {
-        // Quit with no window open has no page to ask: it quits at once.
-        Some(menu::MenuAction::Renderer(menu::QUIT))
-            if app.get_webview_window(MAIN_WINDOW).is_none() =>
-        {
-            app.exit(0)
-        }
+        Some(menu::MenuAction::Renderer(menu::QUIT)) => quit::ask(app),
         // A Help row with no window open: the window opens, and its page takes the row once it runs.
         Some(menu::MenuAction::Renderer(action))
             if menu::opens_window(action) && app.get_webview_window(MAIN_WINDOW).is_none() =>
@@ -311,6 +306,9 @@ fn on_exit_requested(app: &AppHandle, code: Option<i32>, api: &tauri::ExitReques
         return;
     }
     api.prevent_exit();
+    if !quit::QUIT.begins() {
+        return;
+    }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let desktop = app.state::<Desktop>();
@@ -324,7 +322,7 @@ fn on_exit_requested(app: &AppHandle, code: Option<i32>, api: &tauri::ExitReques
         STAR_ANSWERS.finish().await;
         CLEANED_UP.store(true, Ordering::SeqCst);
         // The system that asked Kition to quit ends it once it has its answer.
-        if !quit::answer_system(&app, true) {
+        if !quit::QUIT.ended(&app) {
             app.exit(code.unwrap_or(0));
         }
     });
@@ -445,6 +443,7 @@ pub fn run() {
             commands::show_notification,
             commands::window_action,
             quit::answer_quit,
+            quit::quit_page_runs,
             commands::open_runtime_path,
             commands::bootstrap_status,
             commands::read_desktop_state,

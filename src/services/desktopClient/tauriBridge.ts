@@ -8,7 +8,7 @@ import type { AgentAnalysisDirectoryRequest, DesktopFileOpen } from './bridge'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { LEAVE_MENU_ACTIONS, mayLeaveDesktop } from '@/services/desktopLeave'
+import { leaveDesktop, stayInDesktop } from '@/services/desktopLeave'
 import { nativeMenuLabels } from './nativeMenu'
 
 const DESKTOP_MENU_EVENT = 'desktop:menu'
@@ -69,7 +69,8 @@ export function createTauriBridge(
     ShowNotification: (title: string, message: string) =>
       command<void>('show_notification', { title: String(title ?? ''), message: String(message ?? '') }),
     WindowAction: (action: string) => command<void>('window_action', { action: String(action ?? '') }),
-    AnswerQuit: (answer: 'asking' | 'stay') => command<void>('answer_quit', { answer }),
+    AnswerQuit: (question: number, answer: 'asking' | 'leave' | 'stay') => command<boolean>('answer_quit', { question, answer }),
+    QuitPageRuns: () => command<number | null>('quit_page_runs'),
     OpenRuntimePath: (kind: string) => command<void>('open_runtime_path', { kind: String(kind ?? '') }),
     BootstrapStatus: () => command('bootstrap_status'),
     ReadDesktopState: () => command('read_desktop_state'),
@@ -245,30 +246,54 @@ function installDevtoolsShortcut(bridge: ReturnType<typeof createTauriBridge>) {
 /**
  * Asks before the window leaves (`@/services/desktopLeave`): its close button, and the menu's Quit
  * and Reload, which the shell sends here instead of acting on them. The window closes, quits, or
- * reloads only once the guard lets it. A Quit may come from macOS itself (the Dock, logging out),
- * which waits for the answer (`src-tauri/src/quit.rs`): it hears at once that the page asks, and
- * hears it when Kition stays open.
+ * reloads only once the guard lets it.
  */
 function installLeaveGuard(bridge: ReturnType<typeof createTauriBridge>) {
-  void getCurrentWindow()
-    .onCloseRequested(async (event) => {
-      if (!(await mayLeaveDesktop('close'))) event.preventDefault()
+  const failed = (what: string) => (error: unknown) => console.warn(`[desktop] could not ${what}`, error)
+  const current = getCurrentWindow()
+  void current
+    .onCloseRequested((event) => {
+      event.preventDefault()
+      void leaveDesktop('close', () => current.destroy()).catch(failed('close the window'))
     })
-    .catch((error: unknown) => console.warn('[desktop] could not watch the window closing', error))
-  bridge.EventsOn(bridge.menuEvent, (payload: { action?: string } | null) => {
-    if (payload?.action === 'file.saveAs') {
-      window.dispatchEvent(new Event('kition:workspace:save-as'))
-      return
-    }
-    const leave = LEAVE_MENU_ACTIONS[payload?.action ?? '']
-    if (!leave) return
-    const answerQuit = (answer: 'asking' | 'stay') =>
-      leave === 'quit' ? bridge.AnswerQuit(answer).catch((error: unknown) => console.warn('[desktop] could not answer Quit', error)) : undefined
-    void answerQuit('asking')
-    void mayLeaveDesktop(leave)
-      .catch(() => false)
-      .then((may) => (may ? bridge.WindowAction(leave) : answerQuit('stay')))
+    .catch(failed('watch the window closing'))
+  const quit = answersQuit(bridge)
+  bridge.EventsOn(bridge.menuEvent, (payload: { action?: string; question?: number } | null) => {
+    if (payload?.action === 'file.saveAs') window.dispatchEvent(new Event('kition:workspace:save-as'))
+    else if (payload?.action === 'quit') void quit(payload.question)
+    else if (payload?.action === 'reload-window') void leaveDesktop('reload', () => bridge.WindowAction('reload')).catch(failed('reload the window'))
   })
+  // Quit may have been chosen while no page ran, or while the page before this one did.
+  void bridge.QuitPageRuns().then(quit, failed('take a Quit'))
+}
+
+/**
+ * Answers the shell's questions whether Kition may quit (`src-tauri/src/quit.rs`), by their
+ * numbers: it hears at once that the page asks the person, and then whether Kition leaves or
+ * stays. One asked meanwhile (the Dock's Quit after the menu's) gets the answer to the first.
+ */
+function answersQuit(bridge: ReturnType<typeof createTauriBridge>) {
+  let asked: number | null = null
+  const answer = (question: number, word: 'asking' | 'leave' | 'stay') =>
+    bridge.AnswerQuit(question, word).catch((error: unknown) => {
+      console.warn('[desktop] could not answer Quit', error)
+      return false
+    })
+  const answerLast = async (word: 'leave' | 'stay') => {
+    const question = asked
+    asked = null
+    return question !== null && answer(question, word)
+  }
+  return async (question: number | null | undefined) => {
+    if (!question || !(await answer(question, 'asking'))) return
+    const joins = asked !== null
+    asked = question
+    if (joins) return
+    const left = await leaveDesktop('quit', async () => {
+      if (!(await answerLast('leave'))) stayInDesktop()
+    })
+    if (!left) await answerLast('stay')
+  }
 }
 
 export function installTauriBridge() {

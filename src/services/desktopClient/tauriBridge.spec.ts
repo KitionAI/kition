@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 
-import { setDesktopLeaveGuard } from '@/services/desktopLeave'
+import { setDesktopLeaveGuard, stayInDesktop } from '@/services/desktopLeave'
 import { createTauriBridge, installTauriBridge, isWindowDragTarget } from './tauriBridge'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn().mockResolvedValue(undefined) }))
@@ -267,37 +267,82 @@ describe('installTauriBridge', () => {
   })
 })
 
-describe('a Quit the shell sends the page', () => {
-  /** Installs the bridge, sends its page the menu action `quit`, and answers the commands it called. */
-  async function quit() {
+describe('a Quit the shell asks the page about', () => {
+  const answers = () => vi.mocked(invoke).mock.calls.filter(([command]) => command === 'answer_quit').map(([, answer]) => answer)
+  const told = (question: number, answer: string) => ({ question, answer })
+
+  /** Installs the bridge; answers how the shell asks its page question `number`. `waits` says whether the shell still wants an answer. */
+  function page({ waits = () => true, waiting = null }: { waits?: (question: number, answer: string) => boolean; waiting?: number | null } = {}) {
     window.__KITION_DESKTOP__ = globals
     vi.mocked(listen).mockClear()
+    vi.mocked(invoke).mockReset().mockImplementation((async (command: string, args?: { question: number; answer: string }) => {
+      if (command === 'quit_page_runs') return waiting
+      return command === 'answer_quit' ? waits(args!.question, args!.answer) : undefined
+    }) as never)
     installTauriBridge()
     const heard = vi.mocked(listen).mock.calls.find(([event]) => event === 'desktop:menu')?.[1]
-    vi.mocked(invoke).mockClear()
-    heard?.({ event: 'desktop:menu', id: 1, payload: { action: 'quit' } })
-    const calls = () => vi.mocked(invoke).mock.calls.filter(([command]) => command === 'answer_quit' || command === 'window_action')
-    await vi.waitFor(() => expect(calls()).toHaveLength(2))
-    return calls()
+    return (question: number) => heard?.({ event: 'desktop:menu', id: 1, payload: { action: 'quit', question } })
   }
 
-  it('is answered: the page asks, and Kition stays when the person does', async () => {
+  afterEach(() => {
+    stayInDesktop()
+    vi.mocked(invoke).mockReset().mockResolvedValue(undefined)
+  })
+
+  it('is answered by its number: the page asks, and Kition stays when the person does', async () => {
     const withdraw = setDesktopLeaveGuard(async () => false)
     try {
-      expect(await quit()).toEqual([
-        ['answer_quit', { answer: 'asking' }],
-        ['answer_quit', { answer: 'stay' }],
-      ])
+      page()(4)
+      await vi.waitFor(() => expect(answers()).toEqual([told(4, 'asking'), told(4, 'stay')]))
     } finally {
       withdraw()
     }
   })
 
-  it('quits when nothing keeps the window', async () => {
-    expect(await quit()).toEqual([
-      ['answer_quit', { answer: 'asking' }],
-      ['window_action', { action: 'quit' }],
-    ])
+  it('leaves when nothing keeps the window, and nothing in the page can be edited from then on', async () => {
+    page()(1)
+    await vi.waitFor(() => expect(answers()).toEqual([told(1, 'asking'), told(1, 'leave')]))
+    expect(document.body.hasAttribute('inert')).toBe(true)
+  })
+
+  it('gives a Quit asked meanwhile the answer to the first, and asks the person once', async () => {
+    let decide = (_: boolean) => {}
+    const guard = vi.fn(() => new Promise<boolean>((resolve) => { decide = resolve }))
+    const withdraw = setDesktopLeaveGuard(guard)
+    try {
+      const ask = page()
+      ask(1)
+      await vi.waitFor(() => expect(guard).toHaveBeenCalledOnce())
+      ask(2)
+      await vi.waitFor(() => expect(answers()).toEqual([told(1, 'asking'), told(2, 'asking')]))
+      decide(true)
+      await vi.waitFor(() => expect(answers()).toHaveLength(3))
+      expect(answers()[2]).toEqual(told(2, 'leave'))
+      expect(guard).toHaveBeenCalledOnce()
+    } finally {
+      withdraw()
+    }
+  })
+
+  it('asks nothing for a Quit that no longer waits, and stays in use when it stopped waiting meanwhile', async () => {
+    const guard = vi.fn(async () => true)
+    const withdraw = setDesktopLeaveGuard(guard)
+    try {
+      const ask = page({ waits: (question, answer) => question === 2 && answer === 'asking' })
+      ask(1)
+      await vi.waitFor(() => expect(answers()).toEqual([told(1, 'asking')]))
+      ask(2)
+      await vi.waitFor(() => expect(answers()).toHaveLength(3))
+      expect(guard).toHaveBeenCalledOnce()
+      await vi.waitFor(() => expect(document.body.hasAttribute('inert')).toBe(false))
+    } finally {
+      withdraw()
+    }
+  })
+
+  it('takes the Quit that waited for a page', async () => {
+    page({ waiting: 7 })
+    await vi.waitFor(() => expect(answers()).toEqual([told(7, 'asking'), told(7, 'leave')]))
   })
 })
 

@@ -33,8 +33,10 @@ type KitionDesktopBridge = {
   OpenExternalURL?: (url: string) => Promise<void>
   ShowNotification?: (title: string, message: string) => Promise<void>
   WindowAction?: (action: string) => Promise<void>
-  /** The page's word on a Quit the shell sent it: it asks (sent at once), or Kition stays open. */
-  AnswerQuit?: (answer: 'asking' | 'stay') => Promise<void>
+  /** The page's word on a Quit the shell asked it about, by its number; whether that still waits for it. */
+  AnswerQuit?: (question: number, answer: 'asking' | 'leave' | 'stay') => Promise<boolean>
+  /** The page takes Quits from now on; answers the one that waits already. */
+  QuitPageRuns?: () => Promise<number | null>
   OpenRuntimePath?: (kind: string) => Promise<void>
   BootstrapStatus?: () => Promise<BootstrapStatus>
   /** The install-level usage state (`src/services/desktopState.ts`), `null` before the first write, and its revision. */

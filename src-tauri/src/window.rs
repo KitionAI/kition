@@ -81,8 +81,9 @@ pub fn create_main<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindo
                 open_externally(&new_window_app, &url);
                 NewWindowResponse::Deny
             })
-            .on_page_load(|window, payload| {
-                if payload.event() == PageLoadEvent::Finished {
+            .on_page_load(|window, payload| match payload.event() {
+                PageLoadEvent::Started => crate::quit::QUIT.page_left(),
+                PageLoadEvent::Finished => {
                     let _ = window.show();
                 }
             });

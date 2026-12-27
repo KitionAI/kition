@@ -2,6 +2,7 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { forgetUntitledDocument, openUntitledDocument, registerUntitledSave, UNTITLED_OPEN_EVENT } from '@/features/kits/kition/untitledDocuments'
+import { registerBridgeEditor } from '@/features/kits/kition/kitBridge'
 import type { UnsavedCloseChoice } from '@/features/workspace/components/UnsavedCloseDialog'
 import { mayLeaveDesktop } from '@/services/desktopLeave'
 import { installUpdate } from '@/services/desktopUpdates'
@@ -24,7 +25,7 @@ afterEach(async () => {
 })
 
 async function guard(choice: UnsavedCloseChoice) {
-  const ask = vi.fn(async () => choice)
+  const ask = vi.fn(async (): Promise<UnsavedCloseChoice> => choice)
   function Probe() {
     useUnsavedLeaveGuard(ask)
     return null
@@ -63,6 +64,34 @@ describe('quitting from outside the window with a document not saved', () => {
     await expect(mayLeaveDesktop('quit')).resolves.toBe(false)
     expect(ask).toHaveBeenCalledOnce()
     expect(WindowAction.mock.calls).toEqual([['front']])
+  })
+})
+
+describe('what is edited while the documents are saved', () => {
+  it('is asked about again, and is not when the person drops it', async () => {
+    const WindowAction = vi.fn(async () => undefined)
+    Object.assign(globalThis, { kitionDesktop: { WindowAction } })
+    let edits = 1
+    const save = vi.fn(async () => {
+      // The person types on while the first save is on its way.
+      edits = save.mock.calls.length === 1 ? 1 : 0
+      return true
+    })
+    const stop = registerBridgeEditor({ path: 'Notes/Plan.md', dirty: () => edits > 0, save } as never)
+    try {
+      const ask = await guard('save')
+      await expect(mayLeaveDesktop('quit')).resolves.toBe(true)
+      expect(save).toHaveBeenCalledTimes(2)
+      expect(ask).toHaveBeenCalledTimes(2)
+
+      edits = 1
+      ask.mockClear()
+      ask.mockResolvedValue('discard')
+      await expect(mayLeaveDesktop('quit')).resolves.toBe(true)
+      expect(ask).toHaveBeenCalledOnce()
+    } finally {
+      stop()
+    }
   })
 })
 

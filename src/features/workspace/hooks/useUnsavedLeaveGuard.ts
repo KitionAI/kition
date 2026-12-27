@@ -14,13 +14,19 @@ import { setDesktopLeaveGuard } from '@/services/desktopLeave'
  * from outside the workspace with edits): Save saves every one (the first save of a kit-made one
  * asks where) and leaves only when all saved, Don't save leaves, Cancel stays. Unless the
  * person dropped the edits, the commands kits asked to run before their documents close run first
- * (host action `document.beforeClose`); a failure keeps the window once and says why.
+ * (host action `document.beforeClose`); a failure keeps the window once and says why. What is
+ * edited while they are saved is asked about again (`desktopLeave.ts`).
  */
 export function useUnsavedLeaveGuard(askUnsavedClose: (scope: UnsavedCloseScope) => Promise<UnsavedCloseChoice>) {
   const { t } = useTranslation('workspace')
-  useEffect(
-    () =>
-      setDesktopLeaveGuard(async () => {
+  useEffect(() => {
+    let dropped = false
+    /** The new documents saved: each counts as not saved until its tab is the file's. */
+    const settled = new Set<string>()
+    return setDesktopLeaveGuard(
+      async () => {
+        dropped = false
+        settled.clear()
         const failed = (message: string) => notify.error(t('kitEditor.beforeCloseFailed'), { description: message })
         const paths = openFilesWithUnsavedEdits()
         const untitled = untitledDocumentsWithEdits()
@@ -30,12 +36,17 @@ export function useUnsavedLeaveGuard(askUnsavedClose: (scope: UnsavedCloseScope)
         void triggerWindowAction('front').catch((error: unknown) => console.warn('[desktop] could not bring the window to the front', error))
         const choice = await askUnsavedClose({ kind: 'window', names: names.map((name) => getWorkspaceItemTitle(name)) })
         if (choice === 'cancel') return false
-        if (choice === 'discard') return true
+        if (choice === 'discard') return (dropped = true)
         const saved = await Promise.all(paths.map((path) => saveOpenEditor(path).catch(() => false)))
         // One at a time: the first save of each kit-made document asks where.
-        for (const document of untitled) saved.push(await saveUntitledDocument(document.id))
+        for (const document of untitled) {
+          const done = await saveUntitledDocument(document.id)
+          saved.push(done)
+          if (done && !document.external) settled.add(document.id)
+        }
         return saved.every((done) => done === true) && (await runAllBeforeClose(failed))
-      }),
-    [askUnsavedClose, t],
-  )
+      },
+      () => !dropped && (openFilesWithUnsavedEdits().length > 0 || untitledDocumentsWithEdits().some(({ id }) => !settled.has(id))),
+    )
+  }, [askUnsavedClose, t])
 }

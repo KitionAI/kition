@@ -1,4 +1,4 @@
-import { mayLeaveDesktop } from './desktopLeave'
+import { leaveDesktop, stayInDesktop } from './desktopLeave'
 import {
   createDefaultDesktopProxyState,
   type DesktopProxySavePayload,
@@ -59,6 +59,11 @@ export async function testProxy(payload?: DesktopProxySavePayload): Promise<Desk
  * nothing restarted.
  */
 export async function restartBackend(): Promise<{ ok: boolean; stayed?: boolean; message?: string }> {
-  if (!(await mayLeaveDesktop('quit'))) return { ok: false, stayed: true }
-  return (await bridge()?.ProxyRestartBackend?.()) ?? { ok: false, message: 'web preview: not supported' }
+  let result: { ok: boolean; message?: string } | undefined
+  const leaving = await leaveDesktop('quit', async () => {
+    result = await bridge()?.ProxyRestartBackend?.()
+  })
+  if (!leaving) return { ok: false, stayed: true }
+  if (!result?.ok) stayInDesktop()
+  return result ?? { ok: false, message: 'web preview: not supported' }
 }

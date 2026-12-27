@@ -12,16 +12,24 @@ export type DesktopLeave = 'close' | 'quit' | 'reload'
 export type DesktopLeaveGuard = (leave: DesktopLeave) => Promise<boolean>
 
 let guard: DesktopLeaveGuard | null = null
+let hasUnsaved: () => boolean = () => false
 const leaveTasks = new Set<() => Promise<unknown>>()
 
 /** The longest the window waits for a task before it leaves anyway. */
 const LEAVE_TASK_TIMEOUT_MS = 3000
 
-/** Registers the guard asked before the window leaves; answers its withdrawal. */
-export function setDesktopLeaveGuard(next: DesktopLeaveGuard) {
+/**
+ * Registers the guard asked before the window leaves; answers its withdrawal. `unsaved` says
+ * whether something is not saved that the person did not drop: once nothing can be edited any
+ * more it is looked at again, and the guard asks again when it is so.
+ */
+export function setDesktopLeaveGuard(next: DesktopLeaveGuard, unsaved: () => boolean = () => false) {
   guard = next
+  hasUnsaved = unsaved
   return () => {
-    if (guard === next) guard = null
+    if (guard !== next) return
+    guard = null
+    hasUnsaved = () => false
   }
 }
 
@@ -60,26 +68,65 @@ function runLeaveTask(task: () => Promise<unknown>) {
   })
 }
 
-/**
- * Whether the window may leave now; a guard that fails keeps it (the edits are worth more). Before
- * it leaves, the usage state this window was storing is stored (a save just made, also one the
- * person chose in the guard's question, a milestone) and the tasks registered with
- * `onDesktopLeave` finish, at most a few seconds. Nothing in the window can be edited during that
- * wait (the page is inert), so no edit is made after the guard answered.
- */
-export async function mayLeaveDesktop(leave: DesktopLeave) {
-  if (!(await ask(leave))) return false
+/** Takes the page out of use, its editors' frames too; answers how to give it back. */
+function holdPage() {
   const page = typeof document === 'undefined' ? null : document.body
-  const inertBefore = page?.hasAttribute('inert') ?? true
-  page?.setAttribute('inert', '')
+  if (!page || page.hasAttribute('inert')) return () => undefined
+  page.setAttribute('inert', '')
+  // A kit's frame may have the keyboard.
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+  return () => page.removeAttribute('inert')
+}
+
+/**
+ * Asks whether the window may leave; a guard that fails keeps it (the edits are worth more). When
+ * it may, the page is held (nothing in it can be edited), the usage state this window was storing
+ * is stored (a save just made, also one the person chose in the guard's question, a milestone) and
+ * the tasks registered with `onDesktopLeave` finish, at most a few seconds. What was edited while
+ * the guard saved, or by an agent since, is asked about again. Answers how to give the page back,
+ * or `null` when the window stays.
+ */
+async function holdToLeave(leave: DesktopLeave): Promise<(() => void) | null> {
+  while (await ask(leave)) {
+    const release = holdPage()
+    if (!hasUnsaved()) {
+      await Promise.all([whenDesktopStateStored(), ...Array.from(leaveTasks, runLeaveTask)])
+      if (!hasUnsaved()) return release
+    }
+    release()
+  }
+  return null
+}
+
+/** Whether the window may leave now (`holdToLeave`); the page is in use again after it. */
+export async function mayLeaveDesktop(leave: DesktopLeave) {
+  const release = await holdToLeave(leave)
+  release?.()
+  return release !== null
+}
+
+let releaseHeld: (() => void) | null = null
+
+/**
+ * Leaves the window with `act` when it may (`holdToLeave`); answers whether it may. The page stays
+ * held until it is gone: an edit made meanwhile would be lost. It is given back when `act` fails,
+ * or by `stayInDesktop`.
+ */
+export async function leaveDesktop(leave: DesktopLeave, act: () => unknown) {
+  const release = await holdToLeave(leave)
+  if (!release) return false
+  releaseHeld ??= release
   try {
-    await Promise.all([whenDesktopStateStored(), ...Array.from(leaveTasks, runLeaveTask)])
-  } finally {
-    // Back as it was, in case the window does not leave after all (its close or quit failed).
-    if (!inertBefore) page?.removeAttribute('inert')
+    await act()
+  } catch (error) {
+    stayInDesktop()
+    throw error
   }
   return true
 }
 
-/** The menu actions the shell sends the renderer for leaving (`src-tauri/src/menu.rs`). */
-export const LEAVE_MENU_ACTIONS: Readonly<Record<string, Exclude<DesktopLeave, 'close'>>> = { quit: 'quit', 'reload-window': 'reload' }
+/** The window does not leave after all: its page is in use again. */
+export function stayInDesktop() {
+  releaseHeld?.()
+  releaseHeld = null
+}

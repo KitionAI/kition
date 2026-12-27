@@ -1,5 +1,5 @@
 import { isDesktopRuntime, triggerWindowAction } from '@/services/desktop'
-import { mayLeaveDesktop } from '@/services/desktopLeave'
+import { leaveDesktop } from '@/services/desktopLeave'
 
 /** Full screen on and off: the desktop window's own, or the page's in a browser. */
 export function toggleWindowFullscreen() {
@@ -13,7 +13,5 @@ export function toggleWindowFullscreen() {
 
 /** Reloads the window, after asking when open editors hold unsaved edits (`desktopLeave.ts`). */
 export async function reloadWindow() {
-  if (!(await mayLeaveDesktop('reload'))) return
-  if (isDesktopRuntime()) await triggerWindowAction('reload')
-  else window.location.reload()
+  await leaveDesktop('reload', () => (isDesktopRuntime() ? triggerWindowAction('reload') : window.location.reload()))
 }
