@@ -47,7 +47,7 @@ for (const [id, entry] of Object.entries(registry).filter(([id]) => !id.startsWi
     try {
       await expect(page.getByTestId('kit-opening')).toHaveCount(0, { timeout: 30_000 })
       const documents = result(await bridge.request('kit/documents', {}) as Answer).documents
-      expect(documents).toContainEqual({ path: entry.name, kit: `kit.${id}`, dirty: false, revision: expect.any(Number) })
+      expect(documents).toContainEqual({ path: entry.name, kit: `kit.${id}`, dirty: false, revision: expect.any(Number), capabilities: expect.any(Array) })
       const commands = result(await call('commands', { query: step.command }))
       expect(commands.commands).toEqual(expect.arrayContaining([expect.objectContaining({ id: step.command })]))
       expect(commands.total).toBe(commands.commands.length)
