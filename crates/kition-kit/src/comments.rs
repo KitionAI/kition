@@ -196,8 +196,9 @@ impl Role {
 pub struct Caller {
     /// The principal a comment is written as.
     pub principal: String,
-    /// Whether the caller is a person, who may name the author (an import, the host's own person
-    /// writing as the principal the host knows them by). Agents and the system may not.
+    /// Whether the caller is a person who may name the author (an import, the host's own person
+    /// writing as the principal the host knows them by). Agents and the system may not, and in a session
+    /// nobody but the host's own person ([`Caller::serving`]).
     pub person: bool,
     /// Now, ISO 8601 UTC: the time of a comment written without `created`.
     pub now: String,
@@ -258,8 +259,12 @@ impl Caller {
     /// those of an agent step the kit editor runs for the person (an `ai/run` step, [`RUN_LABEL`]:
     /// the page running commands as the person's agent names no agent); any other agent keeps its
     /// own name. What [`crate::session::KitSession::comment_caller`] answers.
+    ///
+    /// Only the host's own person, who runs the page (`person:local`), names the author of what they write
+    /// (KitCommon CM-C5). One whose origin says who they are writes as that.
     pub fn serving(origin: &Origin, role: Role, name: Option<&str>) -> Self {
-        let caller = Self::of(origin).with_role(role).with_person_name(name);
+        let mut caller = Self::of(origin).with_role(role).with_person_name(name);
+        caller.person &= origin.principal == LOCAL_PERSON;
         let run_for_person = origin.kind == OriginKind::Agent && origin.label.as_deref() == Some(RUN_LABEL);
         match name.filter(|name| run_for_person && !name.trim().is_empty()) {
             Some(name) => Self { name: Some(name.to_owned()), ..caller },
@@ -267,6 +272,9 @@ impl Caller {
         }
     }
 }
+
+/// The person who runs the page, as the origin of a command that names nobody else says them.
+const LOCAL_PERSON: &str = "person:local";
 
 /// The label of the origin the kit editor gives an agent's `ai/run` step (`useKitSession`): it
 /// names no agent, so it is never a comment's display name; the comment takes the name of the
@@ -561,8 +569,8 @@ fn author(params: &Value, caller: &Caller) -> Result<String> {
 }
 
 /// Whether `text` is a time as comments keep it, `YYYY-MM-DDTHH:MM:SS` with optional fractions and
-/// `Z` (ISO 8601 UTC).
-fn is_time(text: &str) -> bool {
+/// `Z` (ISO 8601 UTC). A kit with comment commands of its own asks it too.
+pub fn is_time(text: &str) -> bool {
     let bytes = text.as_bytes();
     let digits = |range: std::ops::Range<usize>| bytes.get(range).is_some_and(|part| part.iter().all(u8::is_ascii_digit));
     let at = |index: usize, byte: u8| bytes.get(index) == Some(&byte);
@@ -2194,6 +2202,34 @@ mod tests {
         .unwrap();
         let comment = &list(&doc, &json!({})).unwrap()["threads"][0]["comments"][0];
         assert_eq!((comment["author"].clone(), comment["name"].clone()), (json!("agent:robin"), json!("Robin")));
+    }
+
+    /// Case sdk.agent.comment-author/two-authors: one person cannot write, edit or delete as another by
+    /// naming them: only the page's own person names the author, since the host tells the page who they are.
+    #[test]
+    fn a_person_named_by_the_origin_writes_as_nobody_else() {
+        let at = json!({ "point": { "x": 0, "y": 0 } });
+        let mut doc = document();
+        let ann = Origin::person("person:ann");
+        let thread = id_of(run_by(&mut doc, &ann, &Caller::serving(&ann, Role::Edit, None), "comment.add", json!({ "anchor": at, "body": "Mine" })));
+        let bob = Origin::person("person:bob");
+        let caller = Caller::serving(&bob, Role::Edit, None);
+        for (command, params) in [
+            ("comment.add", json!({ "anchor": at, "body": "x", "author": "person:ann" })),
+            ("comment.reply", json!({ "id": thread, "body": "x", "author": "person:ann" })),
+            ("comment.reply", json!({ "id": thread, "body": "x", "name": "Ann" })),
+        ] {
+            let refused = run_by(&mut doc, &bob, &caller, command, params.clone()).unwrap_err().to_string();
+            assert!(refused.contains("not yours to give"), "{command} {params}: {refused}");
+        }
+        run_by(&mut doc, &bob, &caller, "comment.reply", json!({ "id": thread, "body": "Bob's" })).unwrap();
+        // The page's own person says who the host knows them as.
+        let local = Origin::person(LOCAL_PERSON);
+        let caller = Caller::serving(&local, Role::Edit, Some("Carol"));
+        run_by(&mut doc, &local, &caller, "comment.reply", json!({ "id": thread, "body": "Carol's", "author": "u_7" })).unwrap();
+        let listed = list(&doc, &json!({})).unwrap();
+        let authors: Vec<_> = listed["threads"][0]["comments"].as_array().unwrap().iter().map(|comment| comment["author"].clone()).collect();
+        assert_eq!(authors, [json!("person:ann"), json!("person:bob"), json!("u_7")]);
     }
 
     /// A comment whose author is only a name (as a file that keeps names, not user ids, gives it:

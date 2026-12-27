@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-kits-told-no-version
+feature: kition.settings.kits
+intent: >-
+  A kit is told which Kition starts it, by the version of the kition-sdk its host is made of, so a kit that
+  works with newer ones only says so to an old one and to no other. Kition said 0.0.0, older than any.
+layer: unit
+dimension: function
+source:
+  kind: probe
+  from: review of the music batch, problems-close-1226
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-api, filter: a_kit_is_told_the_version_of_the_sdk_its_host_is_made_of }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+since: "2026-12-27"

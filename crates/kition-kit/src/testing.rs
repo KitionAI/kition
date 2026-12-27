@@ -405,7 +405,8 @@ pub fn check_host_steps<D>(
             (Value::Object(a), Value::Object(h)) => {
                 match a.keys().find(|key| !h.contains_key(*key)).or_else(|| h.keys().find(|key| !a.contains_key(*key))) {
                     Some(key) => Some(format!("{at}.{key} is in one answer only")),
-                    None => a.iter().find_map(|(key, value)| differs(value, h.get(key)?, &format!("{at}.{key}"))),
+                    // A comment's `author` is who wrote it: the agent in one, the host in the other.
+                    None => a.iter().filter(|(key, _)| *key != "author").find_map(|(key, value)| differs(value, h.get(key)?, &format!("{at}.{key}"))),
                 }
             }
             (Value::Array(a), Value::Array(h)) if a.len() == h.len() => {

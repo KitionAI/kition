@@ -1798,6 +1798,13 @@ impl KdmState {
         self.store.same_objects(&other.store)
     }
 
+    /// [`KdmState::same_state`], whatever the bookkeeping fields hold (`KitModel` M4d: the time of an
+    /// object's last change is a stamp, not content): whether a file that holds `other` holds this
+    /// document. An undo while others edit takes the content back and leaves the time (L5).
+    pub fn same_content(&self, other: &KdmState) -> bool {
+        self.store.same_content(&other.store, &self.schema)
+    }
+
     /// The collisions that refuse merging `changes` (a draft's) into this KDM state now
     /// ([`KdmState::merge_changes`], data model 6.6, rules D2 to D8), each naming the object, the
     /// field and the map key, list item or tree node; empty when the merge would apply. Refuses

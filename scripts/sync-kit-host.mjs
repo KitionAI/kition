@@ -61,7 +61,7 @@ const checkout = process.env.KITION_SDK || path.join(repo, '..', 'kition-sdk')
 // person's own by that name; OwnComments), phases 6 and 7 (links name their target by fileId; one
 // comment permission rule by role) and phases 3 to 5A (KDM state names, the document store, the
 // comments part).
-const revision = 'f7febda1137f42500251e0368e793ab698131f6a'
+const revision = '5f168e29733969946c4de14ee5d49118579ffec6'
 // What Kition carries on top of `revision`: patches in scripts/kit-host-backports/, made on
 // `revision`'s sources and applied in this order before anything is copied. One whose name starts with
 // a kition-sdk commit is that commit, and goes when Kition copies a revision that has it.
@@ -75,10 +75,14 @@ let sdk = checkout
 if (fs.existsSync(path.join(checkout, '.git'))) {
   sdk = fs.mkdtempSync(path.join(os.tmpdir(), 'kition-sdk-snapshot-'))
   process.on('exit', () => fs.rmSync(sdk, { recursive: true, force: true }))
-  const archive = execFileSync('git', ['archive', revision, 'crates', 'schemas', 'examples/extensions/title-case', 'cases/regressions/issue-live-plan-state/steps.json', '.clippy.toml', '.rustfmt.toml'], { cwd: checkout, maxBuffer: 64 << 20 })
+  const archive = execFileSync('git', ['archive', revision, 'Cargo.toml', 'crates', 'schemas', 'examples/extensions/title-case', 'cases/regressions/issue-live-plan-state/steps.json', '.clippy.toml', '.rustfmt.toml'], { cwd: checkout, maxBuffer: 64 << 20 })
   execFileSync('tar', ['-x', '-C', sdk], { input: archive })
   for (const name of backports) execFileSync('git', ['apply', path.join(repo, 'scripts', 'kit-host-backports', name)], { cwd: sdk })
 }
+// The version the copied crates tell a kit they are (`client.version` at `kit.initialize`): kition-sdk's, whose code they
+// are. A kit refuses a Kition older than it works with, and this workspace's own crates have no version.
+const sdkVersion = fs.readFileSync(path.join(sdk, 'Cargo.toml'), 'utf8').match(/^\[workspace\.package\]\nversion = "([^"]+)"$/m)?.[1]
+if (!sdkVersion) throw new Error('kition-sdk Cargo.toml names no version')
 const header = (source) => `// Copied from kition-sdk ${source} by scripts/sync-kit-host.mjs; change it there, not here.\n`
 // Kition denies unwrap and expect in its own code; kition-sdk does not, and its copied crates
 // follow its lints: each crate root (a library, a program, a test) allows them, but for a lint
@@ -193,7 +197,7 @@ files.push({
 [package]
 name = "kition-kdm"
 description = "Kit Data Model: the typed, replicated document model every Kition kit declares its document in."
-version.workspace = true
+version = "${sdkVersion}"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -311,7 +315,7 @@ for (const crate of rustKitCrates) {
 [package]
 name = "${field('name')}"
 description = "${field('description')}"
-version.workspace = true
+version = "${sdkVersion}"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

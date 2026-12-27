@@ -347,6 +347,7 @@ features:
     cases:
       - kition.settings.kits/page
       - kition.settings.kits/programs
+      - regressions/issue-kits-told-no-version
     since: "2026-12-25"
   - id: kition.command.one-install
     title: "Kition brings its own kition command line for other AI apps: every installer carries it, and Kition puts it at a path in the Kition home that stays the same over updates, with the versions of the kits Kition wants (kits/host.json), which are the ones it installs"

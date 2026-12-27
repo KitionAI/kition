@@ -352,6 +352,23 @@ mod tests {
         .to_string()
     }
 
+    /// A kit asks for the oldest Kition it works with, and refuses an older one. The crates that start the kits tell
+    /// them the version of the SDK they are made of, which this program's store tells too; without one they were
+    /// `0.0.0`, older than every kit asks for.
+    #[test]
+    fn a_kit_is_told_the_version_of_the_sdk_its_host_is_made_of() {
+        assert_ne!(kition_cli::VERSION, "0.0.0");
+        for manifest in [
+            include_str!("../../kition-kits/Cargo.toml"),
+            include_str!("../../kition-kit-host/Cargo.toml"),
+        ] {
+            let version = manifest
+                .lines()
+                .find_map(|line| line.strip_prefix("version = \"")?.strip_suffix('"'));
+            assert_eq!(version, Some(kition_cli::VERSION));
+        }
+    }
+
     /// A review of a draft runs the version of the kit that is in use in the person's store, and none of a kit
     /// that is not there.
     #[test]
@@ -370,7 +387,8 @@ mod tests {
         }
         let at = |version: &str| Some(home.path().join("kits/note").join(version).join(&program));
         assert_eq!(find("kit.note"), at("0.2.0"));
-        std::fs::write(home.path().join("kits/note/pinned"), "0.1.0").unwrap_or_else(|error| panic!("{error}"));
+        std::fs::write(home.path().join("kits/note/pinned"), "0.1.0")
+            .unwrap_or_else(|error| panic!("{error}"));
         assert_eq!(find("kit.note"), at("0.1.0"));
         assert_eq!(find("kit.table"), None);
         assert_eq!(find("note"), None);

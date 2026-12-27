@@ -2,7 +2,7 @@
 [package]
 name = "kition-kit-host"
 description = "Launches kit processes and talks to them over the Kit Process Protocol."
-version.workspace = true
+version = "0.2.2026122615"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

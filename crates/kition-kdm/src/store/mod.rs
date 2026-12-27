@@ -451,6 +451,15 @@ impl Store {
         self.doc_id == other.doc_id && self.kit == other.kit && self.schema_version == other.schema_version && self.objects == other.objects
     }
 
+    /// [`Store::same_objects`], whatever the bookkeeping fields hold (`KitModel` M4d).
+    pub(crate) fn same_content(&self, other: &Self, schema: &Schema) -> bool {
+        self.doc_id == other.doc_id
+            && self.kit == other.kit
+            && self.schema_version == other.schema_version
+            && self.objects.len() == other.objects.len()
+            && self.objects.iter().zip(&other.objects).all(|((id, a), (other, b))| id == other && crate::stamp::same_but_stamps(a, b, schema))
+    }
+
     pub(crate) fn object(&self, id: &ObjectId) -> Option<&Object> {
         self.objects.get(id).map(|object| &**object)
     }

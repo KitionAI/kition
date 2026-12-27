@@ -261,6 +261,36 @@ fn a_sign_read_as_another_stays_in_a_piece() {
     assert!(out.find("One") < out.find(tab) && out.find(tab) < out.find("two") && out.find("three") < out.find("<w:tab/>"), "{out}");
 }
 
+/// Of two that are the same in the file, each paragraph the text was parted in has the one it had: one of
+/// them there already, or both read as the other sign, whichever of the pieces is the paragraph the file has.
+#[test]
+fn each_paragraph_has_its_own_of_two_like_signs() {
+    let tab = "<w:ptab w:to=\"center\"/>";
+    let run = |inside: &str| format!("<w:r>{inside}</w:r>");
+    let text = |text: &str| run(&format!("<w:t>{text}</w:t>"));
+    let paragraph = |inside: &[&str]| format!("<w:p>{}</w:p>", inside.concat());
+    let (long, short) = (text("A long introduction to the harbour"), text("tail"));
+    let (own, plain) = (run(tab), run("<w:tab/>"));
+    for (first, second) in [(&long, &short), (&short, &long)] {
+        let file = format!("<w:p><w:pPr><w:own/></w:pPr>{first}{own}{second}{own}</w:p>");
+        let base = paragraph(&[first, &plain, second, &plain]);
+        let now = paragraph(&[first, &plain]) + &paragraph(&[second, &plain]);
+        // The order the signs are looked at in is another one each time.
+        for _ in 0..32 {
+            let out = merged(&file, &base, &now);
+            let pieces: Vec<&str> = out.split("</w:p>").filter(|piece| !piece.is_empty()).collect();
+            let [one, two] = pieces.as_slice() else { panic!("{out}") };
+            assert_eq!((one.matches(tab).count(), two.matches(tab).count(), out.matches("<w:tab/>").count()), (1, 1, 0), "{out}");
+            assert!(one.contains(first.as_str()) && two.contains(second.as_str()), "{out}");
+        }
+        // Only one of the two is the kit's in the next: the other is there, and is no less the file's.
+        let changed = paragraph(&[first, &plain]) + &paragraph(&[second, &text("more"), &plain]);
+        let out = merged(&file, &base, &changed);
+        let pieces: Vec<&str> = out.split("</w:p>").collect();
+        assert_eq!((pieces[0].matches(tab).count(), out.matches(tab).count() + out.matches("<w:tab/>").count()), (1, 2), "{out}");
+    }
+}
+
 /// One that was made another sign in a piece is that, and one more like it is none of the file's: whichever
 /// of the pieces is the paragraph the file has.
 #[test]
@@ -280,6 +310,10 @@ fn a_sign_read_as_another_is_in_one_piece_and_no_other_is_made_it() {
         }
         let out = merged(&file, &base, &(paragraph(&[first, &plain]) + &paragraph(&[&plain, second])));
         assert_eq!((out.matches(tab).count(), out.matches("<w:tab/>").count()), (1, 1), "{out}");
+        // Each piece has one of the two.
+        let pieces: Vec<&str> = out.split("</w:p>").filter(|piece| !piece.is_empty()).collect();
+        let signs = |piece: &str| piece.matches(tab).count() + piece.matches("<w:tab/>").count();
+        assert_eq!(pieces.iter().map(|piece| signs(piece)).collect::<Vec<_>>(), [1, 1], "{out}");
     }
 }
 

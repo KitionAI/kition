@@ -1537,6 +1537,13 @@ impl<'a> Merge<'a> {
             });
             (!parted).then_some((words, signs))
         }
+        /// The first of the signs `left` that says `sign`: of those at `places`, if these are given.
+        fn take(left: &mut [HashMap<&str, BTreeSet<usize>>; 2], sign: &str, places: Option<&[usize]>) -> Option<usize> {
+            left.iter_mut().filter_map(|of| of.get_mut(sign)).find_map(|of| match places {
+                Some(places) => places.iter().find(|at| of.remove(at)).copied(),
+                None => of.pop_first(),
+            })
+        }
         let of = |side: &Side<'a>, tag: &Tag<'a>| words(side, tag.open, tag.close);
         let merged = words(&Side { text: inside, grammar: self.grammar, leads: None, seen: Rc::default() }, 0, inside.len());
         let (Some((theirs, there)), Some((was, before)), Some((is, after)), Some((out, own))) =
@@ -1554,53 +1561,97 @@ impl<'a> Merge<'a> {
         }
         let whole = |side: &Side<'a>, at: usize, tag: &Tag<'a>| &side.text[at..end_of(side.text, at, tag.close)];
         let (was_at, theirs_at) = (both_ways(&was, &is), both_ways(&theirs, &was));
-        // The file's own sign for the word `x` of `base`, where that is the word `y` of `now`.
-        let own_sign = |x: usize, y: &usize| {
+        // The words of `base` that the word `y` of `now` may be, one between the same words first.
+        let was_of = |y: usize| {
+            let beside = |x: usize| {
+                let before = x.checked_sub(1).and_then(|x| was.get(x)) == y.checked_sub(1).and_then(|y| is.get(y));
+                usize::from(before) + usize::from(was.get(x + 1) == is.get(y + 1))
+            };
+            let mut may: Vec<usize> = was_at.iter().filter_map(|at| at.get(&y).copied()).collect();
+            may.sort_by_key(|x| std::cmp::Reverse(beside(*x)));
+            may
+        };
+        // The word of the file's that the word `x` of `base` is.
+        let theirs_of = |x: usize| {
             let [front, back] = theirs_at.each_ref().map(|at| at.get(&x));
-            let i = front.filter(|i| Some(*i) == back && run(&theirs, **i).len() == run(&was, x).len())?;
+            front.filter(|i| Some(*i) == back)
+        };
+        // Where the file's own sign for the word `x` of `base` is, where that is the word `y` of `now`.
+        let own_sign = |x: usize, y: &usize| {
+            let i = theirs_of(x).filter(|i| run(&theirs, **i).len() == run(&was, x).len())?;
             let (theirs, was, is) = (*there.get(i)?, *before.get(&x)?, *after.get(y)?);
             let same = whole(&self.base, was, base) == whole(&self.now, is, now);
-            (same && like(self.file.text, theirs)).then(|| whole(&self.file, theirs, file))
+            (same && like(self.file.text, theirs)).then_some(theirs)
         };
-        // That for the word `y`. Of several side by side, of which one came or went, and of words that
-        // are there twice, it may be one or the other: they have to be the same in the file.
+        let said = |at: usize| whole(&self.file, at, file);
+        // That for the word `y`, and where it may be. Of several side by side, of which one came or went,
+        // and of words that are there twice, it may be one or the other: they have to be the same in the file.
         let sign = |y: &usize| {
-            let mut found = None;
-            for x in was_at.iter().filter_map(|at| at.get(y)) {
-                let beside = run(&was, *x);
-                let may = if beside.len() == run(&is, *y).len() { *x..*x + 1 } else { beside };
+            let mut found: Option<(&str, Vec<usize>)> = None;
+            for x in was_of(*y) {
+                let beside = run(&was, x);
+                let may = if beside.len() == run(&is, *y).len() { x..x + 1 } else { beside };
                 if may.len() > MAX_BESIDE {
                     return None;
                 }
                 for x in may {
                     let own = own_sign(x, y)?;
-                    if found.is_some_and(|found| found != own) {
-                        return None;
+                    match &mut found {
+                        Some((sign, _)) if *sign != said(own) => return None,
+                        Some((_, places)) => places.push(own),
+                        None => found = Some((said(own), vec![own])),
                     }
-                    found = Some(own);
                 }
             }
             found
         };
-        let mut back: Vec<(usize, &str)> = own.iter().filter(|(_, at)| !like(inside, **at)).filter_map(|(y, at)| Some((*at, sign(y)?))).collect();
-        // No more of them than the file has, less those another paragraph got: one of those may be there
-        // already, beside one that is new.
-        let mut left: HashMap<&str, Vec<usize>> = HashMap::new();
+        let here: &str = inside;
+        let mut back: Vec<(usize, (&str, Vec<usize>))> =
+            own.iter().filter(|(_, at)| !like(here, **at)).filter_map(|(y, at)| Some((*at, sign(y)?))).collect();
+        back.sort_unstable();
+        // One of those may be there already, beside one that is new.
+        let mut kept: Vec<(usize, usize)> = own.iter().filter(|(_, at)| like(here, **at)).map(|(y, at)| (*at, *y)).collect();
+        kept.sort_unstable();
+        // No more of them than the file has, less those another paragraph got: each is the one it was in the
+        // file, as another paragraph may have the next. Where it is not known which it was, one that no other
+        // here was.
+        let wanted: HashSet<usize> = back.iter().flat_map(|(_, (_, places))| places).copied().collect();
+        let mut left: [HashMap<&str, BTreeSet<usize>>; 2] = Default::default();
         for at in there.values().filter(|at| like(self.file.text, **at) && !self.given.contains(at)) {
-            left.entry(whole(&self.file, *at, file)).or_default().push(*at);
+            let [free, claimed] = &mut left;
+            let of = if wanted.contains(at) { claimed } else { free };
+            of.entry(said(*at)).or_default().insert(*at);
         }
         let mut given = Vec::new();
-        let mut take = |sign: &str| left.get_mut(sign).and_then(Vec::pop).map(|at| given.push(at)).is_some();
-        let here: &str = inside;
-        let kept = own.iter().filter(|(_, at)| like(here, **at));
-        let gone = kept.filter(|(_, at)| !take(&here[**at..end_of(here, **at, here.len())]));
-        let gone: Vec<(usize, &str)> = gone.filter_map(|(y, at)| Some((*at, whole(&self.now, *after.get(y)?, now)))).collect();
-        back.sort_unstable();
-        back.retain(|(_, sign)| take(sign));
-        back.extend(gone);
-        back.sort_unstable();
+        let text = |at: usize| &here[at..end_of(here, at, here.len())];
+        kept.retain(|(at, y)| {
+            let places: Vec<usize> = was_of(*y).into_iter().filter_map(|x| there.get(theirs_of(x)?).copied()).collect();
+            let own = take(&mut left, text(*at), Some(&places));
+            given.extend(own);
+            own.is_none()
+        });
+        kept.retain(|(at, _)| {
+            let own = take(&mut left, text(*at), None);
+            given.extend(own);
+            own.is_none()
+        });
+        let mut signs: Vec<(usize, &str)> = kept.into_iter().filter_map(|(at, y)| Some((at, whole(&self.now, *after.get(&y)?, now)))).collect();
+        back.retain(|(at, (sign, places))| {
+            let own = take(&mut left, sign, Some(places));
+            given.extend(own);
+            signs.extend(own.map(|_| (*at, *sign)));
+            own.is_none()
+        });
+        // Where another paragraph has its own already, one that was in question here.
+        left.reverse();
+        for (at, (sign, _)) in back {
+            let own = take(&mut left, sign, None);
+            given.extend(own);
+            signs.extend(own.map(|_| (at, sign)));
+        }
+        signs.sort_unstable();
         // From the last on, so that the places of the others hold.
-        for (at, sign) in back.into_iter().rev() {
+        for (at, sign) in signs.into_iter().rev() {
             let end = end_of(inside, at, inside.len());
             inside.replace_range(at..end, sign);
         }
