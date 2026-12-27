@@ -164,6 +164,8 @@ features:
       - e2e/onboarding-helper.spec.ts
       - e2e/first-run-workspace.spec.ts
       - e2e/scene-embedded.spec.ts
+      - src/features/kits/kition/createKitFile.ts
+      - src/features/kits/kition/createKitFile.spec.ts
       - src/features/settings/DesktopSettingsPage.spec.tsx
       - src/app/Shell.tsx
       - src/features/workspace/components/WorkspaceScreen.tsx
@@ -194,6 +196,7 @@ features:
       - regressions/issue-macos-app-icon-edge
       - regressions/issue-first-run-create-menu
       - regressions/issue-scene-click-before-ready
+      - regressions/issue-new-scene-without-cube
       - regressions/issue-sign-in-returns-to-app
       - regressions/issue-release-beta-channel-left-behind
     since: "2026-10-31"

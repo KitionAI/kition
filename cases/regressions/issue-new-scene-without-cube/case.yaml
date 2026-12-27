@@ -1,0 +1,27 @@
+format: 1
+id: regressions/issue-new-scene-without-cube
+feature: kition.platform.release-checks
+intent: >-
+  A new document's attachments are in the workspace's asset store before its file is written, so a new
+  scene opens with its first cube (8 vertices). The file names the cube's mesh and does not hold
+  it; Kition wrote the file alone, and the new scene showed an empty cube and said that its mesh is on
+  another computer. When the store does not take an attachment, no file is made.
+layer: gate
+source:
+  kind: probe
+  from: Prepare Release run 52184596765, e2e/scene-embedded.spec.ts, 2026-12-27
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/createKitFile.spec.ts]
+  - exec:
+      cmd: [pnpm, exec, playwright, test, --config, tooling/playwright.config.ts, e2e/scene-embedded.spec.ts, -g, makes a new scene, --workers=1]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-27"
+tags: [browser]
+requires: [chromium]
+timeout_s: 60
