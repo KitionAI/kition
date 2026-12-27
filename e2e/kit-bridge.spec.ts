@@ -97,7 +97,7 @@ test('the agent edits a drawing open in the page through the Kit AI bridge', asy
     }
     const documents = await answer(1)
     expect(documents.session).toBe('7')
-    expect(documents.message.result).toEqual({ documents: [{ path: 'Logo.kvector', kit: 'kit.vector', dirty: false, revision: expect.any(Number) }] })
+    expect(documents.message.result).toEqual({ documents: [{ path: 'Logo.kvector', kit: 'kit.vector', dirty: false, revision: expect.any(Number), capabilities: expect.any(Array) }] })
 
     const commands = (await answer(2)).message.result as { commands: Array<{ id: string; description: string | null }>; total: number }
     expect(commands.commands.map((command) => command.id)).toContain('shape.ellipse')
