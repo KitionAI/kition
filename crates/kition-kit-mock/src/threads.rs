@@ -6,7 +6,9 @@
 //! which threads exist (a `home` part). Each thread is kept as a tag of the note's object model
 //! whose `name` is the thread's JSON, so the threads travel with the document's KDM state (a
 //! draft's fork and merge). `KITION_KIT_MOCK_THREADS=fail-list` lists none: `comment.list` fails,
-//! as a kit whose listing breaks does; `fail-list:<file>` fails while that file exists.
+//! as a kit whose listing breaks does; `fail-list:<file>` fails while that file exists, and
+//! `refuse:<file>` fails `model.reconcileComments` while that file exists. `0` is a kit without
+//! comments, whatever it edits: `comment.list` is no command of it.
 use std::sync::LazyLock;
 
 use kition_kdm::batch;
@@ -17,12 +19,17 @@ static MODE: LazyLock<String> = LazyLock::new(|| std::env::var("KITION_KIT_MOCK_
 
 /// Whether documents keep comment threads.
 pub fn on() -> bool {
-    matches!(MODE.trim(), "1" | "fail-list") || fails_while().is_some()
+    matches!(MODE.trim(), "1" | "fail-list") || fails_while("fail-list:").is_some() || fails_while("refuse:").is_some()
 }
 
-/// The file whose presence makes the listing fail.
-fn fails_while() -> Option<&'static std::path::Path> {
-    MODE.trim().strip_prefix("fail-list:").map(std::path::Path::new)
+/// Whether the kit has no comments at all.
+pub fn never() -> bool {
+    MODE.trim() == "0"
+}
+
+/// The file whose presence makes what `mode` names fail.
+fn fails_while(mode: &str) -> Option<&'static std::path::Path> {
+    MODE.trim().strip_prefix(mode).map(std::path::Path::new)
 }
 
 fn internal(error: impl std::fmt::Display) -> String {
@@ -31,7 +38,7 @@ fn internal(error: impl std::fmt::Display) -> String {
 
 /// The threads the document holds.
 pub fn list(kdm_state: &KdmState) -> Result<Value, String> {
-    if MODE.trim() == "fail-list" || fails_while().is_some_and(std::path::Path::exists) {
+    if MODE.trim() == "fail-list" || fails_while("fail-list:").is_some_and(std::path::Path::exists) {
         return Err("the comments could not be listed".to_owned());
     }
     Ok(json!({ "threads": list_all(kdm_state)? }))
@@ -95,8 +102,14 @@ fn list_all(kdm_state: &KdmState) -> Result<Vec<Value>, String> {
     Ok(threads)
 }
 
-/// `model.reconcileComments`: the part's threads are the document's.
+/// `model.reconcileComments`: the part's threads are the document's. Nothing changes when they are.
 pub fn reconcile(kdm_state: &mut KdmState, part: &Value) -> Result<(), String> {
+    if fails_while("refuse:").is_some_and(std::path::Path::exists) {
+        return Err("the comments could not be brought in".to_owned());
+    }
     let threads = part.get("threads").and_then(Value::as_array).ok_or("the part has no threads")?;
+    if list_all(kdm_state)? == *threads {
+        return Ok(());
+    }
     replace(kdm_state, threads, &Origin::system("comments"))
 }

@@ -52,8 +52,9 @@ fn stamp(file: &Path) -> Option<String> {
 /// The save goes on when an original cannot be kept: refusing it would cost the person the work in
 /// the editor. The host's log says it.
 impl Commits for Keeper {
-    fn replacing(&self, file: &Path) {
-        if self.is_made(file) {
+    fn replacing(&self, file: &Path, protects: bool) {
+        // A copy of the file as it was could be read by anybody (D21).
+        if self.is_made(file) || protects {
             return;
         }
         if let Err(error) = self.of(file).and_then(|originals| originals.map_or(Ok(()), |originals| originals.keep(file))) {

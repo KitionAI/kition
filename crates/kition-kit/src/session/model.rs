@@ -112,6 +112,10 @@ impl<D: KitSessionDocument> BatchTarget for SessionTarget<'_, D> {
     }
 }
 
+/// What [`KdmStatePort::model_open_kdm_state`] answers in a kit that has none of its own: that kit has no
+/// `model.open`, which is another answer than the refusal of one document.
+pub const NO_KDM_OPEN: &str = "this kit cannot open a document from its KDM state yet";
+
 /// An engine that exchanges changes with other KDM states of its document: every contract 2 kit's
 /// engine has these members (`exportChanges`, `importChanges`, `executeAs` in JavaScript).
 pub trait KdmStatePort {
@@ -147,7 +151,21 @@ pub trait KdmStatePort {
     where
         Self: Sized,
     {
-        Err("this kit cannot open a document from its KDM state yet".into())
+        Err(NO_KDM_OPEN.into())
+    }
+    /// Opens the KDM state of a draft of the file `name` (KHP A12), as
+    /// [`KdmStatePort::model_open_kdm_state`] opens one with no file. `file` reads that file as it is
+    /// now, the one a merge of the draft writes over: a kit that does not write over every file it
+    /// opens (one another program made) reads it, and refuses an agent's edit and a save here as it
+    /// does in the open file. The document is still the KDM state's alone: nothing of the file is
+    /// brought into it, or the draft would lose what the agent changed. By default the file is not
+    /// read, and a draft opens as any other KDM state: right for a kit that writes over whatever it
+    /// opens.
+    fn model_open_draft(name: &str, _file: &dyn Fn() -> Result<Vec<u8>, String>, snapshot: &[u8], blobs: &[u8]) -> Result<Self, String>
+    where
+        Self: Sized,
+    {
+        Self::model_open_kdm_state(name, snapshot, blobs)
     }
 }
 

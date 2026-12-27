@@ -1,11 +1,15 @@
 // Copied from kition-sdk crates/kition-kit-mock/src/comments.rs by scripts/sync-kit-host.mjs; change it there, not here.
-//! Shared comment types exercised through commands and raw batches.
+//! Shared comment types exercised through commands and raw batches (`KITION_KIT_MOCK_COMMENTS=1`), and
+//! the comment commands of every kit (`shared`, [`shared`]).
 use std::sync::{Arc, LazyLock};
 
 use kition_kdm::{ActorId, DocId, KdmState, ObjectId, Origin, Schema, comment};
 use serde_json::{Map, Value, json};
 
 use crate::tracks::Edited;
+
+mod shared;
+use shared::SHARED;
 
 pub static COMMENTS: LazyLock<bool> = LazyLock::new(|| std::env::var_os("KITION_KIT_MOCK_COMMENTS").is_some());
 static SCHEMA: LazyLock<String> = LazyLock::new(|| {
@@ -18,10 +22,13 @@ static SCHEMA: LazyLock<String> = LazyLock::new(|| {
 });
 
 pub fn schema() -> &'static str {
-    &SCHEMA
+    if *SHARED { shared::schema() } else { &SCHEMA }
 }
 
 pub fn build(text: &str) -> Result<KdmState, String> {
+    if *SHARED {
+        return shared::build(text);
+    }
     let schema = Arc::new(Schema::parse(schema()).map_err(|e| e.to_string())?);
     if text != "new" {
         let bytes: Vec<u8> = serde_json::from_str(text).map_err(|e| e.to_string())?;
@@ -53,7 +60,10 @@ pub fn text_of(kdm_state: &KdmState) -> Result<String, String> {
     kdm_state.content_snapshot().map(|bytes| json!(bytes).to_string()).map_err(|e| e.to_string())
 }
 
-pub fn under(command: &str, params: &Map<String, Value>) -> Value {
+pub fn under(command: &str, params: &Map<String, Value>) -> Option<Value> {
+    if *SHARED {
+        return shared::under(command, params);
+    }
     let fields = match command {
         "comment.reply" => json!(["comments"]),
         "comment.resolve" => json!(["resolved"]),
@@ -65,10 +75,13 @@ pub fn under(command: &str, params: &Map<String, Value>) -> Value {
     if !fields.is_null() {
         premise["fields"] = fields;
     }
-    json!({"objects":[],"premises":[premise]})
+    Some(json!({"objects":[],"premises":[premise]}))
 }
 
 pub fn edit(kdm_state: &mut KdmState, command: &str, params: &Map<String, Value>, origin: &Origin) -> Result<Edited, String> {
+    if *SHARED {
+        return shared::edit(kdm_state, command, params, origin);
+    }
     // Another command (a host's `comment.list` after a save) is unknown here, never a crash.
     if !matches!(command, "comment.reply" | "comment.resolve" | "comment.delete" | "comment.edit") {
         return Err(format!("unknown command `{command}`"));
@@ -96,6 +109,9 @@ pub fn edit(kdm_state: &mut KdmState, command: &str, params: &Map<String, Value>
 }
 
 pub fn commands() -> Vec<(&'static str, &'static str, bool, Value)> {
+    if *SHARED {
+        return shared::commands();
+    }
     ["comment.reply", "comment.resolve", "comment.delete", "comment.edit"]
         .into_iter()
         .map(|command| {

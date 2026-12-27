@@ -3019,6 +3019,7 @@ dependencies = [
  "kition-kits",
  "kition-resources",
  "rand 0.9.5",
+ "rustix",
  "semver",
  "serde",
  "serde_json",
@@ -3083,6 +3084,7 @@ version = "0.0.0"
 dependencies = [
  "hex",
  "kition-kdm",
+ "kition-resources",
  "rustix",
  "serde",
  "serde_json",
@@ -3196,6 +3198,7 @@ dependencies = [
  "seccompiler",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -3216,7 +3219,6 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
- "url",
 ]
 
 [[package]]
@@ -3255,7 +3257,6 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
- "url",
 ]
 
 [[package]]
@@ -3309,6 +3310,8 @@ version = "0.0.0"
 dependencies = [
  "flate2",
  "hex",
+ "rustix",
+ "rustls-native-certs",
  "semver",
  "serde",
  "serde_json",
@@ -7211,6 +7214,7 @@ dependencies = [
  "percent-encoding",
  "rustls",
  "rustls-pki-types",
+ "rustls-platform-verifier",
  "ureq-proto",
  "utf8-zero",
  "webpki-roots",

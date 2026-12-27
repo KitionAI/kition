@@ -29,6 +29,11 @@ pub enum ErrorReason {
     /// not exist (section 10). A path that fails a check is `FileNotAllowed`, whether it exists
     /// or not.
     FileNotFound,
+    /// The file is encrypted, and `file.open` carried no password for it (section 5).
+    PasswordRequired,
+    /// The file is encrypted, and the password `file.open` carried does not open it. A damaged file
+    /// is `UnsupportedFormat`.
+    PasswordIncorrect,
     /// `template.instantiate` (`KitTemplates 1.0`, TF1): the file is in no format the kit
     /// instantiates, or in a template format whose document format the kit cannot write.
     TemplateUnsupported,
@@ -40,7 +45,7 @@ pub enum ErrorReason {
 }
 
 impl ErrorReason {
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 23] = [
         Self::Unauthorized,
         Self::NotInitialized,
         Self::RoleForbidden,
@@ -59,6 +64,8 @@ impl ErrorReason {
         Self::CommandDisabled,
         Self::InvalidParams,
         Self::FileNotFound,
+        Self::PasswordRequired,
+        Self::PasswordIncorrect,
         Self::TemplateUnsupported,
         Self::TemplateInvalid,
         Self::RequestCancelled,
@@ -85,6 +92,8 @@ impl ErrorReason {
             Self::CommandDisabled => -32021,
             Self::InvalidParams => -32022,
             Self::FileNotFound => -32023,
+            Self::PasswordRequired => -32024,
+            Self::PasswordIncorrect => -32025,
             Self::TemplateUnsupported => -32050,
             Self::TemplateInvalid => -32051,
             Self::RequestCancelled => -32800,
@@ -115,6 +124,8 @@ impl ErrorReason {
             Self::CommandDisabled => "command disabled",
             Self::InvalidParams => "invalid command parameters",
             Self::FileNotFound => "no such file",
+            Self::PasswordRequired => "the file opens with a password",
+            Self::PasswordIncorrect => "the password does not open the file",
             Self::TemplateUnsupported => "not a format the kit instantiates",
             Self::TemplateInvalid => "the template does not read",
             Self::RequestCancelled => "request cancelled",

@@ -10,6 +10,7 @@
 
 pub mod client;
 pub mod collection;
+pub mod content;
 pub mod endpoint;
 pub mod files;
 pub mod fonts;

@@ -146,7 +146,8 @@
         "dirty": { "type": "boolean" },
         "canUndo": { "type": "boolean" },
         "canRedo": { "type": "boolean" },
-        "conflict": { "type": "boolean", "description": "The file changed since the kit read it while the document has unsaved edits." }
+        "conflict": { "type": "boolean", "description": "The file changed since the kit read it while the document has unsaved edits." },
+        "encrypted": { "type": "boolean", "description": "The file the next save writes opens only with a password; left out when false." }
       }
     },
     "documentOpenParams": {
@@ -164,7 +165,8 @@
             "format": { "type": "string", "minLength": 1 },
             "options": { "type": "object" }
           }
-        }
+        },
+        "password": { "type": "string", "description": "The password of an encrypted file, given once the kit answered password_required. Never logged, stored or put in an error." }
       }
     },
     "documentListResult": {
@@ -591,7 +593,8 @@
         "data": { "type": "string", "contentEncoding": "base64" },
         "offset": { "type": "integer", "minimum": 0 },
         "final": { "type": "boolean" },
-        "expected": { "type": "string", "minLength": 1 }
+        "expected": { "type": "string", "minLength": 1 },
+        "protects": { "type": "boolean" }
       }
     },
     "filesWriteResult": {
@@ -766,6 +769,8 @@
             "command_disabled",
             "invalid_params",
             "file_not_found",
+            "password_required",
+            "password_incorrect",
             "template_unsupported",
             "template_invalid",
             "request_cancelled"

@@ -293,7 +293,7 @@ impl Store {
                 lock.lock().map_err(failed)?;
             }
             // A home on a file system without locks is one program's at a time, as every write to it is.
-            Err(std::fs::TryLockError::Error(error)) if error.kind() != std::io::ErrorKind::Unsupported => return Err(failed(error)),
+            Err(std::fs::TryLockError::Error(error)) if !keeps_no_locks(&error) => return Err(failed(error)),
             _ => {}
         }
         Ok(Held { store: self.clone(), name: name.to_owned(), _lock: lock })
@@ -640,9 +640,14 @@ fn inside(path: &Path) -> Option<PathBuf> {
 
 /// Unpacks the `.tar.gz` `archive` into `to`: plain files and folders only, each inside `to`.
 pub fn unpack(archive: &Path, to: &Path) -> Result<(), String> {
+    unpack_within(archive, to, UNPACKED_LIMIT)
+}
+
+/// [`unpack`], of at most `limit` bytes: the ones written are counted, whatever sizes the archive claims.
+fn unpack_within(archive: &Path, to: &Path, limit: u64) -> Result<(), String> {
     let file = std::fs::File::open(archive).map_err(|error| error.to_string())?;
     let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(file));
-    let mut total: u64 = 0;
+    let mut left = limit;
     for entry in tar.entries().map_err(|error| format!("not a .tar.gz archive: {error}"))? {
         let mut entry = entry.map_err(|error| format!("not a .tar.gz archive: {error}"))?;
         let raw = entry.path().map_err(|error| format!("an entry's path is unreadable: {error}"))?.into_owned();
@@ -656,16 +661,17 @@ pub fn unpack(archive: &Path, to: &Path) -> Result<(), String> {
         match entry.header().entry_type() {
             tar::EntryType::Directory => std::fs::create_dir_all(&target).map_err(|error| error.to_string())?,
             tar::EntryType::Regular | tar::EntryType::Continuous => {
-                total += entry.header().size().unwrap_or(0);
-                if total > UNPACKED_LIMIT {
-                    return Err(format!("it unpacks to more than {UNPACKED_LIMIT} bytes"));
+                let over = || format!("it unpacks to more than {limit} bytes");
+                if entry.size() > left {
+                    return Err(over());
                 }
                 if let Some(parent) = target.parent() {
                     std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
                 }
                 let mut out = std::fs::File::create(&target).map_err(|error| error.to_string())?;
-                std::io::copy(&mut (&mut entry).take(UNPACKED_LIMIT), &mut out)
+                let written = std::io::copy(&mut (&mut entry).take(left.saturating_add(1)), &mut out)
                     .map_err(|error| format!("unpacking `{}` failed: {error}", relative.display()))?;
+                left = left.checked_sub(written).ok_or_else(over)?;
                 #[cfg(unix)]
                 {
                     use std::os::unix::fs::PermissionsExt;
@@ -795,4 +801,14 @@ fn check_unpacked(folder: &Path, id: &str, version: &Version, protocol: &str) ->
     }
     kition_kits::KitDefinition::from_manifest_text(&text).map_err(|error| format!("its kit.json declares no usable kit: {error}"))?;
     Ok(())
+}
+
+/// Whether `error`, of taking a lock, says that the file system keeps none: it has no such call, or there
+/// is no lock to give (`ENOLCK`), as in a home on a network share without a lock service.
+fn keeps_no_locks(error: &std::io::Error) -> bool {
+    #[cfg(unix)]
+    let none_to_give = rustix::io::Errno::from_io_error(error) == Some(rustix::io::Errno::NOLCK);
+    #[cfg(not(unix))]
+    let none_to_give = false;
+    none_to_give || error.kind() == std::io::ErrorKind::Unsupported
 }

@@ -939,6 +939,9 @@ pub(super) async fn batch(kits: &KitManager, kit: &'static KitDefinition, input:
     } else {
         Target::Headless(kits.open(Caller::Agent, &path).await?)
     };
+    if writes && matches!(target, Target::Headless(_)) {
+        super::file_as_checked(kits, &path).await?;
+    }
     if writes && target.read_only() {
         return Err(KitToolError::new(ErrorCode::READ_ONLY, format!("`{path}` is open read-only: it cannot be edited")));
     }
@@ -1033,6 +1036,16 @@ pub(super) async fn batch(kits: &KitManager, kit: &'static KitDefinition, input:
         }
         _ => None,
     };
+    let was = match &target {
+        Target::Headless(view) if writes => Some(super::Was::of(kits, &path, view).await),
+        _ => None,
+    };
+    if writes {
+        super::not_cancelled()?;
+        if let Target::Live { document, draft: false } = &target {
+            super::editor_as_checked(kits, document).await?;
+        }
+    }
     let answer = target.batch(kits, request).await.map_err(|error| read_only_hint(kit, unsupported(kit, error))).map_err(|error| match error.index {
         Some(index) => {
             let index = original(index);
@@ -1074,8 +1087,18 @@ pub(super) async fn batch(kits: &KitManager, kit: &'static KitDefinition, input:
         }
     }
     match &target {
-        Target::Headless(view) => {
-            let mut view = kits.document(Caller::Agent, view.kit_id, &view.document_id).await?;
+        Target::Headless(opened) => {
+            let mut view = kits.document(Caller::Agent, opened.kit_id, &opened.document_id).await?;
+            // The last point before the file is written: a call cancelled since takes the batch back.
+            if let Some(was) = &was
+                && let Err(failure) = super::not_cancelled()
+            {
+                return Err(if mixed {
+                    take_back(kits, kit, &path, &target, failure).await
+                } else {
+                    super::batch_back(kits, &path, opened, was, &view, failure).await
+                });
+            }
             if save && writes && view.dirty {
                 view = match kits.save(Caller::Agent, view.kit_id, &view.document_id).await {
                     Ok(view) => view,
@@ -1111,6 +1134,9 @@ pub(super) async fn batch(kits: &KitManager, kit: &'static KitDefinition, input:
             }
         }
         Target::HeadlessDraft(view) => {
+            if writes && let Err(failure) = super::not_cancelled() {
+                return Err(take_back(kits, kit, &path, &target, failure).await);
+            }
             let warning = if writes { drafts::persist(kits, kit, &path, &view.document_id).await? } else { None };
             let view = kits.document(Caller::Agent, view.kit_id, &view.document_id).await?;
             super::say_draft(&mut answer, super::headless_draft_state(kits, &path, &view.document_id).await);
@@ -1191,10 +1217,10 @@ fn not_atomic(kit: &KitDefinition, path: &str, why: &str, or: &str) -> KitToolEr
     )
 }
 
-/// Puts the document a failed mixed batch ran on back as it was before the call (KHP A18, as A53
-/// for `<prefix>_run`): the headless document is closed without saving and opened again from its
-/// file (it had no unsaved edits), a headless draft is opened again from what was stored. The
-/// failure says which happened.
+/// Puts the document a failed mixed batch, or a cancelled batch on a draft, ran on back as it was
+/// before the call (KHP A18, as A53 for `<prefix>_run`): the headless document is closed without
+/// saving and opened again from its file (it had no unsaved edits), a headless draft is opened again
+/// from what was stored. The failure says which happened.
 async fn take_back(kits: &KitManager, kit: &'static KitDefinition, path: &str, target: &Target, mut failure: KitToolError) -> KitToolError {
     let restored = match target {
         Target::Headless(view) => match kits.close(view.kit_id, &view.document_id, true).await {
@@ -1213,10 +1239,13 @@ async fn take_back(kits: &KitManager, kit: &'static KitDefinition, path: &str, t
     };
     match restored {
         Ok(state) => failure.message.push_str(&format!(" The operations and commands before it were rolled back: {state}.")),
-        Err(reason) => failure.message.push_str(&format!(
-            " The operations and commands before it could not be rolled back ({reason}): they stay in `{path}`, unsaved; undo them (`edit.undo`) or look with {}.",
-            tool_name(kit, Action::Inspect)
-        )),
+        Err(reason) => {
+            failure = super::not_undone(failure);
+            failure.message.push_str(&format!(
+                " The operations and commands before it could not be rolled back ({reason}): they stay in `{path}`, unsaved; undo them (`edit.undo`) or look with {}.",
+                tool_name(kit, Action::Inspect)
+            ));
+        }
     }
     failure
 }

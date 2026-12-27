@@ -2,7 +2,7 @@
 //! Host policy, independent of the kit's wire-level timeout defaults.
 
 use std::collections::HashMap;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 #[derive(Debug)]
@@ -32,9 +32,42 @@ impl Drop for Lease<'_> {
     }
 }
 
+/// A complete host call on a logical workspace document, including its draft.
+#[derive(Clone)]
+pub(crate) struct Operation(Arc<Under>);
+
+struct Under {
+    key: String,
+    /// Of each kit process the call came to: whether it held unsaved work of earlier calls then.
+    found: Mutex<HashMap<String, bool>>,
+}
+
+impl Operation {
+    pub(crate) fn new(key: String) -> Self {
+        Self(Arc::new(Under { key, found: Mutex::default() }))
+    }
+
+    /// Whether the running call has its turn on the document `key` already: a second turn would wait for
+    /// the first, which ends with the call.
+    pub(crate) fn is_on(key: &str) -> bool {
+        DOCUMENT.try_with(|call| call.0.key == key).unwrap_or(false)
+    }
+
+    /// The document of the running call.
+    pub(crate) fn document() -> Option<String> {
+        DOCUMENT.try_with(|call| call.0.key.clone()).ok()
+    }
+
+    /// Whether the kit process `worker` held unsaved work when the running call first came to it;
+    /// `now` when the call comes to it here, or there is no call.
+    pub(crate) fn found_unsaved(worker: &str, now: impl Fn() -> bool) -> bool {
+        let found = |call: &Self| *call.0.found.lock().unwrap_or_else(PoisonError::into_inner).entry(worker.to_owned()).or_insert_with(&now);
+        DOCUMENT.try_with(found).unwrap_or_else(|_| now())
+    }
+}
+
 tokio::task_local! {
-    /// The logical workspace document of the complete host call, including its draft.
-    pub(crate) static DOCUMENT: String;
+    pub(crate) static DOCUMENT: Operation;
 }
 
 /// FIFO admission for complete host operations, across both kit connections and all clients.
@@ -79,6 +112,12 @@ impl Drop for Ticket {
             });
         }
     }
+}
+
+/// How a transport ends once its kits stopped ([`crate::KitManager::shutdown`]): as failed, naming it,
+/// when work was kept nowhere.
+pub(crate) fn ended(lost: &[String]) -> std::io::Result<()> {
+    if lost.is_empty() { Ok(()) } else { Err(std::io::Error::other(format!("unsaved work was lost: {}", lost.join("; ")))) }
 }
 
 /// Resource policy for processes started by a manager.
@@ -166,6 +205,22 @@ mod tests {
         drop(first);
         third.enter().await;
         assert!(*third.previous.borrow());
+    }
+
+    #[tokio::test]
+    async fn what_a_call_found_unsaved_is_from_before_it() {
+        let unsaved = std::sync::atomic::AtomicBool::new(false);
+        let now = || unsaved.load(std::sync::atomic::Ordering::Relaxed);
+        let call = || {
+            DOCUMENT.scope(Operation::new("a".to_owned()), async {
+                let before = Operation::found_unsaved("1", now);
+                unsaved.store(true, std::sync::atomic::Ordering::Relaxed);
+                (before, Operation::found_unsaved("1", now), Operation::found_unsaved("2", now))
+            })
+        };
+        assert_eq!(call().await, (false, false, true), "its own edits are not work from before it");
+        assert_eq!(call().await, (true, true, true));
+        assert!(Operation::found_unsaved("1", now), "outside a call, what there is now");
     }
 
     #[test]

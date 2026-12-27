@@ -159,6 +159,45 @@ async fn shared_comment_batches_match_commands_and_refuse_deleted_reply_targets(
     }
 }
 
+/// `comment.delete` of a whole thread takes every comment in it, so it holds them: one written or
+/// changed since the agent read the thread refuses it, and nothing is deleted. What happens in
+/// another thread does not. The premise is the one Kition states for every kit
+/// (`kition_kit::comments::premise`).
+#[tokio::test]
+async fn deleting_a_thread_holds_the_comments_in_it() {
+    async fn act(f: &Fixture, agent: &str, command: &str, params: Value) -> String {
+        let basis = f.revision(agent).await;
+        let answer = f.ok(agent, "run", json!({"basis":basis,"steps":[{"command":command,"params":params}]})).await;
+        answer["completed"][0]["result"]["id"].as_str().unwrap_or_default().to_owned()
+    }
+    for change in ["none", "reply", "edit", "unrelated"] {
+        let f = Fixture::new("commentthreads", "KITION_KIT_MOCK_ORDER=list KITION_KIT_MOCK_COMMENTS=shared", "").expect("build mock");
+        let held = act(&f, ME, "comment.add", json!({"anchor":{"ids":["circle"]},"body":"Why a circle?"})).await;
+        let answer = act(&f, OTHER, "comment.reply", json!({"id":held,"body":"It rolls."})).await;
+        let beside = act(&f, OTHER, "comment.add", json!({"anchor":{"ids":["square"]},"body":"Why a square?"})).await;
+        assert!(held.starts_with("thread:") && answer.starts_with("comment:") && beside.starts_with("thread:"), "{held} {answer} {beside}");
+        let basis = f.revision(ME).await;
+        match change {
+            "reply" => _ = act(&f, OTHER, "comment.reply", json!({"id":held,"body":"And it is round."})).await,
+            "edit" => _ = act(&f, OTHER, "comment.edit", json!({"id":answer,"body":"It does not roll."})).await,
+            "unrelated" => _ = act(&f, OTHER, "comment.reply", json!({"id":beside,"body":"It stands."})).await,
+            _ => {}
+        }
+        let before = f.read();
+        let result = f.call(ME, "run", json!({"basis":basis,"steps":[{"command":"comment.delete","params":{"id":held}}]})).await;
+        if matches!(change, "reply" | "edit") {
+            let refused = result.expect_err("a comment the agent has not read must refuse the delete of its thread");
+            assert_conflict(&refused);
+            assert_eq!(conflict(&refused, &held)["reason"], "changed", "{change}: {refused}");
+            assert_eq!(f.read(), before, "{change}: nothing is deleted");
+        } else {
+            assert!(result.is_ok(), "{change}: {result:?}");
+            assert_ne!(f.read(), before, "{change}: the thread is gone");
+        }
+        f.shutdown().await;
+    }
+}
+
 #[tokio::test]
 async fn raw_contracts_also_cover_references_returned_by_commands() {
     for declared in [false, true] {
@@ -3965,6 +4004,45 @@ async fn reread_session_keeps_agent_undo_after_an_unrelated_outside_edit() {
     f.shutdown().await;
 }
 
+/// Whose the steps are is kept with a history that survives the reread: another agent's undo is refused
+/// after it as before it, and the agent whose step it is takes it back.
+#[tokio::test]
+async fn reread_session_keeps_whose_steps_the_kept_history_holds() {
+    let f = Fixture::new("retainedwho", "KITION_KIT_MOCK_PARTS=deck KITION_KIT_MOCK_RETAIN_SESSION=1", DECK).expect("build mock");
+    let undo = |basis: &str| json!({ "basis": basis, "steps": [{ "command": "edit.undo" }] });
+    f.ok(OTHER, "run", json!({ "steps": [text_of("shape:1", "Theirs")] })).await;
+    f.revision(ME).await;
+    f.write_outside("1:1=Theirs|2=Body|3=Outside\n2:4=Second|5=More");
+    let seen = f.ok(ME, "inspect", json!({})).await;
+    assert_eq!(seen["canUndo"], false, "the last step is another agent's: {seen}");
+    let refused = f.refused(ME, "run", undo(seen["revision"].as_str().unwrap_or_default())).await;
+    assert_eq!(refused["error"]["code"], "conflict", "{refused}");
+    assert_eq!(f.read(), "1:1=Theirs|2=Body|3=Outside\n2:4=Second|5=More", "their step stays");
+    let seen = f.ok(OTHER, "inspect", json!({})).await;
+    assert_eq!(seen["canUndo"], true, "{seen}");
+    f.ok(OTHER, "run", undo(seen["revision"].as_str().unwrap_or_default())).await;
+    assert_eq!(f.read(), "1:1=Title|2=Body|3=Outside\n2:4=Second|5=More");
+    f.shutdown().await;
+
+    // A kit that read the file anew has nothing to undo: nobody's undo changes anything, and the agent
+    // that edits after it takes its own step back and no other.
+    let f = Fixture::new("endedwho", "KITION_KIT_MOCK_PARTS=deck KITION_KIT_MOCK_THREADS=0", DECK).expect("build mock");
+    f.ok(OTHER, "run", json!({ "steps": [text_of("shape:1", "Theirs")] })).await;
+    f.write_outside("1:1=Theirs|2=Body|3=Outside\n2:4=Second|5=More");
+    let seen = f.ok(OTHER, "inspect", json!({})).await;
+    assert_eq!(seen["canUndo"], false, "their step is no longer to be undone: {seen}");
+    for agent in [ME, OTHER] {
+        let seen = f.revision(agent).await;
+        f.refused(agent, "run", undo(&seen)).await;
+    }
+    let seen = f.ok(ME, "run", json!({ "steps": [text_of("shape:2", "Mine")] })).await;
+    f.ok(ME, "run", undo(seen["revision"].as_str().unwrap_or_default())).await;
+    let seen = f.revision(ME).await;
+    f.refused(ME, "run", undo(&seen)).await;
+    assert_eq!(f.read(), "1:1=Theirs|2=Body|3=Outside\n2:4=Second|5=More");
+    f.shutdown().await;
+}
+
 #[tokio::test]
 async fn outside_with_basis_an_unrelated_change_applies_and_a_deleted_target_conflicts() {
     let Some(f) = Fixture::deck("gdout") else { return };
@@ -5073,6 +5151,73 @@ async fn principals_an_undo_of_several_steps_takes_back_no_other_agents_among_th
     f.ok(ME, "run", undo(2)).await;
     f.ok(OTHER, "run", undo(1)).await;
     assert_eq!(f.read(), "1:1=Title|2=Body|3=Footer\n2:4=Second|5=More", "each took back its own");
+    f.shutdown().await;
+}
+
+/// A step that changed nothing is no step to undo, so the undo after it in one run would take back the
+/// step before the call, another agent's: refused once that is known, with the run taken back. An open
+/// editor takes the steps of a run in one request, so there such an undo is given in a call of its own.
+#[tokio::test]
+async fn principals_an_undo_after_a_step_that_changed_nothing_takes_back_no_other_agents() {
+    let Some(f) = Fixture::deck("gdidle") else { return };
+    let editor = std::env::var("KITION_TEST_READER").as_deref() == Ok("editor");
+    let look = || json!({ "command": "slide.go", "params": { "index": 1 } });
+    let undo = || json!({ "command": "edit.undo" });
+    f.ok(OTHER, "run", json!({ "steps": [text_of("shape:3", "Theirs")] })).await;
+    let before = f.read();
+    let refused = f.refused(ME, "run", json!({ "steps": [look(), undo()] })).await;
+    assert_eq!(refused["error"]["code"], "conflict", "{refused}");
+    assert_eq!(f.read(), before, "their edit stays: {refused}");
+    // After a step that changed something the undo is of that step, and a second one is not.
+    let mine = f.call(ME, "run", json!({ "steps": [text_of("shape:1", "Mine"), look(), undo()] })).await;
+    assert_eq!(mine.is_err(), editor, "{mine:?}");
+    let refused = f.refused(ME, "run", json!({ "steps": [text_of("shape:1", "Mine"), undo(), undo()] })).await;
+    assert_eq!(refused["error"]["code"], "conflict", "{refused}");
+    assert_eq!(f.read(), before);
+    // The step they made is still theirs to take back, after a run of mine that changed nothing in all.
+    f.ok(OTHER, "run", json!({ "steps": [undo()] })).await;
+    assert_eq!(f.read(), DECK, "their own edit alone");
+    f.shutdown().await;
+}
+
+/// A batch takes no undo: whose step it would take back is not looked at there. The steps of a batch
+/// that ran a command among its operations are not counted, so past the last of them nobody takes one
+/// back that may be another agent's.
+#[tokio::test]
+async fn principals_a_batch_undoes_nothing_and_its_own_steps_are_not_mistaken_for_anothers() {
+    // Its save is whole: a batch with a command among its operations runs on a document that has nothing
+    // unsaved, so it can be taken back.
+    let env = "KITION_KIT_MOCK_PARTS=deck KITION_KIT_MOCK_BATCH=commands KITION_KIT_MOCK_THREADS=0";
+    let Some(f) = Fixture::new("gdbatch", env, DECK) else { return };
+    f.ok(OTHER, "run", json!({ "steps": [text_of("shape:3", "Theirs")] })).await;
+    let before = f.read();
+    for command in ["edit.undo", "edit.redo"] {
+        let refused = f.refused(ME, "batch", json!({ "ops": [{ "op": "command", "id": command }] })).await;
+        assert_eq!((&refused["error"]["code"], &refused["error"]["index"]), (&json!("invalid-params"), &json!(0)), "{refused}");
+        assert!(refused["error"]["message"].as_str().is_some_and(|message| message.contains("gdbatch_run")), "{refused}");
+    }
+    assert_eq!(f.read(), before);
+    if std::env::var("KITION_TEST_READER").as_deref() == Ok("editor") {
+        // An open editor takes no command among operations.
+        return f.shutdown().await;
+    }
+    f.ok(
+        ME,
+        "batch",
+        json!({ "ops": [
+            { "op": "set", "target": "shape:1", "field": "text", "value": "Mine" },
+            { "op": "command", "id": "shape.text", "params": { "id": "shape:2", "text": "Mine too" } }
+        ] }),
+    )
+    .await;
+    let undo = json!({ "steps": [{ "command": "edit.undo" }] });
+    f.ok(ME, "run", undo.clone()).await;
+    assert_eq!(f.read(), "1:1=Mine|2=Body|3=Theirs\n2:4=Second|5=More", "the last of its two steps");
+    for agent in [OTHER, ME] {
+        let refused = f.refused(agent, "run", undo.clone()).await;
+        assert_eq!(refused["error"]["code"], "conflict", "{refused}");
+    }
+    assert_eq!(f.read(), "1:1=Mine|2=Body|3=Theirs\n2:4=Second|5=More");
     f.shutdown().await;
 }
 

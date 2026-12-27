@@ -12,6 +12,7 @@ use kition_kit_process_protocol::{ErrorReason, RpcError, base64};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
+use crate::content::Content;
 use crate::files::{FileError, FileStat, FilesManifest, GrantStore, Right, SessionRequest, WriteChunk};
 
 /// Answers a kit's requests to its host, on a blocking thread.
@@ -71,13 +72,14 @@ impl KitFiles {
 
     /// A handle on the workspace file `path` for `file.open` or `file.saveAs`: `read` and
     /// `write` on an existing file, `read`, `create` and `write` on a new one (its first save makes
-    /// it, H3). `read_only` grants `read` alone. `own` admits the host's own hidden files.
+    /// it, H3). `read_only` grants `read` alone, on a file that is there. `own` admits the host's own
+    /// hidden files.
     pub fn document(&self, path: &str, read_only: bool, own: bool) -> Result<FileStat, FileError> {
         let exists = self.store.exists(path, own);
         let rights: &[Right] = match (exists, read_only) {
-            (true, true) => &[Right::Read],
+            (_, true) => &[Right::Read],
             (true, false) => &[Right::Read, Right::Write],
-            (false, _) => &[Right::Read, Right::Create, Right::Write],
+            (false, false) => &[Right::Read, Right::Create, Right::Write],
         };
         self.store.grant_document(&self.session, &self.principal, path, rights, own)
     }
@@ -110,6 +112,17 @@ impl KitFiles {
     /// The workspace path of a handle this session minted, for the host; never sent to the kit.
     pub fn path_of(&self, handle: &str) -> Option<String> {
         self.store.path_of(&self.session, &self.principal, handle)
+    }
+
+    /// The version of the document file `path` now and what it holds ([`GrantStore::document_now`]).
+    pub fn document_now(&self, path: &str) -> Option<(String, Option<Content>)> {
+        self.store.document_now(&self.session, &self.principal, path)
+    }
+
+    /// The version of the document file `path` that the kit read or saved last
+    /// ([`GrantStore::document_known`]).
+    pub fn document_known(&self, path: &str) -> Option<String> {
+        self.store.document_known(&self.session, &self.principal, path)
     }
 
     fn document_handle(&self, document_id: Option<&str>, file: Option<&str>) -> Result<String, RpcError> {
@@ -147,7 +160,13 @@ impl HostService for KitFiles {
             "storage.write" => {
                 let write: FilesWriteParams = params(request)?;
                 let bytes = base64::decode(&write.data).ok_or_else(|| RpcError::invalid_params("`data` is base64"))?;
-                let chunk = WriteChunk { bytes: &bytes, offset: write.offset, last: write.last == Some(true), expected: write.expected.as_deref() };
+                let chunk = WriteChunk {
+                    bytes: &bytes,
+                    offset: write.offset,
+                    last: write.last == Some(true),
+                    expected: write.expected.as_deref(),
+                    protects: write.protects == Some(true),
+                };
                 let version = store.write(session, principal, &write.handle, chunk, false).map_err(|error| file_error(&error))?;
                 Ok(match version {
                     Some(version) => json!({ "version": version }),

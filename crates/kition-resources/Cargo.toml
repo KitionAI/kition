@@ -14,12 +14,12 @@ workspace = true
 [features]
 # The npm registries, where kits and their files are published: `registry` and `Npm`. A program that
 # only reads the folder, or gets its files from its host, does without them.
-npm = ["dep:flate2", "dep:semver", "dep:tar", "dep:ureq"]
+npm = ["dep:flate2", "dep:rustls-native-certs", "dep:semver", "dep:tar", "dep:ureq"]
 
 [dependencies]
-# Downloads: rustls with ring and the Mozilla roots built in (no OpenSSL, no system TLS library,
-# cross-compiles to every platform the SDK releases for); proxies from HTTPS_PROXY, HTTP_PROXY,
-# ALL_PROXY and NO_PROXY. Archives: tar over flate2's pure-Rust inflater.
+# Downloads: rustls with ring (no OpenSSL, cross-compiles to every platform the SDK releases for),
+# trusting the certificates the system trusts (`registry::tls`); proxies from HTTPS_PROXY,
+# HTTP_PROXY, ALL_PROXY and NO_PROXY. Archives: tar over flate2's pure-Rust inflater.
 flate2 = { version = "1", optional = true }
 hex = "0.4"
 semver = { version = "1", optional = true }
@@ -27,7 +27,15 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = "0.10"
 tar = { version = "0.4", default-features = false, optional = true }
-ureq = { version = "3", default-features = false, features = ["rustls", "socks-proxy"], optional = true }
+ureq = { version = "3", default-features = false, features = ["platform-verifier", "rustls", "socks-proxy"], optional = true }
+
+# Opening a file of the shared folder without waiting for a pipe that took its place.
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+
+# Whether a Linux system has certificates at all: a small container image may have none.
+[target.'cfg(all(unix, not(target_vendor = "apple")))'.dependencies]
+rustls-native-certs = { version = "0.8", optional = true }
 
 [dev-dependencies]
 tempfile = "3"

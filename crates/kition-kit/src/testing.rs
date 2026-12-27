@@ -11,10 +11,14 @@
 //! }
 //! ```
 
-use crate::KitDocument;
 use crate::outputs::OutputInfo;
+use crate::{KitDocument, OpenError};
 
+#[cfg(feature = "session")]
+mod comments;
 mod nested;
+#[cfg(feature = "session")]
+pub use comments::{CommentCaller, CommentKit, CommentPlace, CommentPlaces, CommentRefusal, Orphan, Selected, check_comments};
 pub use nested::{Dispatcher, check_nested_dispatch_is_gated, step_list};
 
 /// Checks what Kition relies on, with a real file and one edit that changes pixels:
@@ -29,12 +33,18 @@ pub use nested::{Dispatcher, check_nested_dispatch_is_gated, step_list};
 /// - `disabled_commands` names exactly the commands `commands` reports disabled, before and after
 ///   the edit;
 /// - unknown commands are errors, and so is taking an output the document never made;
-/// - `save` leaves the document dirty until `mark_saved`, and its bytes reopen to the same pixels.
+/// - `save` leaves the document dirty until `mark_saved`, also after `save_dropped`, and its bytes
+///   reopen to the same pixels, those of the first save and those of the one after `save_dropped`;
+/// - `file_encrypted` does not say of the fixture that it opens only with a password.
 pub fn check_contract<D: KitDocument>(fixture: &[u8], name: &str, edit: impl FnOnce(&mut D) -> Result<(), String>) -> Result<(), String> {
-    if D::open(name, b"not a document").is_ok() {
+    // No format takes these: plain text alone is a page of HTML.
+    if D::open(name, b"\x00\xffnot a document").is_ok() {
         return Err("open accepted bytes that are not a document".into());
     }
     let mut doc = D::open(name, fixture)?;
+    if D::file_encrypted(name, fixture) {
+        return Err("file_encrypted says that the fixture opens only with a password, and open took it without one".into());
+    }
     let (w, h) = (doc.width(), doc.height());
     if w == 0 || h == 0 {
         return Err(format!("the fixture opened with size {w} x {h}"));
@@ -84,19 +94,94 @@ pub fn check_contract<D: KitDocument>(fixture: &[u8], name: &str, edit: impl FnO
         return Err("the edit did not change the render".into());
     }
 
-    let bytes = doc.save(None)?;
+    let reopens = |bytes: &[u8], which: &str| -> Result<(), String> {
+        let reopened = D::open(name, bytes)?;
+        if reopened.render(0.0, 0.0, 1.0, reopened.width(), reopened.height())? != edited {
+            return Err(format!("{which} reopened to different pixels"));
+        }
+        Ok(())
+    };
+    let first = doc.save(None)?;
     if !doc.dirty() {
         return Err("save marked the document saved; only mark_saved may".into());
+    }
+    reopens(&first, "the saved bytes")?;
+    // Its bytes did not reach the file: the document is as unsaved as before, and saves again.
+    doc.save_dropped();
+    if !doc.dirty() {
+        return Err("save_dropped marked the document saved; only mark_saved may".into());
+    }
+    let again = doc.save(None)?;
+    if !doc.dirty() {
+        return Err("the save after save_dropped marked the document saved; only mark_saved may".into());
     }
     doc.mark_saved();
     if doc.dirty() {
         return Err("mark_saved left the document dirty".into());
     }
-    let reopened = D::open(name, &bytes)?;
-    if reopened.render(0.0, 0.0, 1.0, reopened.width(), reopened.height())? != edited {
-        return Err("the saved bytes reopened to different pixels".into());
+    reopens(&again, "the bytes saved after save_dropped")
+}
+
+/// Checks how a kit opens a file that is encrypted ([`KitDocument::open_with_password`], engine
+/// contract E25), with `encrypted`, a file `password` opens:
+///
+/// - `file_encrypted` says that it opens only with a password;
+/// - without a password the answer is [`OpenError::PasswordRequired`], with another one
+///   [`OpenError::PasswordIncorrect`]; `open` refuses it, and no message holds a password;
+/// - with its password it opens, says so (`encrypted`), and has no unsaved changes;
+/// - what `save` writes opens only with the same password, to the same size;
+/// - the file cut short is [`OpenError::Unreadable`] with the right password.
+///
+/// What it answers names the check that failed and nothing the engine said, which may hold the password.
+pub fn check_password<D: KitDocument>(name: &str, encrypted: &[u8], password: &str) -> Result<(), String> {
+    let wrong = format!("not {password}");
+    let open = |bytes: &[u8], given: Option<&str>| {
+        let opened = D::open_with_password(name, bytes, given);
+        match &opened {
+            Err(OpenError::Unreadable(message)) if message.contains(password) => Err("a refusal holds the password".to_owned()),
+            _ => Ok(opened),
+        }
+    };
+    let expect = |bytes: &[u8], what: &str, given: Option<&str>, expected: &'static str| {
+        let answer = match open(bytes, given)? {
+            Ok(doc) => return if expected == OPENS { Ok(Some(doc)) } else { Err(format!("{what} opens, and should be {expected}")) },
+            Err(OpenError::PasswordRequired) => REQUIRED,
+            Err(OpenError::PasswordIncorrect) => INCORRECT,
+            Err(OpenError::Unreadable(_)) => UNREADABLE,
+        };
+        if answer == expected { Ok(None) } else { Err(format!("{what} is {answer}, not {expected}")) }
+    };
+    const OPENS: &str = "opened";
+    const REQUIRED: &str = "PasswordRequired";
+    const INCORRECT: &str = "PasswordIncorrect";
+    const UNREADABLE: &str = "Unreadable";
+    let locked = |bytes: &[u8], what: &str| {
+        if !D::file_encrypted(name, bytes) {
+            return Err(format!("file_encrypted does not say that {what} opens only with a password"));
+        }
+        expect(bytes, &format!("{what}, opened without a password,"), None, REQUIRED)?;
+        expect(bytes, &format!("{what}, opened with a wrong password,"), Some(&wrong), INCORRECT)?;
+        expect(bytes, &format!("{what}, opened with its password,"), Some(password), OPENS)?.ok_or_else(|| format!("{what} does not open"))
+    };
+    match D::open(name, encrypted) {
+        Ok(_) => return Err("open took an encrypted file without its password".into()),
+        Err(message) if message.contains(password) => return Err("a refusal holds the password".into()),
+        Err(_) => {}
     }
-    Ok(())
+    let doc = locked(encrypted, "the file")?;
+    if !doc.encrypted() {
+        return Err("a document opened with a password is not `encrypted`".into());
+    }
+    if doc.dirty() {
+        return Err("a document just opened with a password has unsaved changes".into());
+    }
+    let Ok(saved) = doc.save(None) else { return Err("a document opened with a password does not save".into()) };
+    let again = locked(&saved, "what it saves")?;
+    if (again.width(), again.height()) != (doc.width(), doc.height()) {
+        return Err("what it saves opens at another size".into());
+    }
+    let cut = encrypted.get(..encrypted.len() / 2).unwrap_or_default();
+    expect(cut, "the file cut short, opened with its password,", Some(password), UNREADABLE).map(drop)
 }
 
 /// Runs `command`, which produces files (engine contract E16), and checks its outputs as a host takes them:
@@ -376,8 +461,11 @@ const MIN_DESCRIPTION_WORDS: usize = 4;
 ///   ([`crate::schema::check_targets`]);
 /// - a command whose schema comes from its `params` notation ([`crate::KitCommand::with_kit_schema`])
 ///   has no entry there without a key the notation reads ([`crate::schema::Conversion::unreadable`]):
-///   such an entry (`id?/ids?` for `id?, ids?`, `deviceFrame? bool` for `deviceFrame?: bool`) gives
-///   the schema no parameter, so [`crate::schema::refuse_unknown`] refuses the call that passes it.
+///   such an entry (`id?/ids?` for `id?, ids?`, `deviceFrame? bool` for `deviceFrame?: bool`, all of
+///   the second object of `{…} + {…}`) gives the schema no parameter, so
+///   [`crate::schema::refuse_unknown`] refuses the call that passes it;
+/// - a notation in braces converts: one whose brackets do not close gives the command no schema, and
+///   no agent would be offered it.
 ///
 /// Returns every problem, one line each. A kit runs it from its own tests:
 ///
@@ -440,7 +528,15 @@ pub fn check_commands(commands: &[crate::KitCommand], no_output: &[(&str, &str)]
 /// The problem of a command whose schema comes from its `params` notation and whose notation has
 /// entries with no key the parser reads ([`check_commands`]), naming the command and each entry.
 fn unreadable_notes(command: &crate::KitCommand) -> Option<String> {
-    let converted = crate::schema::from_kit_params(command.params.as_deref()?).ok()?;
+    let text = command.params.as_deref()?;
+    let converted = match crate::schema::from_kit_params(text) {
+        Ok(converted) => converted,
+        Err(why) if command.schema.is_none() && text.trim_start().starts_with('{') => {
+            return Some(format!("{}: the parameter notation does not convert, so no agent is offered the command: {why}", command.id));
+        }
+        // Prose for people: the command is kept off agents' lists on purpose.
+        Err(_) => return None,
+    };
     let schema = command.schema.as_ref()?;
     if converted.unreadable.is_empty() || (*schema != converted.schema && *schema != converted.required_schema()) {
         return None;
@@ -1038,6 +1134,14 @@ mod command_tests {
                     .to_owned()
             ]
         );
+        // regressions/issue-second-object-in-param-notes: neither is a second object, nor a notation
+        // that does not convert at all.
+        let noted = |params: &str| KitCommand { schema: None, params: Some(params.into()), ..copy.clone() }.with_kit_schema();
+        let problems = check_commands(&[noted("{ids?} + {name?: str}")], &[]).unwrap_err();
+        assert!(problems.len() == 1 && problems[0].starts_with("fill.copy: ") && problems[0].contains("`+ {name?: str}`"), "{problems:?}");
+        let problems = check_commands(&[noted("{ids?, name?: [str}")], &[]).unwrap_err();
+        assert!(problems.len() == 1 && problems[0].contains("does not convert") && problems[0].contains("unbalanced brackets"), "{problems:?}");
+        assert_eq!(check_commands(&[noted("opens a dialog")], &[]), Ok(()), "prose is no notation");
         // Opted in to required parameters, the schema still comes from the notation.
         let mut required = KitCommand { schema: None, notation_required: true, ..copy.clone() }.with_kit_schema();
         assert_eq!(check_commands(std::slice::from_ref(&required), &[]).unwrap_err().len(), 1);
@@ -1898,15 +2002,17 @@ mod id_params_tests {
 
 #[cfg(test)]
 mod contract_tests {
-    use super::check_contract;
-    use crate::{KitCommand, KitDocument};
+    use super::{check_contract, check_password};
+    use crate::{KitCommand, KitDocument, OpenError};
     use serde_json::{Value, json};
 
-    /// A 4 × 4 swatch of one grey, saved as `swatch:<grey>`.
+    /// A 4 × 4 swatch of one grey, saved as `swatch:<grey>`; with a password, as
+    /// `locked:<password>:swatch:<grey>`.
     struct Swatch {
         grey: u8,
         revision: u64,
         dirty: bool,
+        password: Option<String>,
     }
 
     impl KitDocument for Swatch {
@@ -1916,10 +2022,29 @@ mod contract_tests {
                 .and_then(|text| text.strip_prefix("swatch:"))
                 .and_then(|grey| grey.parse().ok())
                 .ok_or("not a swatch")?;
-            Ok(Self { grey, revision: 0, dirty: false })
+            Ok(Self { grey, revision: 0, dirty: false, password: None })
+        }
+        fn open_with_password(name: &str, bytes: &[u8], password: Option<&str>) -> Result<Self, OpenError> {
+            let Some((held, file)) = std::str::from_utf8(bytes).ok().and_then(|text| text.strip_prefix("locked:")?.split_once(':')) else {
+                return Self::open(name, bytes).map_err(OpenError::Unreadable);
+            };
+            match password {
+                None => Err(OpenError::PasswordRequired),
+                Some(given) if given != held => Err(OpenError::PasswordIncorrect),
+                Some(given) => {
+                    let read = Self::open(name, file.as_bytes()).map_err(OpenError::Unreadable)?;
+                    Ok(Self { password: Some(given.to_owned()), ..read })
+                }
+            }
+        }
+        fn encrypted(&self) -> bool {
+            self.password.is_some()
+        }
+        fn file_encrypted(_: &str, bytes: &[u8]) -> bool {
+            bytes.starts_with(b"locked:")
         }
         fn create(_: &str, _: u32, _: u32) -> Result<Self, String> {
-            Ok(Self { grey: 0, revision: 0, dirty: false })
+            Ok(Self { grey: 0, revision: 0, dirty: false, password: None })
         }
         fn width(&self) -> u32 {
             4
@@ -1961,7 +2086,8 @@ mod contract_tests {
                 .collect()
         }
         fn save(&self, _: Option<&str>) -> Result<Vec<u8>, String> {
-            Ok(format!("swatch:{}", self.grey).into_bytes())
+            let lock = self.password.as_ref().map(|password| format!("locked:{password}:")).unwrap_or_default();
+            Ok(format!("{lock}swatch:{}", self.grey).into_bytes())
         }
         fn mark_saved(&mut self) {
             self.dirty = false;
@@ -1971,5 +2097,109 @@ mod contract_tests {
     #[test]
     fn a_kit_keeps_the_contract() {
         check_contract::<Swatch>(b"swatch:10", "fixture.swatch", |doc| doc.execute("fill.set", json!({ "grey": 200 })).map(|_| ())).unwrap();
+    }
+
+    /// regressions/issue-contract-check-both-saves
+    #[test]
+    fn both_saves_are_read_again_and_neither_is_the_file() {
+        fn problem<const FAULT: u8>() -> String {
+            let edit = |doc: &mut Faulty<FAULT>| doc.execute("fill.set", json!({ "grey": 200 })).map(|_| ());
+            check_contract::<Faulty<FAULT>>(b"swatch:10", "fixture.swatch", edit).unwrap_err()
+        }
+        assert_eq!(problem::<FIRST_SAVE_IS_TORN>(), "the saved bytes reopened to different pixels");
+        assert_eq!(problem::<SECOND_SAVE_IS_SAVED>(), "the save after save_dropped marked the document saved; only mark_saved may");
+    }
+
+    /// What a [`Faulty`] swatch's engine does wrong.
+    const WRONG_IS_DAMAGED: u8 = 0;
+    const DAMAGED_IS_WRONG: u8 = 1;
+    const DAMAGED_OPENS: u8 = 2;
+    const TELLS_THE_PASSWORD: u8 = 3;
+    const ASKED_NOTHING: u8 = 4;
+    const FIRST_SAVE_IS_TORN: u8 = 5;
+    const SECOND_SAVE_IS_SAVED: u8 = 6;
+
+    /// A swatch whose engine has one `FAULT`, and how often it saved.
+    struct Faulty<const FAULT: u8>(Swatch, std::cell::Cell<u8>);
+
+    impl<const FAULT: u8> KitDocument for Faulty<FAULT> {
+        fn open(name: &str, bytes: &[u8]) -> Result<Self, String> {
+            Swatch::open(name, bytes).map(|doc| Self(doc, 0.into()))
+        }
+        fn open_with_password(name: &str, bytes: &[u8], password: Option<&str>) -> Result<Self, OpenError> {
+            let opened = match Swatch::open_with_password(name, bytes, password) {
+                Err(OpenError::PasswordIncorrect) if FAULT == WRONG_IS_DAMAGED => Err(OpenError::Unreadable("damaged".into())),
+                Err(OpenError::PasswordIncorrect) if FAULT == TELLS_THE_PASSWORD => Err(OpenError::Unreadable(format!("{password:?} is not it"))),
+                Err(OpenError::Unreadable(_)) if FAULT == DAMAGED_IS_WRONG => Err(OpenError::PasswordIncorrect),
+                Err(OpenError::Unreadable(_)) if FAULT == DAMAGED_OPENS => Swatch::create(name, 4, 4).map_err(OpenError::Unreadable),
+                answer => answer,
+            };
+            opened.map(|doc| Self(doc, 0.into()))
+        }
+        fn encrypted(&self) -> bool {
+            self.0.encrypted()
+        }
+        fn file_encrypted(name: &str, bytes: &[u8]) -> bool {
+            FAULT != ASKED_NOTHING && Swatch::file_encrypted(name, bytes)
+        }
+        fn create(name: &str, width: u32, height: u32) -> Result<Self, String> {
+            Swatch::create(name, width, height).map(|doc| Self(doc, 0.into()))
+        }
+        fn width(&self) -> u32 {
+            self.0.width()
+        }
+        fn height(&self) -> u32 {
+            self.0.height()
+        }
+        fn revision(&self) -> u64 {
+            self.0.revision()
+        }
+        fn dirty(&self) -> bool {
+            self.0.dirty() && !(FAULT == SECOND_SAVE_IS_SAVED && self.1.get() == 2)
+        }
+        fn render(&self, x: f64, y: f64, scale: f64, width: u32, height: u32) -> Result<Vec<u8>, String> {
+            self.0.render(x, y, scale, width, height)
+        }
+        fn render_area(&self, x0: i32, y0: i32, x1: i32, y1: i32, width: u32, height: u32) -> Result<Vec<u8>, String> {
+            self.0.render_area(x0, y0, x1, y1, width, height)
+        }
+        fn execute(&mut self, command: &str, params: Value) -> Result<Value, String> {
+            self.0.execute(command, params)
+        }
+        fn inspect(&self) -> Result<Value, String> {
+            self.0.inspect()
+        }
+        fn commands(&self) -> Vec<KitCommand> {
+            self.0.commands()
+        }
+        fn save(&self, name: Option<&str>) -> Result<Vec<u8>, String> {
+            self.1.set(self.1.get() + 1);
+            if FAULT == FIRST_SAVE_IS_TORN && self.1.get() == 1 { Ok(b"swatch:0".to_vec()) } else { self.0.save(name) }
+        }
+        fn mark_saved(&mut self) {
+            self.0.mark_saved();
+        }
+    }
+
+    #[test]
+    fn an_encrypted_file_asks_for_its_password() {
+        check_password::<Swatch>("fixture.swatch", b"locked:tiger:swatch:10", "tiger").unwrap();
+        // The password holds a mark that no other answer has: what the check says never repeats it.
+        fn problem<const FAULT: u8>() -> String {
+            let problem = check_password::<Faulty<FAULT>>("fixture.swatch", b"locked:t1ger:swatch:10", "t1ger").unwrap_err();
+            assert!(!problem.contains("t1ger"), "{FAULT}: {problem}");
+            problem
+        }
+        assert_eq!(problem::<WRONG_IS_DAMAGED>(), "the file, opened with a wrong password, is Unreadable, not PasswordIncorrect");
+        assert_eq!(problem::<DAMAGED_IS_WRONG>(), "the file cut short, opened with its password, is PasswordIncorrect, not Unreadable");
+        assert_eq!(problem::<DAMAGED_OPENS>(), "the file cut short, opened with its password, opens, and should be Unreadable");
+        assert_eq!(problem::<TELLS_THE_PASSWORD>(), "a refusal holds the password");
+        assert_eq!(problem::<ASKED_NOTHING>(), "file_encrypted does not say that the file opens only with a password");
+        // A kit whose format is never encrypted keeps the default: a password nobody needs changes nothing.
+        let plain = Swatch::open_with_password("fixture.swatch", b"swatch:10", Some("tiger"));
+        assert!(plain.is_ok_and(|doc| !doc.encrypted()));
+        assert_eq!(Swatch::open_with_password("a", b"torn", None).err(), Some(OpenError::Unreadable("not a swatch".into())));
+        assert_eq!(OpenError::PasswordRequired.thrown(), "password-required");
+        assert_eq!(OpenError::PasswordIncorrect.thrown(), "password-incorrect");
     }
 }

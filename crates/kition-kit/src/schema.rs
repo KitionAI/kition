@@ -39,7 +39,8 @@ pub struct Conversion {
     /// marks required. In the notation's order.
     pub required: Vec<String>,
     /// The top-level entries the notation gives no key the parser can read (`id?/ids?`, where
-    /// `id?, ids?` was meant), each as written: the schema has no parameter for them, so
+    /// `id?, ids?` was meant), and an object after the first that `|` does not join (`+ {…}`), each
+    /// as written: the schema has no parameter for them, so
     /// [`refuse_unknown`] refuses a call that passes one. [`crate::testing::check_commands`] names
     /// each as a problem of its command.
     pub unreadable: Vec<String>,
@@ -65,7 +66,7 @@ impl Conversion {
 /// not an object of parameters at all (prose, or unbalanced brackets); such a command stays off
 /// the agent's tool list.
 pub fn from_kit_params(text: &str) -> Result<Conversion, String> {
-    let forms = alternative_objects(text.trim())?;
+    let (forms, dropped) = alternative_objects(text.trim())?;
     let mut schema = Map::new();
     let mut precise = 0;
     let mut required = Vec::new();
@@ -73,22 +74,44 @@ pub fn from_kit_params(text: &str) -> Result<Conversion, String> {
     for body in &forms {
         precise += convert_object(body, forms.len() > 1, &mut schema, &mut required, &mut unreadable);
     }
+    unreadable.extend(dropped.map(str::to_owned));
     let properties = schema.len();
     Ok(Conversion { schema: Value::Object(schema), properties, precise: precise.min(properties), required, unreadable })
 }
 
 /// `{"hidden":[label]}|{"color":label}`: a command that takes one of several whole forms. Every
 /// form's keys are parameters (none required, since each belongs to one form), so a call in any
-/// form passes `refuse_unknown`. Text after the last form (`=description`) is ignored, as before.
-fn alternative_objects(text: &str) -> Result<Vec<&str>, String> {
+/// form passes `refuse_unknown`. A form may have a note after it (`{start, end} (bisect) | {id}`),
+/// and text after the last one (`=description`, `→ {index}`) is ignored. An object that follows with
+/// another sign or none (`{…} + {…}`) is no form: it is answered apart, as written, for
+/// [`Conversion::unreadable`].
+fn alternative_objects(text: &str) -> Result<(Vec<&str>, Option<&str>), String> {
     let mut forms = vec![leading_object(text)?];
     let mut rest = text;
-    while let Some(after) = rest.strip_prefix('{').and_then(|_| object_end(rest)).map(|end| rest[end..].trim_start()) {
-        let Some(next) = after.strip_prefix('|').map(str::trim_start).filter(|next| next.starts_with('{')) else { break };
+    while let Some(end) = rest.strip_prefix('{').and_then(|_| object_end(rest)) {
+        let after = after_notes(&rest[end..]);
+        let next = after.strip_prefix(['|', '+', '&', ',', ';']).unwrap_or(after).trim_start();
+        if !next.starts_with('{') {
+            break;
+        }
+        if !after.starts_with('|') {
+            let before = after.len() - next.len();
+            return Ok((forms, Some(&after[..before + object_end(next).unwrap_or(next.len())])));
+        }
         forms.push(leading_object(next)?);
         rest = next;
     }
-    Ok(forms)
+    Ok((forms, None))
+}
+
+/// `text` after the notes in parentheses it starts with.
+fn after_notes(text: &str) -> &str {
+    let mut rest = text.trim_start();
+    while rest.starts_with('(') {
+        let Some(end) = object_end(rest) else { break };
+        rest = rest[end..].trim_start();
+    }
+    rest
 }
 
 /// The byte index just past the `}` closing the object `text` starts with.
@@ -1094,25 +1117,43 @@ pub fn refuse_unknown(command: &str, schema: &Value, params: &Value) -> Result<(
 
 /// The commands and parameters (`<command>#<parameter>`) Kition closes to agents in every kit:
 /// the reads the agent tools already do (`<prefix>_inspect`, its preview, `<prefix>_export`; not
-/// `file.properties`, which also writes a document's title and metadata), the author and time of
-/// a comment, which the kit writes for its caller (and the author `comment.move` and
-/// `comment.delete` act as: an agent moves and deletes as its caller), and the undo scope of `edit.undo` and
-/// `edit.redo`, which Kition's tools set to the agent's own. A kit opens one for its agents with
-/// `false` in `agent.editorOnly`; Kition's tools still run them for the agent.
+/// `file.properties`, which also writes a document's title and metadata), the author, name and time
+/// of a comment, which the kit writes for its caller (and the author and name the other comment
+/// commands act as: an agent moves, deletes, resolves and marks as its caller), and the undo scope of
+/// `edit.undo` and `edit.redo`, which Kition's tools set to the agent's own. A kit opens one for its
+/// agents with `false` in `agent.editorOnly`, but for who a comment is by ([`stays_closed`]);
+/// Kition's tools still run them for the agent.
 pub const AGENT_CLOSED: &[&str] = &[
     "file.inspect",
     "file.render",
     "file.export",
     "comment.add#author",
     "comment.add#created",
+    "comment.add#name",
     "comment.reply#author",
     "comment.reply#created",
+    "comment.reply#name",
     "comment.edit#author",
+    "comment.resolve#author",
+    "comment.resolve#name",
     "comment.move#author",
     "comment.delete#author",
+    "comment.mark#author",
+    "comment.mark#name",
+    "comment.setReviewState#author",
+    "comment.setReviewState#name",
     "edit.undo#scope",
     "edit.redo#scope",
 ];
+
+/// Whether `key`, one of [`AGENT_CLOSED`], stays closed to agents whatever a kit's manifest says:
+/// the `author` and the `name` of a comment command. An agent that gave them could write as a
+/// person, and what is a person's own is told by them (KitCommon CM-C2a, CM-C12). A manifest words
+/// the refusal; `false` there is an error of the manifest.
+#[must_use]
+pub fn stays_closed(key: &str) -> bool {
+    AGENT_CLOSED.contains(&key) && key.starts_with("comment.") && (key.ends_with("#author") || key.ends_with("#name"))
+}
 
 /// The text `agent.editorOnly` gives for `command`, what an agent uses instead: its exact key, else
 /// the longest family key `<namespace>.*` whose namespace begins the command's id (`effect.*`
@@ -1163,7 +1204,7 @@ pub fn form_key(command: &str) -> String {
 
 /// The parameters of `command` an agent is not offered, by `kit.json`'s `agent.editorOnly`
 /// (`manifest_agent` is its `agent` object): its `<command>#<parameter>` keys and those of
-/// [`AGENT_CLOSED`] the kit does not open (`false`); and the written form the kit declares for the
+/// [`AGENT_CLOSED`] the kit does not open (`false`, which opens none that [`stays_closed`]); and the written form the kit declares for the
 /// command (`<command>#*`, [`form_key`]), if any.
 #[must_use]
 pub fn agent_withheld(manifest_agent: &Value, command: &str) -> (Vec<String>, Option<String>) {
@@ -1173,7 +1214,7 @@ pub fn agent_withheld(manifest_agent: &Value, command: &str) -> (Vec<String>, Op
         declared.into_iter().flatten().filter(|(_, instead)| instead.is_string()).filter_map(|(key, _)| param(key)).collect();
     for key in AGENT_CLOSED {
         if let Some(param) = param(key)
-            && declared.and_then(|declared| declared.get(*key)).is_none()
+            && (stays_closed(key) || declared.and_then(|declared| declared.get(*key)).is_none())
             && !withheld.contains(&param)
         {
             withheld.push(param);
@@ -1569,6 +1610,28 @@ mod tests {
         }
     }
 
+    // regressions/issue-second-object-in-param-notes: an object after the first that is no form of
+    // the parameters is listed, not dropped; a note between two forms does not end them.
+    #[test]
+    fn a_second_object_is_a_form_or_is_listed_as_written() {
+        let keys = |converted: &Conversion| converted.schema.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+        for (text, listed) in [
+            (r#"{"x":bool} + {"opacity":0..1=1,"name":str?}"#, r#"+ {"opacity":0..1=1,"name":str?}"#),
+            (r#"{"x":bool} {"name":str?} (the layer's)"#, r#"{"name":str?}"#),
+            (r#"{"x":bool} (as move), {"name":str?} → {id}"#, r#", {"name":str?}"#),
+        ] {
+            let converted = from_kit_params(text).unwrap();
+            assert_eq!((keys(&converted), converted.unreadable), (vec!["x".to_owned()], vec![listed.to_owned()]), "{text}");
+        }
+        let forms = from_kit_params("{vertex, start, end} (bisect) | {id, distance, side} | {id, through} (offset)").unwrap();
+        assert_eq!(keys(&forms), ["distance", "end", "id", "side", "start", "through", "vertex"]);
+        assert!(forms.unreadable.is_empty() && forms.required.is_empty(), "{forms:?}");
+        for described in ["{a, b} → {index}", "{a, b}=the size", "{a, b} ({a} alone measures)", "{a, b} answers {count}, or {}"] {
+            let converted = from_kit_params(described).unwrap();
+            assert_eq!((keys(&converted), converted.unreadable), (vec!["a".to_owned(), "b".to_owned()], Vec::new()), "{described}");
+        }
+    }
+
     /// the notation marks a parameter optional with `?` (after the key or the type) or gives
     /// it a default (`=value`, or a literal as its type); the rest, typed precisely and not one of
     /// several alternatives or forms, has no default and is not optional. The converter lists
@@ -1736,7 +1799,7 @@ mod tests {
         // The kit's own form, and the comment members Kition closes in every kit.
         let comment = json!({ "anchor": { "type": "json", "required": true }, "body": { "type": "string", "required": true }, "author": { "type": "string" }, "created": { "type": "string" } });
         let (withheld, form) = agent_withheld(&agent, "comment.add");
-        assert_eq!(withheld, ["author", "created"]);
+        assert_eq!(withheld, ["author", "created", "name"]);
         let withheld: Vec<&str> = withheld.iter().map(String::as_str).collect();
         let error = refuse_unoffered("comment.add", &comment, &json!({ "body": "b", "quote": "x" }), &withheld, form.as_deref()).unwrap_err();
         assert_eq!(
@@ -1752,7 +1815,30 @@ mod tests {
         );
         // A kit that opens a closed member offers it again.
         let opened = json!({ "editorOnly": { "comment.add#created": false } });
-        assert_eq!(agent_withheld(&opened, "comment.add").0, ["author"]);
+        assert_eq!(agent_withheld(&opened, "comment.add").0, ["author", "name"]);
+    }
+
+    /// Who a comment is by is nobody's to open: the author and the name of every comment command
+    /// stay closed to agents, also in a kit whose manifest says `false`.
+    #[test]
+    fn the_author_and_name_of_a_comment_stay_closed_whatever_the_manifest_says() {
+        for (command, closed) in [
+            ("comment.add", vec!["author", "created", "name"]),
+            ("comment.reply", vec!["author", "created", "name"]),
+            ("comment.edit", vec!["author"]),
+            ("comment.move", vec!["author"]),
+            ("comment.delete", vec!["author"]),
+            ("comment.resolve", vec!["author", "name"]),
+            ("comment.mark", vec!["author", "name"]),
+            ("comment.setReviewState", vec!["author", "name"]),
+        ] {
+            assert_eq!(agent_withheld(&json!({}), command).0, closed, "{command}");
+            let all: Map<String, Value> = closed.iter().map(|param| (format!("{command}#{param}"), json!(false))).collect();
+            let opened = agent_withheld(&json!({ "editorOnly": all }), command).0;
+            assert_eq!(opened, closed.iter().filter(|param| **param != "created").copied().collect::<Vec<_>>(), "{command}: `created` alone opens");
+        }
+        assert!(stays_closed("comment.add#name") && !stays_closed("comment.add#created") && !stays_closed("edit.undo#scope"));
+        assert!(!stays_closed("shape.set#name"), "another command's `name` is the kit's own");
     }
 
     #[test]

@@ -25,8 +25,9 @@ mod touched;
 pub use invalid::{InvalidValue, InvalidValues};
 use live::Live;
 
-/// The undo steps a scope keeps; the oldest beyond go.
-const MAX_STEPS: usize = 100;
+/// The undo steps a scope keeps unless the kit says otherwise ([`KdmState::set_undo_limit`]); the
+/// oldest beyond go.
+const UNDO_LIMIT: usize = 100;
 
 /// The changes a KDM state keeps in its log (plan 2026-11-24, section 1.7), and the bytes they may
 /// hold: the oldest go first beyond either.
@@ -1156,7 +1157,8 @@ impl KdmState {
     /// undo's are ([`KdmState::undo_or_redo`]), but only where what they wrote still stands. An object
     /// deleted since is not listed again. While others edit, no bookkeeping time goes back (L5), and
     /// what others put under a node the changes made stays as a root (L6). Answers the operations
-    /// applied, for the caller to log, and what kept a later value.
+    /// applied, for the caller to log, and what kept a later value. A comment thread somebody else
+    /// wrote in since stays, with what they wrote (M23).
     fn take_out_of_state(&mut self, own: &[(u64, Ops)]) -> (Vec<Op>, Changes) {
         use crate::store::transform::{Tie, through_with};
         let schema = Arc::clone(&self.schema);
@@ -1169,7 +1171,11 @@ impl KdmState {
             let later = self.carried_over(*seq, &backward, &cancelled);
             let (carried, _) = through_with(backward, &later, tie);
             let mut deleted: Option<HashSet<ObjectId>> = None;
+            let replied = self.store.threads_others_wrote_in(&carried);
             for op in carried {
+                if op.deletes_one_of(&replied) {
+                    continue;
+                }
                 if self.live.is_some() && self.promote_live_children(&op, &mut applied).is_err() {
                     continue;
                 }
@@ -1185,18 +1191,8 @@ impl KdmState {
                 if self.live.is_some() && crate::stamp::goes_back(&self.store, &schema, &fitted) {
                     continue;
                 }
-                if matches!(fitted, Op::TextMark { .. }) {
-                    let (marks, whole) = self.still_marked(&fitted);
-                    if !whole {
-                        self.note_kept(&fitted, &mut kept);
-                    }
-                    for mark in marks {
-                        applied.extend(self.store.apply(mark, &schema).ok());
-                    }
-                } else if self.holds_what_it_replaces(&fitted) {
-                    applied.extend(self.store.apply(fitted, &schema).ok());
-                } else {
-                    self.note_kept(&fitted, &mut kept);
+                for op in self.where_it_stands(fitted, &mut kept).0 {
+                    applied.extend(self.store.apply(op, &schema).ok());
                 }
             }
             cancelled.push(*seq);
@@ -1231,48 +1227,37 @@ impl KdmState {
         deleted
     }
 
-    /// The parts of a mark about to be written back whose characters still hold what the change
-    /// wrote there (`was`), the others holding a later one; and whether that is all of it.
-    fn still_marked(&self, op: &Op) -> (Vec<Op>, bool) {
-        let Op::TextMark { id, field, start, end, key, value, was } = op else { return (Vec::new(), true) };
-        let runs = match self.store.field(id, field) {
-            Some(Field::Text(text)) => text.runs(),
+    /// What an operation taking a change back writes when it keeps what was written since: all of
+    /// it where the change's own value still stands, a mark on the characters that still hold it.
+    /// `op` is one of [`Ops::backward_naming_marks`], fitted. What it leaves is noted in `kept`;
+    /// answers whether that is nothing.
+    fn where_it_stands(&self, op: Op, kept: &mut Changes) -> (Vec<Op>, bool) {
+        let pieces = match &op {
+            Op::TextMark { id, field, start, end, key, was, .. } => match self.store.field(id, field) {
+                Some(Field::Text(text)) => Some(text.holding(*start, *end, key, was)).filter(|pieces| *pieces != [(*start, *end)]),
+                _ => None,
+            },
+            _ if self.holds_what_it_replaces(&op) => None,
+            _ => Some(Vec::new()),
+        };
+        let Some(pieces) = pieces else { return (vec![op], true) };
+        self.note_kept(&op, kept);
+        let marks = match op {
+            Op::TextMark { id, field, key, value, .. } => pieces
+                .into_iter()
+                .map(|(start, end)| Op::TextMark {
+                    id: id.clone(),
+                    field: field.clone(),
+                    start,
+                    end,
+                    key: key.clone(),
+                    value: value.clone(),
+                    was: Vec::new(),
+                })
+                .collect(),
             _ => Vec::new(),
         };
-        let mut pieces: Vec<(usize, usize)> = Vec::new();
-        let mut from = 0;
-        for run in runs {
-            let to = from + run.insert.chars().count();
-            for (wrote_from, wrote_to, wrote) in was {
-                let first = from.max(*start).max(*wrote_from);
-                let last = to.min(*end).min(*wrote_to);
-                let stands = match run.attributes.get(key) {
-                    Some(now) => now == wrote,
-                    None => wrote.is_null(),
-                };
-                if first < last && stands {
-                    match pieces.last_mut() {
-                        Some(piece) if piece.1 == first => piece.1 = last,
-                        _ => pieces.push((first, last)),
-                    }
-                }
-            }
-            from = to;
-        }
-        let whole = pieces == [(*start, *end)];
-        let marks = pieces
-            .into_iter()
-            .map(|(start, end)| Op::TextMark {
-                id: id.clone(),
-                field: field.clone(),
-                start,
-                end,
-                key: key.clone(),
-                value: value.clone(),
-                was: Vec::new(),
-            })
-            .collect();
-        (marks, whole)
+        (marks, false)
     }
 
     /// Notes in `kept` what `op` is not to write over, with the value it keeps, which is what the
@@ -1296,11 +1281,11 @@ impl KdmState {
 
     /// Takes back the top step of `scope`'s undo (or redo) stack as one new change: its parts'
     /// inverses, last first, carried over the changes made since ([`through`]), each fitted to
-    /// the state ([`Store::fit`]); a register or map key someone else wrote since keeps that
-    /// value. A step that changes nothing that way (its objects gone, or its own changes
-    /// cancelling out) is passed over, and the one below it is taken back in the same call; what
-    /// the passed steps replayed joins that change. Answers the steps passed over and the one
-    /// taken back.
+    /// the state ([`Store::fit`]); a register, a map key or a character's mark someone else wrote
+    /// since keeps that value ([`KdmState::where_it_stands`]). A step that changes nothing that way
+    /// (its objects gone, its marks all set over, or its own changes cancelling out) is passed over, and the one below it is
+    /// taken back in the same call; what the passed steps replayed joins that change. Answers the
+    /// steps passed over and the one taken back.
     fn undo_or_redo(&mut self, scope: UndoScope, undo: bool) -> Result<UndoOutcome> {
         self.end_undo_group();
         let schema = Arc::clone(&self.schema);
@@ -1321,7 +1306,7 @@ impl KdmState {
             let mut exact = self.live.is_none() && step.parts.len() == 1;
             let start = applied.len();
             for part in step.parts.iter().rev() {
-                let backward = part.ops.backward();
+                let backward = part.ops.backward_naming_marks();
                 let later = self.carried_over(part.seq, &backward, &cancelled);
                 let (ops, moved) = if self.live.is_some() {
                     crate::store::transform::through_with(backward, &later, crate::store::transform::Tie::Live)
@@ -1329,7 +1314,13 @@ impl KdmState {
                     through(backward, &later)
                 };
                 exact &= !moved;
+                let replied = self.store.threads_others_wrote_in(&ops);
                 for op in ops {
+                    // A thread somebody else wrote in since stays, with what they wrote (M23).
+                    if op.deletes_one_of(&replied) {
+                        exact = false;
+                        continue;
+                    }
                     // An operation with nothing left to act on (its object gone) is skipped.
                     let Some(fitted) = self.store.fit(op.clone()) else {
                         exact = false;
@@ -1340,16 +1331,22 @@ impl KdmState {
                     if self.live.is_some() && crate::stamp::goes_back(&self.store, &schema, &fitted) {
                         continue;
                     }
-                    if self.live.is_none() && !self.holds_what_it_replaces(&fitted) {
-                        self.note_kept(&fitted, &mut kept_changes);
-                        kept = true;
-                        exact = false;
-                        continue;
-                    }
                     exact &= fitted == op;
-                    match self.store.apply(fitted, &schema) {
-                        Ok(done) => applied.push(done),
-                        Err(_) => exact = false,
+                    // A mark counts by the characters it still writes; one set over on all of them does nothing.
+                    let marks = matches!(fitted, Op::TextMark { .. });
+                    let writes = if self.live.is_some() {
+                        vec![fitted]
+                    } else {
+                        let (writes, whole) = self.where_it_stands(fitted, &mut kept_changes);
+                        kept |= !whole && !marks;
+                        exact &= whole;
+                        writes
+                    };
+                    for op in writes {
+                        match self.store.apply(op, &schema) {
+                            Ok(done) => applied.push(done),
+                            Err(_) => exact = false,
+                        }
                     }
                 }
                 cancelled.push(part.seq);
@@ -1383,19 +1380,18 @@ impl KdmState {
             Some(ops) => ops,
             None => Ops::plain(applied),
         };
-        let step = self.undo.next_number();
-        let parts = if ops.is_empty() {
-            Vec::new()
-        } else {
+        // One that only kept what others wrote wrote nothing: there is nothing to do again.
+        if !ops.is_empty() {
+            let step = self.undo.next_number();
             let origin = Origin::new(if scope == UndoScope::Agent { OriginKind::Agent } else { OriginKind::Person }, "kdm").with_label(if undo {
                 "undo"
             } else {
                 "redo"
             });
             let seq = self.commit(&origin, ops.clone(), self.schema.schema_version, cancelled);
-            vec![Part { seq, ops, step }]
-        };
-        self.undo.of(scope).push_replayed(undo, Step { parts, touches });
+            let limit = self.undo.limit;
+            self.undo.of(scope).push_replayed(undo, Step { parts: vec![Part { seq, ops, step }], touches }, limit);
+        }
         Ok(outcome)
     }
 
@@ -1520,6 +1516,16 @@ impl KdmState {
     /// after each command, batch, merge, undo and redo.
     pub fn undo_depth(&self, scope: UndoScope) -> usize {
         self.undo.get(scope).undo.len()
+    }
+
+    /// Keeps `steps` undo steps in each scope (at least one) from now on, in place of 100; the
+    /// oldest beyond go. For a kit whose own list is longer or shorter: set it when the document
+    /// opens. A step goes earlier when the change log no longer reaches it.
+    pub fn set_undo_limit(&mut self, steps: usize) {
+        self.undo.limit = steps.max(1);
+        for history in [&mut self.undo.person, &mut self.undo.agent] {
+            history.keep_newest(self.undo.limit);
+        }
     }
 
     /// How many redo steps `scope` holds, like [`KdmState::undo_depth`].
@@ -2293,12 +2299,20 @@ fn applying_failed(error: KdmError) -> KdmError {
 
 /// A KDM state's undo histories, one per undo scope (M12a). Each treats the other's transactions
 /// as it treats imported changes: they are not its steps, and its undo keeps them.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 struct Histories {
     person: History,
     agent: History,
     /// How many steps were ever made: the number of the last one ([`KdmState::undo_step`]).
     made: u64,
+    /// The undo steps each scope keeps ([`KdmState::set_undo_limit`]).
+    limit: usize,
+}
+
+impl Default for Histories {
+    fn default() -> Self {
+        Self { person: History::default(), agent: History::default(), made: 0, limit: UNDO_LIMIT }
+    }
 }
 
 /// The undo and redo steps of one scope, last on top.
@@ -2360,7 +2374,7 @@ fn footprint(parts: &[Part]) -> Vec<UndoTouch> {
 impl Histories {
     /// Forgets every step of both scopes; the numbers go on, so none is given twice.
     fn clear(&mut self) {
-        *self = Self { made: self.made, ..Self::default() };
+        *self = Self { made: self.made, limit: self.limit, ..Self::default() };
     }
 
     /// The number of the step being made.
@@ -2416,6 +2430,7 @@ impl Histories {
     /// step of the scope when `grouping`. Clears the scope's redo steps.
     fn record(&mut self, scope: UndoScope, seq: u64, ops: Ops, touches: Vec<UndoTouch>, grouping: bool) {
         let made = self.next_number();
+        let limit = self.limit;
         let history = self.of(scope);
         let redo = mem::take(&mut history.redo);
         if grouping && history.before.is_none() {
@@ -2431,19 +2446,24 @@ impl Histories {
             return;
         }
         history.grouped = grouping;
-        history.push(Step { parts: vec![Part { seq, ops, step: made }], touches });
+        history.push(Step { parts: vec![Part { seq, ops, step: made }], touches }, limit);
     }
 }
 
 impl History {
-    /// Pushes an undo step, dropping the oldest beyond [`MAX_STEPS`].
-    fn push(&mut self, step: Step) {
+    /// Pushes an undo step, dropping the oldest beyond `limit`.
+    fn push(&mut self, step: Step, limit: usize) {
         self.undo.push(step);
-        if self.undo.len() > MAX_STEPS {
-            let oldest = self.undo.remove(0);
-            if let Some(before) = &mut self.before {
-                before.oldest = Some(oldest);
-            }
+        self.keep_newest(limit);
+    }
+
+    /// Drops the oldest undo steps beyond `limit`; the last of them comes back when the open undo
+    /// group is cancelled ([`History::restore`]).
+    fn keep_newest(&mut self, limit: usize) {
+        let over = self.undo.len().saturating_sub(limit);
+        let oldest = self.undo.drain(..over).next_back();
+        if let (Some(oldest), Some(before)) = (oldest, &mut self.before) {
+            before.oldest = Some(oldest);
         }
     }
 
@@ -2473,11 +2493,11 @@ impl History {
     }
 
     /// Pushes the step an undo (`undo`) or a redo made onto the other stack.
-    fn push_replayed(&mut self, undo: bool, step: Step) {
+    fn push_replayed(&mut self, undo: bool, step: Step, limit: usize) {
         if undo {
             self.redo.push(step);
         } else {
-            self.push(step);
+            self.push(step, limit);
         }
     }
 }

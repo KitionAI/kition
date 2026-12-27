@@ -54,7 +54,7 @@ impl State {
 struct Source {
     /// How often the kit read the document again, or may have.
     generation: u64,
-    /// The file's stamp when the kit last read or saved it; `None`: not known.
+    /// The file's version when the kit last read or saved it; `None`: not known.
     stamp: Option<String>,
 }
 
@@ -87,25 +87,27 @@ impl Reads {
         self.forget(document);
     }
 
-    /// The kit answered an open of `document`, whose file had the stamps `before` and `after` it. A
-    /// kit reads a clean document (`dirty` false) again there when its file changed, and does not say
-    /// so: it may have, unless the file is the one it last read or saved.
-    pub(crate) fn opened(&self, document: &str, dirty: bool, before: Option<String>, after: Option<String>) {
+    /// The kit answered an open of `document`, whose file had the versions `before` and `after` it, as the
+    /// kit is told them. A kit reads a clean document (`dirty` false) again there when its file changed,
+    /// and does not say so: it may have, unless the file is the one it last read or saved. The answer is
+    /// whether the document may be one read just now.
+    pub(crate) fn opened(&self, document: &str, dirty: bool, before: Option<String>, after: Option<String>) -> bool {
         let mut sources = self.sources.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(source) = sources.get_mut(document) else {
             // Its first open: nothing was served of it. A file that changed meanwhile has no stamp.
             let stamp = before.filter(|before| after.as_ref() == Some(before));
             sources.insert(document.to_owned(), Source { generation: 0, stamp });
-            return;
+            return !dirty;
         };
         if dirty || (before.is_some() && source.stamp == before && before == after) {
-            return;
+            return false;
         }
         drop(sources);
         self.read_again(document, before.filter(|before| after.as_ref() == Some(before)));
+        true
     }
 
-    /// The kit saved `document` to its file, which has the stamp `stamp` now.
+    /// The kit saved `document` to its file, whose version is `stamp` since.
     pub(crate) fn saved(&self, document: &str, stamp: Option<String>) {
         self.sources.lock().unwrap_or_else(PoisonError::into_inner).entry(document.to_owned()).or_default().stamp = stamp;
     }

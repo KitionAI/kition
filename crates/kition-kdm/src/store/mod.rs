@@ -24,6 +24,7 @@ use std::sync::Arc;
 
 use serde_json::{Map, Value};
 
+use crate::comment::COMMENT_THREAD_TYPE;
 use crate::content::{self, Content, TYPE_KEY};
 use crate::{DocId, Expand, FieldDef, FieldKind, KdmError, ObjectId, Result, Schema, TextRun};
 use op::{Name, Op, TreePlace};
@@ -870,6 +871,23 @@ impl Store {
             // The inverse of an operation applied just now always applies.
             let _ = self.apply(op, schema);
         }
+    }
+
+    /// The comment threads `step` deletes that hold comments it does not delete: what others wrote
+    /// in them since the step was made. An undo or a redo leaves such a thread, with those comments
+    /// (`KitModel` M23): it takes back its own step, never somebody else's words.
+    pub(crate) fn threads_others_wrote_in(&self, step: &[Op]) -> HashSet<ObjectId> {
+        let deletes = |op: &Op, id: &ObjectId| matches!(op, Op::Delete { id: deleted, .. } if deleted == id);
+        let mut kept = HashSet::new();
+        for op in step {
+            let Op::Delete { id, .. } = op else { continue };
+            let Some(thread) = self.object(id).filter(|object| &**object.ty() == COMMENT_THREAD_TYPE) else { continue };
+            let Some(Field::List(comments)) = thread.get("comments") else { continue };
+            if comments.iter().any(|comment| self.contains(comment) && !step.iter().any(|op| deletes(op, comment))) {
+                kept.insert(id.clone());
+            }
+        }
+        kept
     }
 
     /// `op` fitted to the current state, for an undo that keeps later changes: positions clamped

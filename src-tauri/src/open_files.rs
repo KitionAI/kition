@@ -185,15 +185,19 @@ fn save_external(path: &Path, expected: Option<&str>, bytes: &[u8]) -> io::Resul
 
 /// `save_external`, with the file as it was before Kition wrote over it kept (`crate::originals`). The
 /// save goes on when it cannot be kept: refusing it would cost the person the work in the editor.
+/// `protects`: the bytes give the file its password, so no copy anybody could read is kept (kition-sdk's
+/// document-data standard, D21).
 fn save_and_keep(
     shared_data_dir: &Path,
     path: &Path,
     expected: Option<&str>,
     bytes: &[u8],
+    protects: bool,
 ) -> io::Result<String> {
     unchanged(path, expected)?;
     let originals = || originals::outside(shared_data_dir, path);
     if path.exists()
+        && !protects
         && let Err(error) = originals().and_then(|originals| originals.keep(path))
     {
         tracing::warn!(
@@ -216,7 +220,8 @@ pub async fn stamp_external_file(token: String) -> Result<Option<String>, String
 
 /// Saves the external file the header `kition-external-file` names in its place: the raw body is
 /// the whole file. The header `kition-external-expected` holds the version it replaces
-/// (`save_and_keep`). Answers the version written.
+/// (`save_and_keep`), and `kition-external-protects` says that the file gets its password. Answers the
+/// version written.
 #[tauri::command]
 pub async fn write_external_file(
     desktop: State<'_, Desktop>,
@@ -233,9 +238,10 @@ pub async fn write_external_file(
     };
     let path = external_path(header("kition-external-file").unwrap_or_default())?;
     let expected = header("kition-external-expected").map(str::to_owned);
+    let protects = header("kition-external-protects").is_some();
     let bytes = bytes.clone();
     let shared = desktop.shared_data_dir.clone();
-    blocking(move || save_and_keep(&shared, &path, expected.as_deref(), &bytes)).await
+    blocking(move || save_and_keep(&shared, &path, expected.as_deref(), &bytes, protects)).await
 }
 
 /// Its tab closed: the page can no longer read or save the file.
@@ -559,17 +565,30 @@ mod tests {
             fs::remove_file(&copy)?;
             Ok(bytes)
         };
-        let saved = save_and_keep(data.path(), &path, None, b"mine")?;
-        save_and_keep(data.path(), &path, Some(&saved), b"mine too")?;
+        let saved = save_and_keep(data.path(), &path, None, b"mine", false)?;
+        save_and_keep(data.path(), &path, Some(&saved), b"mine too", false)?;
         assert_eq!(kept(1)?, b"as it came");
         // Another program's change is the person's again; one the editor did not see is not
         // replaced, so there is nothing to keep.
         fs::write(&path, b"changed by another app")?;
-        assert!(save_and_keep(data.path(), &path, Some(&saved), b"mine again").is_err());
+        assert!(save_and_keep(data.path(), &path, Some(&saved), b"mine again", false).is_err());
         assert_eq!(kept(1)?, b"as it came");
-        save_and_keep(data.path(), &path, None, b"mine again")?;
+        save_and_keep(data.path(), &path, None, b"mine again", false)?;
         assert_eq!(kept(2)?, b"changed by another app");
         assert_eq!(fs::read(&path)?, b"mine again");
+        Ok(())
+    }
+
+    /// Case issue-encrypted-save-keeps-a-plain-copy.
+    #[test]
+    fn a_save_that_gives_the_file_its_password_keeps_no_copy_of_it() -> io::Result<()> {
+        let data = tempfile::tempdir()?;
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("Budget.pdf");
+        fs::write(&path, b"anybody reads this")?;
+        save_and_keep(data.path(), &path, None, b"encrypted", true)?;
+        assert_eq!(fs::read(&path)?, b"encrypted");
+        assert!(originals::outside(data.path(), &path)?.list()?.is_empty());
         Ok(())
     }
 }

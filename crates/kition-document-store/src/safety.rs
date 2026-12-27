@@ -116,7 +116,7 @@ pub(crate) fn assert_safe(root: &Path, target: &Path, allow_missing: bool) -> io
 /// Reads a file inside the workspace, or `None` when it does not exist.
 pub(crate) fn read_confined(root: &Path, path: &Path) -> io::Result<Option<Vec<u8>>> {
     assert_safe(root, path, true)?;
-    match fs::read(path) {
+    match kition_resources::read_regular(path) {
         Ok(bytes) => Ok(Some(bytes)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error),

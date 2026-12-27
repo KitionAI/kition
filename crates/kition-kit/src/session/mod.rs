@@ -377,6 +377,11 @@ impl<M: KitModel> KitSession<M> {
         self.kdm_state.undo_depth(scope)
     }
 
+    /// [`KdmState::set_undo_limit`]: how many undo steps each scope keeps, 100 until it is set.
+    pub fn set_undo_limit(&mut self, steps: usize) {
+        self.kdm_state.set_undo_limit(steps);
+    }
+
     /// [`KdmState::redo_depth`].
     pub fn redo_depth(&self, scope: UndoScope) -> usize {
         self.kdm_state.redo_depth(scope)

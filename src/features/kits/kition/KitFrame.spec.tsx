@@ -633,6 +633,13 @@ describe('KitFrame', () => {
     expect(writes).toEqual([{ path: PATH, document: PATH, expected: 'v7' }])
   })
 
+  // Case issue-encrypted-save-keeps-a-plain-copy.
+  it('says of a save that it gives the file its password', async () => {
+    await mount()
+    await opened[0].write(Object.assign({ protects: true }, { path: PATH, bytes: new ArrayBuffer(1), mode: 'save' as const, expected: 'v7' }))
+    expect(writes).toEqual([{ path: PATH, document: PATH, expected: 'v7', protects: true }])
+  })
+
   it('answers a save over a file that was moved or deleted as a conflict, and makes the file anew only when the edits are kept', async () => {
     await mount()
     const save = (expected: string | null) => opened[0].write({ path: PATH, bytes: new ArrayBuffer(1), mode: 'save', expected })
@@ -872,6 +879,28 @@ describe('KitCommon host', () => {
       expect(new TextDecoder().decode((await opened[0]!.read({ path: 'Room.ktest' })).bytes)).toBe('theirs')
       await expect(save('mine again', 'v2')).rejects.toThrow()
       expect(disk.text).toBe('theirs')
+    } finally {
+      delete window.kitionDesktop
+      forgetUntitledDocument(id)
+    }
+  })
+
+  // Case issue-encrypted-save-keeps-a-plain-copy.
+  it('says of a save outside the workspace that it gives the file its password', async () => {
+    const { forgetUntitledDocument, openExternalDocument } = await import('./untitledDocuments')
+    const told: unknown[] = []
+    window.kitionDesktop = {
+      StampExternalFile: async () => 'v1',
+      ReadExternalFile: async () => encode('on disk'),
+      WriteExternalFile: async (_token, _bytes, _expected, protects) => (told.push(protects), 'v1'),
+    }
+    const { id } = openExternalDocument({ token: 'outside', name: 'Room.ktest', bytes: encode('on disk') })
+    try {
+      await mount({ path: 'Room.ktest', untitled: { id } })
+      const save = { path: 'Room.ktest', bytes: encode('encrypted'), mode: 'save' as const, expected: 'v1' }
+      await opened[0]!.write(Object.assign({ protects: true }, save))
+      await opened[0]!.write(save)
+      expect(told).toEqual([true, false])
     } finally {
       delete window.kitionDesktop
       forgetUntitledDocument(id)

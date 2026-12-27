@@ -443,6 +443,10 @@ struct WriteFileQuery {
     /// workspace file service's answer (`served_version`): the save is refused (409) when the file
     /// is another version now, so what another program wrote meanwhile is not replaced.
     expected: Option<String>,
+    /// The save gives the document a password it did not have: no copy of the file as it was is
+    /// kept, because such a copy could be read without the password.
+    #[serde(default)]
+    protects: bool,
 }
 
 /// A file's version as `/workspace-files/` tells it: its `Last-Modified` and `Content-Length`,
@@ -520,6 +524,7 @@ async fn write_file(
                             served_time
                         },
                     }),
+                protects: query.protects,
             },
             None => FileWrite::New,
         };
@@ -850,6 +855,7 @@ async fn write_chunk(
                 offset: query.offset,
                 last: query.last,
                 expected: query.expected.as_deref(),
+                protects: false,
             },
         ))
     });

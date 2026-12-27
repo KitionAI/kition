@@ -69,7 +69,13 @@ struct Service {
 
 impl Service {
     fn start(workspace: &Path, kits: &Path) -> Self {
+        Self::start_with(workspace, kits, &[])
+    }
+
+    /// [`Self::start`] with `env` set for the service.
+    fn start_with(workspace: &Path, kits: &Path, env: &[(&str, &str)]) -> Self {
         let mut child = tokio::process::Command::new(SERVE)
+            .envs(env.iter().copied())
             .args(["serve", "--workspace"])
             .arg(workspace)
             .arg("--kits-dir")
@@ -85,14 +91,25 @@ impl Service {
         Self { child, stdin, stdout, next: 0 }
     }
 
-    /// One request, as a line, and its answer.
-    async fn call(&mut self, method: &str, params: Value) -> Result<Value, Value> {
+    /// Sends one request, as a line, and answers its id.
+    async fn send(&mut self, method: &str, params: Value) -> i64 {
         self.next += 1;
         let line = format!("{}\n", json!({ "jsonrpc": "2.0", "id": self.next, "method": method, "params": params }));
         self.stdin.as_mut().unwrap().write_all(line.as_bytes()).await.unwrap();
+        self.next
+    }
+
+    /// The next answer on the stream, whichever request it is of.
+    async fn answer(&mut self) -> Value {
         let answer = tokio::time::timeout(Duration::from_secs(30), self.stdout.next_line()).await.unwrap().unwrap().unwrap();
-        let answer: Value = serde_json::from_str(&answer).unwrap();
-        assert_eq!(answer["id"], self.next, "{answer}");
+        serde_json::from_str(&answer).unwrap()
+    }
+
+    /// One request and its answer.
+    async fn call(&mut self, method: &str, params: Value) -> Result<Value, Value> {
+        let id = self.send(method, params).await;
+        let answer = self.answer().await;
+        assert_eq!(answer["id"], id, "{answer}");
         match answer.get("error") {
             Some(error) => Err(error.clone()),
             None => Ok(answer["result"].clone()),
@@ -193,6 +210,109 @@ async fn a_host_opens_edits_and_saves_by_path_and_hears_of_conflicts() {
     drop(service.stdin.take());
     let status = tokio::time::timeout(Duration::from_secs(15), service.child.wait()).await.unwrap().unwrap();
     assert!(status.success(), "{status}");
+}
+
+/// Waits until the mock kit says that the request it is to hold has come (`KITION_KIT_MOCK_WAITS`, the
+/// file `told`).
+async fn holds(told: &Path) {
+    let waiting = told.with_extension("waiting");
+    for _ in 0..2000 {
+        if waiting.exists() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("no request came to the kit for 20 seconds: there is no {}", waiting.display());
+}
+
+/// regressions/issue-serve-tool-calls-at-once: an agent tool call on a document is answered, and calls on
+/// two documents run at once. The service took the document's turn for the request and once more for the
+/// call in it, which waited for the first without end; and each call was a request of one shared
+/// connection under one id, so the next one was refused (`request id is already in flight`) meanwhile.
+#[tokio::test]
+async fn a_host_calls_agent_tools_on_two_documents_at_once() {
+    let mock = mock_binary().expect("build kition-kit-mock first (cargo build -p kition-kit-mock)");
+    let dir = tempfile::tempdir().unwrap();
+    let (workspace, told) = (dir.path().join("work"), dir.path().join("wait"));
+    std::fs::create_dir_all(&workspace).unwrap();
+    for name in ["a.example", "b.example"] {
+        std::fs::write(workspace.join(name), "hello").unwrap();
+    }
+    let kits = kits_dir_with(dir.path(), &mock, &format!("KITION_KIT_MOCK_WAITS='{}'", told.display()));
+    let mut service = Service::start(&workspace, &kits);
+    // The kit holds the save: opening the other document runs a command too (`comment.list`).
+    std::fs::write(&told, "file.save").unwrap();
+    let steps = json!([{ "command": "text.append", "params": { "text": " one" } }]);
+    let slow = service.send("tools.call", json!({ "name": "example_run", "arguments": { "path": "a.example", "steps": steps } })).await;
+    holds(&told).await;
+    let read = service.call("tools.call", json!({ "name": "example_inspect", "arguments": { "path": "b.example" } })).await.unwrap();
+    assert_ne!(read["isError"], true, "{read}");
+    std::fs::remove_file(&told).unwrap();
+    let answer = service.answer().await;
+    assert_eq!(answer["id"], slow, "{answer}");
+    assert_ne!(answer["result"]["isError"], true, "{answer}");
+    assert_eq!(std::fs::read_to_string(workspace.join("a.example")).unwrap(), "hello one");
+}
+
+/// regressions/issue-serve-tool-calls-at-once: a second write to a document waits until the first has
+/// ended, while another document is written. The first is the person's save and the second an agent's
+/// edit, which reach the kit on connections of their own: without the turn the edit would be answered
+/// before the save, and be in the saved file.
+#[tokio::test]
+async fn a_second_write_to_a_document_waits_for_the_first_and_another_document_does_not() {
+    let mock = mock_binary().expect("build kition-kit-mock first (cargo build -p kition-kit-mock)");
+    let dir = tempfile::tempdir().unwrap();
+    let (workspace, told) = (dir.path().join("work"), dir.path().join("wait"));
+    std::fs::create_dir_all(&workspace).unwrap();
+    for name in ["a.example", "b.example"] {
+        std::fs::write(workspace.join(name), "hello").unwrap();
+    }
+    let kits = kits_dir_with(dir.path(), &mock, &format!("KITION_KIT_MOCK_WAITS='{}'", told.display()));
+    let mut service = Service::start(&workspace, &kits);
+    let first = service.call("documents.open", json!({ "path": "a.example" })).await.unwrap();
+    let other = service.call("documents.open", json!({ "path": "b.example" })).await.unwrap();
+    let append = |document: &Value, text: &str, origin: &str| json!({ "kit": "kit.example", "documentId": document["documentId"], "command": "text.append", "params": { "text": text }, "origin": origin });
+    service.call("command.execute", append(&first, " one", "user")).await.unwrap();
+
+    std::fs::write(&told, "file.save").unwrap();
+    let document = json!({ "kit": "kit.example", "documentId": first["documentId"] });
+    let saving = service.send("documents.save", document.clone()).await;
+    holds(&told).await;
+    let editing = service.send("command.execute", append(&first, " two", "agent")).await;
+    // Answered next, though it was asked last.
+    let edited = service.call("command.execute", append(&other, "!", "agent")).await.unwrap();
+    assert_eq!(edited["document"]["dirty"], true, "{edited}");
+    std::fs::remove_file(&told).unwrap();
+
+    let saved = service.answer().await;
+    assert_eq!((saved["id"].as_i64(), saved["result"]["dirty"].as_bool()), (Some(saving), Some(false)), "{saved}");
+    let edited = service.answer().await;
+    assert_eq!((edited["id"].as_i64(), edited["result"]["document"]["dirty"].as_bool()), (Some(editing), Some(true)), "{edited}");
+    assert_eq!(std::fs::read_to_string(workspace.join("a.example")).unwrap(), "hello one");
+    service.call("documents.save", document).await.unwrap();
+    assert_eq!(std::fs::read_to_string(workspace.join("a.example")).unwrap(), "hello one two");
+}
+
+/// regressions/issue-serve-unread-answers: a host that ends the service's input and does not read its
+/// answers any more loses no unsaved work. The last answer was written without end, and what the kits
+/// held is saved only after it.
+#[tokio::test]
+async fn a_host_that_reads_no_answers_loses_no_unsaved_work() {
+    let mock = mock_binary().expect("build kition-kit-mock first (cargo build -p kition-kit-mock)");
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path().join("work");
+    std::fs::create_dir_all(&workspace).unwrap();
+    std::fs::write(workspace.join("a.example"), "hello").unwrap();
+    let mut service = Service::start(&workspace, &kits_dir(dir.path(), &mock));
+    let opened = service.call("documents.open", json!({ "path": "a.example" })).await.unwrap();
+    let append = json!({ "kit": "kit.example", "documentId": opened["documentId"], "command": "text.append", "params": { "text": " world" } });
+    service.call("command.execute", append).await.unwrap();
+    // Its answer names the method, and is longer than a pipe holds.
+    service.send(&"x".repeat(1 << 20), json!({})).await;
+    drop(service.stdin.take());
+    let status = tokio::time::timeout(Duration::from_secs(60), service.child.wait()).await.expect("the service waits for a host that reads nothing");
+    assert!(status.unwrap().success());
+    assert_eq!(std::fs::read_to_string(workspace.join("a.example")).unwrap(), "hello world");
 }
 
 /// The service answers on the default thread stack: a debug build run from a shell, with no
@@ -352,4 +472,49 @@ fn a_fonts_folder_that_is_not_there_is_refused_at_the_start() {
     assert!(String::from_utf8_lossy(&refused.stderr).contains("--fonts must name a folder"), "{refused:?}");
     let served = serve(dir.path());
     assert_eq!(served.status.code(), Some(0), "{served:?}");
+}
+
+/// `regressions/issue-open-with-a-password`: a host gives an encrypted file's password with
+/// `documents.open`, on standard input, or for every file in the service's environment. The refusals
+/// tell a missing password, a wrong one and a damaged file apart, and hold none.
+#[tokio::test]
+async fn a_host_gives_the_password_of_an_encrypted_file() {
+    let Some(mock) = mock_binary() else {
+        eprintln!("skipped: build kition-kit-mock first (cargo build -p kition-kit-mock)");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path().join("work");
+    std::fs::create_dir_all(&workspace).unwrap();
+    std::fs::write(workspace.join("a.example"), "LOCKED tiger\nthe plan").unwrap();
+    std::fs::write(workspace.join("torn.example"), "LOCKED tiger\nTORN").unwrap();
+    let kits = kits_dir(dir.path(), &mock);
+    let mut service = Service::start(&workspace, &kits);
+    for (path, password, code, reason) in [
+        ("a.example", None, -32024, "password_required"),
+        ("a.example", Some("lion"), -32025, "password_incorrect"),
+        ("torn.example", Some("tiger"), -32012, "unsupported_format"),
+        // Not remembered: what does not open the file is asked for again.
+        ("a.example", None, -32024, "password_required"),
+    ] {
+        let mut params = json!({ "path": path });
+        if let Some(password) = password {
+            params["password"] = json!(password);
+        }
+        check("openParams", &params);
+        let refused = service.call("documents.open", params).await.unwrap_err();
+        check("error", &refused);
+        assert_eq!((refused["code"].as_i64(), refused["data"]["reason"].as_str()), (Some(code), Some(reason)), "{refused}");
+        assert!(!refused.to_string().contains("tiger") && !refused.to_string().contains("lion"), "{refused}");
+    }
+    let malformed = service.call("documents.open", json!({ "path": "a.example", "password": 1234 })).await.unwrap_err();
+    assert!(!malformed.to_string().contains("1234"), "{malformed}");
+    let opened = service.call("documents.open", json!({ "path": "a.example", "password": "tiger" })).await.unwrap();
+    check("document", &opened);
+    assert_eq!(opened["encrypted"], true, "{opened}");
+    assert!(!opened.to_string().contains("tiger"), "{opened}");
+
+    let mut service = Service::start_with(&workspace, &kits, &[("KITION_DOCUMENT_PASSWORD", "tiger")]);
+    let opened = service.call("documents.open", json!({ "path": "a.example" })).await.unwrap();
+    assert_eq!(opened["encrypted"], true, "{opened}");
 }

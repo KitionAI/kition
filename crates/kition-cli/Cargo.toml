@@ -32,5 +32,8 @@ serde = { workspace = true }
 serde_json = { workspace = true, features = ["raw_value"] }
 sha2 = "0.10"
 tar = { version = "0.4", default-features = false }
-ureq = { version = "3", default-features = false, features = ["rustls", "socks-proxy"] }
+ureq = { version = "3", default-features = false, features = ["platform-verifier", "rustls", "socks-proxy"] }
+
+[target.'cfg(unix)'.dependencies]
+rustix = "1"
 

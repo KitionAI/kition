@@ -218,7 +218,7 @@ pub fn has(kdm_state: &KdmState, id: u64) -> bool {
 
 pub fn under(kdm_state: &KdmState, command: &str, params: &Map<String, Value>) -> Result<Option<Value>, String> {
     if *crate::comments::COMMENTS {
-        return Ok(Some(crate::comments::under(command, params)));
+        return Ok(crate::comments::under(command, params));
     }
     if *crate::structure::STRUCTURE {
         return Ok(Some(crate::structure::under()));

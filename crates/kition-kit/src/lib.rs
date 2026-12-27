@@ -653,6 +653,58 @@ pub type BatchSettler = Box<dyn Fn(&mut kdm::Tx<'_>) -> Result<(), String>>;
 #[cfg(feature = "session")]
 pub type ValueLimits = kdm::batch::ValueLimits;
 
+/// Why a file did not open ([`KitDocument::open_with_password`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OpenError {
+    /// The file is encrypted, and no password was given.
+    PasswordRequired,
+    /// The file is encrypted, and the password given does not open it.
+    PasswordIncorrect,
+    /// The file does not read, and no password would change that: damaged, another format, or
+    /// encrypted in a way the engine does not know. A plain message, as [`KitDocument::open`]'s.
+    Unreadable(String),
+}
+
+impl OpenError {
+    /// The message a page's engine throws for a password that is missing or wrong, which the editor
+    /// asks for (engine contract E25).
+    pub const REQUIRED: &str = "password-required";
+    pub const INCORRECT: &str = "password-incorrect";
+
+    /// The same refusal without an engine's message that repeats the password it was given, which no
+    /// error may hold (engine contract E25).
+    #[doc(hidden)]
+    pub fn without(self, password: Option<&str>) -> Self {
+        match self {
+            Self::Unreadable(message) if password.is_some_and(|password| !password.is_empty() && message.contains(password)) => {
+                Self::Unreadable("the file does not read".into())
+            }
+            other => other,
+        }
+    }
+
+    #[doc(hidden)]
+    pub fn thrown(self) -> String {
+        match self {
+            Self::PasswordRequired => Self::REQUIRED.into(),
+            Self::PasswordIncorrect => Self::INCORRECT.into(),
+            Self::Unreadable(message) => message,
+        }
+    }
+}
+
+impl std::fmt::Display for OpenError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::PasswordRequired => f.write_str("the file is encrypted: it opens with its password"),
+            Self::PasswordIncorrect => f.write_str("the password does not open the file"),
+            Self::Unreadable(message) => f.write_str(message),
+        }
+    }
+}
+
+impl std::error::Error for OpenError {}
+
 /// One open document of a kit's engine. Errors are plain messages; they never panic, because a
 /// panic stops the worker the document lives in.
 pub trait KitDocument: Sized {
@@ -691,6 +743,30 @@ pub trait KitDocument: Sized {
     }
     /// Opens file bytes; `name`'s extension picks the format.
     fn open(name: &str, bytes: &[u8]) -> Result<Self, String>;
+    /// [`KitDocument::open`] for a file that may be encrypted (engine contract E25): `password` is
+    /// what the person gave, `None` when nobody was asked yet. A host opens every file here, first
+    /// without a password; a kit whose format can be encrypted answers
+    /// [`OpenError::PasswordRequired`], and the host asks and opens again. The document keeps the
+    /// password for its own saves, and no message, reply or log line holds it. One a file that is not
+    /// encrypted does not need is ignored. By default no file is encrypted: `open`.
+    fn open_with_password(name: &str, bytes: &[u8], _password: Option<&str>) -> Result<Self, OpenError> {
+        Self::open(name, bytes).map_err(OpenError::Unreadable)
+    }
+    /// Whether `bytes` open only with a password, told from the start of the file without reading it.
+    /// A host asks before it gives an engine anything it stored for the file, as an engine that opens
+    /// what is stored may never look at the file itself (document data D21). A kit that answers
+    /// [`OpenError::PasswordRequired`] says so here too; `false` for a file it does not know. By
+    /// default `false`.
+    fn file_encrypted(_name: &str, _bytes: &[u8]) -> bool {
+        false
+    }
+    /// Whether the file the next save writes opens only with a password: the one it was opened with,
+    /// or one a command set since. What a host keeps beside the file of such a document would hold
+    /// its content in the clear, so it keeps nothing (document data D21). `false` for a file anybody
+    /// opens, though it restricts printing or copying. By default `false`.
+    fn encrypted(&self) -> bool {
+        false
+    }
     /// A new, empty document.
     fn create(name: &str, width: u32, height: u32) -> Result<Self, String>;
     /// The document's size in document pixels.
@@ -779,10 +855,16 @@ pub trait KitDocument: Sized {
         self.commands().into_iter().filter(|command| !command.enabled).map(|command| command.id).collect()
     }
     /// The document as file bytes, in `name`'s format or the document's own. It must not mark the
-    /// document saved: the host writes the bytes and then calls [`KitDocument::mark_saved`].
+    /// document saved: the host writes the bytes and then calls [`KitDocument::mark_saved`], or
+    /// [`KitDocument::save_dropped`] when they did not reach the file.
     fn save(&self, name: Option<&str>) -> Result<Vec<u8>, String>;
     /// Records that the bytes from the last [`KitDocument::save`] reached the file.
     fn mark_saved(&mut self);
+    /// Told once when the bytes from the last [`KitDocument::save`] did not reach the document's
+    /// file: the write failed, or they were for something else (a copy, a template, a draft). The
+    /// file is as it was, and so is whether the document is saved: a kit that keeps what `save`
+    /// gave until `mark_saved` forgets it here. Nothing by default.
+    fn save_dropped(&mut self) {}
     /// The document exported as file bytes in `format`, an extension of the manifest's `exports`
     /// (Kit Process Protocol `file.export`, KHP A41), for example `mp4` from a motion graphics
     /// project. It must not change the document. The host writes the bytes to a new file. None
@@ -1089,7 +1171,9 @@ pub trait KitDocument: Sized {
     /// The derived values `names` (every one its type declares when empty) of the objects `ids`
     /// (every object of a type that declares derived values when empty), by the ids the inspect
     /// lists (Kit Process Protocol `model.derived`): computed from the document as it is
-    /// now, small (a count, a hash, a bounds pair), never stored. An object without a tool id (the
+    /// now, small (a count, a hash, a bounds pair), never stored. Every asked name is answered for every
+    /// asked object that is there, `null` where it has none: a host takes an answer that leaves one out as a
+    /// failed read (`kition_headless::agent_ready::check` finds it). An object without a tool id (the
     /// root: a photo's `Image`) is asked and answered by its object id, as a load answers its `id`
     /// and change sets name it; give the root the same object id on every read of the
     /// file (`Tx::create_with_id`), so that a change made in the file names it too. The default
@@ -1363,7 +1447,7 @@ macro_rules! __export_live_kdm_state {
 
 /// Exports a [`KitDocument`] to JavaScript as the class Kition loads, with exactly the members of
 /// the kit engine contract: `open`, `create`, `width`, `height`, `revision`, `dirty`, `render`,
-/// `renderArea`, `execute`, `inspect`, `commands`, `save`, `markSaved`, `check`, `takeOutput`,
+/// `renderArea`, `execute`, `inspect`, `commands`, `save`, `markSaved`, `saveDropped`, `check`, `takeOutput`,
 /// `contractVersion`, the static `instantiateFormat` (engine rule E23, manifest rule K3b), which
 /// answers an `InstantiatedFormat` (`bytes`, `report`), and the static `forkFile`
 /// ([`KitDocument::fork_file`], `KitTemplates 1.0` TI1).
@@ -1418,8 +1502,29 @@ macro_rules! __export_kit_document_paste {
                     <$document as $crate::KitDocument>::open(name, bytes).map(Self).map_err(error)
                 }
 
+                /// `KitDocument::open_with_password`; throws `password-required` or
+                /// `password-incorrect` (engine contract E25).
+                #[wasm_bindgen(js_name = openWithPassword)]
+                pub fn open_with_password(name: &str, bytes: &[u8], password: Option<String>) -> Result<WebDocument, JsError> {
+                    <$document as $crate::KitDocument>::open_with_password(name, bytes, password.as_deref())
+                        .map(Self)
+                        .map_err(|refusal| error(refusal.without(password.as_deref()).thrown()))
+                }
+
+                /// `KitDocument::file_encrypted` (engine contract E25).
+                #[wasm_bindgen(js_name = fileEncrypted)]
+                pub fn file_encrypted(name: &str, bytes: &[u8]) -> bool {
+                    <$document as $crate::KitDocument>::file_encrypted(name, bytes)
+                }
+
                 pub fn create(name: &str, width: u32, height: u32) -> Result<WebDocument, JsError> {
                     <$document as $crate::KitDocument>::create(name, width, height).map(Self).map_err(error)
+                }
+
+                /// The file the next save writes opens only with a password (`KitDocument::encrypted`).
+                #[wasm_bindgen(getter)]
+                pub fn encrypted(&self) -> bool {
+                    $crate::KitDocument::encrypted(&self.0)
                 }
 
                 #[wasm_bindgen(js_name = contractVersion)]
@@ -1523,6 +1628,11 @@ macro_rules! __export_kit_document_paste {
                 #[wasm_bindgen(js_name = markSaved)]
                 pub fn mark_saved(&mut self) {
                     $crate::KitDocument::mark_saved(&mut self.0);
+                }
+
+                #[wasm_bindgen(js_name = saveDropped)]
+                pub fn save_dropped(&mut self) {
+                    $crate::KitDocument::save_dropped(&mut self.0);
                 }
 
                 /// `{ "diagnostics": [...] }` as JSON (standard 2.0 A21).

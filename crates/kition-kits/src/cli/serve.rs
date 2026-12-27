@@ -45,6 +45,10 @@ kits (a kit is its KHP manifest, `kit.json`, and its headless executable):
   KITION_KIT_<KIT>_BINARY  executables named by the environment, as --kit
   bin/<platform>/        for kits without one, the executable their kit.json names in the bundle's
                          bin/<platform>/ beside --kits-dir, beside kition-kits, then on the PATH
+
+environment:
+  KITION_DOCUMENT_PASSWORD  the password of encrypted files, for those documents.open gives none for;
+                         kept in memory, and sent to a kit only for a file that asks for one
 ";
 
 struct Options {
@@ -164,7 +168,9 @@ pub fn main(program: &str, args: impl Iterator<Item = String>, store: Option<Sto
         Some(fetches) => kits.with_resources(fetches),
         None => kits,
     };
-    match runtime.block_on(crate::serve::serve(kits, tokio::io::stdin(), tokio::io::stdout())) {
+    let ended = runtime.block_on(crate::serve::serve(kits, tokio::io::stdin(), tokio::io::stdout()));
+    crate::end(runtime);
+    match ended {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("{program}: {error}");

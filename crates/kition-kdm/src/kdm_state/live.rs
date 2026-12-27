@@ -115,6 +115,8 @@ impl KdmState {
         }
         for history in [&mut self.undo.person, &mut self.undo.agent] {
             history.group_submission(live.agreed, end);
+            // Parting the open group made one step more of it.
+            history.keep_newest(self.undo.limit);
         }
         self.log.keep_named_after(end);
         self.set_agreed(live, seq, end);
@@ -185,6 +187,8 @@ impl KdmState {
             .collect();
         let mut rewritten: BTreeMap<u64, Rebased> = BTreeMap::new();
         let mut lives: BTreeMap<ObjectId, Life> = BTreeMap::new();
+        // The ids under which the agreed document has an object of another type than the author made.
+        let mut theirs: HashSet<ObjectId> = HashSet::new();
         // Only a making asks what a deletion took: a large deletion alone keeps no copies.
         let makes = pending.iter().any(|entry| entry.ops.makes_objects());
         // Which of the objects the pending changes make or delete their author had, at the point the
@@ -269,16 +273,34 @@ impl KdmState {
             } else {
                 ops
             };
-            for op in ops {
+            // An undo of a comment that waits here leaves the thread others wrote in meanwhile (M23);
+            // a deletion of the thread does not: the reply came too late.
+            let mut replied = next.store.threads_others_wrote_in(&ops);
+            replied.retain(|thread| ops.iter().any(|op| matches!(op, Op::Delete { id, undo: true, .. } if id == thread)));
+            let mut ops = VecDeque::from(ops);
+            while let Some(op) = ops.pop_front() {
+                if let Op::Create { id, object, .. } = &op
+                    && next.store.object(id).is_some_and(|held| held.ty() != object.ty())
+                {
+                    theirs.insert(id.clone());
+                }
                 for op in replayed(op, &next.store, &next.schema, &mut lives, makes) {
-                    next.promote_live_children(&op, &mut applied)?;
-                    // Others deleted the object; one the author did not have yet is not missing.
-                    if let Op::ListInsert { item, .. } = &op
-                        && !next.store.contains(item)
-                        && !unmade.contains(item)
-                    {
+                    if op.deletes_one_of(&replied) {
                         continue;
                     }
+                    // Others deleted the object; one the author did not have yet is not missing.
+                    let missing = matches!(&op, Op::ListInsert { item, .. } if !next.store.contains(item) && !unmade.contains(item));
+                    if missing || is_on(&op, &theirs, &next.store, &next.schema) {
+                        if matches!(op, Op::ListInsert { .. }) {
+                            // What the author did after it was placed with the item there: it is carried
+                            // over the item's leaving, in this change and in the ones that follow.
+                            let (rest, gone) = live_pair(mem::take(&mut ops).into(), inverse_with_places(std::iter::once(&op)));
+                            ops = rest.into();
+                            remote.extend(gone);
+                        }
+                        continue;
+                    }
+                    next.promote_live_children(&op, &mut applied)?;
                     // A stamp a slower clock gave stays out where the agreed one is later (rule L5).
                     if let Some(op) = next.store.fit(op).filter(|op| !goes_back(&next.store, &next.schema, op)) {
                         let property = authored.is_some() && matches!(op, Op::Set { .. } | Op::MapSet { .. } | Op::TextMark { .. });
@@ -341,8 +363,13 @@ impl KdmState {
                         }
                     });
                 }
-                stack.retain(|s| !s.parts.is_empty());
             }
+            let left = |step: &Step| !step.parts.is_empty();
+            // The open group's step may go with them. What the group does next is a step of its own then,
+            // and not a part of the one under it.
+            history.grouped &= history.undo.last().is_some_and(left);
+            history.undo.retain(left);
+            history.redo.retain(left);
         }
         next.log.keep_named_after(end);
         next.log.trim();
@@ -370,6 +397,20 @@ impl KdmState {
         }
         Ok(())
     }
+}
+
+/// Whether `op` changes, places or refers to one of `theirs`: the author's object under that id was
+/// another one, and is not there. Only a field that `schema` says holds ids refers to an object: any
+/// other may hold the same text.
+fn is_on(op: &Op, theirs: &HashSet<ObjectId>, store: &Store, schema: &Schema) -> bool {
+    let refers = |id: &ObjectId, field: &str, value: &Value| {
+        value.as_str().is_some_and(|named| theirs.contains(&ObjectId::from_string(named)))
+            && store.object(id).is_some_and(|object| schema.field(object.ty(), field).is_ok_and(crate::schema::FieldDef::holds_ids))
+    };
+    !theirs.is_empty()
+        && (op.object().is_some_and(|id| theirs.contains(id))
+            || op.placement().is_some_and(|(_, _, item)| theirs.contains(item))
+            || matches!(op, Op::Set { id, field, value, .. } | Op::MapSet { id, field, value: Some(value), .. } if refers(id, field, value)))
 }
 
 /// What a pending operation does on the agreed document, where it makes or deletes an object that

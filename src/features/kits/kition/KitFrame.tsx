@@ -136,18 +136,25 @@ async function readForKit(path: string, { path: wanted, offset, length }: Parame
 }
 
 /**
+ * Whether a save gives the file its password: its bytes open only with one, and the file they replace may not. No copy
+ * of that file is kept then, which anybody could read. (@kition/sdk names the member from its next version on.)
+ */
+const protectsFile = (params: object) => 'protects' in params && params.protects === true
+
+/**
  * `host/write` from the kit editing `path`: a save writes only that document; exports and new
  * files are new files under unused names. The runtime holds both rules too: a save names its
  * document and the version its editor holds of it, and no other write replaces a file.
  */
-async function writeForKit(path: string, readOnly: boolean, { path: wanted, bytes, mode, expected }: Parameters<KitHostHandlers['write']>[0]) {
+async function writeForKit(path: string, readOnly: boolean, params: Parameters<KitHostHandlers['write']>[0]) {
+  const { path: wanted, bytes, mode, expected } = params
   if (mode === 'save' && readOnly) throw new Error(`${path} is open read-only`)
   const target = mode === 'save' ? documentPath(wanted, path) : await unusedPath(workspacePath(wanted))
   // A save over no version, with no file there: the person kept the edits of a document that was moved
   // or deleted. It is made anew, and replaces none that came there meanwhile.
   const anew = mode === 'save' && expected === null && (await KITION_KIT_HOST.stamp(target)) == null
   try {
-    await writeKitFile(target, new Uint8Array(bytes), mode === 'save' && !anew ? { document: target, expected } : {})
+    await writeKitFile(target, new Uint8Array(bytes), mode === 'save' && !anew ? { document: target, expected, ...(protectsFile(params) ? { protects: true } : {}) } : {})
   } catch (error) {
     throw saveFailure(error)
   }
@@ -361,7 +368,7 @@ function fileHandlers({ path, kitId, made, readOnly, exports, saveAs, firstSave,
     if (made?.external && params.mode === 'save' && !readOnly) {
       documentPath(params.path, path)
       try {
-        return { path, version: await saveExternalDocument(made, new Uint8Array(params.bytes), params.expected) }
+        return { path, version: await saveExternalDocument(made, new Uint8Array(params.bytes), params.expected, protectsFile(params)) }
       } catch (error) {
         throw saveFailure(error)
       }

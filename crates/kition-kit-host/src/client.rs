@@ -105,6 +105,7 @@ pub struct RequestControl {
     pub cancelled: watch::Receiver<bool>,
     pub progress: Option<mpsc::Sender<kition_kit_process_protocol::types::ProgressParams>>,
     aborts: AbortActions,
+    goes_on: Arc<AtomicBool>,
 }
 
 tokio::task_local! {
@@ -113,7 +114,24 @@ tokio::task_local! {
 
 impl RequestControl {
     pub fn new(cancelled: watch::Receiver<bool>, progress: Option<mpsc::Sender<kition_kit_process_protocol::types::ProgressParams>>) -> Self {
-        Self { cancelled, progress, aborts: Arc::default() }
+        Self { cancelled, progress, aborts: Arc::default(), goes_on: Arc::default() }
+    }
+
+    /// The running call goes on after a cancellation until it reaches a point it can end at
+    /// ([`RequestControl::is_cancelled`]): cutting its request off would stop a kit that holds unsaved
+    /// work of earlier calls.
+    pub fn go_on() {
+        let _ = CONTROL.try_with(|control| control.goes_on.store(true, Ordering::Relaxed));
+    }
+
+    /// Whether the call goes on after a cancellation ([`RequestControl::go_on`]).
+    pub fn goes_on(&self) -> bool {
+        self.goes_on.load(Ordering::Relaxed)
+    }
+
+    /// Whether the running call was cancelled.
+    pub fn is_cancelled() -> bool {
+        CONTROL.try_with(|control| *control.cancelled.borrow()).unwrap_or(false)
     }
 
     pub fn on_abort(key: String, action: AbortAction) {
@@ -166,6 +184,7 @@ struct Shared {
 #[derive(Clone, Copy)]
 struct PartLimits {
     part: usize,
+    /// Of one answer, and of all of the connection that are not whole yet.
     whole: usize,
 }
 
@@ -226,7 +245,8 @@ impl KitClient {
     /// request is cancelled with `$/cancelRequest`.
     pub async fn request(&self, method: &str, params: Value, limit: Option<Duration>) -> Result<Value, ClientError> {
         let control = CONTROL.try_with(Clone::clone).ok();
-        if control.as_ref().is_some_and(|control| *control.cancelled.borrow()) {
+        let cancels = control.as_ref().filter(|control| !control.goes_on()).map(|control| control.cancelled.clone());
+        if cancels.as_ref().is_some_and(|cancelled| *cancelled.borrow()) {
             return Err(ClientError::Cancelled);
         }
         let id = RequestId::Number(self.request_ids.fetch_add(1, Ordering::Relaxed));
@@ -250,9 +270,9 @@ impl KitClient {
             }
         };
         let cancelled = async {
-            match control {
-                Some(mut control) => {
-                    if control.cancelled.wait_for(|cancelled| *cancelled).await.is_err() {
+            match cancels {
+                Some(mut cancelled) => {
+                    if cancelled.wait_for(|cancelled| *cancelled).await.is_err() {
                         std::future::pending::<()>().await;
                     }
                 }
@@ -357,8 +377,10 @@ fn answer(shared: &Arc<Shared>, service: Option<&Arc<dyn HostService>>, request:
 /// waits for any more is dropped.
 fn take_part(shared: &Shared, part: &AnswerPartParams) {
     let mut pending = shared.pending.lock().unwrap_or_else(PoisonError::into_inner);
+    // Counted anew for each part: whatever ends a request gives back what it kept.
+    let kept: usize = pending.values().map(|waiting| waiting.parts.len()).sum();
     let Some(waiting) = pending.get_mut(&part.id) else { return };
-    let refused = refused(shared, part, waiting.parts.len());
+    let refused = refused(shared, part, waiting.parts.len(), kept);
     if refused.is_none() {
         waiting.parts.push_str(&part.text);
         if !part.done {
@@ -382,8 +404,8 @@ fn unreadable_part(shared: &Shared, params: &Value, why: &serde_json::Error) {
     }
 }
 
-/// Why `part` is not taken when `before` bytes of its answer are here.
-fn refused(shared: &Shared, part: &AnswerPartParams, before: usize) -> Option<RpcError> {
+/// Why `part` is not taken when `before` bytes of its answer are here, of `kept` of all answers.
+fn refused(shared: &Shared, part: &AnswerPartParams, before: usize, kept: usize) -> Option<RpcError> {
     let PartLimits { part: most, whole } = shared.limits;
     let length = part.text.len();
     let why = if !shared.in_parts.load(Ordering::Relaxed) {
@@ -394,6 +416,8 @@ fn refused(shared: &Shared, part: &AnswerPartParams, before: usize) -> Option<Rp
         format!(
             "the kit's answer is longer than {whole} bytes, the most in parts: a kit hands a larger file over as its command's `outputs` (file.takeOutput)"
         )
+    } else if kept.saturating_add(length) > whole {
+        format!("the kit sends several answers in parts at once, which together are longer than {whole} bytes, the most kept for a connection")
     } else {
         return None;
     };
@@ -542,6 +566,39 @@ mod control_tests {
         }
     }
 
+    /// A kit that begins many long answers and ends none keeps the host's memory within one answer's limit:
+    /// the part that goes past it fails its own request, and what that one kept is there for the others.
+    #[tokio::test]
+    async fn the_answers_of_a_connection_that_are_not_whole_share_one_limit() {
+        let answer = |id: &Value| json!({ "jsonrpc": "2.0", "id": id, "result": "movie" }).to_string();
+        let (client, mut reader, mut writer) = pair_within(PartLimits { part: 20, whole: answer(&json!(2)).len() });
+        let peer = async {
+            let request = next_request(&mut reader).await;
+            write(&mut writer, json!({ "jsonrpc": "2.0", "id": request["id"], "result": initialized(&[ANSWER_PARTS_FEATURE]) })).await;
+        };
+        let (granted, ()) = tokio::join!(client.request(Initialize::NAME, initialize(), Some(Duration::from_secs(2))), peer);
+        granted.unwrap();
+        let peer = async {
+            let ids = [next_request(&mut reader).await["id"].clone(), next_request(&mut reader).await["id"].clone()];
+            let (first, second) = (answer(&ids[0]), answer(&ids[1]));
+            write_part(&mut writer, json!({ "id": ids[0], "text": first[..20], "done": false })).await;
+            write_part(&mut writer, json!({ "id": ids[1], "text": second[..20], "done": false })).await;
+            // Within the limit of its own answer, and past that of the two.
+            write_part(&mut writer, json!({ "id": ids[0], "text": first[20..40], "done": false })).await;
+            write_part(&mut writer, json!({ "id": ids[1], "text": second[20..40], "done": false })).await;
+            write_part(&mut writer, json!({ "id": ids[1], "text": second[40..], "done": true })).await;
+            ids
+        };
+        let ask = || client.request("file.export", json!({}), Some(Duration::from_secs(2)));
+        let (one, other, ids) = tokio::join!(ask(), ask(), peer);
+        // The requests are sent in either order.
+        let (refused, answered) = if ids[0] == 2 { (one, other) } else { (other, one) };
+        let Err(ClientError::Rpc(error)) = refused else { panic!("the first answer was kept: {refused:?}") };
+        assert!(error.message.contains("together are longer than 41 bytes"), "{error:?}");
+        assert_eq!(answered.unwrap(), "movie", "the other one arrives");
+        assert!(client.pending().is_empty(), "nothing is kept");
+    }
+
     /// However the handshake is sent, what the kit grants in it holds for the connection.
     #[tokio::test]
     async fn answers_come_in_parts_after_any_handshake_that_grants_them() {
@@ -649,6 +706,29 @@ mod control_tests {
             }
             assert!(client.pending().is_empty());
         }
+    }
+
+    #[tokio::test]
+    async fn a_call_that_goes_on_is_answered_after_its_cancellation() {
+        let (client, mut reader, mut writer) = pair();
+        let (cancel, cancelled) = watch::channel(false);
+        let control = RequestControl::new(cancelled, None);
+        let request = control.scope(async {
+            RequestControl::go_on();
+            let answer = client.request("command.execute", json!({}), Some(Duration::from_secs(2))).await;
+            (answer, RequestControl::is_cancelled())
+        });
+        let peer = async {
+            let request = read_frame_async(&mut reader, &mut Vec::new()).await.unwrap().unwrap();
+            let request: Value = serde_json::from_str(&request).unwrap();
+            cancel.send(true).unwrap();
+            tokio::task::yield_now().await;
+            let frame = framing::encode(&json!({ "jsonrpc": "2.0", "id": request["id"], "result": { "changed": true } })).unwrap();
+            write_frame_async(&mut writer, &frame).await.unwrap();
+        };
+        let ((answer, cancelled), ()) = tokio::join!(request, peer);
+        assert_eq!(answer.unwrap(), json!({ "changed": true }));
+        assert!(cancelled && control.goes_on());
     }
 
     #[tokio::test]

@@ -3,9 +3,9 @@
 //! index made locally, as tests and mirrors do; `KITION_INDEX`). Packages come from npm
 //! registries (`kition_resources::registry`).
 //!
-//! HTTPS is rustls with the Mozilla root certificates built in, so nothing depends on the system's
-//! TLS library. Proxies come from the usual variables: `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`
-//! (and their lowercase forms), with `NO_PROXY`.
+//! HTTPS is rustls, trusting the certificates the system trusts
+//! ([`kition_resources::registry::tls`]). Proxies come from the usual variables: `HTTPS_PROXY`,
+//! `HTTP_PROXY`, `ALL_PROXY` (and their lowercase forms), with `NO_PROXY`.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -19,6 +19,7 @@ pub fn is_url(location: &str) -> bool {
 
 fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
+        .tls_config(kition_resources::registry::tls())
         .user_agent(format!("kition/{}", crate::VERSION))
         .timeout_connect(Some(Duration::from_secs(15)))
         .timeout_recv_response(Some(Duration::from_secs(30)))

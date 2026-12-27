@@ -17,14 +17,13 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
-use std::time::UNIX_EPOCH;
 
 use serde_json::{Value, json};
 
 #[derive(Default)]
 struct Seen {
-    /// Size and modification time when the agent's last call on the file ended.
-    fingerprint: Option<(u64, u128)>,
+    /// The file's version when the agent's last call on it ended ([`crate::KitManager::file_version`]).
+    version: Option<String>,
     /// The document's one-line summary then (`22 slides, 960 × 540 pt`).
     summary: Option<String>,
     /// A change found and not yet reported by a read.
@@ -52,11 +51,6 @@ fn table() -> &'static Mutex<HashMap<PathBuf, Seen>> {
     TABLE.get_or_init(Default::default)
 }
 
-fn fingerprint(file: &Path) -> Option<(u64, u128)> {
-    let meta = std::fs::metadata(file).ok()?;
-    Some((meta.len(), meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_nanos()))
-}
-
 /// A change made outside the agent's calls, as the next answer reports it.
 #[derive(Clone)]
 pub(crate) struct Outside {
@@ -69,10 +63,14 @@ pub(crate) fn known(file: &Path) -> bool {
     table().lock().is_ok_and(|table| table.contains_key(file))
 }
 
-/// Whether `file` is no longer as it was when the agent's last call on it ended.
-pub(crate) fn moved(file: &Path) -> bool {
-    let before = table().lock().ok().and_then(|table| table.get(file).and_then(|seen| seen.fingerprint));
-    before.is_some_and(|before| fingerprint(file) != Some(before))
+/// Whether `file`, whose version is `now`, is no longer as it was when the agent's last call on it ended.
+pub(crate) fn moved(file: &Path, now: Option<&str>) -> bool {
+    version(file).is_some_and(|before| now != Some(before.as_str()))
+}
+
+/// The version `file` had when the agent's last call on it ended.
+pub(crate) fn version(file: &Path) -> Option<String> {
+    table().lock().ok()?.get(file)?.version.clone()
 }
 
 /// The document the kit held for `file` when the agent's last call on it ended.
@@ -86,15 +84,15 @@ pub(crate) fn served(file: &Path, served: Option<Served>) {
     table.entry(file.to_path_buf()).or_default().served = served;
 }
 
-/// Whether `file` changed since the agent's last call on it ended; `now` is the document's summary
-/// as the kit reads the file now. `None` when nothing changed.
-pub(crate) fn changed(file: &Path, path: &str, now: &str) -> Option<Outside> {
+/// Whether `file`, whose version is `version`, changed since the agent's last call on it ended; `now` is
+/// the document's summary as the kit reads the file now. `None` when nothing changed.
+pub(crate) fn changed(file: &Path, version: Option<&str>, path: &str, now: &str) -> Option<Outside> {
     let (before, was) = {
         let table = table().lock().ok()?;
         let seen = table.get(file)?;
-        (seen.fingerprint?, seen.summary.clone())
+        (seen.version.clone()?, seen.summary.clone())
     };
-    if fingerprint(file) == Some(before) {
+    if version == Some(before.as_str()) {
         return None;
     }
     let what = match &was {
@@ -159,12 +157,12 @@ pub(crate) fn clear(file: &Path) {
     }
 }
 
-/// Remembers `file` as it is now, at the end of one of the agent's calls, with the document's
-/// summary when the answer has one.
-pub(crate) fn remember(file: &Path, summary: Option<&str>) {
+/// Remembers that one of the agent's calls left `file` at `version`, with the document's summary when
+/// the answer has one.
+pub(crate) fn remember(file: &Path, version: Option<String>, summary: Option<&str>) {
     let Ok(mut table) = table().lock() else { return };
     let seen = table.entry(file.to_path_buf()).or_default();
-    seen.fingerprint = fingerprint(file);
+    seen.version = version;
     if let Some(summary) = summary {
         seen.summary = Some(summary.to_owned());
     }

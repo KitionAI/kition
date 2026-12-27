@@ -1002,6 +1002,109 @@ fn a_slide_that_names_what_must_not_come_back_is_the_kits() {
 }
 
 /// A part under another name is led to by it, from its old folder or a new one, and is what it was.
+/// `parts` with a diagram on each of `slides`: the slide, its words, the ids there of the data and
+/// of the drawing, and what the data calls the drawing.
+fn with_diagram(mut parts: Parts, slides: &[(&str, &str, &str, &str)], said: &str, more: &str) -> Parts {
+    let mut kinds = vec![("deck.xml", "deck"), ("tags/tag1.xml", "tag"), ("diagrams/data1.xml", "data"), ("diagrams/drawing1.xml", "drawing")];
+    kinds.retain(|(name, _)| parts.get(name).is_some() || name.starts_with("diagrams"));
+    for name in ["slides/slide1.xml", "slides/slide2.xml", "slides/slide3.xml"] {
+        if parts.get(name).is_some() || slides.iter().any(|(slide, ..)| *slide == name) {
+            kinds.push((name, "slide"));
+        }
+    }
+    put(&mut parts, CONTENT_TYPES, &types(&kinds));
+    for (slide, words, data, drawing) in slides {
+        put(&mut parts, slide, &format!("<slide xmlns:r=\"R\"{more}><t>{words}</t><dgm r:dm=\"{data}\"/></slide>"));
+        let leads = [(*data, "diagramData", "../diagrams/data1.xml"), (*drawing, "diagramDrawing", "../diagrams/drawing1.xml")];
+        put(&mut parts, &relationships_of(slide), &rels(&leads));
+    }
+    put(
+        &mut parts,
+        "diagrams/data1.xml",
+        &format!(
+            "<d:dataModel{more}><d:extLst><a:ext uri=\"urn:other\"><v:dataModelExt relId=\"other7\"/></a:ext>\
+             <a:ext uri=\"{DIAGRAM}\"><x:dataModelExt relId=\"{said}\"/></a:ext></d:extLst></d:dataModel>"
+        ),
+    );
+    put(&mut parts, "diagrams/drawing1.xml", "<drawing/>");
+    parts
+}
+
+/// The data of the diagram on `slide`, and whether it names the drawing.
+fn diagram_of(parts: &Parts, slide: &str) -> (String, bool) {
+    let all = relationships(parts, slide).unwrap();
+    let data = all.iter().find(|one| one.kind == "diagramData").unwrap().target.clone();
+    let text = text(parts, &data);
+    let named = all.iter().any(|one| one.target == "diagrams/drawing1.xml" && text.contains(&format!("relId=\"{}\"", one.id)));
+    (data, named)
+}
+
+#[test]
+fn the_data_of_a_diagram_names_its_drawing_as_the_slide_around_it_does() {
+    let first = "slides/slide1.xml";
+    let old = with_diagram(file(), &[(first, "One", "rId2", "rId6")], "rId6", " dirty=\"0\"");
+    let ours = |words| with_diagram(written(), &[(first, words, "rId1", "drawing1")], "drawing1", "");
+    // The slide with what changed in it has the file's relationships; the kit's own has not.
+    let merged = merging(&old, &ours("One"), &ours("Two"));
+    assert!(merged.merged.contains(first) && same(&merged.parts, &old, "diagrams/data1.xml"));
+    assert_eq!(diagram_of(&merged.parts, first), ("diagrams/data1.xml".to_owned(), true));
+    let whole = restored(&old, &ours("One"), &ours("Two"));
+    assert!(whole.own.contains_key(first));
+    assert_eq!(diagram_of(&whole.parts, first), ("diagrams/data1.xml".to_owned(), true));
+    // The data is the file's but for that word.
+    assert_eq!(text(&whole.parts, "diagrams/data1.xml"), text(&old, "diagrams/data1.xml").replace("rId6", "drawing1"));
+    assert_eq!(whole.own.get("diagrams/data1.xml"), Some(&Why::Relationships));
+}
+
+#[test]
+fn a_file_with_a_diagram_that_does_not_go_with_the_kits_parts_is_left_to_the_kit() {
+    // The file has a part of the name of a folder the kit has a part in now.
+    let slides = [("slides/slide1.xml", "One", "rId2", "rId6")];
+    let mut old = with_diagram(file(), &slides, "rId6", "");
+    put(&mut old, "docProps", "<notes/>");
+    put(&mut old, "_rels/.rels", &rels(&[("rId1", "officeDocument", "deck.xml"), ("rId2", "notes", "docProps")]));
+    let typed = |parts: &Parts, more: &str| text(parts, CONTENT_TYPES).replace("</Types>", &format!("{more}</Types>"));
+    let types = typed(&old, "<Override PartName=\"/docProps\" ContentType=\"app/notes+xml\"/>");
+    put(&mut old, CONTENT_TYPES, &types);
+    let ours = |words| with_diagram(written(), &[("slides/slide1.xml", words, "rId1", "drawing1")], "drawing1", "");
+    let mut now = ours("Two");
+    put(&mut now, "docProps/core.xml", &core("<dc:title>New</dc:title>"));
+    put(&mut now, "_rels/.rels", &rels(&[("rId1", "officeDocument", "deck.xml"), ("rId2", "core-properties", "docProps/core.xml")]));
+    let types = typed(&now, "<Override PartName=\"/docProps/core.xml\" ContentType=\"app/core+xml\"/>");
+    put(&mut now, CONTENT_TYPES, &types);
+    for out in [restored(&old, &ours("One"), &now), merging(&old, &ours("One"), &now)] {
+        assert!(out.parts.alike(&now) && out.own.values().all(|why| *why == Why::Dangling), "{:?}", out.own);
+    }
+}
+
+#[test]
+fn a_copy_of_a_slide_with_a_diagram_has_data_of_its_own() {
+    let (first, copy) = ("slides/slide1.xml", "slides/slide3.xml");
+    let old = with_diagram(file(), &[(first, "One", "rId2", "rId6")], "rId6", " dirty=\"0\"");
+    let base = with_diagram(written(), &[(first, "One", "rId1", "drawing1")], "drawing1", "");
+    let mut now = with_diagram(written(), &[(first, "One", "rId1", "drawing1"), (copy, "One", "rId1", "drawing1")], "drawing1", "");
+    put(&mut now, "deck.xml", "<deck><s id=\"rId1\"/><s id=\"rId2\"/><s id=\"rId3\"/></deck>");
+    put(&mut now, "_rels/deck.xml.rels", &rels(&[("rId1", "slide", first), ("rId2", "slide", "slides/slide2.xml"), ("rId3", "slide", copy)]));
+    let out = merging(&old, &base, &now);
+    for name in [first, "slides/_rels/slide1.xml.rels", "diagrams/data1.xml"] {
+        assert!(same(&out.parts, &old, name), "{name}");
+    }
+    assert_eq!(diagram_of(&out.parts, first), ("diagrams/data1.xml".to_owned(), true));
+    assert_eq!(diagram_of(&out.parts, copy), ("diagrams/data2.xml".to_owned(), true));
+    assert!(sound(&out.parts));
+    assert_eq!(Types::read(&out.parts).unwrap().of("diagrams/data2.xml"), Some("app/data+xml"));
+    // A name that the file has as that of a folder is not free.
+    let notes = "diagrams/data2.xml/notes.xml";
+    let mut old = old;
+    put(&mut old, notes, "<notes>Keep me</notes>");
+    put(&mut old, "_rels/.rels", &rels(&[("rId1", "officeDocument", "deck.xml"), ("rId9", "notes", notes)]));
+    let types = text(&old, CONTENT_TYPES).replace("</Types>", &format!("<Override PartName=\"/{notes}\" ContentType=\"app/notes+xml\"/></Types>"));
+    put(&mut old, CONTENT_TYPES, &types);
+    let out = merging(&old, &base, &now);
+    assert!(same(&out.parts, &old, notes) && sound(&out.parts));
+    assert_eq!(diagram_of(&out.parts, copy), ("diagrams/data3.xml".to_owned(), true));
+}
+
 #[test]
 fn parts_are_called_otherwise_with_all_that_leads_to_them() {
     let mut own = Parts::default();

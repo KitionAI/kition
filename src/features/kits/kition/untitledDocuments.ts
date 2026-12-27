@@ -143,12 +143,13 @@ export async function readExternalDocument(document: UntitledKitDocument): Promi
 
 /**
  * Saves that file in its place and answers its new version. With `expected`, the version its editor
- * read or last wrote, a file another app changed since is not replaced.
+ * read or last wrote, a file another app changed since is not replaced. With `protects`, the bytes give the file its
+ * password: no copy of it as it was is kept.
  */
-export async function saveExternalDocument(document: UntitledKitDocument, bytes: Uint8Array, expected?: string | null) {
+export async function saveExternalDocument(document: UntitledKitDocument, bytes: Uint8Array, expected?: string | null, protects?: boolean) {
   const write = getDesktopBridge()?.WriteExternalFile
   if (!document.external || !write) throw new Error(`${document.name} could not be saved`)
-  return write(document.external, bytes, expected)
+  return write(document.external, bytes, expected, protects)
 }
 
 /** Its tab closed: the document is gone (a file from outside the workspace is no longer reachable). */

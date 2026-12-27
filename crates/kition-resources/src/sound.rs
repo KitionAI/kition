@@ -37,12 +37,40 @@ impl Identity {
 }
 
 /// The file at `path`, open, when it is itself there: a regular file and no link to one. Nothing else is
-/// opened, so that a pipe holds up nobody.
+/// read, and a pipe holds up nobody, also one that took the file's place after it was looked at.
 pub(crate) fn open(path: &Path) -> Option<(File, Metadata)> {
     let named = std::fs::symlink_metadata(path).ok().filter(Metadata::is_file)?;
-    let file = File::open(path).ok()?;
+    let file = open_at_once(path).ok()?;
     let opened = file.metadata().ok()?;
     (Identity::of(&named) == Identity::of(&opened)).then_some((file, opened))
+}
+
+/// The bytes of the regular file `path` names itself. A link there, a folder or a pipe is an error, and a
+/// pipe holds up nobody: a plain read of one waits until something writes to it.
+pub fn read_regular(path: &Path) -> std::io::Result<Vec<u8>> {
+    let refused = || std::io::Error::new(std::io::ErrorKind::InvalidInput, "it is no regular file");
+    if cfg!(not(unix)) && std::fs::symlink_metadata(path)?.is_symlink() {
+        return Err(refused());
+    }
+    let mut file = open_at_once(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(refused());
+    }
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+/// Opens what `path` names now for reading, but no link: a pipe without waiting for its writer.
+#[cfg(unix)]
+fn open_at_once(path: &Path) -> std::io::Result<File> {
+    use rustix::fs::{Mode, OFlags};
+    let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK;
+    Ok(File::from(rustix::fs::open(path, flags, Mode::empty())?))
+}
+#[cfg(not(unix))]
+fn open_at_once(path: &Path) -> std::io::Result<File> {
+    File::open(path)
 }
 
 /// The files whose bytes are the ones they should be, each looked through once as it is.
@@ -69,5 +97,40 @@ impl Sound {
         file.rewind().ok()?;
         known().insert(path.to_path_buf(), now);
         Some(file)
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::process::Command;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    use super::*;
+
+    /// A program that may write to the folder can put a pipe or a link in a file's place between the two
+    /// looks [`open`] takes: opening it then neither waits for the pipe's writer, on a thread of a gateway
+    /// that has few, nor follows the link.
+    #[test]
+    fn what_took_a_files_place_is_opened_without_waiting() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, pipe, link) = (dir.path().join("file"), dir.path().join("pipe"), dir.path().join("link"));
+        std::fs::write(&file, b"whole").unwrap();
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+        assert!(Command::new("mkfifo").arg(&pipe).status().unwrap().success());
+
+        assert_eq!(std::io::read_to_string(open_at_once(&file).unwrap()).unwrap(), "whole");
+        assert!(open_at_once(&link).is_err(), "a link");
+
+        let (opened, wait) = mpsc::channel();
+        let at = pipe.clone();
+        std::thread::spawn(move || opened.send(open_at_once(&at).map(|pipe| pipe.metadata().is_ok_and(|pipe| pipe.is_file()))));
+        let regular = wait.recv_timeout(Duration::from_secs(20)).expect("it waits for a writer");
+        assert!(regular.is_err() || regular.is_ok_and(|regular| !regular), "a pipe is no file to read");
+        assert!(open(&pipe).is_none() && open(&link).is_none() && open(&file).is_some());
+
+        assert_eq!(read_regular(&file).unwrap(), b"whole");
+        assert!(read_regular(&pipe).is_err() && read_regular(&link).is_err() && read_regular(dir.path()).is_err());
+        assert_eq!(read_regular(&dir.path().join("none")).unwrap_err().kind(), std::io::ErrorKind::NotFound);
     }
 }

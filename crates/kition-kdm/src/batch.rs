@@ -15,6 +15,7 @@ use std::fmt;
 
 use serde_json::{Map, Value, json};
 
+use crate::schema::FieldDef;
 use crate::tool_ids::{ToolIds, Unresolved};
 use crate::{FieldKind, KdmError, KdmState, ObjectId, Origin, OriginKind, Schema, Tx};
 
@@ -626,10 +627,7 @@ fn refused(index: Option<usize>, unresolved: Unresolved) -> BatchError {
 /// no object is left for [`check_refs`] to refuse; one naming several is refused here.
 fn ref_value(tx: &Tx<'_>, schema: &Schema, names: &ToolIds, index: usize, ty: &str, field: &str, value: Value) -> Result<Value, BatchError> {
     let Value::String(text) = &value else { return Ok(value) };
-    if !names.is_active()
-        || text.is_empty()
-        || !schema.field(ty, field).is_ok_and(|def| def.kind == FieldKind::Ref || (def.kind == FieldKind::Map && def.of.is_some()))
-    {
+    if !names.is_active() || text.is_empty() || !schema.field(ty, field).is_ok_and(FieldDef::holds_ids) {
         return Ok(value);
     }
     match names.resolve(text, |id| tx.exists(id)) {
@@ -1167,7 +1165,7 @@ fn check_refs<'v>(
     let Ok(def) = schema.type_def(ty) else { return Ok(()) };
     for (name, value) in fields {
         let (Some(field), Some(id)) = (def.fields.get(name), value.as_str()) else { continue };
-        if !(field.kind == FieldKind::Ref || (field.kind == FieldKind::Map && field.of.is_some())) || tx.exists(&ObjectId::from_string(id)) {
+        if !field.holds_ids() || tx.exists(&ObjectId::from_string(id)) {
             continue;
         }
         let of = field.of.as_deref().unwrap_or("object");

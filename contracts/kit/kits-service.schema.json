@@ -21,6 +21,7 @@
         "canUndo": { "type": "boolean" },
         "canRedo": { "type": "boolean" },
         "conflict": { "type": "boolean", "description": "The file changed under unsaved edits: the next save fails file_conflict; reload or save elsewhere." },
+        "encrypted": { "type": "boolean", "description": "The file opens only with a password; left out when false." },
         "version": { "type": "integer", "minimum": 0, "description": "Counts the kit's changes, so a view knows when to refresh." },
         "summary": { "type": "string" },
         "details": { "type": "object", "description": "The kit's structured state (`view.describe`)." },
@@ -83,6 +84,14 @@
       "properties": {
         "path": { "$ref": "#/$defs/workspacePath" },
         "options": { "type": "object", "description": "documents.create only: the kit's options for a new document (`width`, `height`, …)." }
+      }
+    },
+    "openParams": {
+      "type": "object",
+      "required": ["path"],
+      "properties": {
+        "path": { "$ref": "#/$defs/workspacePath" },
+        "password": { "type": "string", "description": "The password of an encrypted file, after `password_required` or `password_incorrect`. Kept in memory for as long as the process runs, never written." }
       }
     },
     "saveAsParams": {
@@ -218,6 +227,8 @@
                 "document_not_found",
                 "document_dirty",
                 "unsupported_format",
+                "password_required",
+                "password_incorrect",
                 "command_not_found",
                 "command_disabled",
                 "invalid_params",
@@ -238,7 +249,7 @@
     "kits.initialize": { "params": "#/$defs/initializeParams", "result": "#/$defs/initializeResult" },
     "kits.list": { "result": "#/$defs/kitsListResult" },
     "kits.ping": {},
-    "documents.open": { "params": "#/$defs/pathParams", "result": "#/$defs/document" },
+    "documents.open": { "params": "#/$defs/openParams", "result": "#/$defs/document" },
     "documents.create": { "params": "#/$defs/pathParams", "result": "#/$defs/document" },
     "documents.get": { "params": "#/$defs/documentRef", "result": "#/$defs/document" },
     "documents.save": { "params": "#/$defs/documentRef", "result": "#/$defs/document" },

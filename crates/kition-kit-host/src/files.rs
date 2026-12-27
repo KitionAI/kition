@@ -26,6 +26,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+use crate::content::{Content, Known, Passed};
+
 /// The prefix of every file handle (FA1).
 pub const FILE_HANDLE_PREFIX: &str = "fh_";
 /// The prefix of every grant session id.
@@ -297,6 +299,8 @@ pub struct WriteChunk<'a> {
     pub offset: u64,
     pub last: bool,
     pub expected: Option<&'a str>,
+    /// The write gives the file its password ([`Commits::replacing`]).
+    pub protects: bool,
 }
 
 /// A write in progress: a temporary file beside the target, removed unless it was committed.
@@ -304,6 +308,8 @@ struct Staging {
     /// Closed before the file is removed.
     file: File,
     temp: Temporary,
+    /// The bytes written to it.
+    passed: Passed,
 }
 
 /// The name of a file that is removed with it.
@@ -328,7 +334,7 @@ impl Staging {
     /// and what another program saves over it then is not this save's. The file is closed first: only
     /// then has it its last time under Windows, and on some network shares.
     fn settle(self) -> std::io::Result<(Temporary, std::fs::Metadata)> {
-        let Self { mut file, temp } = self;
+        let Self { mut file, temp, .. } = self;
         file.flush()?;
         sync_file(&file)?;
         drop(file);
@@ -351,6 +357,8 @@ struct Grant {
     mime: Option<String>,
     version: Option<String>,
     size: Option<u64>,
+    /// The file as the kit read it or a commit wrote it: a handle that replaces it.
+    known: Option<Known>,
     committed: bool,
     staging: Option<Staging>,
     staged: u64,
@@ -364,6 +372,11 @@ impl Grant {
     /// but for the host's own files).
     fn reach(&self, workspace: &Path) -> Option<PathBuf> {
         reach(workspace, &self.path, self.own)
+    }
+
+    /// The version of the file at `real` now, whose metadata is `metadata` ([`Known::now`]).
+    fn version_now(&self, real: &Path, metadata: &std::fs::Metadata) -> String {
+        self.known.as_ref().map_or_else(|| version_of(metadata), |known| known.now(real, metadata).0)
     }
 
     fn has(&self, right: Right) -> bool {
@@ -466,8 +479,9 @@ impl Session {
 
 /// What a host does about the workspace files its kits' commits write (`files/write`).
 pub trait Commits: Send + Sync {
-    /// The kit is about to replace `file`, which is still as it was.
-    fn replacing(&self, file: &Path);
+    /// The kit is about to replace `file`, which is still as it was; `protects` when the new
+    /// bytes open only with a password and `file`, as far as is known, does not: no copy of it may stay.
+    fn replacing(&self, file: &Path, protects: bool);
     /// The kit replaced `file`.
     fn replaced(&self, file: &Path);
     /// The kit made the new file `file`.
@@ -819,9 +833,10 @@ impl GrantStore {
             let creating = grant.has(Right::Create) && grant.kind == Kind::File;
             if grant.kind == Kind::File
                 && (!creating || grant.committed)
-                && let Some(metadata) = grant.reach(&workspace).and_then(|real| std::fs::metadata(real).ok()).filter(std::fs::Metadata::is_file)
+                && let Some(real) = grant.reach(&workspace)
+                && let Some(metadata) = std::fs::metadata(&real).ok().filter(std::fs::Metadata::is_file)
             {
-                grant.version = Some(version_of(&metadata));
+                grant.version = Some(grant.version_now(&real, &metadata));
                 grant.size = Some(metadata.len());
             }
             Ok(grant.stat())
@@ -839,7 +854,7 @@ impl GrantStore {
             }
             // The file may have become a link out of the workspace since it was granted; the file
             // opened is the one checked (`open_inside`).
-            let (mut file, _) = open_inside(&workspace, &grant.path, grant.own).ok_or_else(unavailable)?;
+            let (mut file, real) = open_inside(&workspace, &grant.path, grant.own).ok_or_else(unavailable)?;
             let metadata = file.metadata().map_err(io)?;
             if !metadata.is_file() {
                 return Err(unavailable());
@@ -849,12 +864,45 @@ impl GrantStore {
             let wanted = length.unwrap_or(u64::MAX).min(chunk).min(size - start);
             file.seek(SeekFrom::Start(start)).map_err(io)?;
             let mut bytes = Vec::with_capacity(usize::try_from(wanted).unwrap_or(0));
-            file.take(wanted).read_to_end(&mut bytes).map_err(io)?;
-            let version = version_of(&metadata);
+            (&file).take(wanted).read_to_end(&mut bytes).map_err(io)?;
+            let version = grant.version_now(&real, &metadata);
+            if grant.has(Right::Write) {
+                if offset == 0 && !grant.known.as_ref().is_some_and(|known| known.version() == version && known.is_whole(size)) {
+                    grant.known = Some(Known::reading(&metadata, version.clone()));
+                }
+                if let Some(known) = grant.known.as_mut().filter(|known| known.version() == version) {
+                    known.pass(offset, &bytes, &file.metadata().map_err(io)?);
+                }
+            }
             grant.version = Some(version.clone());
             grant.size = Some(size);
             Ok(FileRead { bytes, version, size })
         })
+    }
+
+    /// The version of the document file `path` now, as the kit that opened it is given it, and what it
+    /// holds, when that is still what the kit read, all of it, or what its last commit wrote. `None` for a
+    /// file this session does not hold for writing.
+    pub fn document_now(&self, session: &str, principal: &str, path: &str) -> Option<(String, Option<Content>)> {
+        let workspace = self.workspace.clone()?;
+        self.of_document(session, principal, path, |grant| {
+            let real = grant.reach(&workspace).ok_or_else(unavailable)?;
+            let metadata = std::fs::metadata(&real).map_err(io)?;
+            Ok(grant.known.as_ref().map_or_else(|| (version_of(&metadata), None), |known| known.now(&real, &metadata)))
+        })
+    }
+
+    /// The version of the document file `path` that the kit read or its last commit wrote; `None` when it
+    /// did neither.
+    pub fn document_known(&self, session: &str, principal: &str, path: &str) -> Option<String> {
+        self.of_document(session, principal, path, |grant| Ok(grant.known.as_ref().map(|known| known.version().to_owned()))).flatten()
+    }
+
+    /// What `ask` says of the grant this session holds on the document file `path` for writing.
+    fn of_document<T>(&self, session: &str, principal: &str, path: &str, ask: impl Fn(&Grant) -> Result<T, FileError>) -> Option<T> {
+        let path = self.confine(path).ok()?;
+        let held = |grant: &&Grant| grant.flow == Flow::Document && grant.has(Right::Write) && grant.path == path;
+        self.with_session(session, principal, |_, session| ask(session.grants.values().find(held).ok_or_else(unavailable)?)).ok()
     }
 
     /// `files/list`: the folder's files its grant accepts, not recursively, each with `read`.
@@ -968,6 +1016,9 @@ impl GrantStore {
                 session.written -= dropped;
                 return Err(io(error));
             }
+            if let Some(staging) = grant.staging.as_mut() {
+                staging.passed.take(chunk.bytes);
+            }
             grant.staged += size;
             grant.written += size;
             session.written += size;
@@ -979,8 +1030,9 @@ impl GrantStore {
             };
             let staging = grant.staging.take();
             let staged = std::mem::take(&mut grant.staged);
-            let committed =
-                staging.ok_or(FileError::Io).and_then(|staging| commit(&workspace, grant, staging, expected.as_deref(), self.commits.as_deref()));
+            let committed = staging
+                .ok_or(FileError::Io)
+                .and_then(|staging| commit(&workspace, grant, staging, expected.as_deref(), chunk.protects, self.commits.as_deref()));
             let version = match committed {
                 Ok(version) => version,
                 Err(refused) => {
@@ -1220,6 +1272,7 @@ fn new_grant(flow: Flow, rights: Vec<Right>, kind: Kind, name: String, path: Pat
         mime: None,
         version: None,
         size: None,
+        known: None,
         committed: false,
         staging: None,
         staged: 0,
@@ -1426,7 +1479,7 @@ fn scratch(folder: &Path, target: &Path) -> std::io::Result<Staging> {
     // A new file has the permissions its folder gives there.
     #[cfg(not(unix))]
     let _ = target;
-    let staging = Staging { file: options.open(&temp)?, temp: Temporary(temp) };
+    let staging = Staging { file: options.open(&temp)?, temp: Temporary(temp), passed: Passed::default() };
     #[cfg(unix)]
     if let Some(mode) = kept {
         // `open` takes the umask off the mode.
@@ -1490,22 +1543,30 @@ fn sync_folder(folder: &Path) {
 /// since it was granted, a `files/create` handle moves on to the next unused name, and any other
 /// answers `conflict` (FA7, FA9, H5). A `write` handle replaces the file only while its version
 /// is still `expected`. A failed commit drops the staged bytes; the kit writes again from 0.
-fn commit(workspace: &Path, grant: &mut Grant, staging: Staging, expected: Option<&str>, commits: Option<&dyn Commits>) -> Result<String, FileError> {
+fn commit(
+    workspace: &Path,
+    grant: &mut Grant,
+    mut staging: Staging,
+    expected: Option<&str>,
+    protects: bool,
+    commits: Option<&dyn Commits>,
+) -> Result<String, FileError> {
+    let passed = std::mem::take(&mut staging.passed);
     let (staged, written) = staging.settle().map_err(io)?;
     if let Some(expected) = expected {
         let real = grant.reach(workspace).ok_or_else(unavailable)?;
-        let as_read = || match version_of(&std::fs::metadata(&real).map_err(io)?) {
+        let as_read = || match grant.version_now(&real, &std::fs::metadata(&real).map_err(io)?) {
             version if version == expected => Ok(()),
             _ => Err(FileError::Conflict("the file changed since the version the kit read".into())),
         };
         as_read()?;
         if let Some(commits) = commits {
-            commits.replacing(&real);
+            commits.replacing(&real, protects);
             // Keeping the file as it was may copy all of it: another program may have saved it meanwhile.
             as_read()?;
         }
         std::fs::rename(&staged, &real).map_err(io)?;
-        let version = finish(grant, &written);
+        let version = finish(grant, &written, passed);
         real.parent().into_iter().for_each(sync_folder);
         if let Some(commits) = commits {
             commits.replaced(&real);
@@ -1515,7 +1576,7 @@ fn commit(workspace: &Path, grant: &mut Grant, staging: Staging, expected: Optio
     for _ in 0..8 {
         match place_new(staged.as_ref(), &grant.path) {
             Ok(()) => {
-                let version = finish(grant, &written);
+                let version = finish(grant, &written, passed);
                 if let Some(commits) = commits {
                     commits.made(&grant.path);
                 }
@@ -1553,9 +1614,11 @@ fn place_new(temp: &Path, target: &Path) -> std::io::Result<()> {
     }
 }
 
-/// The handle is the file as this commit `written` it.
-fn finish(grant: &mut Grant, written: &std::fs::Metadata) -> String {
+/// The handle is the file as this commit wrote it: `written` before it was moved into place, of the
+/// bytes that `passed`.
+fn finish(grant: &mut Grant, written: &std::fs::Metadata, passed: Passed) -> String {
     let version = version_of(written);
+    grant.known = Some(Known::wrote(written, passed));
     grant.version = Some(version.clone());
     grant.size = Some(written.len());
     version
@@ -1602,7 +1665,7 @@ mod tests {
         let stat = store.grant_document(&session, "person:local", "a.grid", &[Right::Read, Right::Write], false).unwrap();
         let version = stat.version;
         let write = |bytes: &[u8], offset, last| {
-            let chunk = WriteChunk { bytes, offset, last, expected: version.as_deref().filter(|_| last) };
+            let chunk = WriteChunk { bytes, offset, last, expected: version.as_deref().filter(|_| last), protects: false };
             store.write(&session, "person:local", &stat.handle, chunk, false)
         };
         write(b"one", 0, false).unwrap();
@@ -1634,7 +1697,7 @@ mod tests {
         let stat = store.grant_document(&session, "person:local", "a.grid", &[Right::Read, Right::Write], false).unwrap();
         let version = stat.version.unwrap();
         let write = |bytes: &[u8], offset, expected: Option<&str>, unsaved| {
-            let chunk = WriteChunk { bytes, offset, last: offset > 0, expected };
+            let chunk = WriteChunk { bytes, offset, last: offset > 0, expected, protects: false };
             store.write(&session, "person:local", &stat.handle, chunk, unsaved)
         };
         // A cap the save fits under once: the chunks that were dropped count no more.
@@ -1656,7 +1719,7 @@ mod tests {
     fn a_file_saved_while_its_original_is_kept_is_not_replaced() {
         struct Meanwhile;
         impl Commits for Meanwhile {
-            fn replacing(&self, file: &Path) {
+            fn replacing(&self, file: &Path, _: bool) {
                 std::fs::write(file, b"saved by another program").unwrap();
             }
             fn replaced(&self, _: &Path) {}
@@ -1670,7 +1733,7 @@ mod tests {
             SessionRequest { kit: "kit.grid", principal: "person:local", document: None, manifest: FilesManifest::default(), read_only: false };
         let session = store.open_session(request).unwrap();
         let stat = store.grant_document(&session, "person:local", "a.grid", &[Right::Read, Right::Write], false).unwrap();
-        let chunk = WriteChunk { bytes: b"mine", offset: 0, last: true, expected: stat.version.as_deref() };
+        let chunk = WriteChunk { bytes: b"mine", offset: 0, last: true, expected: stat.version.as_deref(), protects: false };
         assert!(matches!(store.write(&session, "person:local", &stat.handle, chunk, false), Err(FileError::Conflict(_))));
         assert_eq!(std::fs::read(root.join("a.grid")).unwrap(), b"saved by another program");
         assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1, "nothing staged is left");
@@ -1682,7 +1745,7 @@ mod tests {
     fn a_save_answers_its_own_version() {
         struct After;
         impl Commits for After {
-            fn replacing(&self, _: &Path) {}
+            fn replacing(&self, _: &Path, _: bool) {}
             fn replaced(&self, file: &Path) {
                 std::fs::write(file, b"saved by another program").unwrap();
             }
@@ -1701,7 +1764,7 @@ mod tests {
         let new = store.grant_document(&session, "person:local", "b.grid", &[Right::Read, Right::Write, Right::Create], false).unwrap();
         for (handle, version, file) in [(there.handle, there.version, "a.grid"), (new.handle, None, "b.grid")] {
             let write = |expected: Option<&str>| {
-                store.write(&session, "person:local", &handle, WriteChunk { bytes: b"mine", offset: 0, last: true, expected }, false)
+                store.write(&session, "person:local", &handle, WriteChunk { bytes: b"mine", offset: 0, last: true, expected, protects: false }, false)
             };
             let answered = write(version.as_deref()).unwrap();
             assert!(matches!(write(answered.as_deref()), Err(FileError::Conflict(_))), "{file}");

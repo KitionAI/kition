@@ -24,7 +24,6 @@ kition-kit-process-protocol = { path = "../kition-kit-process-protocol", feature
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { version = "1", features = ["io-std", "io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
-url = "2"
 
 [dev-dependencies]
 kition-kit-host = { path = "../kition-kit-host" }

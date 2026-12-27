@@ -164,6 +164,8 @@ impl Shelf {
     /// Every kit of the host in its order, and what is on the disk.
     pub fn state(&self) -> ShelfState {
         let inner = &*self.0;
+        // Before the files are looked through: a kit that is ready here is one whose list counts below.
+        let kits = inner.kits.iter().map(|kit| inner.kit(kit)).collect();
         let files = self.files();
         let sum = |files: &mut dyn Iterator<Item = &Listed>| files.map(|file| file.size).sum();
         let storage = Storage {
@@ -171,7 +173,7 @@ impl Shelf {
             resources: sum(&mut files.iter().filter(|file| file.here)),
             unused: sum(&mut files.iter().filter(|file| file.kits.is_empty())),
         };
-        ShelfState { folder: inner.store.home().root().to_path_buf(), kits: inner.kits.iter().map(|kit| inner.kit(kit)).collect(), storage }
+        ShelfState { folder: inner.store.home().root().to_path_buf(), kits, storage }
     }
 
     /// The files the kits share: those the host's editors and the installed kits list, and those on

@@ -137,6 +137,8 @@
             "memory-limit",
             "cancelled",
             "conflict",
+            "password-required",
+            "password-incorrect",
             "failed"
           ],
           "type": "string"

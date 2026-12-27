@@ -23,6 +23,7 @@ struct Document {
 fn document() -> Document {
     let mut schema: Value = serde_json::from_str(include_str!("fixtures/test-schema.json")).unwrap();
     schema["types"]["Shape"]["fields"]["label"]["marks"] = json!({"color":{"expand":"none"}});
+    schema["types"]["Page"]["fields"]["cover"] = json!({"kind":"ref","of":"Shape","optional":true});
     let schema = Arc::new(Schema::parse(&schema.to_string()).unwrap());
     let (line, (shape, page, sheet)) = KdmState::create_with(schema, DocId::new(), actor(1), &person(), |tx| {
         let page = tx.create("Page", fields(json!({"title":"old"})))?;
@@ -494,6 +495,52 @@ fn an_open_typing_group_can_span_two_distinct_submissions() {
     assert_eq!(a.text(&shape, "label").unwrap(), "Aabcd");
 }
 
+/// regressions/issue-undo-limit-after-live-grouping: the batch the server agreed to parts the open typing
+/// group in two steps, which are no more than the kit keeps.
+#[test]
+fn parting_an_open_group_keeps_no_more_steps_than_the_limit() {
+    for limit in [1, 2] {
+        let Document { line, shape, .. } = document();
+        let mut a = editor(&line, 2);
+        a.set_undo_limit(limit);
+        let depth = |a: &KdmState| a.undo_depth(kition_kdm::UndoScope::Person);
+        a.transact(&person(), |tx| tx.text_insert(&shape, "label", 0, "0")).unwrap();
+        a.accept_live(1, &pending(&a)).unwrap();
+        a.begin_undo_group().unwrap();
+        a.transact(&person(), |tx| tx.text_insert(&shape, "label", 0, "A")).unwrap();
+        let first = pending(&a);
+        a.transact(&person(), |tx| tx.text_insert(&shape, "label", 1, "B")).unwrap();
+        a.accept_live(2, &first).unwrap();
+        assert_eq!(depth(&a), limit);
+        a.end_undo_group();
+        for typed in ["C", "D"] {
+            a.transact(&person(), |tx| tx.text_insert(&shape, "label", 0, typed)).unwrap();
+            assert_eq!(depth(&a), limit);
+        }
+    }
+}
+
+/// Others delete the object the open group wrote on, and nothing is left of its step: what the group does
+/// next is a step of its own, and undoing it leaves the step from before the group.
+#[test]
+fn a_group_whose_step_comes_to_nothing_joins_no_step_from_before_it() {
+    let Document { line, shape, page, .. } = document();
+    let (mut a, mut b) = (editor(&line, 2), editor(&line, 3));
+    let title = |r: &mut KdmState, title: &str| r.transact(&person(), |tx| tx.set(&page, "title", json!(title))).unwrap();
+    title(&mut a, "before");
+    a.begin_undo_group().unwrap();
+    a.transact(&person(), |tx| tx.set(&shape, "x", json!(5))).unwrap();
+    b.transact(&person(), |tx| tx.delete(&shape)).unwrap();
+    submit(&mut b, &mut a, 1);
+    title(&mut a, "in the group");
+    a.end_undo_group();
+    for left in ["before", "old"] {
+        assert!(a.undo().unwrap().is_done());
+        assert_eq!(a.get(&page, "title").unwrap(), json!(left));
+    }
+    assert!(!a.undo().unwrap().is_done());
+}
+
 /// What the server has agreed to is not taken back under it: a group that began before that stays
 /// open and whole, and what is written after it reaches the others.
 #[test]
@@ -589,5 +636,106 @@ fn an_object_others_deleted_is_not_put_in_a_list() {
         if count(&pending(&b)) > 0 {
             submit_and_check_replay(&mut b, &mut a, 2, &mut line);
         }
+    }
+}
+
+/// An insertion that is dropped, for others deleted its object, was there for its author: what the
+/// author did to the list after it keeps its place without it, in one change or in two, and so does
+/// what an undo takes back, whether it came before the deletion or after.
+#[test]
+fn what_follows_a_dropped_insertion_in_a_list_keeps_its_place() {
+    for (two_changes, undone_before) in [(true, false), (false, false), (true, true)] {
+        let Document { mut line, shape: dropped, page, .. } = document();
+        let shapes = line
+            .transact(&person(), |tx| {
+                let mut made = Vec::new();
+                for index in 0..3 {
+                    made.push(tx.create("Shape", fields(json!({"kind":"rect","x":index,"y":0})))?);
+                    tx.list_insert(&page, "shapes", index, &made[index])?;
+                }
+                Ok(made)
+            })
+            .unwrap();
+        let [first, second, third] = shapes.as_slice() else { panic!("three shapes") };
+        let (mut a, mut b) = (editor(&line, 2), editor(&line, 3));
+        if undone_before {
+            b.transact(&person(), |tx| tx.list_insert(&page, "shapes", 0, &dropped)).unwrap();
+            assert!(b.undo().unwrap().is_done());
+        }
+        let insert = |tx: &mut kition_kdm::Tx<'_>| tx.list_insert(&page, "shapes", 0, &dropped);
+        // The third shape, after the inserted one and before the others.
+        let reorder = |tx: &mut kition_kdm::Tx<'_>| tx.list_move(&page, "shapes", 3, 1);
+        if two_changes {
+            b.transact(&person(), insert).unwrap();
+            b.transact(&person(), reorder).unwrap();
+        } else {
+            b.transact(&person(), |tx| insert(tx).and_then(|()| reorder(tx))).unwrap();
+        }
+        assert_eq!(b.list(&page, "shapes").unwrap(), [dropped.clone(), third.clone(), first.clone(), second.clone()]);
+        a.transact(&person(), |tx| tx.delete(&dropped)).unwrap();
+        line.import_changes(&submit(&mut a, &mut b, 1)).unwrap();
+        let moved = [third.clone(), first.clone(), second.clone()];
+        assert_eq!(b.list(&page, "shapes").unwrap(), moved, "{two_changes} {undone_before}");
+        submit_and_check_replay(&mut b, &mut a, 2, &mut line);
+        assert_eq!(a.list(&page, "shapes").unwrap(), moved);
+        // One undo or two: the shapes are back in their order, and none is taken out for the dropped one.
+        while b.undo().unwrap().is_done() {}
+        assert_eq!(b.list(&page, "shapes").unwrap(), shapes, "{two_changes} {undone_before}");
+    }
+}
+
+/// Two editors make objects of different types under one id: the one the server agreed to first
+/// stays, the other is left out with what its author wrote to it and the places it had, whichever
+/// type came first. Both go on, and what its author did elsewhere is there, also a text that is the
+/// same as the id: a field that holds ids alone refers to the object. (It was refused whole, and nothing
+/// of the others reached that editor again.)
+#[test]
+fn an_id_others_gave_an_object_of_another_type_does_not_stop_an_editor() {
+    for (shape_first, text) in [(false, "second"), (true, "second"), (false, "one-id"), (true, "one-id")] {
+        let Document { mut line, shape, page, sheet } = document();
+        line.transact(&person(), |tx| tx.list_insert(&page, "shapes", 0, &shape)).unwrap();
+        let (mut a, mut b) = (editor(&line, 2), editor(&line, 3));
+        let id = ObjectId::from_string("one-id");
+        let make = |r: &mut KdmState, ty: &str, title: &str| {
+            r.transact(&person(), |tx| {
+                if ty == "Shape" {
+                    tx.create_with_id("Shape", &id, fields(json!({"kind":"rect","x":0,"y":0})))?;
+                    tx.list_insert(&page, "shapes", 0, &id)?;
+                    tx.set(&page, "cover", json!("one-id"))?;
+                } else {
+                    tx.create_with_id("Sheet", &id, fields(json!({})))?;
+                }
+                tx.map_set(&sheet, "cells", "k", json!(title))?;
+                tx.set(&page, "title", json!(title))
+            })
+            .unwrap();
+            if ty == "Shape" {
+                r.transact(&person(), |tx| {
+                    tx.set(&id, "x", json!(5))?;
+                    tx.text_insert(&id, "label", 0, "mine")?;
+                    tx.list_move(&page, "shapes", 0, 1)
+                })
+                .unwrap();
+                r.transact(&person(), |tx| tx.delete(&id)).unwrap();
+                assert!(r.undo().unwrap().is_done());
+            }
+        };
+        let (first, second) = if shape_first { ("Shape", "Sheet") } else { ("Sheet", "Shape") };
+        make(&mut a, first, "first");
+        make(&mut b, second, text);
+        line.import_changes(&submit(&mut a, &mut b, 1)).unwrap();
+        for r in [&a, &b] {
+            assert_eq!(r.object_type(&id).unwrap(), first);
+            let listed = if shape_first { vec![shape.clone(), id.clone()] } else { vec![shape.clone()] };
+            assert_eq!(r.list(&page, "shapes").unwrap(), listed, "{first}");
+            assert_eq!(r.get(&page, "cover").unwrap(), if shape_first { json!("one-id") } else { Value::Null }, "{first}");
+        }
+        assert_eq!(b.get(&page, "title").unwrap(), json!(text));
+        assert_eq!(b.map_get(&sheet, "cells", "k").unwrap(), json!(text));
+        submit_and_check_replay(&mut b, &mut a, 2, &mut line);
+        // Both write on, the second editor to the object that is there too.
+        b.transact(&person(), |tx| tx.delete(&id)).unwrap();
+        submit_and_check_replay(&mut b, &mut a, 3, &mut line);
+        assert!(!a.exists(&id));
     }
 }

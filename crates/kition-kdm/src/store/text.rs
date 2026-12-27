@@ -168,6 +168,33 @@ impl Text {
         None
     }
 
+    /// The ranges of `start..end` whose characters hold for mark `key` what `segments` (in order,
+    /// as [`Text::mark`] answers them) say, neighbours joined.
+    pub(crate) fn holding(&self, start: usize, end: usize, key: &str, segments: &[MarkSegment]) -> Vec<(usize, usize)> {
+        let mut out: Vec<(usize, usize)> = Vec::new();
+        let mut segments = segments.iter().peekable();
+        let mut to = 0;
+        for run in &self.runs {
+            let from = to;
+            to += run.len;
+            let held = run.marks.get(key).unwrap_or(&Value::Null);
+            while let Some((wrote_from, wrote_to, wrote)) = segments.peek() {
+                let (first, last) = (from.max(start).max(*wrote_from), to.min(end).min(*wrote_to));
+                if first < last && held == wrote {
+                    match out.last_mut() {
+                        Some(range) if range.1 == first => range.1 = last,
+                        _ => out.push((first, last)),
+                    }
+                }
+                if *wrote_to > to {
+                    break;
+                }
+                segments.next();
+            }
+        }
+        out
+    }
+
     /// The marks text inserted at `index` takes from its neighbours: a key the character before
     /// holds when its expand is `after` or `both`, or when the character after holds the same
     /// value (inside a run); else a key the character after holds when its expand is `before` or

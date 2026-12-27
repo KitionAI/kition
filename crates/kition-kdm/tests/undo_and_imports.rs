@@ -6,7 +6,7 @@
 mod common;
 
 use common::{fields, page_with_shape, person, schema};
-use kition_kdm::{ActorId, DocId, KdmError, KdmState, NodeRef, ObjectId, Origin};
+use kition_kdm::{ActorId, DocId, KdmError, KdmState, NodeRef, ObjectId, Origin, UndoScope};
 use serde_json::{Value, json};
 
 fn kdm_state() -> KdmState {
@@ -82,6 +82,49 @@ fn undo_steps_older_than_the_log_are_dropped_when_the_log_trims() {
     assert!(!kdm_state.can_undo());
     assert!(!kdm_state.undo().unwrap().is_done());
     assert_eq!(kdm_state.text(&shape, "label").unwrap(), "Xabc");
+}
+
+/// regressions/issue-undo-limit-of-the-kit: a scope keeps 100 steps, or as many as the kit says.
+#[test]
+fn a_kit_sets_how_many_undo_steps_are_kept() {
+    let mut kdm_state = kdm_state();
+    let (page, _) = page_with_shape(&mut kdm_state);
+    let write = |kdm_state: &mut KdmState, origin: &Origin, count: usize| {
+        for n in 0..count {
+            kdm_state.transact(origin, |tx| tx.set(&page, "title", json!(n.to_string()))).unwrap();
+        }
+    };
+    let depths = |kdm_state: &KdmState| (kdm_state.undo_depth(UndoScope::Person), kdm_state.undo_depth(UndoScope::Agent));
+    write(&mut kdm_state, &person(), 120);
+    assert_eq!(depths(&kdm_state), (100, 0), "100 when the kit says nothing");
+
+    kdm_state.set_undo_limit(300);
+    write(&mut kdm_state, &person(), 250);
+    write(&mut kdm_state, &agent(), 310);
+    assert_eq!(depths(&kdm_state), (300, 300), "both scopes keep as many as the kit says");
+    for _ in 0..300 {
+        assert!(kdm_state.undo_in(UndoScope::Agent).unwrap().is_done());
+    }
+    assert_eq!(depths(&kdm_state), (300, 0));
+
+    kdm_state.set_undo_limit(2);
+    assert_eq!(depths(&kdm_state), (2, 0), "the oldest beyond a shorter limit go");
+    kdm_state.set_undo_limit(0);
+    assert_eq!(depths(&kdm_state), (1, 0), "the last step can always be undone");
+}
+
+/// A register that someone else wrote since keeps its value: that undo wrote nothing, and leaves nothing to
+/// do again.
+#[test]
+fn an_undo_that_wrote_nothing_leaves_no_step_to_redo() {
+    let mut kdm_state = kdm_state();
+    let (page, _) = page_with_shape(&mut kdm_state);
+    for (origin, title) in [(person(), "mine"), (agent(), "the agent's")] {
+        kdm_state.transact(&origin, |tx| tx.set(&page, "title", json!(title))).unwrap();
+    }
+    assert!(kdm_state.undo().unwrap().is_done());
+    assert_eq!(kdm_state.get(&page, "title").unwrap(), json!("the agent's"));
+    assert!(!kdm_state.can_redo());
 }
 
 // ---- G2: an undone deletion finds a place in a tree that changed ----

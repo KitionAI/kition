@@ -16,7 +16,8 @@
 //! adds an enum, a read-only field, a reference, and a read-only type to its
 //! object model; `KITION_KIT_MOCK_SCHEMA=tool-ids` adds types it numbers and names by those
 //! numbers (tool ids, KitObjectModel OM9). `KITION_KIT_MOCK_KDM_STATE=full` enables snapshot export/open for draft review;
-//! `export` enables only export, exercising file-copy review when KDM state opening fails. Without
+//! `export` enables only export, exercising file-copy review when the kit opens no KDM state; `refuse`
+//! has `model.open` and refuses every draft with it. Without
 //! this option KDM state transport is absent. `KITION_KIT_MOCK_FILE_KDM_STATE=1` keeps the document's
 //! KDM state in its file (the text, a marker line, the content in base64), as kits whose files embed
 //! their KDM state do, and serves `file.identity` and `file.fork` (feature
@@ -56,9 +57,11 @@
 //! launch environment can be tested. `KITION_KIT_MOCK_THREADS=1` gives documents comment threads kept in
 //! their object model (`comment.add`, `comment.list`, `model.reconcileComments`, `threads.rs`), so a
 //! host that keeps a document's comments part can be tested; `fail-list` makes `comment.list` fail
-//! (`fail-list:<file>` while that file exists). `KITION_KIT_MOCK_MEDIA=1` adds the commands a motion kit
+//! (`fail-list:<file>` while that file exists), and with `0` it has none and no `comment.list`. `KITION_KIT_MOCK_MEDIA=1` adds the commands a motion kit
 //! reads a media file with, their times in ticks (`media.rs`). `KITION_KIT_MOCK_LATE=<file>`: the start that
 //! finds the file takes it away and never reports ready, so a launch that passes the host's limit can be tested.
+//! A file whose first line is `LOCKED <password>` is encrypted: it opens with that password only, and
+//! a save writes the line again.
 //! `KITION_KIT_MOCK_UNDO` (`leave`, `grouped`), `KITION_KIT_MOCK_CHANGES` (`unavailable`, `malformed`)
 //! and `KITION_KIT_MOCK_DESCRIBE_FAILS` (`after-undo`, `after-save`, `hang-after-save`) make its undo,
 //! its change sets and its reads misbehave, so a host's rollback and save reports can be tested.

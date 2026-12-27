@@ -106,6 +106,8 @@ server options:
   --idle-timeout-secs <n> save and stop a process with no calls for this long (default 600)
   --memory-limit-mib <n>  optional per-process memory ceiling (Linux/macOS); unsupported platforms
                          refuse it. All three values must be positive integers
+  KITION_DOCUMENT_PASSWORD  in the environment: the password of encrypted files. No option, call or
+                         file takes one; a file that needs it is refused as `password-required`
 
 drafts commands (print JSON; an error is `{ \"error\": { code, message } }` and exit status 1):
   list                       the drafts in the workspace, with `state` and `stale`
@@ -250,11 +252,14 @@ async fn drafts_command(kits: &KitManager, command: &[String], options: &Options
             return ExitCode::from(2);
         }
     };
-    kits.shutdown().await;
+    let ended = crate::control::ended(&kits.shutdown().await);
+    if let Err(error) = &ended {
+        eprintln!("{error}");
+    }
     match answer {
         Ok(answer) => {
             print(&answer);
-            ExitCode::SUCCESS
+            if ended.is_ok() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
         }
         Err(error) => {
             print(&error.to_json());
@@ -286,7 +291,9 @@ pub fn main(program: &str, args: impl Iterator<Item = String>, store: Option<Sto
             return ExitCode::FAILURE;
         }
     };
-    match runtime.block_on(crate::mcp::serve_stdio(prepared.kits, prepared.call)) {
+    let ended = runtime.block_on(crate::mcp::serve_stdio(prepared.kits, prepared.call));
+    crate::end(runtime);
+    match ended {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("{program}: {error}");

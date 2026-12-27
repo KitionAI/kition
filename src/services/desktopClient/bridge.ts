@@ -128,8 +128,8 @@ type KitionDesktopBridge = {
   ReadExternalFile?: (token: string) => Promise<ArrayBuffer>
   /** The version of that file on disk now; null when it is not there. */
   StampExternalFile?: (token: string) => Promise<string | null>
-  /** Saves that file in its place and answers its new version; refused when the file is not at version `expected` any more. */
-  WriteExternalFile?: (token: string, bytes: Uint8Array, expected?: string | null) => Promise<string>
+  /** Saves that file in its place and answers its new version; refused when the file is not at version `expected` any more. With `protects`, no copy of the file as it was is kept. */
+  WriteExternalFile?: (token: string, bytes: Uint8Array, expected?: string | null, protects?: boolean) => Promise<string>
   /** The file as it was before Kition wrote over it, one entry for each time another program had changed it. */
   ListFileOriginals?: (request: FileOriginalsOf) => Promise<{ originals: FileOriginal[] }>
   /** Writes one of those as a new file beside it; `reveal` is the token `RevealChosenFile` shows the copy by. */

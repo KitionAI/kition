@@ -503,6 +503,37 @@ async fn an_in_page_save_writes_only_the_document_it_names() {
     assert_eq!(read("art/new.mocktext"), "made");
 }
 
+/// A first save keeps a copy of the file as it was; one that gives the file a password keeps none,
+/// because that copy could be read without the password.
+#[tokio::test]
+async fn a_save_that_protects_a_file_keeps_no_copy_of_it_in_the_clear() {
+    for (flag, copies) in [("", 1), ("&protects=true", 0)] {
+        let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+        std::fs::write(dir.path().join("note.mocktext"), "in the clear")
+            .unwrap_or_else(|err| panic!("{err}"));
+        let kits = KitManager::new(Some(dir.path().to_path_buf()), vec![(&MOCK, None)]);
+        let db = Db::open_in_memory().unwrap_or_else(|err| panic!("{err}"));
+        let auth = AuthConfig { db };
+        let app = router(KitsState { auth, kits })
+            .layer(axum::Extension(kition_http::gate::Access::Token));
+        let save = format!("/kits/files?path=note.mocktext&document=note.mocktext{flag}");
+        assert_eq!(put_file(&app, &save, "locked").await, StatusCode::OK);
+
+        let mut folders = vec![dir.path().join(".kition")];
+        let mut found = 0;
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+                if entry.path().is_dir() {
+                    folders.push(entry.path());
+                } else if std::fs::read(entry.path()).is_ok_and(|bytes| bytes == b"in the clear") {
+                    found += 1;
+                }
+            }
+        }
+        assert_eq!(found, copies, "{flag}");
+    }
+}
+
 /// This runtime has one thread: it goes on while a save waits, and the save answers when it is done.
 /// A save whose request is gone goes on as well, and `saves_end` waits for it.
 #[tokio::test]

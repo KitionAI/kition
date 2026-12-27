@@ -45,13 +45,15 @@ export type { KitsBridgeChanged, KitsBridgeCommand, KitsBridgeDocument, KitsBrid
  * Writes `bytes` to a workspace file: with `document` (the document an in-page editor opened, and
  * `path` must be it) it saves that document; without, it makes a new file (a new document or an
  * export), and the runtime refuses to replace an existing one. `expected` is the version of the document its
- * editor holds: when the file is another one by the time it would be replaced, it is left as it is (409). The bytes are the request body as they are: wrapping them in a Blob would copy a file of up to
+ * editor holds: when the file is another one by the time it would be replaced, it is left as it is (409). `protects`:
+ * the bytes open only with a password and the file they replace may not, so the runtime keeps no copy of that file
+ * (kition-sdk's document-data standard, D21). The bytes are the request body as they are: wrapping them in a Blob would copy a file of up to
  * 2 GiB once more, and WebKit's network inspection (which the e2e specs read saves through)
  * does not report a Blob body.
  */
-export function writeKitFile(path: string, bytes: Uint8Array, { document, expected }: { document?: string; expected?: string | null } = {}) {
+export function writeKitFile(path: string, bytes: Uint8Array, { document, expected, protects }: { document?: string; expected?: string | null; protects?: boolean } = {}) {
   return request.put('/v1/kits/files', bytes, {
-    params: document ? { path, document, ...(expected ? { expected } : {}) } : { path },
+    params: document ? { path, document, ...(expected ? { expected } : {}), ...(protects ? { protects } : {}) } : { path },
     headers: { 'Content-Type': 'application/octet-stream' },
     timeout: 10 * 60_000,
     suppressErrorMessage: true,

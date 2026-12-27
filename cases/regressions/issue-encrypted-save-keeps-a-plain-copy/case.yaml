@@ -1,0 +1,27 @@
+format: 1
+id: regressions/issue-encrypted-save-keeps-a-plain-copy
+feature: kition.kits.file-originals
+intent: >-
+  A document that anybody could open gets a password. The save that gives it one keeps no copy of
+  the file as it was, in the workspace or outside it: beside the encrypted file, or in Kition's own
+  data, anybody could have read its content.
+layer: gate
+dimension: data-safety
+source:
+  kind: probe
+  from: review of the next kition-sdk batch, problems-close-1226
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-app, filter: a_save_that_gives_the_file_its_password_keeps_no_copy_of_it }
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/KitFrame.spec.tsx]
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-26"
+timeout_s: 900

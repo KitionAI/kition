@@ -125,8 +125,8 @@ const GRID_SCHEMA: &str = r#"{
 static MODEL: LazyLock<bool> = LazyLock::new(|| std::env::var("KITION_KIT_MOCK_SCHEMA").map_or(true, |value| value.trim() != "none"));
 
 /// Opt-in KDM state transport for draft review tests. `export` deliberately refuses `model.open`
-/// so the host keeps a file draft; `full` also opens snapshots. The default still exercises a
-/// kit without KDM state transport.
+/// so the host keeps a file draft; `full` also opens snapshots; `refuse` has `model.open` and opens
+/// no snapshot with it. The default still exercises a kit without KDM state transport.
 static KDM_STATE: LazyLock<String> = LazyLock::new(|| std::env::var("KITION_KIT_MOCK_KDM_STATE").unwrap_or_default());
 
 /// `KITION_KIT_MOCK_FILE_KDM_STATE=1`: the file keeps the document's KDM state (as the board, table,
@@ -136,6 +136,49 @@ static KDM_STATE: LazyLock<String> = LazyLock::new(|| std::env::var("KITION_KIT_
 /// `model.export` and `model.import`; without it, it declares neither and answers both "method not
 /// found", as a kit that has not declared the feature does.
 static FILE_KDM_STATE: LazyLock<bool> = LazyLock::new(|| std::env::var_os("KITION_KIT_MOCK_FILE_KDM_STATE").is_some_and(|value| value == "1"));
+
+/// `KITION_KIT_MOCK_FOREIGN=<mark>`: a file that starts with the mark was made by another program. As a
+/// kit that cannot write such a file back whole, the mock takes no edit of an agent in it and does not
+/// write over it, in a draft of it either: it reads the file `model.open` names (`file`). A state that
+/// comes without one is a new document.
+static FOREIGN: LazyLock<Option<String>> = LazyLock::new(|| std::env::var("KITION_KIT_MOCK_FOREIGN").ok().filter(|mark| !mark.is_empty()));
+
+/// Whether another program made the file that holds `text` ([`FOREIGN`]).
+fn is_foreign(text: &str) -> bool {
+    FOREIGN.as_deref().is_some_and(|mark| text.starts_with(mark))
+}
+
+fn foreign_refusal() -> RpcError {
+    RpcError::kit_detail(ErrorReason::IoError, "another program made this file, and it is not written over")
+}
+
+/// The first line of an encrypted file: this and its password (the mock's stand-in for encryption).
+/// The file asks for the password, and a save writes the line again. A file that starts with
+/// `SEALED` is encrypted in a way the mock does not know, and does not read.
+const LOCKED: &str = "LOCKED ";
+
+/// `KITION_KIT_MOCK_PROTECTS=1`: the command `file.protect` takes `password`, which the document's file
+/// opens with from its next save on.
+static PROTECTS: LazyLock<bool> = LazyLock::new(|| std::env::var_os("KITION_KIT_MOCK_PROTECTS").is_some_and(|value| value == "1"));
+
+fn encrypted_refusal() -> RpcError {
+    RpcError::kit_detail(ErrorReason::UnsupportedFormat, "the document opens only with a password: its state is not given out")
+}
+
+/// The text of a file, whose password `password` must be when it has one ([`LOCKED`]), and the
+/// password it was opened with. One that starts with `TORN` under its lock is damaged.
+fn unlocked(text: String, password: Option<&str>) -> Result<(String, Option<String>), RpcError> {
+    if text.starts_with("SEALED") {
+        return Err(RpcError::kit_detail(ErrorReason::UnsupportedFormat, "the file is encrypted in a way this kit does not know"));
+    }
+    let Some((held, body)) = text.strip_prefix(LOCKED).and_then(|rest| rest.split_once('\n')) else { return Ok((text, None)) };
+    match password {
+        None => Err(RpcError::kit(ErrorReason::PasswordRequired)),
+        Some(given) if given != held => Err(RpcError::kit(ErrorReason::PasswordIncorrect)),
+        Some(_) if body.starts_with("TORN") => Err(RpcError::kit_detail(ErrorReason::UnsupportedFormat, "the file is damaged")),
+        Some(given) => Ok((body.to_owned(), Some(given.to_owned()))),
+    }
+}
 
 /// `KITION_KIT_MOCK_TEMPLATES=1`: the kit serves `template.instantiate` (feature
 /// `template.instantiate`, `KitTemplates 1.0`) with code of its own, as a second kit side beside
@@ -370,6 +413,26 @@ fn file_text(text: &str, current: usize) -> String {
     if *STATE_IN_FILE { format!("{text}{EDITOR_LINE}{}", current + 1) } else { text.to_owned() }
 }
 
+/// `KITION_KIT_MOCK_WAITS=<file>`: while the file is there (20 seconds at most), a request of the
+/// method it names waits, a command (`command.execute`) when it names none. The wait is told by the
+/// file `<file>.waiting`, so a test acts while the host waits for the answer.
+fn wait_while_told(method: &str) {
+    static WAITS: LazyLock<Option<std::path::PathBuf>> = LazyLock::new(|| std::env::var_os("KITION_KIT_MOCK_WAITS").map(Into::into));
+    let Some(file) = WAITS.as_ref() else { return };
+    let Ok(named) = std::fs::read_to_string(file) else { return };
+    let named = Some(named.trim()).filter(|named| !named.is_empty()).unwrap_or(methods::CommandsExecute::NAME);
+    if named != method {
+        return;
+    }
+    let _ = std::fs::write(file.with_extension("waiting"), "");
+    for _ in 0..1000 {
+        if !file.exists() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
 /// Whether the kit reads a file that changed on disk late (`KITION_KIT_MOCK_REREAD=late`):
 /// `file.didChangeOnDisk` reads it again only after a `model.version` of the document was
 /// answered, before the next request is handled, on whichever connection. A real kit handles the
@@ -484,6 +547,8 @@ struct Document {
     id: String,
     /// The handle of the document's file (section 5).
     file: String,
+    /// What the file opens with, when it is encrypted ([`LOCKED`]).
+    password: Option<String>,
     /// The file's display name.
     name: String,
     /// The version last read or written: a save replaces only it.
@@ -518,6 +583,9 @@ struct Document {
     grid_view: Value,
     /// The files `file.export` made and nobody took yet ([`outputs`]).
     outputs: kition_kit::outputs::Outputs,
+    /// Another program made the file the document is, or is a draft of ([`FOREIGN`]): it takes no
+    /// edit of an agent and is not written over.
+    foreign: bool,
 }
 
 /// A document's KDM state as a batch runs on it: no commands, and no writes when read-only.
@@ -807,6 +875,7 @@ impl Document {
             can_undo: !self.history.is_empty(),
             can_redo: false,
             conflict: self.conflict,
+            encrypted: self.password.is_some(),
         }
     }
 }
@@ -959,12 +1028,20 @@ impl Kit {
 
     /// Writes `text` to the file of `handle` and commits it; answers the committed version.
     fn write_file(&self, handle: &str, text: &str, expected: Option<String>) -> Result<String, RpcError> {
-        self.write_bytes(handle, text.as_bytes(), expected)
+        self.write_bytes(handle, text.as_bytes(), expected, false)
     }
 
-    /// Writes `bytes` to the file of `handle` in one chunk and commits them.
-    fn write_bytes(&self, handle: &str, bytes: &[u8], expected: Option<String>) -> Result<String, RpcError> {
-        let chunk = FilesWriteParams { handle: handle.to_owned(), data: base64::encode(bytes), offset: 0, last: Some(true), expected };
+    /// Writes `bytes` to the file of `handle` in one chunk and commits them; `protects` when they give
+    /// the file its password.
+    fn write_bytes(&self, handle: &str, bytes: &[u8], expected: Option<String>, protects: bool) -> Result<String, RpcError> {
+        let chunk = FilesWriteParams {
+            handle: handle.to_owned(),
+            data: base64::encode(bytes),
+            offset: 0,
+            last: Some(true),
+            expected,
+            protects: protects.then_some(true),
+        };
         self.ask::<methods::FilesWrite>(&chunk)?.version.ok_or_else(|| RpcError::kit_detail(ErrorReason::IoError, "the host committed no version"))
     }
 
@@ -984,6 +1061,7 @@ impl Kit {
         let mut step = Step::default();
         let params = request.params.unwrap_or_else(|| json!({}));
         note_request(&request.method, &params);
+        wait_while_told(&request.method);
         let late = {
             let mut late = self.late.lock().unwrap_or_else(PoisonError::into_inner);
             if late.as_ref().is_some_and(|(_, armed)| *armed) { late.take() } else { None }
@@ -1141,7 +1219,7 @@ impl Kit {
             }
             methods::DocumentReload::NAME => {
                 let params: DocumentRef = parse(params)?;
-                let state = self.read_again(&params.document_id)?;
+                let state = self.read_again(&params.document_id, None)?;
                 self.broadcast::<methods::DocumentDidChangeState>(&state, step);
                 to_value(state)
             }
@@ -1284,7 +1362,7 @@ impl Kit {
                     Ok(json!({}))
                 })
             }
-            "model.export" if *FILE_KDM_STATE || matches!(KDM_STATE.as_str(), "full" | "export") => {
+            "model.export" if *FILE_KDM_STATE || matches!(KDM_STATE.as_str(), "full" | "export" | "refuse") => {
                 let id = document_param(&params)?;
                 // A file that keeps its KDM state answers as a kit on the change exchange does
                 // (`with_kdm_state_port`): the KDM state's changes since `since`, every change without
@@ -1296,6 +1374,9 @@ impl Kit {
                     _ => kition_kdm::Version::empty(),
                 };
                 self.with_document(&id, |document| {
+                    if document.password.is_some() {
+                        return Err(encrypted_refusal());
+                    }
                     let kdm_state = document.model()?;
                     let bytes = if *FILE_KDM_STATE { kdm_state.export_changes(&since) } else { kdm_state.snapshot() };
                     Ok(json!({ "changes": base64::encode(&bytes.map_err(|error| RpcError::internal(error.to_string()))?) }))
@@ -1313,11 +1394,16 @@ impl Kit {
                     let root = batch::root_id(&kdm_state).ok_or_else(|| RpcError::internal("no root"))?;
                     kdm_state.text(&root, "text").map_err(|error| RpcError::internal(error.to_string()))?
                 };
+                let foreign = match params["file"].as_str() {
+                    Some(file) if FOREIGN.is_some() => is_foreign(&self.read_file(file)?.0),
+                    _ => false,
+                };
                 let mut state = self.state();
                 state.next_document += 1;
                 let document = Document {
                     id: format!("doc-{}", state.next_document),
                     file: String::new(),
+                    password: None,
                     name: params["name"].as_str().unwrap_or("Draft").to_owned(),
                     version: None,
                     conflict: false,
@@ -1333,14 +1419,21 @@ impl Kit {
                     mode: "normal".to_owned(),
                     grid_view: Value::Null,
                     outputs: Default::default(),
+                    foreign,
                 };
                 let answer = json!({ "documentId": document.id });
                 state.documents.push(document);
                 Ok(answer)
             }
-            "model.save" if KDM_STATE.as_str() == "full" => {
+            "model.open" if KDM_STATE.as_str() == "refuse" => Err(RpcError::kit_detail(ErrorReason::UnsupportedFormat, "this file is not drafted")),
+            "model.save" if matches!(KDM_STATE.as_str(), "full" | "export" | "refuse") => {
                 let id = document_param(&params)?;
-                self.with_document(&id, |document| Ok(json!({ "data": base64::encode(document.text.as_bytes()) })))
+                self.with_document(&id, |document| {
+                    if document.foreign {
+                        return Err(foreign_refusal());
+                    }
+                    Ok(json!({ "data": base64::encode(document.text.as_bytes()) }))
+                })
             }
             "model.reconcileComments" if crate::threads::on() => {
                 let id = document_param(&params)?;
@@ -1657,9 +1750,20 @@ impl Kit {
         let stat = self.ask::<methods::FilesStat>(&FileRef { handle: params.file.clone() })?;
         if let Some((id, dirty, version)) = open {
             if !dirty && version.is_some() && version != stat.version {
-                let state = self.read_again(&id)?;
+                let state = self.read_again(&id, params.password.as_ref().map(Password::reveal))?;
                 self.broadcast::<methods::DocumentDidChangeState>(&state, step);
                 return to_value(state);
+            }
+            // A password given for a document that is open opens its file, or is refused.
+            let held = self.with_document(&id, |document| Ok(document.password.clone()))?;
+            if let (Some(held), Some(given)) = (held, params.password.as_ref().map(Password::reveal))
+                && held != given
+            {
+                let password = unlocked(self.read_file(&params.file)?.0, Some(given))?.1;
+                self.with_document(&id, |document| {
+                    document.password = password;
+                    Ok(())
+                })?;
             }
             return to_value(self.with_document(&id, |document| Ok(document.state()))?);
         }
@@ -1674,6 +1778,8 @@ impl Kit {
         let created = params.create.is_some() && stat.version.is_none();
         let (text, version) =
             if created { (String::new(), None) } else { self.read_file(&params.file).map(|(text, version)| (text, Some(version)))? };
+        let (text, password) = unlocked(text, params.password.as_ref().map(Password::reveal))?;
+        let foreign = is_foreign(&text);
         let (text, embedded) = split_file(text)?;
         let (text, current) = editor_line(text);
         let mut state = self.state();
@@ -1681,6 +1787,7 @@ impl Kit {
         let document = Document {
             id: format!("doc-{}", state.next_document),
             file: params.file,
+            password,
             name: stat.name,
             version,
             conflict: false,
@@ -1696,6 +1803,7 @@ impl Kit {
             mode: "normal".to_owned(),
             grid_view: Value::Null,
             outputs: Default::default(),
+            foreign,
         };
         let document_state = document.state();
         state.documents.push(document);
@@ -1775,7 +1883,7 @@ impl Kit {
         let empty = kition_package::Objects::new();
         let sources = [package.as_ref().map_or(&empty, |package| &package.objects), &extra];
         let composed = kition_package::instance::compose(&IDENTITY.0, &target, document, comments, &sources).map_err(RpcError::internal)?;
-        let version = self.write_bytes(&params.target, &composed.bytes, None)?;
+        let version = self.write_bytes(&params.target, &composed.bytes, None, false)?;
         to_value(TemplateInstantiateResult {
             name: target,
             version,
@@ -1791,16 +1899,20 @@ impl Kit {
     fn save(&self, document_id: &str, target: Option<String>, step: &mut Step) -> Handled {
         // A failed save of the document's own file is a conflict (saving elsewhere is not).
         let own_file = target.is_none();
-        let (text, current, handle, name, expected, kdm_state) = self.with_document(document_id, |document| {
+        let (text, current, handle, name, expected, kdm_state, password) = self.with_document(document_id, |document| {
             if document.read_only && target.is_none() {
                 return Err(RpcError::kit_detail(ErrorReason::IoError, "the document is read-only"));
+            }
+            if document.foreign && target.is_none() {
+                return Err(foreign_refusal());
             }
             let kdm_state = if *FILE_KDM_STATE {
                 Some(document.model()?.content_snapshot().map_err(|error| RpcError::internal(error.to_string()))?)
             } else {
                 None
             };
-            Ok((document.text.clone(), document.current, document.file.clone(), document.name.clone(), document.version.clone(), kdm_state))
+            let (name, version, password) = (document.name.clone(), document.version.clone(), document.password.clone());
+            Ok((document.text.clone(), document.current, document.file.clone(), name, version, kdm_state, password))
         })?;
         let (handle, name, expected) = match target {
             Some(target) => {
@@ -1813,7 +1925,11 @@ impl Kit {
         if let Some(snapshot) = &kdm_state {
             contents = format!("{contents}{KDM_STATE_MARK}{}", base64::encode(snapshot));
         }
-        let version = match self.write_file(&handle, &contents, expected) {
+        if let Some(password) = &password {
+            contents = format!("{LOCKED}{password}\n{contents}");
+        }
+        let protects = password.is_some() && !self.read_file(&handle).is_ok_and(|(there, _)| there.starts_with(LOCKED));
+        let version = match self.write_bytes(&handle, contents.as_bytes(), expected, protects) {
             Ok(version) => version,
             Err(error) => {
                 if error.reason() == Some(ErrorReason::FileConflict) && own_file {
@@ -1867,18 +1983,21 @@ impl Kit {
             }
             return;
         }
-        if let Ok(state) = self.read_again(document_id) {
+        if let Ok(state) = self.read_again(document_id, None) {
             self.broadcast::<methods::DocumentDidChangeState>(&state, step);
         }
     }
 
-    /// `file.reload`: the file's text again, its unsaved edits dropped.
-    fn read_again(&self, document_id: &str) -> Result<DocumentState, RpcError> {
-        let file = self.with_document(document_id, |document| Ok(document.file.clone()))?;
+    /// `file.reload`: the file's text again, its unsaved edits dropped, with `password` or the one it
+    /// was opened with.
+    fn read_again(&self, document_id: &str, password: Option<&str>) -> Result<DocumentState, RpcError> {
+        let (file, held) = self.with_document(document_id, |document| Ok((document.file.clone(), document.password.clone())))?;
         let (text, version) = self.read_file(&file)?;
+        let (text, password) = unlocked(text, password.or(held.as_deref()))?;
         let (text, embedded) = split_file(text)?;
         let (text, current) = editor_line(text);
         self.with_document(document_id, |document| {
+            document.password = password;
             if *DECK && !*deck::NESTED && std::env::var_os("KITION_KIT_MOCK_RETAIN_SESSION").is_some() {
                 if let Some(kdm_state) = document.model.as_mut() {
                     deck::reread(kdm_state, &text).map_err(RpcError::internal)?;
@@ -1978,6 +2097,21 @@ impl Kit {
                 output: None,
                 mutates: false,
                 enabled: true,
+                menu: Vec::new(),
+                shortcut: None,
+                keywords: Vec::new(),
+            });
+        }
+        if *PROTECTS {
+            commands.push(CommandInfo {
+                id: "file.protect".into(),
+                title: "Protect".into(),
+                description: None,
+                group: "file".into(),
+                params: json!({ "type": "object", "properties": { "password": { "type": "string" } } }),
+                output: None,
+                mutates: true,
+                enabled: !read_only,
                 menu: Vec::new(),
                 shortcut: None,
                 keywords: Vec::new(),
@@ -2106,6 +2240,9 @@ impl Kit {
         if *TIMELINE && params.command == "sequence.append" {
             return self.append_to_sequence(&params, step);
         }
+        if crate::threads::never() && params.command == "comment.list" {
+            return Err(RpcError::kit(ErrorReason::CommandNotFound));
+        }
         if *DECK {
             return self.execute_on_deck(&params, step);
         }
@@ -2134,6 +2271,16 @@ impl Kit {
                     return Err(RpcError::kit(ErrorReason::CommandDisabled));
                 }
                 crate::threads::add(document.model()?, body, &Origin::system("comment")).map_err(failed)?;
+                document.dirty = true;
+                Ok(document.state())
+            })?;
+            self.broadcast::<methods::DocumentDidChangeState>(&state, step);
+            return to_value(CommandsExecuteResult { changed: true, result: None });
+        }
+        if *PROTECTS && params.command == "file.protect" {
+            let password = params.params.get("password").and_then(Value::as_str).map(str::to_owned);
+            let state = self.with_document(&params.document_id, |document| {
+                document.password = password;
                 document.dirty = true;
                 Ok(document.state())
             })?;
@@ -2187,6 +2334,9 @@ impl Kit {
         let state = self.with_document(&params.document_id, |document| {
             if document.read_only {
                 return Err(RpcError::kit(ErrorReason::CommandDisabled));
+            }
+            if document.foreign && params.origin == kition_kit_process_protocol::types::Origin::Agent {
+                return Err(foreign_refusal());
             }
             if system && params.command == "edit.undo" {
                 return Err(RpcError::kit_detail(ErrorReason::CommandDisabled, "the host does not undo the person's steps"));
@@ -2725,6 +2875,7 @@ impl Kit {
                             Document {
                                 id: String::new(),
                                 file: source.file.clone(),
+                                password: source.password.clone(),
                                 name: source.name.clone(),
                                 version: source.version.clone(),
                                 conflict: false,
@@ -2740,6 +2891,7 @@ impl Kit {
                                 mode: source.mode.clone(),
                                 grid_view: source.grid_view.clone(),
                                 outputs: Default::default(),
+                                foreign: source.foreign,
                             },
                             before,
                         ))

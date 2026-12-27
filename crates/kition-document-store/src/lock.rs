@@ -29,12 +29,14 @@
 //! it while its holder is suspended and frees it when the holder ends, so it needs no age. Under it
 //! the committing process reads `store.lock` again: one that was taken over since its last heartbeat
 //! writes nothing. It covers the processes of one computer; two devices sharing a folder by file
-//! sync have `store.lock` alone.
+//! sync have `store.lock` alone. The threads of one process ask for it one at a time, in the order
+//! they came ([`Line`]).
 
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, Weak};
-use std::time::Duration;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
+use std::time::{Duration, Instant};
 use std::{fs, io};
 
 use serde::{Deserialize, Serialize};
@@ -204,22 +206,49 @@ impl StoreLock {
         write_atomically(&path, &bytes)
     }
 
-    /// Creates the lock file only when there is none: a hard link fails when another process made
-    /// one first.
+    /// Creates the lock file only when there is none, answering whether it is this process's: a hard
+    /// link fails when another process made one first.
     fn create_record(&self, record: &LockRecord) -> io::Result<bool> {
+        self.create_record_linking(record, |from, to| fs::hard_link(from, to))
+    }
+
+    /// [`StoreLock::create_record`], given how the file system links a file.
+    fn create_record_linking(&self, record: &LockRecord, link: impl FnOnce(&Path, &Path) -> io::Result<()>) -> io::Result<bool> {
         let path = self.path();
         assert_safe(&self.root, &path, true)?;
         let temporary = store_dir(&self.root).join(format!(".{LOCK_FILE}.{}.tmp", record.instance));
         let mut bytes = serde_json::to_vec_pretty(record).map_err(io::Error::other)?;
         bytes.push(b'\n');
         write_atomically(&temporary, &bytes)?;
-        let linked = fs::hard_link(&temporary, &path);
+        let linked = link(&temporary, &path);
         let _ = fs::remove_file(&temporary);
         match linked {
             Ok(()) => Ok(true),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(false),
-            Err(error) => Err(error),
+            // A file system without hard links: exFAT and FAT, the usual ones of a memory card, and
+            // some network shares.
+            Err(_) => {
+                use std::io::Write as _;
+                let mut file = match fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+                    Ok(file) => file,
+                    Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Ok(false),
+                    Err(error) => return Err(error),
+                };
+                if let Err(error) = file.write_all(&bytes).and_then(|()| crate::safety::sync_file(&file)) {
+                    drop(file);
+                    let _ = fs::remove_file(&path);
+                    return Err(error);
+                }
+                self.settled(record)
+            }
         }
+    }
+
+    /// Whether the lock file is still `record`'s once a process that took it at the same time has
+    /// written its own: the last one written wins, and the other sees it here (or at its next heartbeat).
+    fn settled(&self, record: &LockRecord) -> io::Result<bool> {
+        std::thread::sleep(Duration::from_millis(50));
+        Ok(self.read_record()?.is_some_and(|after| after.instance == record.instance))
     }
 
     fn set_state(&self, next: State) -> bool {
@@ -255,14 +284,8 @@ impl StoreLock {
         let taking_over = current.as_ref().is_none_or(|record| record.instance != me.instance);
         self.write_record(&me)?;
         *self.me.lock().unwrap_or_else(PoisonError::into_inner) = me.clone();
-        if taking_over {
-            // Two processes taking over a stale lock at once: the last rename wins, and the other
-            // sees it here (or at its next heartbeat).
-            std::thread::sleep(Duration::from_millis(50));
-            let after = self.read_record()?;
-            if after.as_ref().map(|record| &record.instance) != Some(&me.instance) {
-                return Ok(State { writer: false, holder: after });
-            }
+        if taking_over && !self.settled(&me)? {
+            return Ok(State { writer: false, holder: self.read_record()? });
         }
         Ok(State { writer: true, holder: None })
     }
@@ -360,6 +383,85 @@ pub(crate) fn unclaim(root: &Path, path: &Path, me: &LockRecord) {
     }
 }
 
+/// The threads of this process that want one store's commit lock. The system gives it to whoever asks
+/// first after it is free: one that asked every now and then met the others' commits each time, and
+/// gave up although none of them took long.
+pub(crate) struct Line {
+    waiting: Mutex<Waiting>,
+    moved: Condvar,
+    /// How long nobody may get on before a thread gives up.
+    patience: Duration,
+}
+
+#[derive(Default)]
+struct Waiting {
+    /// The number of the thread that came last.
+    last: u64,
+    /// Whose turn it is, then who comes after.
+    turns: VecDeque<u64>,
+    /// When a thread that got the commit lock was done with it.
+    got_on: Option<Instant>,
+}
+
+impl Default for Line {
+    fn default() -> Self {
+        Self { waiting: Mutex::default(), moved: Condvar::new(), patience: SHORT_WAIT }
+    }
+}
+
+impl Line {
+    fn waiting(&self) -> MutexGuard<'_, Waiting> {
+        self.waiting.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Waits for the threads that came before this one, as long as they get on: `STORE_BUSY` when
+    /// none has for `SHORT_WAIT`.
+    pub(crate) fn turn(&self) -> io::Result<Turn<'_>> {
+        let came = Instant::now();
+        let mut waiting = self.waiting();
+        waiting.last += 1;
+        let number = waiting.last;
+        waiting.turns.push_back(number);
+        loop {
+            let still = waiting.got_on.map_or(came, |got_on| got_on.max(came)).elapsed();
+            let Some(left) = self.patience.checked_sub(still).filter(|left| !left.is_zero()) else {
+                waiting.turns.retain(|turn| *turn != number);
+                self.moved.notify_all();
+                return Err(io::Error::other(format!("{STORE_BUSY}: this process is writing to the store for {} s", still.as_secs())));
+            };
+            if waiting.turns.front() == Some(&number) {
+                return Ok(Turn { line: self, number, got_on: false });
+            }
+            waiting = self.moved.wait_timeout(waiting, left).unwrap_or_else(PoisonError::into_inner).0;
+        }
+    }
+}
+
+/// A thread's turn to ask for the commit lock, until dropped.
+pub(crate) struct Turn<'a> {
+    line: &'a Line,
+    number: u64,
+    got_on: bool,
+}
+
+impl Turn<'_> {
+    /// The thread has the commit lock: those after it wait on.
+    pub(crate) fn got_on(&mut self) {
+        self.got_on = true;
+    }
+}
+
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        let mut waiting = self.line.waiting();
+        waiting.turns.retain(|turn| *turn != self.number);
+        if self.got_on {
+            waiting.got_on = Some(Instant::now());
+        }
+        self.line.moved.notify_all();
+    }
+}
+
 /// The right to commit to `root`'s store, held until dropped (see the module documentation).
 pub(crate) struct CommitLock {
     /// Closing the file frees the system's lock on it. `None`: this file system has no locks.
@@ -384,11 +486,11 @@ impl CommitLock {
         let path = ensure_store(root)?.join(COMMIT_LOCK);
         assert_safe(root, &path, true)?;
         let file = fs::OpenOptions::new().write(true).create(true).truncate(false).open(&path)?;
-        let deadline = std::time::Instant::now() + SHORT_WAIT;
+        let deadline = Instant::now() + SHORT_WAIT;
         loop {
             match file.try_lock() {
                 Ok(()) => return Ok(Self { _file: Some(file) }),
-                Err(fs::TryLockError::WouldBlock) if std::time::Instant::now() >= deadline => {
+                Err(fs::TryLockError::WouldBlock) if Instant::now() >= deadline => {
                     return Err(io::Error::other(format!("{STORE_BUSY}: {} stays taken", path.display())));
                 }
                 Err(fs::TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(10)),
@@ -550,6 +652,8 @@ impl Drop for FileLock {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc;
+
     use super::*;
 
     fn workspace() -> (tempfile::TempDir, PathBuf) {
@@ -606,6 +710,29 @@ mod tests {
         assert!(!lock_file(&root).exists());
         assert!(first.refresh());
         assert!(first.is_writer());
+    }
+
+    /// regressions/issue-store-without-hard-links: exFAT, FAT and some network shares have none.
+    #[test]
+    fn a_folder_without_hard_links_has_one_writer() {
+        let (_temp, root) = workspace();
+        let lock = StoreLock::open(&root);
+        let me = lock.me.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        lock.release();
+        assert!(!lock_file(&root).exists());
+        let none = |_: &Path, _: &Path| Err(io::Error::from(io::ErrorKind::Unsupported));
+        assert_eq!(lock.create_record_linking(&me, none).ok(), Some(true), "the lock is made without a link");
+        let holder = |lock: &StoreLock| lock.read_record().ok().flatten().map(|record| record.instance);
+        assert_eq!(holder(&lock), Some(me.instance.clone()));
+        let other = LockRecord { instance: "other".into(), ..me.clone() };
+        assert_eq!(lock.create_record_linking(&other, none).ok(), Some(false), "one is there");
+        assert_eq!(holder(&lock), Some(me.instance));
+        let left = fs::read_dir(root.join(".kition/data"))
+            .map(|entries| entries.flatten().filter(|entry| entry.path().extension().is_some_and(|end| end == "tmp")).count());
+        assert_eq!(left.ok(), Some(0), "no temporary file stays");
+        // The process that made it so holds the lock.
+        lock.refresh();
+        assert!(lock.is_writer());
     }
 
     #[test]
@@ -731,5 +858,62 @@ mod tests {
         assert!(lock_made(file, &path).is_none(), "another taker's file");
         assert!(path.exists());
         drop(held);
+    }
+
+    fn line(patience: Duration) -> Arc<Line> {
+        Arc::new(Line { patience, ..Line::default() })
+    }
+
+    /// Waits until `count` threads are in the line, the one whose turn it is among them.
+    fn in_line(line: &Line, count: usize) {
+        while line.waiting().turns.len() < count {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    #[test]
+    fn threads_take_turns_in_the_order_they_came() {
+        let line = line(SHORT_WAIT);
+        let (done, order) = mpsc::channel();
+        let first = line.turn().unwrap_or_else(|error| panic!("{error}"));
+        let threads: Vec<_> = (1..=4)
+            .map(|name| {
+                let (own, done) = (Arc::clone(&line), done.clone());
+                let thread = std::thread::spawn(move || {
+                    let mut turn = own.turn().unwrap_or_else(|error| panic!("{error}"));
+                    turn.got_on();
+                    let _ = done.send(name);
+                });
+                in_line(&line, name + 1);
+                thread
+            })
+            .collect();
+        assert!(order.try_recv().is_err(), "nobody goes before the first is done");
+        drop(first);
+        for thread in threads {
+            assert!(thread.join().is_ok());
+        }
+        assert_eq!(order.try_iter().collect::<Vec<_>>(), [1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn a_thread_waits_as_long_as_the_line_gets_on() {
+        let line = line(Duration::from_millis(50));
+        let held = line.turn().unwrap_or_else(|error| panic!("{error}"));
+        let refused = line.turn().err().map(|error| error.to_string()).unwrap_or_default();
+        assert!(refused.starts_with(STORE_BUSY), "{refused}");
+        assert_eq!(line.waiting().turns.len(), 1, "who gave up is not in the line any more");
+
+        // The threads before this one get on, for longer than it would wait for one of them.
+        line.waiting().got_on = Some(Instant::now() + Duration::from_secs(3600));
+        let next = {
+            let line = Arc::clone(&line);
+            std::thread::spawn(move || line.turn().map(drop).is_ok())
+        };
+        in_line(&line, 2);
+        std::thread::sleep(Duration::from_millis(150));
+        assert!(!next.is_finished());
+        drop(held);
+        assert!(next.join().is_ok_and(|got| got));
     }
 }

@@ -7,18 +7,18 @@
 //! same host Kition runs. The methods and their shapes are `contracts/kit/kits-service.schema.json`;
 //! `docs/sdk/hosts.md` is the guide.
 //!
-//! Requests are answered as they finish, not in order. When standard input closes, every kit is
-//! shut down and the process exits.
+//! Requests are answered as they finish, not in order. When standard input closes, the calls end,
+//! every kit is shut down, which saves what it holds, and the process exits, whether or not its
+//! host still reads the answers.
 
-use std::sync::Arc;
-
-use kition_kit_process_protocol::framing::{self, read_frame_async, write_frame_async};
-use kition_kit_process_protocol::types::Origin;
+use kition_kit_process_protocol::framing::{self, read_frame_async};
+use kition_kit_process_protocol::types::{Origin, Password};
 use kition_kit_process_protocol::{ErrorReason, Message, Response, RpcError};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 use tokio::io::BufReader;
+use tokio::sync::{mpsc, watch};
 
 use crate::manager::{Caller, KitError, KitManager, TemplateRequest};
 
@@ -108,6 +108,14 @@ struct PathParams {
     path: String,
     #[serde(default)]
     options: Map<String, Value>,
+}
+
+/// `documents.open`: `password` for an encrypted file, kept in memory only.
+#[derive(Deserialize)]
+struct OpenParams {
+    path: String,
+    #[serde(default)]
+    password: Option<Password>,
 }
 
 #[derive(Deserialize)]
@@ -203,8 +211,12 @@ async fn handle_inner(kits: &KitManager, method: &str, request: Value) -> Result
         "kits.list" => Ok(kits_list(kits)),
         "kits.ping" => Ok(json!({})),
         "documents.open" => {
-            let open: PathParams = params(request)?;
-            to_value(kits.open(Caller::User, &open.path).await.map_err(failed)?)
+            let open: OpenParams = params(request)?;
+            let opened = match &open.password {
+                Some(password) => kits.open_with_password(Caller::User, &open.path, password.reveal()).await,
+                None => kits.open(Caller::User, &open.path).await,
+            };
+            to_value(opened.map_err(failed)?)
         }
         "documents.create" => {
             let create: PathParams = params(request)?;
@@ -280,7 +292,9 @@ async fn handle_inner(kits: &KitManager, method: &str, request: Value) -> Result
         // The kits' agent tools, as an MCP server lists and runs them, for a host's own agent.
         "tools.list" | "tools.call" => {
             let mcp = if method == "tools.list" { "tools/list" } else { "tools/call" };
-            let answer = crate::mcp::handle(kits, &json!({ "jsonrpc": "2.0", "id": 0, "method": mcp, "params": request })).await;
+            // A connection of its own: calls on several documents run at once, and their id here is one.
+            let message = json!({ "jsonrpc": "2.0", "id": 0, "method": mcp, "params": request });
+            let answer = crate::mcp::handle_in(kits, &crate::mcp::Session::single_message(), &message, crate::tools::CallOptions::default()).await;
             match answer {
                 Some(answer) if answer.get("error").is_some() => {
                     Err(serde_json::from_value(answer["error"].clone()).unwrap_or_else(|_| RpcError::internal("the tool failed")))
@@ -300,29 +314,34 @@ where
     R: tokio::io::AsyncRead + Unpin,
     W: tokio::io::AsyncWrite + Unpin + Send + 'static,
 {
-    let writer = Arc::new(tokio::sync::Mutex::new(writer));
-    let send = |writer: Arc<tokio::sync::Mutex<W>>, message: Value| async move {
-        if let Ok(frame) = framing::encode(&message) {
-            let mut writer = writer.lock().await;
-            let _ = write_frame_async(&mut *writer, &frame).await;
+    let (send, answers) = mpsc::channel::<Value>(128);
+    let (reading, read) = watch::channel(());
+    let writing = tokio::spawn(crate::answers::write(writer, answers, read, |message| framing::encode(&message).unwrap_or_default()));
+    // From a task of its own, as every answer: the input is read on, and its end seen, whatever the host reads.
+    let answer = |message: Value| {
+        let send = send.clone();
+        async move {
+            let _ = send.send(message).await;
         }
     };
     let mut reader = BufReader::new(reader);
     let mut line = Vec::new();
     let mut running = tokio::task::JoinSet::new();
-    loop {
+    let ended = loop {
         while running.try_join_next().is_some() {}
         let frame = match read_frame_async(&mut reader, &mut line).await {
             Ok(Some(frame)) => frame,
-            Ok(None) => break,
+            Ok(None) => break Ok(()),
             Err(error) if error.is_recoverable() => {
-                send(Arc::clone(&writer), Response { id: None, outcome: Err(RpcError::parse_error()) }.to_value()).await;
+                running.spawn(answer(Response { id: None, outcome: Err(RpcError::parse_error()) }.to_value()));
                 continue;
             }
-            Err(error) => return Err(std::io::Error::other(error.to_string())),
+            Err(error) => break Err(std::io::Error::other(error.to_string())),
         };
         match Message::parse(&frame) {
-            Err(reply) => send(Arc::clone(&writer), reply.to_value()).await,
+            Err(reply) => {
+                running.spawn(answer(reply.to_value()));
+            }
             // A notification or an answer asks for nothing.
             Ok(Message::Notification(_) | Message::Response(_)) => {}
             Ok(Message::Request(request)) => {
@@ -333,23 +352,27 @@ where
                     (key, ticket)
                 });
                 let kits = kits.clone();
-                let writer = Arc::clone(&writer);
+                let send = send.clone();
                 running.spawn(async move {
                     let outcome = match admission {
                         Some((key, mut ticket)) => {
                             ticket.enter().await;
-                            crate::control::DOCUMENT.scope(key, handle(&kits, &request.method, params)).await
+                            crate::control::DOCUMENT.scope(crate::control::Operation::new(key), handle(&kits, &request.method, params)).await
                         }
                         None => handle(&kits, &request.method, params).await,
                     };
-                    send(writer, Response { id: Some(request.id), outcome }.to_value()).await;
+                    let _ = send.send(Response { id: Some(request.id), outcome }.to_value()).await;
                 });
             }
         }
-    }
+    };
+    drop(reading);
     while running.join_next().await.is_some() {}
-    kits.shutdown().await;
-    Ok(())
+    let lost = kits.shutdown().await;
+    drop(send);
+    // A host that is gone hears no answer; nothing is lost by it.
+    let _ = writing.await;
+    ended.and(crate::control::ended(&lost))
 }
 
 #[cfg(test)]

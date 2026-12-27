@@ -3,8 +3,8 @@
 //! beside a diagram's data model, turned into items ready to draw ([`items`]). The diagram's
 //! layout isn't run; the saved drawing is the picture. Shapes take their outlines from the shared
 //! preset catalog ([`crate::preset`]), colours follow [`crate::drawingml`], and empty placeholder
-//! nodes show their prompt from the data model (`dgm:dataModel`), as WPS draws them. Generic over
-//! the kit's XML tree ([`crate::xml::Xml`]).
+//! nodes show their prompt from the data model (`dgm:dataModel`). Generic over the kit's XML tree
+//! ([`crate::xml::Xml`]).
 
 use std::collections::HashMap;
 

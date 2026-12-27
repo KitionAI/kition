@@ -286,7 +286,8 @@ pub fn load(home: &Home, source: &Source, freshness: Freshness) -> Result<Loaded
 
 /// The index in the npm package `package` at its `latest`, from the first registry that has it:
 /// its `kits-index.json`, and where it came from. The tarball must have the integrity the
-/// registry's own metadata gives.
+/// registry's own metadata gives, which finds a cut or damaged download; it does not show that the
+/// registry serves the index kition-sdk published.
 fn read_package(home: &Home, package: &str, scope: &Scope) -> Result<(String, String), String> {
     if !scope.owns(package) {
         return Err(format!("{package} is not a package of {}", scope.name()));

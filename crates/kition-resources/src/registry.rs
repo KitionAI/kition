@@ -16,10 +16,14 @@
 //! A registry that does not answer within [`CONNECT_TIMEOUT`], or answers an error, passes to the
 //! next. A download cut short is taken up where it stopped (an HTTP range) once, then from the
 //! next registry. Whatever a registry or mirror serves, the bytes must have the integrity (SHA-512)
-//! the kit index gives, so no source can substitute another package.
+//! the kit index gives, so no registry can substitute another package under a given index.
+//!
+//! The index itself comes from a registry too, checked only against that registry's own metadata:
+//! the registry that answers for the index is trusted for what is installed.
 
 use std::io::{Read, Write};
 use std::path::Path;
+use std::sync::LazyLock;
 use std::time::Duration;
 
 use sha2::{Digest, Sha512};
@@ -269,8 +273,32 @@ fn base64(bytes: &[u8]) -> String {
     out
 }
 
+/// Whom a download trusts: the certificates the system trusts, among them a company's own that its
+/// proxy signs with. A Linux system with no store of them at all (a small container image) has the
+/// Mozilla ones built in here.
+pub fn tls() -> ureq::tls::TlsConfig {
+    static SYSTEM: LazyLock<bool> = LazyLock::new(has_store);
+    let roots = if *SYSTEM { ureq::tls::RootCerts::PlatformVerifier } else { ureq::tls::RootCerts::WebPki };
+    ureq::tls::TlsConfig::builder().root_certs(roots).build()
+}
+
+/// Whether the system says whom to trust. A store that was named, or is there and does not load, says so
+/// too: a download then fails and names the reason, and trusts nobody the system may not.
+#[cfg(all(unix, not(target_vendor = "apple")))]
+fn has_store() -> bool {
+    let named = ["SSL_CERT_FILE", "SSL_CERT_DIR"].iter().any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()));
+    let found = rustls_native_certs::load_native_certs();
+    named || !found.certs.is_empty() || !found.errors.is_empty()
+}
+
+#[cfg(not(all(unix, not(target_vendor = "apple"))))]
+fn has_store() -> bool {
+    true
+}
+
 fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
+        .tls_config(tls())
         .user_agent(concat!("kition/", env!("CARGO_PKG_VERSION")))
         .timeout_connect(Some(CONNECT_TIMEOUT))
         .timeout_recv_response(Some(Duration::from_secs(30)))

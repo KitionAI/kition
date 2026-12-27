@@ -279,6 +279,14 @@ impl Session {
         self.suffix.clone().unwrap_or_else(tools::suffix)
     }
 
+    /// Cancels the connection's request `id`, as its `notifications/cancelled` does: nothing when it
+    /// is not in flight.
+    pub fn cancel(&self, id: &Value) {
+        if let Some(sender) = self.requests.lock().unwrap_or_else(PoisonError::into_inner).get(&id.to_string()) {
+            let _ = sender.send(true);
+        }
+    }
+
     /// The connection's agent.
     pub fn agent(&self) -> &str {
         self.agent.get_or_init(|| format!("agent-{}", self.suffix()))
@@ -336,10 +344,8 @@ impl Drop for Registered {
 /// cannot overtake registration. Ids are scoped to the MCP session.
 fn register(session: &Session, message: &Value) -> Result<Option<Registered>, Value> {
     if message["method"] == "notifications/cancelled" {
-        if let Some(id) = message["params"].get("requestId")
-            && let Some(sender) = session.requests.lock().unwrap_or_else(PoisonError::into_inner).get(&id.to_string())
-        {
-            let _ = sender.send(true);
+        if let Some(id) = message["params"].get("requestId") {
+            session.cancel(id);
         }
         return Ok(None);
     }
@@ -397,6 +403,29 @@ pub async fn handle_in(kits: &KitManager, session: &Session, message: &Value, op
     }
 }
 
+/// [`handle_in`] for a transport whose client can go away before the answer (HTTP): the call runs in a
+/// task of its own, and is cancelled as `notifications/cancelled` cancels it when this future is dropped.
+pub async fn handle_detached(kits: &KitManager, session: &Arc<Session>, message: Value, options: tools::CallOptions) -> Option<Value> {
+    struct WhenGone<'a>(&'a Session, Value);
+    impl Drop for WhenGone<'_> {
+        fn drop(&mut self) {
+            // An answered request is not in flight any more.
+            self.0.cancel(&self.1);
+        }
+    }
+    let registered = match register(session, &message) {
+        Ok(Some(registered)) => registered,
+        Ok(None) => return None,
+        Err(refused) => return Some(refused),
+    };
+    let gone = WhenGone(session, message["id"].clone());
+    let call = {
+        let (kits, session) = (kits.clone(), Arc::clone(session));
+        tokio::spawn(async move { handle_registered(&kits, &session, &message, options, registered, None).await })
+    };
+    call.await.unwrap_or_else(|_| Some(error(&gone.1, -32603, STOPPED_BY_A_FAULT)))
+}
+
 async fn handle_registered(
     kits: &KitManager,
     session: &Session,
@@ -406,7 +435,7 @@ async fn handle_registered(
     admission: Option<(String, crate::control::Ticket)>,
 ) -> Option<Value> {
     let mut admission = admission.or_else(|| {
-        message_key(kits, message).map(|key| {
+        message_key(kits, message).filter(|key| !crate::control::Operation::is_on(key)).map(|key| {
             let ticket = kits.inner.documents.reserve(&key);
             (key, ticket)
         })
@@ -418,7 +447,7 @@ async fn handle_registered(
     let work = async {
         if let Some((key, ticket)) = &mut admission {
             ticket.enter().await;
-            crate::control::DOCUMENT.scope(key.clone(), handle_inner(kits, session, message, options)).await
+            crate::control::DOCUMENT.scope(crate::control::Operation::new(key.clone()), handle_inner(kits, session, message, options)).await
         } else {
             handle_inner(kits, session, message, options).await
         }
@@ -426,10 +455,17 @@ async fn handle_registered(
     let mut work = Box::pin(control.scope(work));
     let mut cancelled = registered.cancelled.clone();
     let mut sequence = 0;
+    let mut ending = false;
     loop {
         tokio::select! {
             biased;
-            _ = async { cancelled.wait_for(|cancelled| *cancelled).await.map(|_| ()) } => {
+            _ = async { cancelled.wait_for(|cancelled| *cancelled).await.map(|_| ()) }, if !ending => {
+                // The kit holds unsaved work of earlier calls, which stopping it would lose: the call
+                // ends itself, at its next step.
+                if control.goes_on() {
+                    ending = true;
+                    continue;
+                }
                 // Drop the kit request first: its guard sends $/cancelRequest. Keep the outer
                 // admission ticket until the used workers have been stopped and reaped.
                 drop(work);
@@ -444,7 +480,14 @@ async fn handle_registered(
                     let _ = notifications.try_send(progress_message(token, &progress, sequence));
                 }
             }
-            answer = &mut work => { abort.complete = true; return answer; }
+            answer = &mut work => {
+                abort.complete = true;
+                // A call that went on took its steps back, or answers what it did: a save that was under way
+                // when the cancellation came is in the file.
+                let undone = |answer: &Value| answer["result"]["structuredContent"]["error"]["code"] == "cancelled";
+                let cancelled = ending && answer.as_ref().is_none_or(undone);
+                return if cancelled { Some(error(&message["id"], -32800, "request cancelled")) } else { answer };
+            }
         }
     }
 }
@@ -577,12 +620,14 @@ struct AnswerWhenStopped {
     send: mpsc::Sender<Value>,
 }
 
+/// What a call that a fault stopped is answered.
+const STOPPED_BY_A_FAULT: &str = "a fault in Kition stopped this call before it had an answer; what it was to change may not be saved. Read the document again, \
+                                  then make the call another way.";
+
 impl Drop for AnswerWhenStopped {
     fn drop(&mut self) {
         if std::thread::panicking() {
-            let why = "a fault in Kition stopped this call before it had an answer; what it was to change may not be saved. Read the document again, \
-                       then make the call another way.";
-            let _ = self.send.try_send(error(&self.id, -32603, why));
+            let _ = self.send.try_send(error(&self.id, -32603, STOPPED_BY_A_FAULT));
         }
     }
 }
@@ -593,24 +638,27 @@ where
     R: tokio::io::AsyncRead + Unpin,
     W: tokio::io::AsyncWrite + Unpin + Send + 'static,
 {
-    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    use tokio::io::{AsyncBufReadExt, BufReader};
     let mut lines = BufReader::new(reader).lines();
-    let (send, mut outgoing) = mpsc::channel::<Value>(128);
+    let (send, outgoing) = mpsc::channel::<Value>(128);
     let session = Arc::new(Session::with_notifications(send.clone()));
-    let output = tokio::spawn(async move {
-        let mut writer = writer;
-        while let Some(message) = outgoing.recv().await {
-            // A string is an answer already written as text (its times exact, `tools::time`); no
-            // JSON-RPC message is a bare string.
-            let text = match message {
-                Value::String(text) => text,
-                other => other.to_string(),
-            };
-            writer.write_all(format!("{text}\n").as_bytes()).await?;
-            writer.flush().await?;
+    let (reading, read) = tokio::sync::watch::channel(());
+    let output = tokio::spawn(crate::answers::write(writer, outgoing, read, |message| {
+        // A string is an answer already written as text (its times exact, `tools::time`); no
+        // JSON-RPC message is a bare string.
+        let text = match message {
+            Value::String(text) => text,
+            other => other.to_string(),
+        };
+        format!("{text}\n").into_bytes()
+    }));
+    // From a task of its own, as every answer: the input is read on, and its end seen, whatever the client reads.
+    let answer = |message: Value| {
+        let send = send.clone();
+        async move {
+            let _ = send.send(message).await;
         }
-        Ok::<_, std::io::Error>(())
-    });
+    };
     let mut running = tokio::task::JoinSet::new();
     let read_result = loop {
         let line = tokio::select! {
@@ -628,7 +676,7 @@ where
         let message = match serde_json::from_str::<Value>(line) {
             Ok(message) => message,
             Err(_) => {
-                let _ = send.send(error(&Value::Null, -32700, "not JSON")).await;
+                running.spawn(answer(error(&Value::Null, -32700, "not JSON")));
                 continue;
             }
         };
@@ -659,23 +707,46 @@ where
                 });
             }
             Ok(None) => {}
-            Err(answer) => {
-                let _ = send.send(answer).await;
+            Err(refusal) => {
+                running.spawn(answer(refusal));
             }
         }
     };
     // EOF is an orderly close: finish accepted work, save state, and stop every kit.
+    drop(reading);
     while running.join_next().await.is_some() {}
-    kits.shutdown().await;
+    let lost = kits.shutdown().await;
     drop(session);
     drop(send);
     let written = output.await.map_err(std::io::Error::other)?;
-    read_result.and(written)
+    read_result.and(written).and(crate::control::ended(&lost))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// regressions/issue-serve-unread-answers: a client that ends its input and reads no answers keeps
+    /// neither the calls from ending nor the server from saving what they left and ending too.
+    #[tokio::test]
+    async fn a_client_that_reads_no_answers_does_not_keep_the_server() {
+        use tokio::io::AsyncWriteExt;
+        let workspace = tempfile::tempdir().unwrap();
+        let kits = KitManager::new(Some(workspace.path().to_path_buf()), Vec::new());
+        let (client, server) = tokio::io::duplex(1024);
+        let (server_read, server_write) = tokio::io::split(server);
+        let serving = tokio::spawn(serve(kits, tools::CallOptions::default(), server_read, server_write));
+        let (unread, mut input) = tokio::io::split(client);
+        // More answers than the server holds ready to write.
+        for id in 0..400 {
+            input.write_all(format!("{}\n", json!({ "jsonrpc": "2.0", "id": id, "method": "ping" })).as_bytes()).await.unwrap();
+        }
+        input.shutdown().await.unwrap();
+        let ended =
+            tokio::time::timeout(std::time::Duration::from_secs(60), serving).await.expect("the server waits for a client that reads nothing");
+        assert_eq!(ended.unwrap().unwrap_err().kind(), std::io::ErrorKind::TimedOut);
+        drop(unread);
+    }
 
     #[tokio::test]
     async fn stdio_reads_cancellation_while_a_document_is_queued() {

@@ -8,6 +8,7 @@
 //! A change travels between the KDM states of one session as UTF-8 JSON ([`Change::to_json`]); it is
 //! never written into a file.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use serde_json::{Value, json};
@@ -176,6 +177,11 @@ impl Op {
             | Self::TreeDelete { id, .. } => Some(id),
             Self::SchemaVersion { .. } => None,
         }
+    }
+
+    /// Whether the operation deletes one of `ids`.
+    pub(crate) fn deletes_one_of(&self, ids: &HashSet<ObjectId>) -> bool {
+        matches!(self, Self::Delete { id, .. } if ids.contains(id))
     }
 
     /// The field the operation changes; `None` for a whole object or the schema version.

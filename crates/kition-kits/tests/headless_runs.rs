@@ -1362,3 +1362,318 @@ async fn a_run_whose_kit_stopped_before_the_save_does_not_say_saved() {
     assert_eq!(commands(&failed["rolledBack"]), ["text.append"], "{failed}");
     f.shutdown().await;
 }
+
+// ---- Work no file holds yet, when a call is cancelled and when the host stops ----
+
+/// Waits until the mock kit says that the request it is to hold has come (`KITION_KIT_MOCK_WAITS`, the
+/// file `told`).
+async fn holds(told: &Path) {
+    let waiting = told.with_extension("waiting");
+    for _ in 0..2000 {
+        if waiting.exists() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("no request came to the kit for 20 seconds: there is no {}", waiting.display());
+}
+
+/// A call's MCP message, `id` naming it.
+fn tool_call(id: u32, tool: &str, input: &Value) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call", "params": { "name": tool, "arguments": input } })
+}
+
+#[tokio::test]
+async fn a_cancelled_run_leaves_the_unsaved_work_of_earlier_calls() {
+    let signals = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+    let told = signals.path().join("wait");
+    let Some(f) = Fixture::new("keepswork", &format!("KITION_KIT_MOCK_WAITS='{}'", told.display()), &[("a.keepswork", "hello")]) else { return };
+    let path = "a.keepswork";
+    let run = |steps: &[&str], save: bool| json!({ "path": path, "steps": steps.iter().map(|text| append(text)).collect::<Vec<_>>(), "save": save });
+    f.ok("keepswork_run", run(&[" one"], false)).await;
+
+    let session = kition_kits::mcp::Session::single_message();
+    let options = tools::CallOptions::default();
+    std::fs::write(&told, "").unwrap_or_else(|err| panic!("{err}"));
+    let cancelled = tool_call(7, "keepswork_run", &run(&[" two", " three"], false));
+    let call = kition_kits::mcp::handle_in(&f.kits, &session, &cancelled, options);
+    let cancel = async {
+        holds(&told).await;
+        let notice = json!({ "jsonrpc": "2.0", "method": "notifications/cancelled", "params": { "requestId": 7 } });
+        assert!(kition_kits::mcp::handle_in(&f.kits, &session, &notice, options).await.is_none());
+        std::fs::remove_file(&told).unwrap_or_else(|err| panic!("{err}"));
+    };
+    let (answer, ()) =
+        tokio::time::timeout(Duration::from_secs(30), async { tokio::join!(call, cancel) }).await.unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(answer.unwrap_or_default()["error"]["code"], -32800, "the caller is told that its call was cancelled");
+
+    // The first run's step is there, unsaved, and the cancelled run's is not.
+    assert_eq!(f.read(path), "hello");
+    f.ok("keepswork_run", run(&[" four"], true)).await;
+    assert_eq!(f.read(path), "hello one four");
+    f.shutdown().await;
+}
+
+/// What `call` answers when it is cancelled by `cancel` while the kit holds its request `method`
+/// (`KITION_KIT_MOCK_WAITS`, the file `told`).
+async fn cancelled_at<T>(told: &Path, method: &str, call: impl Future<Output = T>, cancel: impl AsyncFnOnce()) -> T {
+    let _ = std::fs::remove_file(told.with_extension("waiting"));
+    std::fs::write(told, method).unwrap_or_else(|err| panic!("{err}"));
+    let stop = async {
+        holds(told).await;
+        cancel().await;
+        std::fs::remove_file(told).unwrap_or_else(|err| panic!("{err}"));
+    };
+    let both = async { tokio::join!(call, stop) };
+    tokio::time::timeout(Duration::from_secs(30), both).await.unwrap_or_else(|err| panic!("{err}")).0
+}
+
+/// The answer to an MCP call of `tool` that is cancelled so.
+async fn cancelled_call(f: &Fixture, told: &Path, method: &str, tool: &str, input: &Value) -> Value {
+    let session = kition_kits::mcp::Session::single_message();
+    let options = tools::CallOptions::default();
+    let message = tool_call(7, tool, input);
+    let cancel = async || {
+        let notice = json!({ "jsonrpc": "2.0", "method": "notifications/cancelled", "params": { "requestId": 7 } });
+        assert!(kition_kits::mcp::handle_in(&f.kits, &session, &notice, options).await.is_none());
+    };
+    let call = kition_kits::mcp::handle_in(&f.kits, &session, &message, options);
+    cancelled_at(told, method, call, cancel).await.unwrap_or_default()
+}
+
+/// A batch of a cancelled call that the kit ran all the same is taken back before the file is saved, and
+/// what an earlier call left unsaved stays.
+#[tokio::test]
+async fn a_cancelled_batch_saves_nothing_and_leaves_the_unsaved_work_of_earlier_calls() {
+    let signals = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+    let told = signals.path().join("wait");
+    let env = format!("KITION_KIT_MOCK_WAITS='{}'", told.display());
+    let Some(f) = Fixture::new("cancelbatch", &env, &[("a.cancelbatch", "hello")]) else { return };
+    let path = "a.cancelbatch";
+    f.ok("cancelbatch_run", json!({ "path": path, "steps": [append(" one")], "save": false })).await;
+
+    let (cancel, cancelled) = tokio::sync::watch::channel(false);
+    let control = kition_kit_host::client::RequestControl::new(cancelled, None);
+    let ops = json!([{ "op": "set", "target": "root", "field": "text", "value": "theirs" }]);
+    let batch = control.scope(f.call("cancelbatch_batch", json!({ "path": path, "ops": ops })));
+    let answer = cancelled_at(&told, "model.batch", batch, async || cancel.send(true).unwrap_or_else(|err| panic!("{err}"))).await;
+    let failed = answer.expect_err("the call was cancelled");
+    assert_eq!(failed["error"]["code"], "cancelled", "{failed}");
+    assert_eq!(f.read(path), "hello", "nothing was saved");
+    f.ok("cancelbatch_run", json!({ "path": path, "steps": [append(" two")] })).await;
+    assert_eq!(f.read(path), "hello one two");
+    f.shutdown().await;
+}
+
+/// A cancellation that comes while the file is being saved is too late: the caller is told what was done,
+/// and does not do it again.
+#[tokio::test]
+async fn a_call_cancelled_while_it_saves_answers_what_it_saved() {
+    let signals = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+    let told = signals.path().join("wait");
+    let env = format!("KITION_KIT_MOCK_WAITS='{}'", told.display());
+    let Some(f) = Fixture::new("cancelsaved", &env, &[("a.cancelsaved", "hello")]) else { return };
+    let path = "a.cancelsaved";
+    f.ok("cancelsaved_run", json!({ "path": path, "steps": [append(" one")], "save": false })).await;
+    let run = json!({ "path": path, "steps": [append(" two")] });
+    let answer = cancelled_call(&f, &told, "file.save", "cancelsaved_run", &run).await;
+    assert_eq!(answer["result"]["structuredContent"]["saved"], true, "{answer}");
+    assert_eq!(f.read(path), "hello one two");
+    f.shutdown().await;
+}
+
+/// A cancelled run whose undo leaves something behind is not told as cancelled: that says that nothing of
+/// it is left.
+#[tokio::test]
+async fn a_cancelled_run_that_is_not_all_taken_back_says_so() {
+    let signals = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+    let told = signals.path().join("wait");
+    let env = format!("KITION_KIT_MOCK_UNDO=leave KITION_KIT_MOCK_WAITS='{}'", told.display());
+    let Some(f) = Fixture::new("cancelleaves", &env, &[("a.cancelleaves", "hello")]) else { return };
+    let path = "a.cancelleaves";
+    f.ok("cancelleaves_run", json!({ "path": path, "steps": [append(" one")], "save": false })).await;
+    let run = json!({ "path": path, "steps": [append(" two"), append(" three")] });
+    let answer = cancelled_call(&f, &told, "", "cancelleaves_run", &run).await;
+    let error = &answer["result"]["structuredContent"]["error"];
+    assert_eq!(error["code"], "failed", "{answer}");
+    assert!(error["message"].as_str().is_some_and(|message| message.contains("not all rolled back")), "{answer}");
+    f.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_host_that_stops_keeps_the_work_a_changed_file_cannot_take() {
+    let Some(f) = Fixture::new("stopkeeps", "", &[("a.stopkeeps", "hello"), ("b.stopkeeps", "hello")]) else { return };
+    for path in ["a.stopkeeps", "b.stopkeeps"] {
+        f.ok("stopkeeps_run", json!({ "path": path, "steps": [append(" mine")], "save": false })).await;
+    }
+    f.write_outside("a.stopkeeps", "theirs", SystemTime::now() + Duration::from_secs(5));
+    assert_eq!(f.kits.shutdown().await, Vec::<String>::new(), "nothing was lost");
+    assert_eq!(f.read("a.stopkeeps"), "theirs", "the other program's file is as it left it");
+    assert_eq!(f.read("a (unsaved changes).stopkeeps"), "hello mine");
+    assert_eq!(f.read("b.stopkeeps"), "hello mine", "a file nobody changed takes its own work");
+    assert!(!f.file("b (unsaved changes).stopkeeps").exists());
+}
+
+#[tokio::test]
+async fn a_host_that_stops_says_what_it_could_keep_nowhere() {
+    let Some(f) = Fixture::new("stoploses", "", &[("a.stoploses", "hello")]) else { return };
+    f.ok("stoploses_run", json!({ "path": "a.stoploses", "steps": [append(" mine")], "save": false })).await;
+    f.write_outside("a.stoploses", "theirs", SystemTime::now() + Duration::from_secs(5));
+    // Every name the copy could have is taken.
+    for number in 1..100 {
+        let count = if number == 1 { String::new() } else { format!(" {number}") };
+        std::fs::write(f.file(&format!("a (unsaved changes{count}).stoploses")), "").unwrap_or_else(|err| panic!("{err}"));
+    }
+    let lost = f.kits.shutdown().await;
+    assert!(lost.len() == 1 && lost[0].contains("the unsaved changes of `a.stoploses` were not kept"), "{lost:?}");
+    assert_eq!(f.read("a.stoploses"), "theirs");
+}
+
+/// The host stops while a cancelled run is still taking its steps back: it waits for that, so the file
+/// gets the work from before the run and nothing of the run.
+#[tokio::test]
+async fn a_host_that_stops_saves_no_part_of_a_run_that_goes_on() {
+    let signals = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+    let told = signals.path().join("wait");
+    let Some(f) = Fixture::new("stopwaits", &format!("KITION_KIT_MOCK_WAITS='{}'", told.display()), &[("a.stopwaits", "hello")]) else { return };
+    let run = |steps: &[&str]| json!({ "path": "a.stopwaits", "steps": steps.iter().map(|text| append(text)).collect::<Vec<_>>(), "save": false });
+    f.ok("stopwaits_run", run(&[" one"])).await;
+
+    let session = kition_kits::mcp::Session::single_message();
+    let options = tools::CallOptions::default();
+    std::fs::write(&told, "").unwrap_or_else(|err| panic!("{err}"));
+    let cancelled = tool_call(7, "stopwaits_run", &run(&[" two", " three"]));
+    let call = kition_kits::mcp::handle_in(&f.kits, &session, &cancelled, options);
+    let stop = async {
+        holds(&told).await;
+        let notice = json!({ "jsonrpc": "2.0", "method": "notifications/cancelled", "params": { "requestId": 7 } });
+        assert!(kition_kits::mcp::handle_in(&f.kits, &session, &notice, options).await.is_none());
+        let end = async {
+            // The host is asked to stop while the step is under way.
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            std::fs::remove_file(&told).unwrap_or_else(|err| panic!("{err}"));
+        };
+        tokio::join!(f.kits.shutdown(), end).0
+    };
+    let (_, lost) = tokio::time::timeout(Duration::from_secs(30), async { tokio::join!(call, stop) }).await.unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(lost, Vec::<String>::new());
+    assert_eq!(f.read("a.stopwaits"), "hello one");
+}
+
+/// Another program makes the file of the name the work is about to get: it is left as it is, and the work
+/// gets the next name.
+#[tokio::test]
+async fn a_host_that_stops_replaces_no_file_with_the_work_it_keeps() {
+    let signals = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+    let told = signals.path().join("wait");
+    let env = format!("KITION_KIT_MOCK_WAITS='{}'", told.display());
+    let Some(f) = Fixture::new("stopbeside", &env, &[("a.stopbeside", "hello")]) else { return };
+    f.ok("stopbeside_run", json!({ "path": "a.stopbeside", "steps": [append(" mine")], "save": false })).await;
+    f.write_outside("a.stopbeside", "theirs", SystemTime::now() + Duration::from_secs(5));
+    std::fs::write(&told, "file.saveAs").unwrap_or_else(|err| panic!("{err}"));
+    let other = async {
+        holds(&told).await;
+        std::fs::write(f.file("a (unsaved changes).stopbeside"), "another host's").unwrap_or_else(|err| panic!("{err}"));
+        std::fs::remove_file(&told).unwrap_or_else(|err| panic!("{err}"));
+    };
+    let (lost, ()) = tokio::join!(f.kits.shutdown(), other);
+    assert_eq!(lost, Vec::<String>::new());
+    assert_eq!(f.read("a (unsaved changes).stopbeside"), "another host's");
+    assert_eq!(f.read("a (unsaved changes 2).stopbeside"), "hello mine");
+}
+
+/// regressions/issue-same-size-and-time: another program puts content of the same size in the file and
+/// sets its old time again. The next write is refused once and then runs on what the file holds; it
+/// ran on, and saved, what the kit had read before.
+#[tokio::test]
+async fn a_change_that_keeps_the_size_and_the_time_of_a_file_is_seen() {
+    let Some(f) = Fixture::new("sametime", "", &[("a.sametime", "hello")]) else { return };
+    let path = "a.sametime";
+    f.ok("sametime_inspect", json!({ "path": path })).await;
+    let time = f.modified(path);
+    // Past the tick of the file system's clock.
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    f.write_outside(path, "HELLO", time);
+    assert_eq!(f.modified(path), time);
+    let run = json!({ "path": path, "steps": [append(" one")] });
+    let refused = f.refused("sametime_run", run.clone()).await;
+    assert!(refused["changedOutside"].is_object(), "{refused}");
+    f.ok("sametime_run", run).await;
+    assert_eq!(f.read(path), "HELLO one");
+    f.shutdown().await;
+}
+
+/// The kit's process that saw such a change ends as idle, and the next one gives the file the version its
+/// time and size say. The file is still as the agent's last call left it, which what it holds says: the
+/// write runs.
+#[tokio::test]
+async fn a_change_that_keeps_the_size_and_the_time_is_told_once_whatever_process_reads_the_file() {
+    let Some(f) = Fixture::new("sametimeidle", "KITION_KIT_MOCK_SCHEMA=none", &[("a.sametimeidle", "hello")]) else { return };
+    let path = "a.sametimeidle";
+    f.ok("sametimeidle_inspect", json!({ "path": path })).await;
+    let time = f.modified(path);
+    // Past the tick of the file system's clock.
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    f.write_outside(path, "HELLO", time);
+    let run = json!({ "path": path, "steps": [append(" one")] });
+    let refused = f.refused("sametimeidle_run", run.clone()).await;
+    assert!(refused["changedOutside"].is_object(), "{refused}");
+    f.kits.close_file(path).await;
+    f.ok("sametimeidle_run", run).await;
+    assert_eq!(f.read(path), "HELLO one");
+    f.shutdown().await;
+}
+
+/// regressions/issue-changed-while-checked: another program changes the file while a run that saves
+/// nothing is at its steps. The next write is refused once, as after any change: the run's end took the
+/// change for one the agent knows of.
+#[tokio::test]
+async fn a_change_during_a_run_that_saves_nothing_is_told_to_the_next_write() {
+    let signals = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+    let told = signals.path().join("wait");
+    let env = format!("KITION_KIT_MOCK_PARTS=slides KITION_KIT_MOCK_WAITS='{}'", told.display());
+    let Some(f) = Fixture::new("duringrun", &env, &[("a.duringrun", "hello")]) else { return };
+    let path = "a.duringrun";
+    f.ok("duringrun_inspect", json!({ "path": path })).await;
+    std::fs::write(&told, "").unwrap_or_else(|err| panic!("{err}"));
+    let change = async {
+        holds(&told).await;
+        f.write_outside(path, "theirs", SystemTime::now() + Duration::from_secs(5));
+        std::fs::remove_file(&told).unwrap_or_else(|err| panic!("{err}"));
+    };
+    let look = json!({ "path": path, "steps": [{ "command": "slide.inspect", "params": { "index": 0 } }], "save": false });
+    tokio::join!(f.ok("duringrun_run", look), change);
+    let run = json!({ "path": path, "steps": [append(" one")] });
+    let refused = f.refused("duringrun_run", run.clone()).await;
+    assert!(refused["changedOutside"].is_object(), "{refused}");
+    assert_eq!(f.read(path), "theirs", "nothing was run");
+    f.ok("duringrun_run", run).await;
+    assert_eq!(f.read(path), "theirs one");
+    f.shutdown().await;
+}
+
+/// regressions/issue-changed-while-checked: another program changes the file after a run was checked
+/// against it and before its first step. The run is checked again, on what the file holds now; it ran on
+/// the new file as if that had been checked, and its answer said nothing.
+#[tokio::test]
+async fn a_run_whose_file_changes_while_it_is_checked_is_checked_again() {
+    let signals = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+    let told = signals.path().join("wait");
+    let Some(f) = Fixture::new("overtaken", &format!("KITION_KIT_MOCK_WAITS='{}'", told.display()), &[("a.overtaken", "hello")]) else { return };
+    let path = "a.overtaken";
+    f.ok("overtaken_inspect", json!({ "path": path })).await;
+    let run = json!({ "path": path, "steps": [append(" one")] });
+    // The kit is asked for its editor state between the check of the file and the run.
+    std::fs::write(&told, "context.get").unwrap_or_else(|err| panic!("{err}"));
+    let change = async {
+        holds(&told).await;
+        f.write_outside(path, "theirs", SystemTime::now() + Duration::from_secs(5));
+        std::fs::remove_file(&told).unwrap_or_else(|err| panic!("{err}"));
+    };
+    let (refused, ()) = tokio::join!(f.refused("overtaken_run", run.clone()), change);
+    assert!(refused["changedOutside"].is_object(), "the agent is told of the change: {refused}");
+    assert_eq!(f.read(path), "theirs", "nothing was run");
+    f.ok("overtaken_run", run).await;
+    assert_eq!(f.read(path), "theirs one");
+    f.shutdown().await;
+}

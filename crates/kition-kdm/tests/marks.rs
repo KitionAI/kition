@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use kition_kdm::{ActorId, DocId, Expand, KdmError, KdmState, ObjectId, Schema, TextRun};
+use kition_kdm::{ActorId, DocId, Expand, KdmError, KdmState, ObjectId, Origin, Schema, TextRun, UndoScope};
 use serde_json::{Value, json};
 
 mod common;
@@ -203,6 +203,67 @@ fn unmark_removes_a_mark_from_part_of_a_range() {
     // Unmarking unmarked characters changes nothing.
     kdm_state.transact(&person(), |tx| tx.text_unmark(&para, "text", 3, 8, "italic")).unwrap();
     assert_eq!(delta(&kdm_state).len(), 3);
+}
+
+#[test]
+fn an_undone_mark_leaves_the_characters_someone_else_marked_since() {
+    let mut kdm_state = paragraph(1, "Hello world");
+    let agent = Origin::agent("user:test");
+    let link = |value: &str| json!({ "link": value });
+    kdm_state.transact(&person(), |tx| tx.text_mark(&id("p1"), "text", 0, 5, "link", json!("old"))).unwrap();
+    kdm_state.transact(&person(), |tx| tx.text_mark(&id("p1"), "text", 0, 11, "link", json!("mine"))).unwrap();
+    // The agent's mark, on the characters it moved on by three.
+    kdm_state
+        .transact(&agent, |tx| {
+            tx.text_insert(&id("p1"), "text", 0, "Oh ")?;
+            tx.text_mark(&id("p1"), "text", 7, 10, "link", json!("agent"))
+        })
+        .unwrap();
+    let both = vec![TextRun::new("Oh "), run("Hell", link("mine")), run("o w", link("agent")), run("orld", link("mine"))];
+    assert_eq!(delta(&kdm_state), both);
+    kdm_state.take_changed();
+
+    assert!(kdm_state.undo().unwrap().is_done());
+    assert_eq!(delta(&kdm_state), vec![TextRun::new("Oh "), run("Hell", link("old")), run("o w", link("agent")), TextRun::new("orld")]);
+    assert!(kdm_state.take_changed().contains(&id("p1")));
+    assert!(kdm_state.redo().unwrap().is_done());
+    assert_eq!(delta(&kdm_state), both);
+
+    // The agent's own undo takes its mark back; what it wrote over is there again.
+    assert!(kdm_state.undo_in(UndoScope::Agent).unwrap().is_done());
+    assert_eq!(delta(&kdm_state), vec![run("Hello world", link("mine"))]);
+}
+
+/// regressions/issue-undo-of-a-mark-set-over
+#[test]
+fn an_undo_passes_over_a_mark_someone_else_set_over_whole() {
+    let mut kdm_state = paragraph(1, "Hello world");
+    let agent = Origin::agent("user:test");
+    let bold = |value: bool| json!({ "bold": value });
+    kdm_state.transact(&person(), |tx| tx.text_insert(&id("p1"), "text", 11, "!")).unwrap();
+    kdm_state.transact(&person(), |tx| tx.text_mark(&id("p1"), "text", 0, 5, "bold", json!(true))).unwrap();
+    kdm_state.transact(&agent, |tx| tx.text_mark(&id("p1"), "text", 0, 5, "bold", json!(false))).unwrap();
+    let (before, version) = (delta(&kdm_state), kdm_state.version());
+    assert_eq!(before, vec![run("Hello", bold(false)), TextRun::new(" world!")]);
+
+    // The agent's value stays, and the same undo takes back what the person did before the mark.
+    let outcome = kdm_state.undo().unwrap();
+    assert!(outcome.is_done());
+    assert_eq!(outcome.passed.len(), 1);
+    assert_eq!(delta(&kdm_state), vec![run("Hello", bold(false)), TextRun::new(" world")]);
+    // One redo gives that back, and nothing is left to do again.
+    assert!(kdm_state.redo().unwrap().is_done());
+    assert_eq!(delta(&kdm_state), before);
+    assert!(!kdm_state.can_redo());
+    assert_ne!(kdm_state.version(), version);
+
+    // With nothing before it, the undo says that it did nothing, and there is nothing to redo.
+    let mut alone = peer(&paragraph(1, "Hello"), 2);
+    alone.transact(&person(), |tx| tx.text_mark(&id("p1"), "text", 0, 5, "bold", json!(true))).unwrap();
+    alone.transact(&agent, |tx| tx.text_mark(&id("p1"), "text", 0, 5, "bold", json!(false))).unwrap();
+    let version = alone.version();
+    assert!(!alone.undo().unwrap().is_done());
+    assert_eq!((alone.version(), alone.can_undo(), alone.can_redo()), (version, false, false));
 }
 
 #[test]

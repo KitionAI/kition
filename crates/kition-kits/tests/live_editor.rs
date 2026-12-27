@@ -765,6 +765,10 @@ struct Sim {
     shapes: Vec<String>,
     /// The change set of each change, the first moving `v1` to `v2`.
     log: Vec<Value>,
+    /// What the person changes while a write is checked: when the diagnostics before it are read.
+    while_checked: Option<Value>,
+    /// Whether the editor then does not answer the next request for its version.
+    silent: bool,
 }
 
 impl Sim {
@@ -807,9 +811,17 @@ fn journaled_editor(name: &str, sim: Arc<Mutex<Sim>>) -> Editor {
             match tool {
                 "premise" if arguments["method"] == "under" => json!({"result":null}),
                 "premise" if arguments["method"] == "identity" => json!({"result":{"unproven":[]}}),
+                "version" if sim.while_checked.is_none() && std::mem::take(&mut sim.silent) => {
+                    json!({ "error": { "code": -32000, "message": "the editor is busy" } })
+                }
                 "version" => json!({ "result": { "version": sim.version() } }),
                 "changes" => json!({ "result": { "changes": sim.since(arguments["since"].as_str().unwrap_or_default()), "version": sim.version() } }),
-                "check" => json!({ "result": { "diagnostics": [] } }),
+                "check" => {
+                    if let Some(change) = sim.while_checked.take() {
+                        sim.change(change);
+                    }
+                    json!({ "result": { "diagnostics": [] } })
+                }
                 "commands" => json!({ "result": { "commands": commands, "total": 1 } }),
                 "inspect" => json!({ "result": { "document": { "summary": "3 shapes" } } }),
                 "batch" => {
@@ -1058,6 +1070,48 @@ async fn guard_the_person_moving_the_write_s_target_refuses_it_and_says_where_it
     assert_eq!(refused["conflicts"][0]["now"], json!({ "parent": "page", "field": "shapes", "index": 2 }), "{refused}");
     // No `kit.changed` said whose change it was: it is someone else's, `other`.
     assert_eq!(refused["others"]["by"], json!(["other"]), "{refused}");
+    assert!(editor.got("run").is_empty(), "nothing was run");
+    editor.close().await;
+}
+
+/// regressions/issue-changed-while-checked: the person edits the write's target after its `basis` was
+/// checked and before it is sent. It is checked again; it overwrote the person's words.
+#[tokio::test]
+async fn guard_what_the_person_changes_while_a_write_is_checked_is_checked_too() {
+    let sim = Arc::new(Mutex::new(Sim::default()));
+    let editor = journaled_editor("lvgdwhile", Arc::clone(&sim));
+    let run = |basis: &Value, id: &str| json!({ "basis": basis, "steps": [set_text(id, "Agent")], "save": false });
+    let person = |id: &str| sim.lock().unwrap_or_else(|err| panic!("{err}")).while_checked = Some(changed(id, "text", "One", "Person"));
+    let basis = editor.call("inspect", json!({})).await.unwrap_or_else(|error| panic!("{error}"))["revision"].clone();
+    person("shape:1");
+    let refused = editor.refused("run", run(&basis, "shape:1")).await;
+    assert_eq!(refused["error"]["code"], "conflict", "{refused}");
+    assert_eq!(refused["conflicts"][0]["id"], "shape:1", "{refused}");
+    assert!(editor.got("run").is_empty(), "nothing was run");
+    // An edit of something else is told, and the write runs.
+    person("shape:2");
+    let answer = editor.call("run", run(&refused["revision"], "shape:1")).await.unwrap_or_else(|error| panic!("{error}"));
+    assert!(answer["others"].is_object(), "{answer}");
+    assert_eq!(editor.got("run").len(), 1);
+    editor.close().await;
+}
+
+/// The editor does not say at which version its document is just before the write is sent, though it did
+/// when the write was checked: that is no document nobody changed, and the write is checked again.
+#[tokio::test]
+async fn guard_what_the_person_changes_while_an_editor_does_not_answer_is_checked_too() {
+    let sim = Arc::new(Mutex::new(Sim::default()));
+    let editor = journaled_editor("lvgdsilent", Arc::clone(&sim));
+    let basis = editor.call("inspect", json!({})).await.unwrap_or_else(|error| panic!("{error}"))["revision"].clone();
+    {
+        let mut sim = sim.lock().unwrap_or_else(|err| panic!("{err}"));
+        sim.while_checked = Some(changed("shape:1", "text", "One", "Person"));
+        sim.silent = true;
+    }
+    let run = json!({ "basis": basis, "steps": [set_text("shape:1", "Agent")], "save": false });
+    let refused = editor.refused("run", run).await;
+    assert_eq!(refused["error"]["code"], "conflict", "{refused}");
+    assert!(!sim.lock().unwrap_or_else(|err| panic!("{err}")).silent, "the editor was asked for its version");
     assert!(editor.got("run").is_empty(), "nothing was run");
     editor.close().await;
 }

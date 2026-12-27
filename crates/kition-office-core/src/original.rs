@@ -38,9 +38,10 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{Cursor, Write as _};
+use std::ops::Range;
 use std::sync::Arc;
 
-use crate::merge::{Grammar, Leads, merge, said_ids};
+use crate::merge::{Grammar, Leads, Tag, elements_in, merge, said_ids};
 use crate::xml::{self, Element, Node};
 
 const CONTENT_TYPES: &str = "[Content_Types].xml";
@@ -274,6 +275,12 @@ impl Parts {
         self.list.iter().map(|(name, _)| name.as_str())
     }
 
+    /// Whether a part may be called `name`: no other is, or stands in a folder of that name.
+    fn free(&self, name: &str) -> bool {
+        let (name, folder) = (key(name), format!("{}/", key(name)));
+        self.names().map(key).all(|own| own != name && !own.starts_with(&folder))
+    }
+
     /// These parts under other names: `names` gives the new ones by the old. What leads to a part
     /// follows it, and so does what the package says it is. `None` where two parts would have one
     /// name, or what leads to them cannot be read.
@@ -491,6 +498,77 @@ impl Restored {
         }
     }
 
+    /// Gives each part with a diagram data that names the drawing kept with it by the id this has
+    /// there. The data says that id without being asked for it, and the kit may write the part around
+    /// the diagram with other ids than the file has: a slide that is a copy of another. Data that
+    /// another part leads to stays as it is, and this one gets a copy.
+    fn diagrams(&mut self, now: &Parts, is: &Types, types: &mut BTreeMap<String, String>) {
+        let data = |one: &&Relationship| one.internal() && one.kind == "diagramData";
+        let mut around: Vec<(String, Vec<Relationship>)> = Vec::new();
+        // How many parts lead to the data.
+        let mut led: BTreeMap<String, usize> = BTreeMap::new();
+        for name in self.parts.names().filter(|name| !of_package(name)) {
+            let all = relationships(&self.parts, name).unwrap_or_default();
+            let targets: BTreeSet<&str> = all.iter().filter(data).map(|one| one.target.as_str()).collect();
+            if targets.is_empty() {
+                continue;
+            }
+            for target in targets {
+                *led.entry(target.to_owned()).or_default() += 1;
+            }
+            around.push((name.to_owned(), all));
+        }
+        for (name, all) in &around {
+            let ours = relationships(now, name).unwrap_or_default();
+            let mut copies: BTreeMap<String, String> = BTreeMap::new();
+            let mut seen: BTreeSet<&str> = BTreeSet::new();
+            for one in all.iter().filter(data).filter(|one| seen.insert(&one.target)) {
+                // The drawing the kit has with this data, and what it is called here.
+                let own = text(now, &one.target).and_then(|text| text.get(drawing_said(text)?));
+                let drawing = |all: &[Relationship], fits: &dyn Fn(&Relationship) -> bool| {
+                    all.iter().find(|other| other.kind == "diagramDrawing" && fits(other)).cloned()
+                };
+                let Some(own) = own.and_then(|id| drawing(&ours, &|other| other.id == id)) else { continue };
+                let Some(there) = drawing(all, &|other| other.like(&own)).filter(|there| is_name(&there.id)) else { continue };
+                let Some(bytes) = text(&self.parts, &one.target).and_then(|text| {
+                    let place = drawing_said(text).filter(|place| text.get(place.clone()) != Some(there.id.as_str()))?;
+                    Some([text.get(..place.start)?, &there.id, text.get(place.end..)?].concat().into_bytes())
+                }) else {
+                    continue;
+                };
+                let data = self.parts.spelled(&one.target).unwrap_or(&one.target).to_owned();
+                let others = led.get_mut(&one.target).filter(|led| **led > 1);
+                let Some(others) = others else {
+                    self.parts.put(&data, bytes);
+                    if self.kept.remove(&data) {
+                        self.own.insert(data, Why::Relationships);
+                    }
+                    continue;
+                };
+                let Some(content_type) = types.get(&one.target).map(String::as_str).or_else(|| is.of(&one.target)).map(str::to_owned) else {
+                    continue;
+                };
+                *others -= 1;
+                let copy = free_name(&data, |name| self.parts.free(name) && self.parts.free(&relationships_of(name)));
+                if let Some(further) = self.parts.get(&relationships_of(&data)).cloned() {
+                    self.parts.put(&relationships_of(&copy), further);
+                }
+                self.parts.put(&copy, bytes);
+                types.insert(key(&copy), content_type);
+                self.own.insert(copy.clone(), Why::New);
+                copies.insert(one.target.clone(), copy);
+            }
+            if copies.is_empty() {
+                continue;
+            }
+            let of = relationships_of(name);
+            let names = copies.iter().map(|(was, is)| (was.clone(), is.as_str())).collect();
+            if let Some(led) = self.parts.get(&of).and_then(|bytes| self.parts.leads_renamed(&names, name, name, bytes)) {
+                self.parts.put(&of, led);
+            }
+        }
+    }
+
     /// Puts parts of the file in, and what type each is into `types`.
     fn take(&mut self, taken: Vec<Taken>, types: &mut BTreeMap<String, String>) {
         for part in taken {
@@ -656,6 +734,7 @@ pub fn restore(original: &Parts, base: &Parts, now: &Parts, rules: &Rules<'_>) -
     }
     out.parts.put(&relationships_of(""), links.bytes(original));
     out.sweep();
+    out.diagrams(now, &is, &mut types);
     let Some(table) = content_types(original, now, &was, &is, &types, &out.parts) else {
         return Restored::whole(now, Why::ContentType);
     };
@@ -1328,6 +1407,22 @@ impl Package<'_> {
         let own = Taken { name: self.original.spelled(name)?.to_owned(), bytes, relationships, content_type: content_type.to_owned() };
         Some(std::iter::once(own).chain(brought).collect())
     }
+}
+
+/// What the extension with it is called.
+const DIAGRAM: &str = "http://schemas.microsoft.com/office/drawing/2008/diagram";
+
+/// Where the data of a diagram names the drawing kept with it (`dsp:dataModelExt`, `relId`).
+fn drawing_said(data: &str) -> Option<Range<usize>> {
+    let mut found = elements_in(data, 0..data.len());
+    for name in ["extLst", "ext", "dataModelExt"] {
+        let inside = found.iter().flat_map(|one| elements_in(data, one.inside()));
+        let known = |one: &Tag<'_>| name != "ext" || one.attribute("uri") == Some(DIAGRAM);
+        found = inside.filter(|one| one.name.rsplit(':').next() == Some(name) && known(one)).collect();
+    }
+    let said = found.first()?.attribute("relId")?;
+    let start = said.as_ptr() as usize - data.as_ptr() as usize;
+    Some(start..start + said.len())
 }
 
 /// The part called `name`, as text.

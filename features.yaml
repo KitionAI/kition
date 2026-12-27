@@ -1178,6 +1178,7 @@ features:
     cases:
       - kition.kits.file-originals/kept-and-copied
       - regressions/issue-large-save-holds-the-host
+      - regressions/issue-encrypted-save-keeps-a-plain-copy
     since: "2026-12-25"
   - id: kition.kits.file-menu
     title: A kit editor's File menu runs the workspace's New, Rename, Move to, Show in Finder and Delete for its document, and its Ask Agent replaces Open AI Chat in the topbar

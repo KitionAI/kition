@@ -9,11 +9,12 @@
 //! mints a handle for every file it names to the kit. Kits stop when the manager is dropped, which
 //! happens when the runtime restarts for another workspace.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 
+use kition_kit_host::content::Content;
 use kition_kit_host::files::{FileStat, FilesManifest, GrantStore, Right};
 use kition_kit_host::{ClientError, HOST_PRINCIPAL, HostService, KitClient, KitFiles, KitProcess, LaunchOptions, file_error};
 use kition_kit_process_protocol::methods::{self, NotificationMethod, RequestMethod};
@@ -35,7 +36,9 @@ fn taken(path: &str) -> KitError {
 pub enum FileWrite<'a> {
     /// Saves `document`, the file an editor opened: only that file is replaced, and only while it is
     /// the version `expected` names, when it names one.
-    Save { document: &'a str, expected: Option<ExpectedVersion<'a>> },
+    /// `protects` says that the bytes open only with a password and that the file may not: it is not
+    /// kept as it was then (document-data standard, D21).
+    Save { document: &'a str, expected: Option<ExpectedVersion<'a>>, protects: bool },
     /// Makes a new file (a new document, or an export); an existing file is never replaced.
     New,
 }
@@ -143,7 +146,20 @@ pub enum KitError {
     Model { code: String, index: Option<usize>, message: String, step: Option<usize> },
 }
 
+/// What the error of a method a kit does not serve starts with ([`KitError::is_missing_method`]).
+const NO_METHOD: &str = "method not found";
+
 impl KitError {
+    /// Whether the kit has no such method, which is another answer than the refusal of this one call.
+    pub(crate) fn is_missing_method(&self) -> bool {
+        matches!(self, Self::Kit { message, .. } if message.starts_with(NO_METHOD))
+    }
+
+    /// Whether the file opens with a password that was not given, or with another one.
+    pub(crate) fn wants_password(&self) -> bool {
+        matches!(self, Self::Kit { reason: Some(ErrorReason::PasswordRequired | ErrorReason::PasswordIncorrect), .. })
+    }
+
     /// Whether the kit's process failed the request, not the kit's answer to it: it did not start in
     /// time, stopped, or did not answer. The next request starts it again and may succeed.
     pub(crate) fn unreached(&self) -> bool {
@@ -167,6 +183,8 @@ impl KitError {
                     Some(detail) if !detail.is_empty() => format!("{}: {detail}", error.message),
                     _ => error.message.clone(),
                 };
+                let unnamed = error.code == kition_kit_process_protocol::RpcError::METHOD_NOT_FOUND && !message.starts_with(NO_METHOD);
+                let message = if unnamed { format!("{NO_METHOD}: {message}") } else { message };
                 let errors = error.data.as_ref().and_then(|data| data.get("errors")).and_then(Value::as_array).cloned().unwrap_or_default();
                 Self::Kit { reason: error.reason(), message, errors, step: error.step() }
             }
@@ -194,6 +212,17 @@ fn request_error(kit: &'static KitDefinition, error: ClientError) -> KitError {
         note_failed(&error);
     }
     error
+}
+
+/// A grant the host's own files refused a kit, as the kit's error with its reason.
+fn granted_error(error: &kition_kit_host::files::FileError) -> KitError {
+    let error = file_error(error);
+    KitError::Kit {
+        reason: error.reason(),
+        message: error.data.as_ref().and_then(|data| data["detail"].as_str()).unwrap_or(&error.message).to_owned(),
+        errors: Vec::new(),
+        step: None,
+    }
 }
 
 /// Notes that a request on a document failed with `error`, for the check of a write that asked
@@ -259,6 +288,9 @@ pub struct DocumentView {
     /// The file changed under unsaved edits: the next save fails `file_conflict`; reload or save
     /// elsewhere (Kit Process Protocol section 5).
     pub conflict: bool,
+    /// The file opens only with a password, so nothing is kept beside it (document data D21).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub encrypted: bool,
     /// Increments whenever the kit reports a change, so views know when to refresh.
     pub version: u64,
     pub summary: String,
@@ -322,6 +354,8 @@ pub(crate) struct RunningKit {
     pub(crate) host: Arc<KitClient>,
     pub(crate) agent: Arc<KitClient>,
     files: Arc<KitFiles>,
+    /// The manager's ([`KitManager::held_data`]): the comments a save did not keep.
+    data: Arc<crate::document_data::Held>,
     versions: Versions,
     limits: crate::control::Limits,
     definition: &'static KitDefinition,
@@ -330,6 +364,8 @@ pub(crate) struct RunningKit {
     namespace: String,
     /// Public manager ids to this process's wire ids. Kit ids are process-local.
     document_ids: Mutex<HashMap<String, String>>,
+    /// The documents with changes their files do not hold, by the process's wire ids.
+    unsaved: Mutex<HashSet<String>>,
     routes: Routes,
     activity: Arc<Mutex<crate::control::Activity>>,
     memory_reported: AtomicBool,
@@ -343,6 +379,18 @@ pub(crate) struct RunningKit {
     outputs: bool,
 }
 
+/// What a document of a process holds that [`KitManager::save_dirty`] could not save.
+enum Unsaved {
+    /// Its edits, and why.
+    Work(ClientError),
+    /// Its comments, whose file is saved, and why.
+    Comments(String),
+}
+
+/// How long a host that stops waits for the calls that run, all of them together: as long as for a kit
+/// to exit.
+const TURNS: std::time::Duration = kition_kit_process_protocol::launch::SHUTDOWN_TIMEOUT;
+
 struct InFlight<'a> {
     kit: &'a RunningKit,
     complete: bool,
@@ -350,7 +398,8 @@ struct InFlight<'a> {
 
 impl Drop for InFlight<'_> {
     fn drop(&mut self) {
-        if !self.complete {
+        // A process that holds unsaved work of earlier calls goes on: it ends the request in its own time.
+        if !self.complete && !self.kit.held_work() {
             self.kit.activity.lock().unwrap_or_else(PoisonError::into_inner).stopped = true;
             let process = Arc::clone(&self.kit.process);
             tokio::spawn(async move {
@@ -363,7 +412,43 @@ impl Drop for InFlight<'_> {
 }
 
 impl RunningKit {
+    /// Whether the process held work of earlier calls that is nowhere else when the running call came
+    /// to it (edits no file holds, comments a save did not keep): stopping it would lose more than what
+    /// this call did.
+    fn held_work(&self) -> bool {
+        let unsaved = || !self.unsaved.lock().unwrap_or_else(PoisonError::into_inner).is_empty();
+        crate::control::Operation::found_unsaved(&self.namespace, || unsaved() || self.data.pending_in(&self.namespace))
+    }
+
+    /// What `method` on the document `id` (as the process names it), which answered `answer`, leaves
+    /// unsaved in it. A document without a file is a draft, stored after each call that edits it.
+    fn note_unsaved(&self, method: &str, id: Option<&str>, edits: bool, answer: &Value) {
+        let id = id.or_else(|| answer["documentId"].as_str());
+        let Some(id) = id.filter(|id| self.files.handle_of(id).is_some()) else { return };
+        let unsaved = match method {
+            "command.execute" if answer["result"]["closed"] == true => false,
+            "command.execute" if answer["changed"] == true => true,
+            "model.batch" if edits => true,
+            "file.save" | "file.saveAs" | "file.close" => false,
+            "file.open" | "file.reload" => answer["dirty"] == true,
+            _ => return,
+        };
+        let mut documents = self.unsaved.lock().unwrap_or_else(PoisonError::into_inner);
+        if unsaved {
+            documents.insert(id.to_owned());
+        } else {
+            documents.remove(id);
+        }
+    }
+
+    /// The running call uses this process, said before each request, so before the first one whatever
+    /// path the call takes to it. When a cancellation comes, the process is stopped, unless it held work
+    /// of earlier calls ([`RunningKit::held_work`]).
     fn observe_call(&self) {
+        if self.held_work() {
+            kition_kit_host::client::RequestControl::go_on();
+            return;
+        }
         let activity = Arc::clone(&self.activity);
         let process = Arc::clone(&self.process);
         kition_kit_host::client::RequestControl::on_abort(
@@ -395,10 +480,13 @@ impl RunningKit {
     }
 
     async fn exchange(&self, caller: Caller, method: &str, params: Value) -> Result<Value, ClientError> {
+        self.observe_call();
         let mut params = params;
         if let Some(id) = params.get("documentId").and_then(Value::as_str) {
             params["documentId"] = Value::String(self.wire_id(id));
         }
+        let document = params.get("documentId").and_then(Value::as_str).map(str::to_owned);
+        let edits = params.get("ops").and_then(Value::as_array).is_some_and(|ops| !ops.is_empty());
         // Includes waiting for the socket writer and writing the frame, not only the response.
         let result = self.client(caller).request(method, params, Some(self.limits.deadline(method))).await;
         {
@@ -417,6 +505,7 @@ impl RunningKit {
         }
         match result {
             Ok(mut answer) => {
+                self.note_unsaved(method, document.as_deref(), edits, &answer);
                 if matches!(method, "file.open" | "file.reload" | "model.open") {
                     self.name_document(&mut answer, method == "file.open");
                 } else if method == "file.list"
@@ -440,6 +529,11 @@ impl RunningKit {
 
     fn wire_id(&self, id: &str) -> String {
         self.document_ids.lock().unwrap_or_else(PoisonError::into_inner).get(id).cloned().unwrap_or_else(|| id.to_owned())
+    }
+
+    /// The name under which its calls take their turns: the file it was started for.
+    fn key(&self) -> String {
+        self.path.clone().unwrap_or_else(|| self.slot.clone())
     }
 
     /// The document `id` as this process holds it (`document_data::Held` keys a session by it).
@@ -466,7 +560,7 @@ impl RunningKit {
         answer["documentId"] = Value::String(id);
     }
 
-    async fn call<M: RequestMethod>(&self, caller: Caller, params: &M::Params) -> Result<M::Result, ClientError> {
+    pub(crate) async fn call<M: RequestMethod>(&self, caller: Caller, params: &M::Params) -> Result<M::Result, ClientError> {
         let answer = self.request(caller, M::NAME, serde_json::to_value(params)?).await?;
         Ok(serde_json::from_value(answer)?)
     }
@@ -553,7 +647,9 @@ pub(crate) struct Inner {
     /// Keeps a person's file as it was before a save replaces it.
     originals: Option<Arc<crate::originals::Keeper>>,
     /// The workspace paths whose stored document data did not read this session.
-    held_data: crate::document_data::Held,
+    held_data: Arc<crate::document_data::Held>,
+    /// The passwords of encrypted files, in memory only.
+    passwords: Mutex<Passwords>,
     /// The store's writer lock this process holds for its whole life (`kition serve`'s editor
     /// pages), which the headless documents' writes use too ([`KitManager::share_store_lock`]).
     store_lock: OnceLock<Arc<kition_document_store::StoreLock>>,
@@ -584,6 +680,20 @@ pub struct SavedFile {
     pub document_id: String,
 }
 
+/// The environment variable that gives a program running kits the password of the encrypted files it
+/// opens ([`KitManager::with_password`]): read from the program's own environment, never passed on
+/// to a kit's process.
+pub const PASSWORD_VARIABLE: &str = "KITION_DOCUMENT_PASSWORD";
+
+/// The passwords a kit is sent when an encrypted file asks for one ([`KitManager::open_handle`]).
+#[derive(Default)]
+struct Passwords {
+    /// Tried on every encrypted file without one of its own.
+    any: Option<Password>,
+    /// By workspace path: what the file was opened with ([`KitManager::open_with_password`]).
+    files: HashMap<String, Password>,
+}
+
 /// The kits of one workspace. Cheap to clone.
 #[derive(Clone)]
 pub struct KitManager {
@@ -609,7 +719,11 @@ impl KitManager {
                 grants: Arc::new(grants),
                 originals,
                 store: workspace.clone().map(kition_document_store::DocumentStore::new),
-                held_data: crate::document_data::Held::default(),
+                held_data: Arc::default(),
+                passwords: Mutex::new(Passwords {
+                    any: std::env::var(PASSWORD_VARIABLE).ok().filter(|password| !password.is_empty()).map(Password::new),
+                    files: HashMap::new(),
+                }),
                 store_lock: OnceLock::new(),
                 older_store: std::sync::Once::new(),
                 workspace,
@@ -644,6 +758,18 @@ impl KitManager {
     pub fn with_headless_drafts(self) -> Self {
         self.inner.headless_drafts.store(true, Ordering::Relaxed);
         self
+    }
+
+    /// Opens encrypted files with `password`, instead of the one in [`PASSWORD_VARIABLE`]. It is kept
+    /// in this process's memory only, and sent to a kit only for a file that asks for one.
+    #[must_use]
+    pub fn with_password(self, password: &str) -> Self {
+        self.passwords().any = Some(Password::new(password));
+        self
+    }
+
+    fn passwords(&self) -> std::sync::MutexGuard<'_, Passwords> {
+        self.inner.passwords.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Says the host shows every kit it knows in an editor (Kition Desktop ships each kit's editor
@@ -843,10 +969,36 @@ impl KitManager {
     }
 
     /// A Kit Process Protocol request to the kit's headless executable that names no document (or names
-    /// it in `params`): `model.open`, `model.export`, `model.save`.
+    /// it in `params`): `model.export`, `model.save`.
     pub(crate) async fn headless_request(&self, caller: Caller, kit: &'static KitDefinition, method: &str, params: Value) -> Result<Value, KitError> {
         let running = self.running_for(kit, &params).await?;
         running.request(caller, method, params).await.map_err(|error| KitError::from_client(kit, error))
+    }
+
+    /// `model.open` of a draft of the workspace file `path`, with a handle to read that file by as it is
+    /// now: the kit keeps the file's rules in the draft, and when the draft is written over it. The
+    /// handle writes nothing. A file the kit cannot be given refuses the draft, as the kit would take it
+    /// for its own. Only a draft that is read or edited while its file is gone opens without; one that is
+    /// written over the file (`merging`) never does.
+    pub(crate) async fn open_draft_state(
+        &self,
+        caller: Caller,
+        kit: &'static KitDefinition,
+        path: &str,
+        merging: bool,
+        mut params: Value,
+    ) -> Result<Value, KitError> {
+        let running = self.running(kit).await?;
+        let file = self.resolve(path)?;
+        let gone = matches!(std::fs::symlink_metadata(&file), Err(error) if error.kind() == std::io::ErrorKind::NotFound);
+        if merging || !gone {
+            let relative = self.relative(&file).filter(|_| file.is_file());
+            let relative =
+                relative.ok_or_else(|| KitError::InvalidPath(format!("`{path}` is no workspace file that its draft can be read against")))?;
+            let granted = running.files.document(&relative, true, false).map_err(|error| granted_error(&error))?;
+            params["file"] = Value::String(granted.handle);
+        }
+        running.request(caller, "model.open", params).await.map_err(|error| KitError::from_client(kit, error))
     }
 
     /// What the open headless document `document_id` read of the document data of `path` this
@@ -860,7 +1012,7 @@ impl KitManager {
     /// the document data of `path` as `read`, so keeping its comments commits over that.
     pub(crate) async fn grant_read(&self, kit: &'static KitDefinition, document_id: &str, path: &str, read: crate::document_data::Read) {
         if let Ok(running) = self.running_for(kit, &serde_json::json!({ "documentId": document_id })).await {
-            self.held_data().begin(document_id, path, running.incarnation(document_id), read, crate::document_data::stamp_of(self, path));
+            self.held_data().begin(document_id, path, running.incarnation(document_id), read);
         }
     }
 
@@ -899,6 +1051,31 @@ impl KitManager {
             .map(|kit| kit.incarnation(document_id))
     }
 
+    /// The version of the workspace file `path` now: the one its kit is given of it, which a change that
+    /// kept the file's time and size changes too, else what the file's time and size say.
+    pub(crate) async fn file_version(&self, path: &str) -> Option<String> {
+        if let Some((version, _)) = self.document_now(path).await {
+            return Some(version);
+        }
+        std::fs::metadata(self.resolve(path).ok()?).ok().map(|metadata| kition_kit_host::files::version_of(&metadata))
+    }
+
+    /// The SHA-256 of the workspace file `path` now; `None` when it does not read. The file is read for
+    /// it only when neither its kit read or wrote it as it is nor Kition hashed it so.
+    pub(crate) async fn file_sha256(&self, path: &str) -> Option<String> {
+        if let Some((_, Some(content))) = self.document_now(path).await {
+            return Some(content.sha256);
+        }
+        kition_resources::file_hash(&self.resolve(path).ok()?).ok().map(|(sha256, _)| sha256)
+    }
+
+    /// The document file `path` as its running kit has it now ([`kition_kit_host::kit_files::KitFiles::document_now`]).
+    async fn document_now(&self, path: &str) -> Option<(String, Option<Content>)> {
+        let running: Vec<Arc<RunningKit>> =
+            self.inner.running.lock().await.values().filter(|running| running.path.as_deref() == Some(path)).cloned().collect();
+        running.iter().find_map(|running| running.files.document_now(path))
+    }
+
     /// Forgets the document `document_id`, whose kit stopped: nothing opens it again under this id.
     pub(crate) fn forget_document(&self, document_id: &str) {
         self.inner.routes.lock().unwrap_or_else(PoisonError::into_inner).remove(document_id);
@@ -912,11 +1089,26 @@ impl KitManager {
         self.inner.reads.read_again(document_id, None);
     }
 
-    /// The kit saved the document `document_id` to `path`: its file is the one the kit holds.
-    fn wrote(&self, document_id: &str, path: Option<&str>) {
-        if let Some(path) = path {
-            self.inner.reads.saved(document_id, crate::document_data::stamp_of(self, path));
+    /// The kit saved the document `document_id`: its file is the one the kit wrote.
+    fn wrote(&self, running: &RunningKit, document_id: &str) {
+        if let Some(path) = running.path_of(document_id) {
+            let version = running.files.document_known(&path).or_else(|| self.stamp_of(&path));
+            if let (Some(version), Ok(file)) = (&version, self.resolve(&path)) {
+                crate::tools::saved(file, version.clone());
+            }
+            self.inner.reads.saved(document_id, version);
         }
+    }
+
+    /// The version of the workspace file `path` now, as its kit `running` is told it: a kit reads a clean
+    /// document again when it is not the one the kit has.
+    fn version_for(&self, running: &RunningKit, path: &str) -> Option<String> {
+        running.files.document_now(path).map(|(version, _)| version).or_else(|| self.stamp_of(path))
+    }
+
+    /// The time and size of a file no kit's grant answers for (one Kition keeps itself).
+    fn stamp_of(&self, path: &str) -> Option<String> {
+        std::fs::metadata(self.workspace_dir()?.join(path)).ok().map(|metadata| kition_kit_host::files::version_of(&metadata))
     }
 
     /// Whether the kit lists the comments of the open headless document `document_id`
@@ -943,6 +1135,7 @@ impl KitManager {
     /// Replaces the workspace file `path` with `bytes` when its content is still the one whose
     /// SHA-256 is `expected` (what a check that it did not change read); `Ok(false)`, nothing
     /// written, when it changed since. The comparison is made just before the write.
+    /// Never of an encrypted document: a draft of one is not made, nor merged over one.
     pub(crate) fn replace_file_if(&self, path: &str, bytes: &[u8], expected: &str) -> Result<bool, KitError> {
         let file = self.resolve(path)?;
         let unread = |error: std::io::Error| KitError::Kit {
@@ -958,7 +1151,7 @@ impl KitManager {
             return Ok(false);
         }
         let expected = ExpectedVersion { stamp: &stamp, of: kition_document_store::file_stamp };
-        match self.write_file(path, bytes, FileWrite::Save { document: path, expected: Some(expected) }) {
+        match self.write_file(path, bytes, FileWrite::Save { document: path, expected: Some(expected), protects: false }) {
             Err(KitError::Kit { reason: Some(ErrorReason::FileConflict), .. }) => Ok(false),
             written => written.map(|_| true),
         }
@@ -995,11 +1188,11 @@ impl KitManager {
         // took several times its size on the stack of whatever polls it.
         let future = Box::pin(future);
         match key {
-            Some(key) if crate::control::DOCUMENT.try_with(|held| held == &key).unwrap_or(false) => future.await,
+            Some(key) if crate::control::Operation::is_on(&key) => future.await,
             Some(key) => {
                 let mut ticket = self.inner.documents.reserve(&key);
                 ticket.enter().await;
-                crate::control::DOCUMENT.scope(key, future).await
+                crate::control::DOCUMENT.scope(crate::control::Operation::new(key), future).await
             }
             None => future.await,
         }
@@ -1077,7 +1270,7 @@ impl KitManager {
 
     /// Starts the headless kit if it is not running and returns it.
     async fn running(&self, kit: &'static KitDefinition) -> Result<Arc<RunningKit>, KitError> {
-        let path = crate::control::DOCUMENT.try_with(Clone::clone).ok();
+        let path = crate::control::Operation::document();
         self.running_at(kit, path.as_deref()).await
     }
 
@@ -1095,13 +1288,11 @@ impl KitManager {
                 }
             }
             if !existing.host.is_closed() && !existing.activity.lock().unwrap_or_else(PoisonError::into_inner).stopped {
-                existing.observe_call();
                 return Ok(existing);
             }
         }
         let started = Arc::new(self.launch(kit, slot.clone(), path.map(str::to_owned)).await?);
         self.inner.running.lock().await.insert(slot, Arc::clone(&started));
-        started.observe_call();
         watch_idle(Arc::downgrade(&self.inner), Arc::downgrade(&started));
         Ok(started)
     }
@@ -1122,16 +1313,16 @@ impl KitManager {
             let path = route.path.ok_or(KitError::Stopped { name: kit.name })?;
             let own = path.starts_with(".kition/");
             let handle = self.document_grant(&running, &path, own, true)?.handle;
-            let before = crate::document_data::stamp_of(self, &path);
-            let (_, state) = self.open_handle(kit, Caller::User, Arc::clone(&running), handle, None).await?;
+            let before = self.version_for(&running, &path);
+            let (_, state) = self.open_handle(kit, Caller::User, Arc::clone(&running), &path, handle, None, None).await?;
             let wire = running.wire_id(&state.document_id);
             running.document_ids.lock().unwrap_or_else(PoisonError::into_inner).insert(id.clone(), wire);
             // The document under this id is a new one (its process was reclaimed or restarted): what
             // the old one read does not hold for it, so it reads the stored data again.
             self.replaced(&id);
-            self.inner.reads.opened(&id, state.dirty, before, crate::document_data::stamp_of(self, &path));
+            self.inner.reads.opened(&id, state.dirty, before, self.version_for(&running, &path));
             if !own {
-                crate::document_data::bring_in(self, kit, &running, &path, &id, false).await;
+                self.bring_data(kit, &running, &path, &id).await?;
             }
         }
         Ok(running)
@@ -1241,6 +1432,7 @@ impl KitManager {
             host,
             agent,
             files,
+            data: Arc::clone(&self.inner.held_data),
             versions,
             limits,
             definition: kit,
@@ -1248,6 +1440,7 @@ impl KitManager {
             path,
             namespace: hex::encode(rand::random::<[u8; 16]>()),
             document_ids: Mutex::default(),
+            unsaved: Mutex::default(),
             routes: Arc::clone(&self.inner.routes),
             activity: Arc::default(),
             memory_reported: AtomicBool::new(false),
@@ -1294,87 +1487,131 @@ impl KitManager {
             absolute = self.resolve_in(path, own)?;
         }
         let relative = self.relative(&absolute).ok_or_else(|| KitError::NotAllowed(format!("`{path}` is outside the workspace")))?;
-        running.files.document(&relative, false, own).map_err(|error| {
-            let error = file_error(&error);
-            KitError::Kit {
-                reason: error.reason(),
-                message: error.data.as_ref().and_then(|data| data["detail"].as_str()).unwrap_or(&error.message).to_owned(),
-                errors: Vec::new(),
-                step: None,
-            }
-        })
+        running.files.document(&relative, false, own).map_err(|error| granted_error(&error))
     }
 
-    /// `file.open` of the file of `handle`, remembered as that document's file.
+    /// `file.open` of the workspace file `path`, whose handle is `handle`, remembered as that
+    /// document's file. A `password` given with the call is the only one tried, and is kept in memory
+    /// once it opened an encrypted file. Without one, a file that asks for its password, or that is
+    /// not opened by the one its open document has, is opened again with those this process was given:
+    /// its own, then the one for every file.
+    #[allow(clippy::too_many_arguments)]
     async fn open_handle(
         &self,
         kit: &'static KitDefinition,
         caller: Caller,
         running: Arc<RunningKit>,
+        path: &str,
         handle: String,
         create: Option<CreateDocument>,
+        password: Option<&Password>,
     ) -> Result<(Arc<RunningKit>, DocumentState), KitError> {
-        let params = DocumentOpenParams { file: handle.clone(), read_only: None, create };
-        let state: DocumentState = running.call::<methods::DocumentOpen>(caller, &params).await.map_err(|error| KitError::from_client(kit, error))?;
+        let wants_password = |opened: &Result<DocumentState, ClientError>| {
+            matches!(opened, Err(ClientError::Rpc(error))
+                if matches!(error.reason(), Some(ErrorReason::PasswordRequired | ErrorReason::PasswordIncorrect)))
+        };
+        let mut params = DocumentOpenParams { file: handle.clone(), read_only: None, create, password: password.cloned() };
+        let mut opened = running.call::<methods::DocumentOpen>(caller, &params).await;
+        if password.is_none() && wants_password(&opened) {
+            let given: Vec<Password> = {
+                let passwords = self.passwords();
+                passwords.files.get(path).into_iter().chain(passwords.any.as_ref()).cloned().collect()
+            };
+            for given in given {
+                params.password = Some(given);
+                opened = running.call::<methods::DocumentOpen>(caller, &params).await;
+                if !wants_password(&opened) {
+                    break;
+                }
+            }
+        }
+        let state: DocumentState = opened.map_err(|error| KitError::from_client(kit, error))?;
+        if let Some(password) = password.filter(|_| state.encrypted) {
+            self.passwords().files.insert(path.to_owned(), password.clone());
+        }
         running.files.opened(&running.wire_id(&state.document_id), &handle);
         Ok((running, state))
     }
 
+    /// [`KitManager::open`] with the password of an encrypted file, also of one that is open already: it
+    /// has to open the file. It is kept in memory, for when the kit's process starts again; one that does
+    /// not open the file is not kept.
+    pub async fn open_with_password(&self, caller: Caller, path: &str, password: &str) -> Result<DocumentView, KitError> {
+        self.open_in(caller, path, false, Some(&Password::new(password))).await
+    }
+
     /// Opens a workspace file in the kit that handles its extension.
     pub async fn open(&self, caller: Caller, path: &str) -> Result<DocumentView, KitError> {
-        self.open_in(caller, path, false).await
+        self.open_in(caller, path, false, None).await
     }
 
     /// [`KitManager::open`] for a file Kition keeps itself under `.kition/` (a draft's copies).
     pub(crate) async fn open_own(&self, caller: Caller, path: &str) -> Result<DocumentView, KitError> {
-        self.open_in(caller, path, true).await
+        self.open_in(caller, path, true, None).await
     }
 
-    async fn open_in(&self, caller: Caller, path: &str, own: bool) -> Result<DocumentView, KitError> {
+    async fn open_in(&self, caller: Caller, path: &str, own: bool, password: Option<&Password>) -> Result<DocumentView, KitError> {
         let key = self.relative(&self.resolve_in(path, own)?);
-        self.in_document(key, self.open_in_inner(caller, path, own)).await
+        self.in_document(key, self.open_in_inner(caller, path, own, password)).await
     }
 
-    async fn open_in_inner(&self, caller: Caller, path: &str, own: bool) -> Result<DocumentView, KitError> {
+    async fn open_in_inner(&self, caller: Caller, path: &str, own: bool, password: Option<&Password>) -> Result<DocumentView, KitError> {
         let path = self.relative(&self.resolve_in(path, own)?).ok_or_else(|| KitError::InvalidPath("the file is not in the workspace".into()))?;
         let path = path.as_str();
         let kit = self.kit_for_path(path).ok_or_else(|| KitError::InvalidPath(format!("no kit opens `{path}`")))?;
         let running = self.running_at(kit, Some(path)).await?;
         let handle = self.document_grant(&running, path, own, true)?.handle;
-        let before = crate::document_data::stamp_of(self, path);
-        let (running, state) = self.open_handle(kit, caller, running, handle, None).await?;
-        self.inner.reads.opened(&state.document_id, state.dirty, before, crate::document_data::stamp_of(self, path));
         if !own {
-            self.read_document_data(kit, &running, path, &state).await;
+            self.take_out_unkept(kit, &running, path).await?;
+        }
+        let before = self.version_for(&running, path);
+        let (running, state) = self.open_handle(kit, caller, running, path, handle, None, password).await?;
+        let reread = self.inner.reads.opened(&state.document_id, state.dirty, before, self.version_for(&running, path));
+        if !own {
+            self.read_document_data(kit, &running, path, &state, reread).await?;
         }
         self.view(kit, &running, caller, state).await
     }
 
     /// After `file.open` of the workspace file `path` answered `state`: what the document read of
     /// the file's document data (`document_data.rs`). A document the session has no record of (a
-    /// fresh open, or one the kit replaced) reads and brings it in. One reused with unsaved work,
-    /// or with data a save did not keep yet, keeps its record as it is: nothing is reconciled over
-    /// its work. One reused clean is read again when the kit may have read its file again (the
-    /// file's stamp changed since its record), and brought in line when the stored data moved on.
-    async fn read_document_data(&self, kit: &'static KitDefinition, running: &Arc<RunningKit>, path: &str, state: &DocumentState) {
-        use crate::document_data::{Read, bring_in, stamp_of, stored_generation};
+    /// fresh open, or one the kit replaced) reads and brings it in. Comments held apart from the
+    /// document go back into it. One reused with unsaved work, or with data a save did not keep yet,
+    /// keeps its record as it is: nothing is reconciled over its work. One reused clean is read again
+    /// when the kit read its file again, or may have (`reread`), and brought in line when the stored
+    /// data moved on.
+    async fn read_document_data(
+        &self,
+        kit: &'static KitDefinition,
+        running: &Arc<RunningKit>,
+        path: &str,
+        state: &DocumentState,
+        reread: bool,
+    ) -> Result<(), KitError> {
+        use crate::document_data::{Read, bring_in, stored_generation};
         let incarnation = running.incarnation(&state.document_id);
-        let Some(recorded) = self.held_data().recorded(&state.document_id, path, &incarnation) else {
-            bring_in(self, kit, running, path, &state.document_id, false).await;
-            return;
+        let recorded = self.held_data().recorded(&state.document_id, path, &incarnation);
+        let Some(recorded) = recorded.filter(|_| !self.held_data().has_taken(path)) else {
+            return self.bring_data(kit, running, path, &state.document_id).await;
         };
         if state.dirty || recorded.pending {
-            return;
+            return Ok(());
         }
-        if recorded.stamp.is_some() && recorded.stamp != stamp_of(self, path) {
-            bring_in(self, kit, running, path, &state.document_id, false).await;
-            return;
+        let moved = matches!(recorded.read, Read::At(generation) if stored_generation(self, path) != Some(generation));
+        if reread || moved {
+            bring_in(self, kit, running, path, &state.document_id, !reread).await;
         }
-        if let Read::At(generation) = recorded.read
-            && stored_generation(self, path) != Some(generation)
-        {
-            bring_in(self, kit, running, path, &state.document_id, true).await;
+        Ok(())
+    }
+
+    /// The document `document_id` of the workspace file `path`, read from the file, gets the comments
+    /// held apart from it back, or what is stored of the file.
+    async fn bring_data(&self, kit: &'static KitDefinition, running: &RunningKit, path: &str, document_id: &str) -> Result<(), KitError> {
+        if self.held_data().has_taken(path) {
+            return crate::document_data::bring_back(self, kit, running, path, document_id).await.map_err(KitError::Unavailable);
         }
+        crate::document_data::bring_in(self, kit, running, path, document_id, false).await;
+        Ok(())
     }
 
     /// Creates a new document in `folder` (workspace-relative, `""` for the root) with an
@@ -1454,8 +1691,8 @@ impl KitManager {
             .transpose()
             .map_err(|error| KitError::InvalidPath(error.to_string()))?;
         let handle = grant.handle;
-        let (_, state) =
-            self.open_handle(kit, caller, running, handle, Some(CreateDocument { format: format.to_owned(), options: Some(options) })).await?;
+        let create = CreateDocument { format: format.to_owned(), options: Some(options) };
+        let (_, state) = self.open_handle(kit, caller, running, &path, handle, Some(create), None).await?;
         let saved = DocumentRef { document_id: state.document_id.clone() };
         let save = async {
             if let Some(source) = source {
@@ -1478,7 +1715,7 @@ impl KitManager {
                 return Err(error);
             }
         };
-        self.wrote(&saved.document_id, running.path_of(&saved.document_id).as_deref());
+        self.wrote(&running, &saved.document_id);
         let (_, state) = self.state(kit, caller, &saved.document_id).await?;
         self.view(kit, &running, caller, state).await
     }
@@ -1643,6 +1880,7 @@ impl KitManager {
             can_undo: state.can_undo,
             can_redo: state.can_redo,
             conflict: state.conflict,
+            encrypted: state.encrypted,
             summary: described.summary,
             details: described.state,
             warnings: Vec::new(),
@@ -1955,6 +2193,7 @@ impl KitManager {
                     let params = DocumentCloseParams { document_id: document.document_id.clone(), discard_changes: Some(true) };
                     if kit.call::<methods::DocumentClose>(Caller::User, &params).await.is_ok() {
                         kit.files.closed(&kit.wire_id(&document.document_id));
+                        self.held_data().close(&document.document_id);
                         self.replaced(&document.document_id);
                         continue;
                     }
@@ -2013,7 +2252,7 @@ impl KitManager {
             self.held_data().mark_pending(document_id, &path, &running.incarnation(document_id));
         }
         let (running, _) = self.call::<methods::DocumentSave>(kit, caller, &params).await.map_err(SaveFailure::NotSaved)?;
-        self.wrote(document_id, running.path_of(document_id).as_deref());
+        self.wrote(&running, document_id);
         // The file is saved from here on: a failure is no longer "not saved". Its data is kept
         // whether or not the document reads after it.
         // A file Kition keeps itself (a draft's copy under `.kition/`) has no document data.
@@ -2046,6 +2285,12 @@ impl KitManager {
         let kit = self.definition(kit_id)?;
         let running = self.running_for(kit, &serde_json::json!({ "documentId": document_id })).await?;
         let handle = self.document_grant(&running, path, false, false)?.handle;
+        let mut warnings = Vec::new();
+        let from = running.path_of(document_id);
+        // The comments held apart from the document go with it.
+        if let Some(from) = &from {
+            warnings.extend(crate::document_data::bring_back(self, kit, &running, from, document_id).await.err());
+        }
         let params = DocumentSaveAsParams { document_id: document_id.to_owned(), file: handle.clone(), format: format.map(str::to_owned) };
         let (running, _) = self.call::<methods::DocumentSaveAs>(kit, caller, &params).await?;
         // The target is written from here on: a failure after it says so ([`KitError::Saved`]).
@@ -2053,9 +2298,15 @@ impl KitManager {
         if let Some(route) = self.inner.routes.lock().unwrap_or_else(PoisonError::into_inner).get_mut(document_id) {
             route.path = Some(path.to_owned());
         }
-        self.wrote(document_id, running.path_of(document_id).as_deref());
+        self.wrote(&running, document_id);
+        // An encrypted document's new file opens with the password of the one it came from.
+        if let (Some(from), Some(to)) = (from, running.path_of(document_id)) {
+            let mut passwords = self.passwords();
+            if let Some(password) = passwords.files.get(&from).cloned() {
+                passwords.files.insert(to, password);
+            }
+        }
         let saved = |error: KitError| KitError::Saved(Box::new(error));
-        let mut warnings = Vec::new();
         if let Some(path) = running.path_of(document_id).filter(|path| !path.starts_with(".kition/")) {
             self.held_data().mark_pending(document_id, &path, &running.incarnation(document_id));
             warnings.extend(crate::document_data::keep(self, kit, &running, &path, document_id).await);
@@ -2068,11 +2319,17 @@ impl KitManager {
             // file independently; this public document id reopens the destination on next use.
             // The document that moved is not kept again here: its file is written and its data was
             // kept above, or not (the save's warning says why); the destination reopens it.
-            let (persisted, failed) = self.persist_drafts(&running).await;
-            if let Some(error) = failed {
+            let (persisted, unkept) = self.persist_drafts(&running).await;
+            if let Some((_, error)) = unkept.into_iter().next() {
                 return Err(saved(KitError::Unavailable(error)));
             }
-            self.save_dirty(&running, &persisted, Some(document_id)).await.map_err(|error| saved(KitError::from_client(kit, error)))?;
+            let unsaved = self.save_dirty(&running, &persisted, Some(document_id)).await.map_err(|error| saved(KitError::from_client(kit, error)))?;
+            if let Some((_, unsaved)) = unsaved.into_iter().next() {
+                return Err(saved(match unsaved {
+                    Unsaved::Work(error) => KitError::from_client(kit, error),
+                    Unsaved::Comments(why) => KitError::Unavailable(why),
+                }));
+            }
             running.stop().await;
             let mut held = self.inner.running.lock().await;
             if held.get(&running.slot).is_some_and(|held| Arc::ptr_eq(held, &running)) {
@@ -2130,17 +2387,7 @@ impl KitManager {
                 step: None,
             });
         }
-        let granted = |stat: Result<FileStat, kition_kit_host::files::FileError>| {
-            stat.map(|stat| stat.handle).map_err(|error| {
-                let error = file_error(&error);
-                KitError::Kit {
-                    reason: error.reason(),
-                    message: error.data.as_ref().and_then(|data| data["detail"].as_str()).unwrap_or(&error.message).to_owned(),
-                    errors: Vec::new(),
-                    step: None,
-                }
-            })
-        };
+        let granted = |stat: Result<FileStat, kition_kit_host::files::FileError>| stat.map(|stat| stat.handle).map_err(|error| granted_error(&error));
         let assets = match request.assets.as_deref() {
             Some(assets) => Some(granted(running.files.document(&inside(assets)?, true, false))?),
             None => None,
@@ -2167,16 +2414,42 @@ impl KitManager {
 
     async fn reload_inner(&self, kit_id: &str, document_id: &str) -> Result<DocumentView, KitError> {
         let kit = self.definition(kit_id)?;
+        let version = |running: &RunningKit| running.path_of(document_id).and_then(|path| self.version_for(running, &path));
+        let file = |running: &RunningKit| running.path_of(document_id).filter(|path| !path.starts_with(".kition/"));
+        let held = self.running_for(kit, &serde_json::json!({ "documentId": document_id })).await.ok();
+        // The comments a save did not keep beside the file are in this document alone: one that cannot
+        // list them is not read again.
+        if let Some(running) = &held
+            && let Some(path) = file(running)
+        {
+            crate::document_data::take_out(self, kit, running, &path, document_id).await.map_err(|why| not_reread(&why))?;
+        }
         // The document is replaced: what it read does not hold for the one read again.
         self.replaced(document_id);
-        let stamp = |running: &RunningKit| running.path_of(document_id).and_then(|path| crate::document_data::stamp_of(self, &path));
-        let before = self.running_for(kit, &serde_json::json!({ "documentId": document_id })).await.ok().and_then(|running| stamp(&running));
+        let before = held.as_deref().and_then(version);
         let (running, state) = self.call::<methods::DocumentReload>(kit, Caller::User, &DocumentRef { document_id: document_id.to_owned() }).await?;
-        self.inner.reads.opened(document_id, state.dirty, before, stamp(&running));
-        if let Some(path) = running.path_of(document_id).filter(|path| !path.starts_with(".kition/")) {
-            crate::document_data::bring_in(self, kit, &running, &path, document_id, false).await;
+        self.inner.reads.opened(document_id, state.dirty, before, version(&running));
+        if let Some(path) = file(&running) {
+            self.bring_data(kit, &running, &path, document_id).await?;
         }
         self.view(kit, &running, Caller::User, state).await
+    }
+
+    /// Before `file.open` of the workspace file `path`: a kit reads a clean document of it again there
+    /// when the file is not the one it has, and the comments a save did not keep beside the file would go
+    /// with the old text. They are held apart from it over the open; a document whose comments cannot be
+    /// listed is not opened when it would be read again.
+    async fn take_out_unkept(&self, kit: &'static KitDefinition, running: &RunningKit, path: &str) -> Result<(), KitError> {
+        let Some(id) = self.held_data().pending_at(path) else { return Ok(()) };
+        let Err(why) = crate::document_data::take_out(self, kit, running, path, &id).await else { return Ok(()) };
+        if running.files.document_known(path).is_some_and(|known| self.version_for(running, path) == Some(known)) {
+            return Ok(());
+        }
+        let list = running.call::<methods::DocumentList>(Caller::User, &Empty {}).await.map_err(|error| KitError::from_client(kit, error))?;
+        if list.documents.iter().any(|document| document.document_id == id && !document.dirty) {
+            return Err(not_reread(&why));
+        }
+        Ok(())
     }
 
     /// Tells the kits that hold the workspace file `path` open that it changed on disk: a clean
@@ -2193,21 +2466,13 @@ impl KitManager {
                 continue;
             };
             for document in list.documents.iter().filter(|document| kit.path_of(&document.document_id).as_deref() == Some(path)) {
-                use crate::document_data::{Unkept, before_reread, carry_across};
                 let id = &document.document_id;
                 let data = !document.dirty && !path.starts_with(".kition/");
                 // A clean document with data a save did not keep (comments only the document data
-                // holds) would lose them to the reread: they are listed first and carried across it;
+                // holds) would lose them to the reread: they are held apart from it over the reread;
                 // when they cannot be listed, the kit is not told, so the document keeps them.
-                let unkept = match self.workspace_dir() {
-                    Some(root) if data && self.held_data().pending(id) => before_reread(kit.definition, &kit, path, id, root).await,
-                    _ => Unkept::Nothing,
-                };
-                if let Unkept::Unlisted(why) = &unkept {
-                    eprintln!(
-                        "[kition] {}: {path} changed on disk; its document is not read again from it, as that would drop the comments a save did not keep beside it ({why})",
-                        kit.definition.id
-                    );
+                if data && let Err(why) = crate::document_data::take_out(self, kit.definition, &kit, path, id).await {
+                    eprintln!("[kition] {}: {path} changed on disk; {}", kit.definition.id, not_reread(&why));
                     continue;
                 }
                 // A clean document is read again from its file whatever changed in it.
@@ -2217,16 +2482,14 @@ impl KitManager {
                     self.inner.reads.read_again(id, None);
                 }
                 let _ = kit.host.notify::<methods::DocumentDidChangeOnDisk>(&DocumentRef { document_id: kit.wire_id(id) }).await;
-                if let Unkept::Part(part) = unkept {
-                    carry_across(self, kit.definition, &kit, path, id, part).await;
-                    continue;
-                }
                 // A clean document is read again from its file: what it read of the document data
                 // does not hold for it, so it reads that again (the kit takes this request after the
                 // notification, on the same connection). One with unsaved work keeps its record.
-                if data && !self.held_data().pending(id) {
+                if data && (self.held_data().has_taken(path) || !self.held_data().pending(id)) {
                     self.held_data().forget(id);
-                    crate::document_data::bring_in(self, kit.definition, &kit, path, id, false).await;
+                    if let Err(error) = self.bring_data(kit.definition, &kit, path, id).await {
+                        eprintln!("[kition] {}: {path} changed on disk; {error}", kit.definition.id);
+                    }
                 }
             }
         }
@@ -2249,6 +2512,7 @@ impl KitManager {
         let (running, _) = self.call::<methods::DocumentClose>(kit, Caller::User, &params).await?;
         running.files.closed(&running.wire_id(inner));
         self.inner.routes.lock().unwrap_or_else(PoisonError::into_inner).remove(inner);
+        self.held_data().close(inner);
         self.replaced(inner);
         Ok(())
     }
@@ -2312,7 +2576,7 @@ impl KitManager {
         }
         let commits = self.inner.originals.as_deref().map(|originals| originals as &dyn kition_kit_host::files::Commits);
         if let Some(commits) = commits.filter(|_| !new) {
-            commits.replacing(&target);
+            commits.replacing(&target, matches!(write, FileWrite::Save { protects: true, .. }));
         }
         // Asked again once the bytes are on the disk: a large file takes a while.
         let written = kition_kit_host::files::write_whole_if(&target, bytes, new, still).map_err(|error| match error.kind() {
@@ -2379,43 +2643,163 @@ impl KitManager {
         Ok(missing.into_iter().rev().collect())
     }
 
-    /// Asks every running kit to exit.
-    pub async fn shutdown(&self) {
+    /// Asks every running kit to exit, its unsaved work saved first. A document whose file cannot take
+    /// it (another program changed it meanwhile) is saved as a new file beside it. The answer is what
+    /// was kept nowhere, one line for each: a host says it to the person and ends as failed.
+    ///
+    /// The calls that still run are waited for first ([`TURNS`]), so what is saved is what a call left,
+    /// not what it is doing; one that comes later finds no turn before the host is done.
+    pub async fn shutdown(&self) -> Vec<String> {
         let stopping: Vec<Arc<RunningKit>> = self.inner.running.lock().await.values().cloned().collect();
+        let mut turns: HashMap<String, crate::control::Ticket> = HashMap::new();
+        for kit in &stopping {
+            turns.entry(kit.key()).or_insert_with_key(|key| self.inner.documents.reserve(key));
+        }
+        let until = tokio::time::Instant::now() + TURNS;
+        let mut lost = Vec::new();
         for kit in stopping {
-            // The process stops whatever fails, so one failure keeps nothing else from being kept.
-            let (persisted, failed) = self.persist_drafts(&kit).await;
-            if let Some(error) = failed {
-                eprintln!("[kition] {}: stopping with a draft that was not kept: {error}", kit.definition.id);
+            let key = kit.key();
+            if let Some(turn) = turns.get_mut(&key)
+                && tokio::time::timeout_at(until, turn.enter()).await.is_err()
+            {
+                eprintln!("[kition] {}: stopping while a call runs on `{key}`", kit.definition.id);
             }
-            if let Err(error) = self.save_dirty(&kit, &persisted, None).await {
-                eprintln!("[kition] {}: stopping with work that was not kept: {error}", kit.definition.id);
-            }
+            let kept = Box::pin(self.keep_work(&kit));
+            lost.extend(crate::control::DOCUMENT.scope(crate::control::Operation::new(key), kept).await);
             kit.stop().await;
         }
         self.inner.running.lock().await.clear();
+        lost.extend(crate::document_data::store_taken(self));
+        lost
+    }
+
+    /// Saves what a stopping process holds; answers what could be kept nowhere. The process stops
+    /// whatever fails, so one failure keeps nothing else from being kept.
+    async fn keep_work(&self, kit: &Arc<RunningKit>) -> Vec<String> {
+        // The host stopped it before, for a call that was told so.
+        if kit.activity.lock().unwrap_or_else(PoisonError::into_inner).stopped {
+            return Vec::new();
+        }
+        let (persisted, unkept) = self.persist_drafts(kit).await;
+        let mut lost: Vec<String> = unkept.iter().map(|(_, why)| why.clone()).collect();
+        match self.save_dirty(kit, &persisted, None).await {
+            Ok(unsaved) => {
+                for (document, unsaved) in &unsaved {
+                    if !unkept.iter().any(|(id, _)| *id == document.document_id) {
+                        lost.extend(self.keep_unsaved(kit, document, unsaved).await);
+                    }
+                }
+            }
+            Err(error) => lost.push(format!("what it held unsaved is not known: {error}")),
+        }
+        for why in &lost {
+            eprintln!("[kition] {}: stopping with work that was not kept: {why}", kit.definition.id);
+        }
+        lost.iter().map(|why| format!("{}: {why}", kit.definition.name)).collect()
+    }
+
+    /// What a stopping process could not save of `document` in its own file goes to a new file beside it,
+    /// `<name> (unsaved changes).<extension>`. The answer is what is kept nowhere: the text, or the
+    /// comments that the file has no place for.
+    async fn keep_unsaved(&self, kit: &Arc<RunningKit>, document: &DocumentState, unsaved: &Unsaved) -> Option<String> {
+        use crate::document_data::{keep, only_there};
+        let id = &document.document_id;
+        let Some(path) = kit.path_of(id).filter(|path| !path.starts_with(".kition/")) else {
+            return match unsaved {
+                Unsaved::Work(error) => Some(format!("the unsaved changes of `{}` were not kept: {error}", document.title)),
+                Unsaved::Comments(_) => None,
+            };
+        };
+        if let Unsaved::Comments(why) = unsaved {
+            let lost = only_there(self, kit.definition, kit, &path, id).await;
+            return lost.then(|| format!("the comments of `{path}` were not kept beside it: {why}"));
+        }
+        let copy = match self.save_copy(kit, id, &path).await {
+            Ok(copy) => copy,
+            Err(error) => return Some(format!("the unsaved changes of `{path}` were not kept: {error}")),
+        };
+        eprintln!("[kition] {}: `{path}` could not be saved, so its unsaved changes are in `{copy}`", kit.definition.id);
+        self.held_data().mark_pending(id, &copy, &kit.incarnation(id));
+        let why = keep(self, kit.definition, kit, &copy, id).await?;
+        let lost = only_there(self, kit.definition, kit, &copy, id).await;
+        lost.then(|| format!("the comments of `{path}` were not kept with its unsaved changes, which are in `{copy}`: {why}"))
+    }
+
+    /// Saves the document `document_id` of `path` as a new file beside it: under the first name no file
+    /// has, also when another program takes one meanwhile. Answers its path.
+    async fn save_copy(&self, kit: &Arc<RunningKit>, document_id: &str, path: &str) -> Result<String, KitError> {
+        // The comments held apart from the document go with it.
+        let _ = crate::document_data::bring_back(self, kit.definition, kit, path, document_id).await;
+        let (folder, name) = path.rsplit_once('/').map_or(("", path), |(folder, name)| (folder, name));
+        let (stem, extension) = name.rsplit_once('.').unwrap_or((name, ""));
+        for number in 1..100 {
+            let count = if number == 1 { String::new() } else { format!(" {number}") };
+            let name = format!("{stem} (unsaved changes{count}).{extension}");
+            let copy = if folder.is_empty() { name } else { format!("{folder}/{name}") };
+            match self.resolve(&copy)?.symlink_metadata() {
+                Ok(_) => continue,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => {
+                    return Err(KitError::Kit {
+                        reason: Some(ErrorReason::IoError),
+                        message: format!("could not look for `{copy}`: {}", error.kind()),
+                        errors: Vec::new(),
+                        step: None,
+                    });
+                }
+            }
+            match self.save_as_new(kit, document_id, &copy).await {
+                Ok(()) => return Ok(copy),
+                Err(KitError::Kit { reason: Some(ErrorReason::FileConflict), .. }) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Err(KitError::Unavailable(format!("`{path}` has too many files of unsaved changes beside it")))
+    }
+
+    /// `file.saveAs` to the new file `path`, which replaces none: a file that is there now, or comes
+    /// there before the kit commits, is a `file_conflict`.
+    async fn save_as_new(&self, kit: &Arc<RunningKit>, document_id: &str, path: &str) -> Result<(), KitError> {
+        let grant = self.document_grant(kit, path, false, false)?;
+        if grant.version.is_some() || !grant.rights.contains(&Right::Create) {
+            return Err(KitError::Kit {
+                reason: Some(ErrorReason::FileConflict),
+                message: format!("`{path}` exists"),
+                errors: Vec::new(),
+                step: None,
+            });
+        }
+        let params = DocumentSaveAsParams { document_id: document_id.to_owned(), file: grant.handle.clone(), format: None };
+        kit.call::<methods::DocumentSaveAs>(Caller::User, &params).await.map_err(|error| KitError::from_client(kit.definition, error))?;
+        kit.files.opened(&kit.wire_id(document_id), &grant.handle);
+        Ok(())
     }
 
     /// Saves the process's dirty documents to their files and keeps their document data, as a save
     /// does (`document_data::keep`): shared by idle reclaim, shutdown and the retirement after Save
-    /// As. A clean document whose data a save did not keep is kept now too. A dirty document with
-    /// no file of its own that was not stored, a save that fails, or data that is not kept is an
-    /// error: idle reclaim then keeps the process (and its unsaved work) running. Every document is
-    /// tried; the error is the first one's. `moved` is the document a Save As just wrote elsewhere,
-    /// which is left as that save left it.
-    async fn save_dirty(&self, kit: &Arc<RunningKit>, persisted: &[String], moved: Option<&str>) -> Result<(), ClientError> {
+    /// As. A clean document whose data a save did not keep is kept now too. The answer is what is not
+    /// kept, of every document: a dirty one with no file of its own that was not stored, a save that
+    /// failed, data that was not kept. Idle reclaim then keeps the process (and its unsaved work)
+    /// running. `moved` is the document a Save As just wrote elsewhere, which is left as that save left
+    /// it.
+    async fn save_dirty(
+        &self,
+        kit: &Arc<RunningKit>,
+        persisted: &[String],
+        moved: Option<&str>,
+    ) -> Result<Vec<(DocumentState, Unsaved)>, ClientError> {
         let list: DocumentListResult = serde_json::from_value(kit.exchange(Caller::User, "file.list", serde_json::json!({})).await?)?;
-        let mut first = None;
-        for document in list.documents.iter().filter(|document| moved != Some(document.document_id.as_str())) {
-            if let Err(error) = self.save_one_dirty(kit, document, persisted).await {
-                first.get_or_insert(error);
+        let mut unsaved = Vec::new();
+        for document in list.documents.into_iter().filter(|document| moved != Some(document.document_id.as_str())) {
+            if let Err(error) = self.save_one_dirty(kit, &document, persisted).await {
+                unsaved.push((document, error));
             }
         }
-        first.map_or(Ok(()), Err)
+        Ok(unsaved)
     }
 
     /// [`KitManager::save_dirty`] for one document of the process.
-    async fn save_one_dirty(&self, kit: &Arc<RunningKit>, document: &DocumentState, persisted: &[String]) -> Result<(), ClientError> {
+    async fn save_one_dirty(&self, kit: &Arc<RunningKit>, document: &DocumentState, persisted: &[String]) -> Result<(), Unsaved> {
         let pending = self.held_data().pending(&document.document_id);
         if !document.dirty && !pending {
             return Ok(());
@@ -2423,10 +2807,10 @@ impl KitManager {
         // KDM state drafts are persisted by drafts::persist before this routine is called.
         if kit.files.handle_of(&kit.wire_id(&document.document_id)).is_none() {
             if document.dirty && !persisted.contains(&document.document_id) {
-                return Err(ClientError::Rpc(kition_kit_process_protocol::RpcError::kit_detail(
+                return Err(Unsaved::Work(ClientError::Rpc(kition_kit_process_protocol::RpcError::kit_detail(
                     ErrorReason::DocumentDirty,
                     "a dirty document has no persisted backing",
-                )));
+                ))));
             }
             return Ok(());
         }
@@ -2435,28 +2819,27 @@ impl KitManager {
             if let Some(path) = &path {
                 self.held_data().mark_pending(&document.document_id, path, &kit.incarnation(&document.document_id));
             }
-            kit.exchange(Caller::User, "file.save", serde_json::json!({ "documentId": document.document_id })).await?;
-            self.wrote(&document.document_id, kit.path_of(&document.document_id).as_deref());
+            let save = serde_json::json!({ "documentId": document.document_id });
+            kit.exchange(Caller::User, "file.save", save).await.map_err(Unsaved::Work)?;
+            self.wrote(kit, &document.document_id);
         }
         if let Some(path) = path {
-            if let Some(why) = crate::document_data::keep(self, kit.definition, kit, &path, &document.document_id).await {
-                return Err(ClientError::Rpc(kition_kit_process_protocol::RpcError::kit_detail(
-                    ErrorReason::DocumentDirty,
-                    format!("the document data of {path} was not kept: {why}"),
-                )));
-            }
+            let unkept = crate::document_data::keep(self, kit.definition, kit, &path, &document.document_id).await;
             if document.dirty {
                 let _ = kit.saves.send(SavedFile { kit_id: kit.definition.id, path, document_id: document.document_id.clone() });
+            }
+            if let Some(why) = unkept {
+                return Err(Unsaved::Comments(why));
             }
         }
         Ok(())
     }
 
     /// Stores the KDM state drafts the process holds: the ones with nothing left to store, and the
-    /// first failure. A draft another process merged or discarded has nothing to store.
-    async fn persist_drafts(&self, kit: &RunningKit) -> (Vec<String>, Option<String>) {
+    /// others with why not. A draft another process merged or discarded has nothing to store.
+    async fn persist_drafts(&self, kit: &RunningKit) -> (Vec<String>, Vec<(String, String)>) {
         let mut persisted = Vec::new();
-        let mut failed = None;
+        let mut unkept = Vec::new();
         let drafts: Vec<(String, String)> =
             self.inner.draft_documents.lock().await.iter().map(|(path, held)| (path.clone(), held.id.clone())).collect();
         for (path, id) in drafts {
@@ -2467,12 +2850,12 @@ impl KitManager {
             if !crate::drafts::is_gone(self, &path)
                 && let Err(error) = crate::drafts::flush(self, kit.definition, &path, &id).await
             {
-                failed.get_or_insert(error.message);
+                unkept.push((id, format!("the draft of `{path}` was not kept: {}", error.message)));
                 continue;
             }
             persisted.push(id);
         }
-        (persisted, failed)
+        (persisted, unkept)
     }
 
     async fn reclaim(&self, kit: &Arc<RunningKit>) {
@@ -2484,16 +2867,16 @@ impl KitManager {
             return;
         }
         // Use the same document admission gate as calls, so reclaim cannot split a transaction.
-        let key = kit.path.clone().unwrap_or_else(|| kit.slot.clone());
+        let key = kit.key();
         let mut ticket = self.inner.documents.reserve(&key);
         ticket.enter().await;
         if !due() {
             return;
         }
         let saved = crate::control::DOCUMENT
-            .scope(key, async {
-                let (persisted, failed) = self.persist_drafts(kit).await;
-                self.save_dirty(kit, &persisted, None).await.is_ok() && failed.is_none()
+            .scope(crate::control::Operation::new(key), async {
+                let (persisted, unkept) = self.persist_drafts(kit).await;
+                self.save_dirty(kit, &persisted, None).await.is_ok_and(|unsaved| unsaved.is_empty()) && unkept.is_empty()
             })
             .await;
         if !saved {
@@ -2609,6 +2992,13 @@ impl KitManager {
             .collect();
         Some(parts?.join("/"))
     }
+}
+
+/// A document whose comments no save kept, and which could not list them (`why`).
+fn not_reread(why: &str) -> KitError {
+    KitError::Unavailable(format!(
+        "the document is not read again from its file, as that would drop the comments a save did not keep beside it ({why}); save it, or close it to let them go"
+    ))
 }
 
 /// Takes away the folders a failed create made (outermost first in `made`), innermost first,

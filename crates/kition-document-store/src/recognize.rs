@@ -8,7 +8,7 @@
 //! ([`bound_file`]). A write that keeps the previous write's path and stamp (`fileStamp`) keeps the
 //! recorded hash only while the file still has that stamp ([`file_stamp`]); otherwise (another
 //! path, another stamp, no stamp, or the file changed since, as when a headless save rewrites only
-//! the comments over an editor's KDM state) the file is hashed again.
+//! the comments over an editor's KDM state) the file is hashed again ([`file_hash`]).
 //!
 //! When a workspace path has no index entry ([`recognize`]), before the host gives the file a new
 //! id: the entries no existing file holds (every index path naming them is gone) whose recorded
@@ -18,23 +18,21 @@
 //! a live document is a copy, and a copy is a new document (I1). Of two copies of a file renamed
 //! away, the first one asked about gets the document back, the other is new (C5).
 //!
-//! The file is hashed (streaming) only when a candidate has its size.
+//! The file is hashed only when a candidate has its size.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::io::{self, Read};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use kition_resources::file_hash;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 
 use crate::entry::{Found, Stored, read_manifest};
 use crate::safety::{assert_safe, join_relative};
 use crate::{normalize_relative, now_ms};
-
-const READ_CHUNK: usize = 64 * 1024;
 
 /// The workspace file an entry was bound to as of its last write: the hash and size of its
 /// content, and when the write was (milliseconds since the epoch). Kition Desktop records the same.
@@ -51,25 +49,6 @@ pub struct BoundFile {
 pub fn file_stamp(metadata: &fs::Metadata) -> String {
     let modified = metadata.modified().ok().and_then(|at| at.duration_since(SystemTime::UNIX_EPOCH).ok()).map_or(0, |since| since.as_nanos());
     format!("\"{:x}-{modified:x}\"", metadata.len())
-}
-
-/// The hash and size of the file at `path`, read in chunks.
-pub(crate) fn hash_file(path: &Path) -> io::Result<(String, u64)> {
-    let mut file = fs::File::open(path)?;
-    let mut hasher = Sha256::new();
-    let mut buffer = vec![0; READ_CHUNK];
-    let mut size = 0u64;
-    loop {
-        let read = match file.read(&mut buffer) {
-            Ok(0) => break,
-            Ok(read) => read,
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-            Err(error) => return Err(error),
-        };
-        hasher.update(&buffer[..read]);
-        size += read as u64;
-    }
-    Ok((hex::encode(hasher.finalize()), size))
 }
 
 /// The workspace file at `path` when it is a regular file inside the workspace.
@@ -98,7 +77,7 @@ pub(crate) fn bound_file(root: &Path, meta: &Value, previous: Option<&Stored>) -
     {
         return Some(BoundFile { written, ..file.clone() });
     }
-    hash_file(&absolute).ok().map(|(sha256, size)| BoundFile { sha256, size, written })
+    file_hash(&absolute).ok().map(|(sha256, size)| BoundFile { sha256, size, written })
 }
 
 /// The ids no existing file holds: every index path naming them is gone.
@@ -144,7 +123,7 @@ pub(crate) fn recognize(
     if candidates.is_empty() {
         return Ok(None);
     }
-    let (sha256, size) = hash_file(absolute)?;
+    let (sha256, size) = file_hash(absolute)?;
     Ok(candidates
         .into_iter()
         .filter(|(_, file)| file.sha256 == sha256 && file.size == size)

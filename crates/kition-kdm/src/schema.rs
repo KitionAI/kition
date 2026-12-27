@@ -462,6 +462,12 @@ pub struct Display {
 }
 
 impl FieldDef {
+    /// Whether the field's value, or each value of a map, is the id of an object: a `ref` field, or a
+    /// `map` that says of what type its objects are.
+    pub(crate) fn holds_ids(&self) -> bool {
+        self.kind == FieldKind::Ref || (self.kind == FieldKind::Map && self.of.is_some())
+    }
+
     /// Whether the objects the field holds are parts of its object: a `list` or `tree` field, or a
     /// `ref` or `map` declared `owns`.
     pub fn owning(&self) -> bool {

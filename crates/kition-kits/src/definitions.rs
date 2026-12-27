@@ -150,11 +150,12 @@ pub struct KitExport {
 }
 
 // The commands and parameters (`<command>#<parameter>`) Kition closes to agents for every kit
-// (the reads the tools already do, a comment's author and time, the undo scope), shared with the
+// (the reads the tools already do, a comment's author, name and time, the undo scope), shared with the
 // kits' own gate: they are in every kit's `KitAgent::editor_only`, worded by `closed_by_default`
 // unless the kit words one itself; a kit whose agents need one declares it `false` in
-// `agent.editorOnly`. Kition's tools still run the commands for the agent.
-use kition_kit::schema::AGENT_CLOSED;
+// `agent.editorOnly`, but for a comment's author and name (`stays_closed`). Kition's tools still
+// run the commands for the agent.
+use kition_kit::schema::{AGENT_CLOSED, stays_closed};
 
 /// What an agent uses instead of `command` of `AGENT_CLOSED`, in a kit with the tool prefix
 /// `prefix` that does (`exports`) or does not declare `agent.export`.
@@ -164,12 +165,19 @@ fn closed_by_default(command: &str, prefix: &str, exports: bool) -> String {
         "file.export" if exports => format!("the {prefix}_export tool {{path, to}}"),
         "file.export" => format!("nothing: the kit exports no files for an agent; {prefix}_run saves the file"),
         "comment.edit#author" => "comment.edit without it: a comment is changed as you, and only by its author".to_owned(),
+        "comment.resolve#author" | "comment.mark#author" | "comment.setReviewState#author" => {
+            format!("{} without it: a state is set as you", command.trim_end_matches("#author"))
+        }
+        "comment.resolve#name" | "comment.mark#name" | "comment.setReviewState#name" => {
+            format!("{} without it: a state carries your own name", command.trim_end_matches("#name"))
+        }
         "comment.move#author" => "comment.move without it: a thread is moved as you".to_owned(),
         "comment.delete#author" => "comment.delete without it: a comment is deleted as you".to_owned(),
         "edit.undo#scope" => "edit.undo without it: an agent's undo takes back its own steps".to_owned(),
         "edit.redo#scope" => "edit.redo without it: an agent's redo brings back its own steps".to_owned(),
         _ => match command.split_once('#') {
             Some((owner, "author")) => format!("{owner} without it: a comment is written as you"),
+            Some((owner, "name")) => format!("{owner} without it: a comment carries your own name"),
             Some((owner, _)) => format!("{owner} without it: a comment is dated when it is written"),
             None => format!("the {prefix}_inspect tool"),
         },
@@ -436,6 +444,11 @@ impl KitDefinition {
                     // `false`: a command Kition closes to agents by default ([`AGENT_CLOSED`]) that
                     // this kit's agents run.
                     if *instead == Value::Bool(false) {
+                        if stays_closed(command) {
+                            return Err(format!(
+                                "{id}: `agent.editorOnly.{command}` is `false`, and no kit opens it for its agents: who a comment is by is its caller, in every kit"
+                            ));
+                        }
                         if !AGENT_CLOSED.contains(&command.as_str()) {
                             return Err(format!(
                                 "{id}: `agent.editorOnly.{command}` is `false`, which only opens a command or parameter Kition closes to agents by default ({})",
