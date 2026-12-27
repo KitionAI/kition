@@ -104,7 +104,7 @@ const kitDoes = vi.hoisted(() => {
 /** The workspace files that exist (`stamp` answers null for any other path). */
 const existing = new Set(['Shared/Poster.test', 'Shared/Poster.mp4'])
 /** Workspace files the kit file service finds missing (`stampKitFile` answers null). */
-const missingKitFiles = new Set(['Shared/Gone.ktest'])
+const missingKitFiles = new Set(['Gone.ktest', 'Shared/Gone.ktest'])
 /** The paths read through each of Kition's two file services: its own, and the one kits read through (rule LR2). */
 const reads: { host: string[]; kit: string[] } = { host: [], kit: [] }
 vi.mock('./kitionHost', () => ({
@@ -883,9 +883,12 @@ describe('KitCommon host', () => {
     const { id } = openExternalDocument({ token: 'outside', name: 'Room.ktest', bytes: encode('as first read') })
     try {
       await mount({ path: 'Room.ktest', untitled: { id } })
-      await expect(lastHandlers().describe!({ path: 'Shared/Gone.ktest' })).rejects.toMatchObject({ data: { reason: 'not-allowed' } })
-      // One the person chose in the workspace is there.
-      await expect(lastHandlers().describe!({ path: 'Clips/Intro.ktest' })).resolves.toMatchObject({ exists: true })
+      const describeFile = (path: string) => lastHandlers().describe!({ path })
+      await expect(describeFile('Gone.ktest')).rejects.toMatchObject({ data: { reason: 'not-allowed' } })
+      // Files the person chose in the workspace: one is there, and one is gone, which is still a file of its kit.
+      const kit = { name: 'test', title: 'Test' }
+      await expect(describeFile('Clips/Intro.ktest')).resolves.toEqual({ exists: true, kit })
+      await expect(describeFile('Shared/Gone.ktest')).resolves.toEqual({ exists: false, kit })
     } finally {
       forgetUntitledDocument(id)
     }

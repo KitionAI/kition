@@ -285,14 +285,14 @@ async function stampForKit(document: string, { path: wanted }: { path: string },
 /**
  * `host/describe`: whether a workspace file the kit may read (`readableFile`) exists, from its
  * stamp as `host/stamp` gives it, and which kit of this build opens it, so the kit can show a file
- * its document links as a card without reading it (capability `describe-file`). Of a document outside
- * the workspace, a file the workspace has not may be beside the document, where Kition does not look:
- * the question is refused, as one about any path outside the workspace is.
+ * its document links as a card without reading it (capability `describe-file`). A document outside the
+ * workspace has a name and no folder, and so has a file beside it: Kition does not look there, so a
+ * name that is no file of the workspace is refused, as any path outside it is.
  */
 async function describeForKit(document: string, { path: wanted }: { path: string }, made: UntitledKitDocument | null) {
   const file = readableFile(wanted, document)
   const { version } = await stampForKit(document, { path: file.path }, made)
-  if (made?.external && version == null) throw fileError('not-allowed', `${wanted} is not in the workspace, nor is the document`)
+  if (made?.external && version == null && !file.path.includes('/')) throw fileError('not-allowed', `${wanted} is not in the workspace, nor is the document`)
   const entry = kitForWorkspaceFormat(inferWorkspaceItemFormat(file.path))
   return { exists: version != null, ...(entry ? { kit: { name: entry.name, title: entry.title } } : {}) }
 }

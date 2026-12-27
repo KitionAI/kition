@@ -2,9 +2,9 @@ format: 1
 id: regressions/issue-outside-file-beside
 feature: kition.kits.common-host
 intent: >-
-  A kit whose document is outside the workspace asks whether a file is there that the workspace
-  has not: Kition refuses the question (not-allowed), since it does not look beside such a
-  document, and no longer answers that the file is gone.
+  A kit whose document is outside the workspace asks whether a file beside the document is there:
+  Kition refuses the question (not-allowed), since it does not look there, and no longer answers
+  that the file is gone. A file that is gone from the workspace is told to be, with its kit.
 layer: gate
 dimension: function
 source:
