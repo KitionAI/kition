@@ -12,7 +12,8 @@ intent: >-
   put there, stays that way, and is an error when the system does not let it go. Kition keeps a list
   of what it put there. A file, folder or link in the way that is not in it, or that a person changed
   since, is named and stays as it is, also in a kits folder on another disk, and a list that names
-  anything else is damaged and nothing is done by it. A program whose bytes are not the ones Kition
+  anything else is damaged and nothing is done by it. A file that comes there while Kition copies
+  and tries the program stays as well. A program whose bytes are not the ones Kition
   ships is not started, and one that may be in use is not replaced. A Kition that is stopped at any
   step leaves a command that works, and the next start ends the work. On Windows the
   program at that path passes input, output and the exit code through and takes the real one with it

@@ -1222,6 +1222,65 @@ fn a_program_that_was_refused_is_asked_again() {
     assert_eq!(version_of(&entry), "1.0.0");
 }
 
+/// Trying a program takes seconds, in which a person may put a file where Kition is about to put one: it
+/// stays and is named, at the first time and at an update, and the command is as it was.
+#[cfg(unix)]
+#[test]
+fn what_a_person_puts_there_while_a_program_is_tried_stays() {
+    let mine = "a person's own";
+    for updates in [false, true] {
+        let computer = Computer::new();
+        let told = computer.home().join("kits").join("host.json");
+        if updates {
+            ok(computer.command.place(&computer.brought("1.0.0")));
+        }
+        let brought = computer.brought("2.0.0");
+        script(
+            &brought,
+            &format!(
+                "mkdir -p \"$(dirname '{0}')\"\nprintf '{1}' > '{0}'",
+                told.display(),
+                mine.replace('\'', "'\\''")
+            ),
+        );
+        // Named the first time, and the next one too.
+        for _ in 0..2 {
+            let refused = computer.command.place(&brought);
+            assert!(
+                matches!(&refused, Err(PlaceError::NotOurs { path }) if *path == told),
+                "{updates}: {refused:?}"
+            );
+            assert_eq!(ok(fs::read_to_string(&told)), mine, "{updates}");
+            // Beside what Kition put there or was about to as well, once it has nothing there.
+            for beside in [
+                "kits/.kition-host.json",
+                "desktop/bin/.kition-current",
+                "desktop/bin/.kition-kition",
+            ] {
+                let beside = computer.write(beside, mine);
+                assert!(computer.command.place(&brought).is_err());
+                assert_eq!(ok(fs::read_to_string(&beside)), mine, "{updates}");
+                ok(fs::remove_file(beside));
+            }
+        }
+        let current = updates.then(|| "1.0.0".to_owned());
+        assert_eq!(computer.command.current(), current);
+        assert_eq!(
+            computer
+                .home()
+                .join("kits")
+                .read_dir()
+                .map(Iterator::count)
+                .ok(),
+            Some(1)
+        );
+        // Once it is out of the way, a command comes.
+        ok(fs::remove_file(&told));
+        ok(computer.command.place(&computer.brought("3.0.0")));
+        assert_eq!(computer.told().as_deref(), Some("the kits of 3.0.0"));
+    }
+}
+
 /// A pipe has nobody at its other end: reading it would keep Kition, and every other, waiting.
 #[cfg(unix)]
 #[test]

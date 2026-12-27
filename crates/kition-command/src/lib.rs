@@ -578,14 +578,18 @@ impl DesktopCommand {
         })
     }
 
+    /// Whether the file at `path`, which is not what the list says, is a program: a damaged one, or a person's
+    /// own, which stays in `kept`. On Windows there is one at the path that stays, too.
+    fn is_damaged(&self, path: &Path) -> bool {
+        let program = path.ends_with(PROGRAM) && (cfg!(windows) || path != self.entry());
+        program && itself(path).is_some_and(|there| there.is_file())
+    }
+
     /// Whether Kition may write `path`: nothing is there, or what Kition put there, and nothing where the
     /// next content is written first. A folder in the place of a listed file is the system's to refuse.
     fn free(&self, ours: &Ours, path: &Path) -> Result<(), PlaceError> {
         let listed = ours.has(&self.name(path));
-        // A program with other bytes than the list says is a damaged one, or a person's own, which stays in
-        // `kept`. On Windows there is one at the path that stays, too.
-        let program = path.ends_with(PROGRAM) && (cfg!(windows) || path != self.entry());
-        let damaged = listed && program && itself(path).is_some_and(|there| there.is_file());
+        let damaged = listed && self.is_damaged(path);
         let taken = !damaged
             && match self.found(ours, path)? {
                 Found::Nothing | Found::Ours => false,
@@ -601,14 +605,6 @@ impl DesktopCommand {
             Err(PlaceError::NotOurs { path: new })
         } else {
             Ok(())
-        }
-    }
-
-    /// What is at `path`, which Kition is about to replace, stays in `kept` when Kition did not put it there.
-    fn keep_theirs(&self, ours: &Ours, path: &Path) -> Result<(), PlaceError> {
-        match self.found(ours, path)? {
-            Found::Others => self.set_aside(path),
-            _ => Ok(()),
         }
     }
 
@@ -653,7 +649,7 @@ impl DesktopCommand {
             }
             file.set_permissions(original.metadata()?.permissions())
         })?;
-        self.exchange(&kept)
+        self.arrive(&kept)
     }
 
     /// The disk is about to be changed. A test stops Kition here.
@@ -688,7 +684,8 @@ impl DesktopCommand {
         }
     }
 
-    /// Puts `brought` there. After an error, the list has as begun what was, for the next time.
+    /// Puts `brought` there. After an error nothing is begun any more: what a person puts beside a file from then
+    /// on is not Kition's.
     fn put(&self, brought: &Brought, deadline: Instant) -> Result<Ours, PlaceError> {
         let version = brought.version.as_str();
         let program = self.program(version);
@@ -698,10 +695,27 @@ impl DesktopCommand {
             why: format!("{version} is not a version: {error}"),
         })?;
         let mut ours = self.ours()?;
+        match self.put_all(&mut ours, brought, deadline) {
+            Ok(()) => Ok(ours),
+            Err(error) => {
+                let _ = self.end(&mut ours);
+                Err(error)
+            }
+        }
+    }
+
+    fn put_all(
+        &self,
+        ours: &mut Ours,
+        brought: &Brought,
+        deadline: Instant,
+    ) -> Result<(), PlaceError> {
+        let version = brought.version.as_str();
+        let program = self.program(version);
         no_link(&self.folder().join(version))?;
         let told = self.told();
         for path in [&program, &self.entry(), &self.marker(), &told] {
-            self.free(&ours, path)?;
+            self.free(ours, path)?;
         }
         let shipped = shipped(&brought.program)?;
         let same = there(&program)?.as_ref() == Some(&shipped);
@@ -713,30 +727,30 @@ impl DesktopCommand {
         let mut before = None;
         let kits = plain(&told).ok().flatten();
         let mut is_told = kits.as_deref() == Some(brought.kits.as_bytes());
-        if !(same && ran && self.starts(brought, &ours)?) {
-            self.prove(&mut ours, brought, &shipped, deadline)?;
+        if !(same && ran && self.starts(brought, ours)?) {
+            self.prove(ours, brought, &shipped, deadline)?;
             // The newer command first when it comes, and last when it goes: stopped in between, it is told
             // of the older Kition's kits, which it knows, and the older one is never told of kits it may not
             // know.
             let goes_back = !is_told && self.is_older(version);
             if goes_back {
-                self.write(&mut ours, &told, brought.kits.as_bytes())?;
+                self.write(ours, &told, brought.kits.as_bytes())?;
                 is_told = true;
             }
-            let switched = self.switch(&mut ours, brought, deadline);
+            let switched = self.switch(ours, brought, deadline);
             if switched.is_err() && goes_back {
-                self.put_back(&mut ours, &told, kits.as_deref());
+                self.put_back(ours, &told, kits.as_deref());
             }
             before = Some(switched?);
         }
         if !is_told {
-            let written = self.write(&mut ours, &told, brought.kits.as_bytes());
+            let written = self.write(ours, &told, brought.kits.as_bytes());
             if let (Err(_), Some(before)) = (&written, &before) {
-                self.switch_back(&mut ours, before);
+                self.switch_back(ours, before);
             }
             written?;
         }
-        Ok(ours)
+        Ok(())
     }
 
     /// Whether `version` is an older one than the path that stays starts.
@@ -772,10 +786,7 @@ impl DesktopCommand {
             // The copy holds its version, as every command does: this Kition has let go of it meanwhile.
             ask(&beside(&program), version, deadline)?;
             match self.alone(version) {
-                Ok(_alone) => {
-                    self.keep_theirs(ours, &program)?;
-                    self.exchange(&program)?;
-                }
+                Ok(_alone) => self.take_place(ours, &program)?,
                 Err(error) => return in_use(error),
             }
         } else {
@@ -784,7 +795,7 @@ impl DesktopCommand {
                 ours.forget(&name);
                 self.begin(ours, &[(program.as_path(), shipped)])?;
                 self.copy(source, shipped, &program)?;
-                self.exchange(&program)?;
+                self.take_place(ours, &program)?;
             }
             if let Err(error) = ask(&program, version, deadline) {
                 // It may have run before: from now on no app is given it.
@@ -845,14 +856,14 @@ impl DesktopCommand {
         self.change();
         std::os::unix::fs::symlink(program, &new)
             .map_err(|error| not_made(&new, &entry, &error))?;
-        self.exchange(&entry)
+        self.take_place(ours, &entry)
     }
 
     #[cfg(unix)]
     fn switch_back(&self, ours: &mut Ours, before: &Before) {
         let _ = match &before.link {
             Some(program) => self.link(ours, program),
-            None => self.gone(&self.entry()),
+            None => self.undo(ours, &self.entry()),
         };
         self.put_back(ours, &self.marker(), before.marker.as_deref());
     }
@@ -879,7 +890,7 @@ impl DesktopCommand {
             ours.forget(&name);
             self.begin(ours, &[(entry.as_path(), shipped.as_str())])?;
             self.copy(&source, &shipped, &entry)?;
-            self.exchange(&entry)?;
+            self.take_place(ours, &entry)?;
         }
         let before = Before {
             marker: plain(&marker).ok().flatten(),
@@ -896,10 +907,10 @@ impl DesktopCommand {
                         let _ = fs::remove_file(&new);
                     })
                 })
-                .and_then(|()| self.keep_theirs(ours, &entry))
-                .and_then(|()| self.exchange(&entry));
+                .and_then(|()| self.take_place(ours, &entry));
             match renewed {
-                Err(_) if ran => Ok(false),
+                // The one that ran is still there, and starts the new version as well.
+                Err(_) if ran && what(&entry).ok().flatten() == there => Ok(false),
                 renewed => renewed.map(|()| true),
             }
         } else if ran {
@@ -1022,8 +1033,17 @@ impl DesktopCommand {
     fn put_back(&self, ours: &mut Ours, path: &Path, before: Option<&[u8]>) {
         let _ = match before {
             Some(bytes) => self.write(ours, path, bytes),
-            None => self.gone(path),
+            None => self.undo(ours, path),
         };
+    }
+
+    /// Deletes what Kition has just put at `path`, where nothing was. What somebody put there since stays, a
+    /// version in `current` too.
+    fn undo(&self, ours: &Ours, path: &Path) -> Result<(), PlaceError> {
+        match there(path)? {
+            Some(there) if ours.wrote(&self.name(path), &there) => self.gone(path),
+            _ => Ok(()),
+        }
     }
 
     fn write_current(&self, ours: &mut Ours, version: &str) -> Result<(), PlaceError> {
@@ -1034,7 +1054,7 @@ impl DesktopCommand {
     fn write(&self, ours: &mut Ours, path: &Path, bytes: &[u8]) -> Result<(), PlaceError> {
         self.begin(ours, &[(path, digest_of(bytes).as_str())])?;
         self.fill(path, |file| file.write_all(bytes))?;
-        self.exchange(path)
+        self.take_place(ours, path)
     }
 
     /// Copies the program `source` beside `target`, whole or not at all, and only when the copy has the
@@ -1081,7 +1101,44 @@ impl DesktopCommand {
         })
     }
 
-    /// What was made beside `path` takes its place, in one step.
+    /// What was made beside `path`, which the list has, takes its place. What is there is looked at once more
+    /// right before: since [`free`](Self::free) a program was copied and tried, which takes seconds, and
+    /// somebody may have put a file there. It stays, or a copy of it does when it is in a program's place.
+    fn take_place(&self, ours: &Ours, path: &Path) -> Result<(), PlaceError> {
+        let found = self.found(ours, path).and_then(|found| match found {
+            Found::Others if self.is_damaged(path) => self.set_aside(path).map(|()| found),
+            Found::Others => Err(PlaceError::NotOurs {
+                path: path.to_path_buf(),
+            }),
+            _ => Ok(found),
+        });
+        match found {
+            Ok(Found::Nothing) => self.arrive(path),
+            Ok(_) => self.exchange(path),
+            Err(error) => {
+                let _ = fs::remove_file(beside(path));
+                Err(error)
+            }
+        }
+    }
+
+    /// What was made beside `path` moves there, where nothing was. Whatever is there by now stays, and is an
+    /// error.
+    fn arrive(&self, path: &Path) -> Result<(), PlaceError> {
+        let new = beside(path);
+        self.change();
+        move_new(&new, path).map_err(|error| {
+            let _ = fs::remove_file(&new);
+            if error.kind() == io::ErrorKind::AlreadyExists {
+                return PlaceError::NotOurs {
+                    path: path.to_path_buf(),
+                };
+            }
+            not_written(path, &error)
+        })
+    }
+
+    /// What was made beside `path` takes the place of what is there, in one step.
     fn exchange(&self, path: &Path) -> Result<(), PlaceError> {
         let new = beside(path);
         self.change();
@@ -1194,6 +1251,57 @@ enum Left {
     Nothing,
     /// At least one that a command runs.
     InUse,
+}
+
+/// Moves `from` to `to` in one step, and only when nothing is there: else [`io::ErrorKind::AlreadyExists`]. A
+/// disk that can neither do that nor give a file a second name takes no command.
+#[cfg(unix)]
+fn move_new(from: &Path, to: &Path) -> io::Result<()> {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        use rustix::fs::{CWD, RenameFlags, renameat_with};
+        use rustix::io::Errno;
+        let moved = renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE);
+        // NFS on Linux, for one, does not know it.
+        let unknown = [Errno::INVAL, Errno::NOSYS, Errno::NOTSUP];
+        if !moved.is_err_and(|error| unknown.contains(&error)) {
+            return Ok(moved?);
+        }
+    }
+    link_new(from, to)
+}
+
+/// [`move_new`] by a second name, which the system gives only where nothing is. The file is there from then
+/// on: a first name that cannot be taken away now goes the next time ([`DesktopCommand::end`]).
+#[cfg(unix)]
+fn link_new(from: &Path, to: &Path) -> io::Result<()> {
+    fs::hard_link(from, to)?;
+    let _ = fs::remove_file(from);
+    Ok(())
+}
+
+/// The same on Windows, where a virus scanner may be reading the new file.
+#[cfg(windows)]
+fn move_new(from: &Path, to: &Path) -> io::Result<()> {
+    use windows::Win32::Storage::FileSystem::{MOVEFILE_WRITE_THROUGH, MoveFileExW};
+    use windows::core::HSTRING;
+    let (old, new) = (
+        HSTRING::from(from.as_os_str()),
+        HSTRING::from(to.as_os_str()),
+    );
+    let mut attempt = 1;
+    loop {
+        // SAFETY: both are strings that end with a zero and live until the call is done.
+        match unsafe { MoveFileExW(&old, &new, MOVEFILE_WRITE_THROUGH) } {
+            Ok(()) => return Ok(()),
+            Err(_) if itself(to).is_some() => return Err(io::ErrorKind::AlreadyExists.into()),
+            Err(_) if attempt < 10 => {
+                attempt += 1;
+                thread::sleep(PAUSE);
+            }
+            Err(error) => return Err(io::Error::other(error.message())),
+        }
+    }
 }
 
 /// Refuses a link in the place of a folder Kition makes: what is done in it would be done elsewhere.
@@ -1703,6 +1811,68 @@ mod tests {
             changes += 1;
         }
         assert!(changes > 5, "{changes} changes");
+    }
+
+    /// What came to a place while Kition was making the file for it stays, and nothing is left beside it.
+    #[test]
+    fn a_file_that_came_meanwhile_is_not_replaced() {
+        let folder = good(tempfile::tempdir());
+        let command = DesktopCommand::in_home(folder.path());
+        let place = folder.path().join("file");
+        good(command.fill(&place, |file| file.write_all(b"Kition's")));
+        good(fs::write(&place, "a person's"));
+        let refused = command.arrive(&place);
+        assert!(
+            matches!(&refused, Err(PlaceError::NotOurs { path }) if *path == place),
+            "{refused:?}"
+        );
+        assert_eq!(good(fs::read_to_string(&place)), "a person's");
+        assert_eq!(names(folder.path()), ["file"]);
+
+        good(fs::remove_file(&place));
+        good(command.fill(&place, |file| file.write_all(b"Kition's")));
+        good(command.arrive(&place));
+        assert_eq!(good(fs::read_to_string(&place)), "Kition's");
+        assert_eq!(names(folder.path()), ["file"]);
+    }
+
+    /// The same on a disk that does not know how to move a file only to where nothing is.
+    #[cfg(unix)]
+    #[test]
+    fn a_second_name_is_given_only_where_nothing_is() {
+        let folder = good(tempfile::tempdir());
+        let (new, place) = (folder.path().join("new"), folder.path().join("place"));
+        good(fs::write(&new, "Kition's"));
+        good(link_new(&new, &place));
+        assert_eq!(names(folder.path()), ["place"]);
+        good(fs::write(&new, "Kition's next"));
+        let refused = link_new(&new, &place).map_err(|error| error.kind());
+        assert_eq!(refused, Err(io::ErrorKind::AlreadyExists));
+        assert_eq!(good(fs::read_to_string(&place)), "Kition's");
+    }
+
+    /// Going back to where nothing was takes away what Kition put there, and nothing that a person did since.
+    #[test]
+    fn what_a_person_puts_there_before_it_is_undone_stays() {
+        let folder = good(tempfile::tempdir());
+        let command = DesktopCommand::in_home(folder.path());
+        for (path, persons) in [
+            (command.told(), "a person's"),
+            (command.marker(), "9.9.9\n"),
+        ] {
+            for persons in [None, Some(persons)] {
+                good(command.with_lock(PATIENCE, || {
+                    let mut ours = command.ours()?;
+                    command.write(&mut ours, &path, b"1.0.0\n")?;
+                    if let Some(persons) = persons {
+                        good(fs::write(&path, persons));
+                    }
+                    command.put_back(&mut ours, &path, None);
+                    Ok(())
+                }));
+                assert_eq!(fs::read_to_string(&path).ok().as_deref(), persons);
+            }
+        }
     }
 
     /// Another window turned the command on when this Kition was about to take it away.
