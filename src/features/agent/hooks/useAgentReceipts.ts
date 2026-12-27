@@ -175,16 +175,20 @@ export function useAgentReceipts({ workspace, onError, onWorkspaceDocumentsModif
    * view. Synced events fire no effects: they already happened. One read
    * per session runs at a time; a second call joins it. A page that is not a
    * list of events, or that skips one, fails the read: the chat's log is then
-   * not known whole, so it never counts as empty.
+   * not known whole, so it never counts as empty. A read that ends once its
+   * workspace was left is dropped, a failure too: the numbers of its sessions
+   * mean nothing in the one shown now.
    */
   const syncSessionEvents = useCallback((sessionId: number) => {
     const running = agentSessionSyncs.current.get(sessionId)
     if (running) return running
-    const sync = (async () => {
+    const { generation } = workspace
+    const sync: Promise<void> = (async () => {
       try {
         for (;;) {
           const cursor = (agentSessionViewsRef.current[sessionId] ?? emptyAgentSessionView()).cursor
           const page = await listAgentSessionEvents(sessionId, cursor)
+          if (workspace.generation !== generation) return
           const items = page?.items
           if (!Array.isArray(items)) throw new AgentLogIncomplete()
           const view = items.reduce(applySessionEvent, agentSessionViewsRef.current[sessionId] ?? emptyAgentSessionView())
@@ -200,13 +204,16 @@ export function useAgentReceipts({ workspace, onError, onWorkspaceDocumentsModif
         }
         agentSessionReadFailures.current.delete(sessionId)
       } catch (error) {
+        if (workspace.generation !== generation) return
         agentSessionReadFailures.current.add(sessionId)
         throw error
       }
-    })().finally(() => agentSessionSyncs.current.delete(sessionId))
+    })().finally(() => {
+      if (agentSessionSyncs.current.get(sessionId) === sync) agentSessionSyncs.current.delete(sessionId)
+    })
     agentSessionSyncs.current.set(sessionId, sync)
     return sync
-  }, [commitSessionView, markLiveTurnEnd])
+  }, [commitSessionView, markLiveTurnEnd, workspace])
 
   /** Reduces one live notification into the session's view and runs what it asks for. */
   const receiveNotification = useCallback((
@@ -265,13 +272,15 @@ export function useAgentReceipts({ workspace, onError, onWorkspaceDocumentsModif
    * a terminal session's, once the agent exits, for the changes card. A failure is reported.
    */
   const reloadAgentSessionEvents = useCallback(async (sessionId: number) => {
+    const { generation } = workspace
     await agentSessionSyncs.current.get(sessionId)?.catch(() => undefined)
+    if (workspace.generation !== generation) return
     try {
       await syncSessionEvents(sessionId)
     } catch (requestError: any) {
       onError(requestError?.message || i18next.t('errors.loadMessages', { ns: 'agent' }))
     }
-  }, [onError, syncSessionEvents])
+  }, [onError, syncSessionEvents, workspace])
 
   /** The read of a session's log under way, if any. */
   const logReadOf = useCallback((sessionId: number): Promise<void> | undefined => agentSessionSyncs.current.get(sessionId), [])

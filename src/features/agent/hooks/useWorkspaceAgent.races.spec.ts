@@ -189,6 +189,46 @@ describe('useWorkspaceAgent with answers that come late', () => {
     await unmount()
   })
 
+  it('drops a log read that ends once its workspace was left, and leaves the read of the one shown alone', async () => {
+    const { latest, onError, render, unmount } = await mountHook()
+    const reads = [deferred<{ items: unknown[] }>(), deferred<{ items: unknown[] }>()]
+    for (const read of reads) mocks.listAgentSessionEvents.mockReturnValueOnce(read.promise)
+    await act(async () => { void latest.current.openAgentSession(chat(1)) })
+    await render(WORKSPACE_B)
+    await render(WORKSPACE_A)
+    await act(async () => { void latest.current.openAgentSession(chat(1)) })
+    expect(mocks.listAgentSessionEvents).toHaveBeenCalledTimes(2)
+    await act(async () => {
+      reads[0].resolve({ items: exchange('Draft a launch note', 'First draft.') })
+      await flushAsyncWork()
+    })
+    expect(latest.current.agentSessionViews[1]).toBeUndefined()
+    // Another call joins the read that goes on.
+    await act(async () => { void latest.current.openAgentSession(chat(1)) })
+    expect(mocks.listAgentSessionEvents).toHaveBeenCalledTimes(2)
+    await act(async () => {
+      reads[1].resolve({ items: exchange('Draft a launch note', 'Second draft.') })
+      await flushAsyncWork()
+    })
+    expect(latest.current.agentSessionViews[1].turns).toHaveLength(1)
+    expect(onError).not.toHaveBeenCalledWith(expect.stringMatching(/./))
+    await unmount()
+  })
+
+  it('says nothing of a log read that failed once its workspace was left', async () => {
+    const { latest, onError, render, unmount } = await mountHook()
+    let fail: (reason: Error) => void = () => {}
+    mocks.listAgentSessionEvents.mockReturnValueOnce(new Promise((_, reject) => { fail = reject }))
+    await act(async () => { void latest.current.openAgentSession(chat(1)) })
+    await render(WORKSPACE_B)
+    await act(async () => {
+      fail(new Error('no runtime'))
+      await flushAsyncWork()
+    })
+    expect(onError).not.toHaveBeenCalledWith(expect.stringMatching(/./))
+    await unmount()
+  })
+
   it('stops a send whose log read is still under way: nothing is sent and the message is back in the composer', async () => {
     const { latest, unmount } = await mountHook()
     mocks.createAgentSession.mockResolvedValueOnce(chat(1))
