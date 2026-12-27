@@ -1839,6 +1839,7 @@ mod tests {
         assert!(listed.iter().all(|command| command.mutates == (command.id != "comment.list")));
         assert_eq!(iso(0), "1970-01-01T00:00:00Z");
         assert_eq!(iso(951_782_400_000 + 3_723_000), "2000-02-29T01:02:03Z");
+        assert_eq!(iso(1_764_720_000_000), "2025-12-03T00:00:00Z");
         assert!(is_time("2026-12-10T09:30:00Z") && is_time("2026-12-10T09:30:00.250Z"));
         assert!(!is_time("2026-12-10") && !is_time("2026-12-10T09:30:00+01:00") && !is_time("2026-12-10T09:30:00.Z"));
     }

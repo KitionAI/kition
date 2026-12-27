@@ -399,21 +399,21 @@ pub fn check_host_steps<D>(
     fn id_type(text: &str) -> Option<&str> {
         text.split_once(':').map(|(kind, _)| kind).filter(|kind| !kind.is_empty() && kind.chars().all(|c| c.is_ascii_alphabetic()))
     }
-    /// Where two answers differ in their members or their ids' types.
-    fn differs(agent: &Value, host: &Value, at: &str) -> Option<String> {
+    /// Where two answers differ in their members or their ids' types. `authors`: who wrote the comments of
+    /// each, the agent and the host.
+    fn differs(agent: &Value, host: &Value, authors: &[String; 2], at: &str) -> Option<String> {
         match (agent, host) {
             (Value::Object(a), Value::Object(h)) => {
                 match a.keys().find(|key| !h.contains_key(*key)).or_else(|| h.keys().find(|key| !a.contains_key(*key))) {
                     Some(key) => Some(format!("{at}.{key} is in one answer only")),
                     None => a.iter().find_map(|(key, value)| match (value, h.get(key)?) {
-                        // A comment's `author` is who wrote it: the agent in one, the host in the other.
-                        (Value::String(_), Value::String(_)) if key == "author" => None,
-                        (value, host) => differs(value, host, &format!("{at}.{key}")),
+                        (Value::String(agent), Value::String(host)) if key == "author" && [agent, host] == authors.each_ref() => None,
+                        (value, host) => differs(value, host, authors, &format!("{at}.{key}")),
                     }),
                 }
             }
             (Value::Array(a), Value::Array(h)) if a.len() == h.len() => {
-                a.iter().zip(h).enumerate().find_map(|(index, (a, h))| differs(a, h, &format!("{at}[{index}]")))
+                a.iter().zip(h).enumerate().find_map(|(index, (a, h))| differs(a, h, authors, &format!("{at}[{index}]")))
             }
             (Value::String(a), Value::String(h)) if id_type(a) == id_type(h) => None,
             (Value::Bool(_), Value::Bool(_)) | (Value::Number(_), Value::Number(_)) | (Value::Null, Value::Null) => None,
@@ -439,9 +439,11 @@ pub fn check_host_steps<D>(
         }
         Ok((doc, answers))
     };
-    let (_, agent) = both(&Origin::agent("test"), None).map_err(|error| format!("an agent's {error}"))?;
-    let (doc, host) = both(&Origin::system("test"), Some(Role::System)).map_err(|error| format!("a host's {error}"))?;
-    match agent.iter().zip(&host).enumerate().find_map(|(index, (agent, host))| differs(agent, host, &format!("step {index}: answer"))) {
+    let origins = [Origin::agent("test"), Origin::system("test")];
+    let (_, agent) = both(&origins[0], None).map_err(|error| format!("an agent's {error}"))?;
+    let (doc, host) = both(&origins[1], Some(Role::System)).map_err(|error| format!("a host's {error}"))?;
+    let authors = origins.each_ref().map(crate::comments::author_of);
+    match agent.iter().zip(&host).enumerate().find_map(|(index, (agent, host))| differs(agent, host, &authors, &format!("step {index}: answer"))) {
         Some(difference) => Err(difference),
         None => Ok(doc),
     }

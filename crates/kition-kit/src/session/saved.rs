@@ -138,7 +138,8 @@ fn copy(state: &KdmState) -> Option<KdmState> {
 mod tests {
     use std::sync::Arc;
 
-    use kition_kdm::{ActorId, DocId, ObjectId, Origin, Schema};
+    use kition_kdm::{ActorId, DocId, Origin, Schema, Tx};
+    use serde_json::Map;
 
     use super::*;
 
@@ -150,12 +151,16 @@ mod tests {
     impl Doc {
         fn new() -> Self {
             let schema = r#"{ "kdm": 1, "kit": "kit.test", "schemaVersion": 1, "root": "Doc", "types": { "Doc": { "fields": { "title": { "kind": "string" }, "changedAt": { "kind": "string", "optional": true, "bookkeeping": true } } } } }"#;
-            let state = KdmState::create(Arc::new(Schema::parse(schema).unwrap()), DocId::new(), ActorId::random()).unwrap();
+            let schema = Arc::new(Schema::parse(schema).unwrap());
+            let title = Map::from_iter([("title".to_owned(), "".into())]);
+            let build = |tx: &mut Tx<'_>| tx.create("Doc", title);
+            let (state, _) = KdmState::create_with(schema, DocId::new(), ActorId::random(), &Origin::system("create"), build).unwrap();
             Self { saved: SavedState::opened(&state), state }
         }
 
         fn title(&mut self, title: &str) {
-            self.state.transact(&Origin::person("ann"), |tx| tx.set(&ObjectId::from_string("root"), "title", title.into())).unwrap();
+            let root = self.state.root_id().unwrap();
+            self.state.transact(&Origin::person("ann"), |tx| tx.set(&root, "title", title.into())).unwrap();
             self.saved.changed();
         }
 
@@ -294,7 +299,8 @@ mod tests {
         let mut doc = Doc::new();
         doc.title("a");
         doc.undo();
-        doc.state.transact(&Origin::system("time"), |tx| tx.set(&ObjectId::from_string("root"), "changedAt", "2026-12-27T00:00:00Z".into())).unwrap();
+        let root = doc.state.root_id().unwrap();
+        doc.state.transact(&Origin::system("time"), |tx| tx.set(&root, "changedAt", "2026-12-27T00:00:00Z".into())).unwrap();
         doc.saved.stepped(&doc.state);
         assert!(!doc.saved.unsaved());
     }
