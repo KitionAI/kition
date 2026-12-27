@@ -110,10 +110,12 @@ it('reads on with the next list when a read failed', async () => {
   await listAgain()
   expect(mocks.listAgentSessionEvents).toHaveBeenCalledTimes(2)
   expect(messages()).toEqual(['Draft a launch note'])
-  await until(async () => {
-    await listAgain()
-    expect(messages()).toEqual(['Draft a launch note', 'And make it shorter'])
-  })
+  // The read has ended; the next list, and no later one, begins it again.
+  await expect(mocks.listAgentSessionEvents.mock.results[1]!.value).rejects.toThrow('no runtime')
+  await act(async () => undefined)
+  await listAgain()
+  await until(() => expect(messages()).toEqual(['Draft a launch note', 'And make it shorter']))
+  expect(mocks.listAgentSessionEvents).toHaveBeenCalledTimes(3)
 })
 
 it('leaves a chat whose turn runs here to its stream', async () => {

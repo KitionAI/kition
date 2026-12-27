@@ -264,14 +264,22 @@ mod tests {
         assert_eq!(notes.list().len(), 2);
         // The operating system lets go of the lock when the process ends; its file stays.
         drop(crashed);
-        assert!(dir.path().join(DIRECTORY).join("12").exists());
-        // A program that another test starts at this moment holds the lock as well, until it runs.
+        let left = dir.path().join(DIRECTORY).join("12");
+        assert!(left.exists());
+        // A program that another test starts at this moment holds the lock as well, until it runs:
+        // then the window counts as open. The first list made while nobody holds it is right.
+        let free = || File::open(&left).is_ok_and(|file| file.try_lock().is_ok());
         let until = Instant::now() + Duration::from_secs(10);
-        while notes.list().len() == 2 && Instant::now() < until {
+        loop {
+            let was_free = free();
+            if labels(&notes) == [(11, "notes".to_owned())] {
+                break;
+            }
+            assert!(!(was_free && free()), "a window nobody holds was listed");
+            assert!(Instant::now() < until, "the lock was held all the time");
             std::thread::sleep(Duration::from_millis(1));
         }
-        assert_eq!(labels(&notes), [(11, "notes".to_owned())]);
-        assert!(!dir.path().join(DIRECTORY).join("12").exists());
+        assert!(!left.exists());
         Ok(())
     }
 

@@ -166,9 +166,7 @@ describe('useWorkspaceAgent keeps what a send did not use', () => {
 
     expect(mocks.streamAgentMessage).not.toHaveBeenCalled()
     expect(latest.current.agentDrafts[1]).toBeUndefined()
-    const kept = keptByWorkspace('kition.agent.drafts.v2')
-    expect(kept['workspace-b']).toBeUndefined()
-    expect(kept['workspace-a']).toEqual({ 1: 'Draft the launch note' })
+    expect(keptByWorkspace('kition.agent.drafts.v2')).toEqual({ 'workspace-a': { 1: 'Draft the launch note' } })
     await unmount()
   })
 

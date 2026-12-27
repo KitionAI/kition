@@ -156,8 +156,8 @@ describe('useWorkspaceAgent with answers that come late', () => {
     expect(latest.current.pendingFocusedSessionId).toBeNull()
     const histories = keptByWorkspace('kition.agent.chat-history.v2')
     const documents = keptByWorkspace('kition.agent.document-contexts.v3')
-    expect(histories['workspace-b']).toBeUndefined()
-    expect(documents['workspace-b']).toBeUndefined()
+    expect(Object.keys(histories)).toEqual(['workspace-a'])
+    expect(Object.keys(documents)).toEqual(['workspace-a'])
     // The workspace it was branched in keeps the conversation and the documents, for when it is open again.
     expect(histories['workspace-a'][2]).toEqual({
       replaced: [],

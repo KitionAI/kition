@@ -342,7 +342,7 @@ describe('useAgentChatIndex delete with undo', () => {
     runtime.resolve({ deleted: true })
     await leaving
     expect(left).toBe(true)
-    expect(keptAgentDrafts.read(2)).toBeUndefined()
+    expect(keptByWorkspace('kition.agent.drafts.v2'), 'nothing is kept of any chat').toEqual({})
   })
 })
 
