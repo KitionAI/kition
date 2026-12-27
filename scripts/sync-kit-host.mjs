@@ -80,6 +80,14 @@ if (fs.existsSync(path.join(checkout, '.git'))) {
   execFileSync('tar', ['-x', '-C', sdk], { input: archive })
   for (const name of backports) execFileSync('git', ['apply', path.join(repo, 'scripts', 'kit-host-backports', name)], { cwd: sdk })
 }
+if (!fs.existsSync(path.join(sdk, 'schemas')) || !fs.existsSync(path.join(sdk, 'crates/kition-kdm'))) {
+  if (process.argv.includes('--check')) {
+    console.log(`SKIP kit schema, Rust crate, and example extension copies: no kition-sdk at ${sdk}`)
+    process.exit(0)
+  }
+  console.error(`no kition-sdk at ${sdk}; set KITION_SDK`)
+  process.exit(1)
+}
 // The version the copied crates tell a kit they are (`client.version` at `kit.initialize`): kition-sdk's, whose code they
 // are. A kit refuses a Kition older than it works with, and this workspace's own crates have no version.
 const sdkVersion = fs.readFileSync(path.join(sdk, 'Cargo.toml'), 'utf8').match(/^\[workspace\.package\]\nversion = "([^"]+)"$/m)?.[1]
@@ -133,15 +141,6 @@ const files = [
   // JSON has no comments; the schema's $id names its source.
   { source: 'schemas/kit.schema.json', out: 'contracts/kit/kit.schema.json', rewrite: (text) => text },
 ]
-
-if (!fs.existsSync(path.join(sdk, 'schemas')) || !fs.existsSync(path.join(sdk, 'crates/kition-kdm'))) {
-  if (process.argv.includes('--check')) {
-    console.log(`SKIP kit schema, Rust crate, and example extension copies: no kition-sdk at ${sdk}`)
-    process.exit(0)
-  }
-  console.error(`no kition-sdk at ${sdk}; set KITION_SDK`)
-  process.exit(1)
-}
 
 // The example extension, which the end-to-end tests install.
 for (const name of ['extension.json', 'extension.mjs', 'panel.html']) {
