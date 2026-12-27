@@ -48,10 +48,13 @@ async function inWindow(rootPath: string, items: object[], use: (agent: () => an
     return null
   }
   const root = createRoot(document.createElement('div'))
-  await act(async () => {
-    root.render(createElement(Harness))
-    await new Promise((resolve) => setTimeout(resolve, 0))
-  })
+  await act(async () => root.render(createElement(Harness)))
+  // The chats are listed, and with them what is kept of each.
+  await vi.waitFor(async () => {
+    await act(async () => undefined)
+    expect(mocks.listAgentSessions).toHaveBeenCalled()
+    expect(latest.agentSessions).toHaveLength(items.length)
+  }, { timeout: 5000 })
   await use(() => latest)
   await act(async () => root.unmount())
 }

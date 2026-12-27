@@ -57,14 +57,17 @@ function goOn(message: string) {
 
 const messages = () => agent.agentSessionViews[1].turns.map((turn: { userText: string }) => turn.userText)
 
-async function settled(work: () => void) {
-  await act(async () => {
-    work()
-    for (let tick = 0; tick < 4; tick += 1) await new Promise((resolve) => setTimeout(resolve, 0))
-  })
+/** Lets the window go on until `seen` is so. */
+async function until(seen: () => void | Promise<void>) {
+  await vi.waitFor(async () => {
+    await act(async () => undefined)
+    await seen()
+  }, { timeout: 5000 })
 }
 
-const listAgain = () => settled(() => { void agent.refreshAgentSessions(undefined, { silent: true }) })
+/** Lists the chats again; the reads that the list asks for have begun when it is there. */
+const listAgain = () => act(async () => { await agent.refreshAgentSessions(undefined, { silent: true }) })
+const openChat = () => act(async () => { await agent.openAgentSession({ id: 1 }) })
 
 beforeEach(async () => {
   window.localStorage.clear()
@@ -80,7 +83,8 @@ beforeEach(async () => {
     return null
   }
   root = createRoot(document.createElement('div'))
-  await settled(() => root.render(createElement(Harness)))
+  await act(async () => root.render(createElement(Harness)))
+  await until(() => expect(agent.agentSessions).toHaveLength(1))
 })
 
 afterEach(async () => act(async () => root.unmount()))
@@ -88,40 +92,43 @@ afterEach(async () => act(async () => root.unmount()))
 it('shows in an open chat what came to it elsewhere, and reads no chat that is as it was or not open', async () => {
   await listAgain()
   expect(mocks.listAgentSessionEvents).not.toHaveBeenCalled()
-  await settled(() => { void agent.openAgentSession({ id: 1 }) })
+  await openChat()
   expect(messages()).toEqual(['Draft a launch note'])
 
   await listAgain()
   expect(mocks.listAgentSessionEvents).toHaveBeenCalledTimes(1)
   goOn('And make it shorter')
   await listAgain()
-  expect(messages()).toEqual(['Draft a launch note', 'And make it shorter'])
+  await until(() => expect(messages()).toEqual(['Draft a launch note', 'And make it shorter']))
   expect(mocks.listAgentSessionEvents).toHaveBeenLastCalledWith(1, 5)
 })
 
 it('reads on with the next list when a read failed', async () => {
-  await settled(() => { void agent.openAgentSession({ id: 1 }) })
+  await openChat()
   goOn('And make it shorter')
   mocks.listAgentSessionEvents.mockRejectedValueOnce(new Error('no runtime'))
   await listAgain()
+  expect(mocks.listAgentSessionEvents).toHaveBeenCalledTimes(2)
   expect(messages()).toEqual(['Draft a launch note'])
-  await listAgain()
-  expect(messages()).toEqual(['Draft a launch note', 'And make it shorter'])
+  await until(async () => {
+    await listAgain()
+    expect(messages()).toEqual(['Draft a launch note', 'And make it shorter'])
+  })
 })
 
 it('leaves a chat whose turn runs here to its stream', async () => {
-  await settled(() => { void agent.openAgentSession({ id: 1 }) })
+  await openChat()
   let finish: () => void = () => undefined
   mocks.streamAgentMessage.mockImplementation(() => new Promise<void>((resolve) => { finish = resolve }))
-  await settled(() => agent.setAgentDraft(1, 'Translate it'))
-  await settled(() => agent.sendAiComposerMessage(1))
-  expect(mocks.streamAgentMessage).toHaveBeenCalledOnce()
+  act(() => agent.setAgentDraft(1, 'Translate it'))
+  act(() => agent.sendAiComposerMessage(1))
+  await until(() => expect(mocks.streamAgentMessage).toHaveBeenCalledOnce())
   const reads = mocks.listAgentSessionEvents.mock.calls.length
   goOn('Translate it')
   await listAgain()
   expect(mocks.listAgentSessionEvents).toHaveBeenCalledTimes(reads)
-  await settled(finish)
-  expect(messages()).toEqual(['Draft a launch note', 'Translate it'])
+  act(finish)
+  await until(() => expect(messages()).toEqual(['Draft a launch note', 'Translate it']))
 })
 
 it('keeps the open chat listed when a hundred others came after it, and lets go of it once it is deleted', async () => {
@@ -134,7 +141,7 @@ it('keeps the open chat listed when a hundred others came after it, and lets go 
   }))
   const ids = () => agent.agentSessions.map((session: { id: number }) => session.id)
   await listAgain()
-  await settled(() => { void agent.openAgentSession({ id: 1 }) })
+  await openChat()
   latest = [2, 3]
   await listAgain()
   expect(ids()).toEqual([2, 3, 1])

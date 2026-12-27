@@ -524,9 +524,10 @@ mod tests {
         };
         let stopper = cancel.clone();
         tokio::spawn(async move { stopper.cancel() });
-        assert_eq!(unless_cancelled(work, &cancel).await, None);
-        go_on.notify_one();
         let limit = std::time::Duration::from_secs(10);
+        let stopped = tokio::time::timeout(limit, unless_cancelled(work, &cancel)).await;
+        assert_eq!(stopped.unwrap_or_else(|_| panic!("the wait goes on")), None);
+        go_on.notify_one();
         let _ = tokio::time::timeout(limit, ended.notified()).await;
         assert!(finished.load(Ordering::SeqCst));
         assert_eq!(
