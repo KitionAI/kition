@@ -92,11 +92,13 @@ describe('agentChatHistory', () => {
     ])
     keptAgentChatHistories.write(7, { replaced: [{ from: 1, to: 2 }] })
     keptAgentChatHistories.write(8, { replaced: [], branch: { title: 'T', transcript: [{ role: 'user', text: 'Hi' }] } })
+    const branched = { 7: { replaced: [], branch: { title: 'T', transcript: [{ role: 'user', text: 'Hi' }] } } }
+    expect(keptByWorkspace('kition.agent.chat-history.v2')).toEqual({ a: { 7: { replaced: [{ from: 1, to: 2 }] } }, b: branched })
     expect(keptAgentChatHistories.readAll([7])).toEqual({ 7: { replaced: [{ from: 1, to: 2 }] } })
     expect(keptAgentChatHistories.read(8)?.branch?.title).toBe('T')
     keptAgentChatHistories.write(7, undefined)
     expect(keptAgentChatHistories.readAll([7])).toEqual({})
-    expect(Object.keys(keptByWorkspace('kition.agent.chat-history.v2')), 'what is kept of the other stays').toEqual(['b'])
+    expect(keptByWorkspace('kition.agent.chat-history.v2'), 'what is kept of the other stays').toEqual({ b: branched })
     window.localStorage.setItem('kition.agent.chat-history.v2', JSON.stringify({
       [`c/${chatIdentity(3).chat_id}`]: { replaced: [{ from: 'x' }] },
     }))

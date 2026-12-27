@@ -149,7 +149,11 @@ test.describe('a real runtime', () => {
     const servers = async (): Promise<unknown> => {
       const response = await fetch(`${api}/api/v1/agent/mcp/servers`, { headers: { 'Kition-Token': token } })
       expect(response.status).toBe(200)
-      return response.json()
+      const listed = await response.json() as { data: { items: { config: { name: string } }[] } }
+      const names = listed.data.items.map((item) => item.config.name)
+      expect(names.every((name) => typeof name === 'string')).toBe(true)
+      expect(names).not.toContain('x')
+      return listed
     }
     const serversBefore = await servers()
 

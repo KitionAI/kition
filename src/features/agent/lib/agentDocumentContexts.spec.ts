@@ -27,11 +27,12 @@ describe('agent document context persistence', () => {
       dismissed: [],
     })
 
-    expect(keptAgentDocumentContexts.readAll([7, 8, 9])).toEqual({
+    const alpha = {
       7: { attached: [], dismissed: ['Docs/Current.md'] },
       8: { attached: ['Docs/Brief.md', 'Notes/Research.md'], dismissed: [] },
-    })
-    expect(Object.keys(keptByWorkspace('kition.agent.document-contexts.v3'))).toEqual(['alpha'])
+    }
+    expect(keptAgentDocumentContexts.readAll([7, 8, 9])).toEqual(alpha)
+    expect(keptByWorkspace('kition.agent.document-contexts.v3'), 'nothing is kept of the other workspace').toEqual({ alpha })
   })
 
   it('falls back to the active editor unless the session dismissed it', () => {

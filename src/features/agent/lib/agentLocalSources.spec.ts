@@ -22,15 +22,16 @@ describe('agent local source persistence', () => {
       access: 'read',
     }])
 
-    expect(keptAgentLocalSources.readAll([7, 8])).toEqual({
+    const alpha = {
       7: [{
         id: 'source-project',
         label: 'project',
         root_path: '/Users/alice/code/project',
         access: 'read',
       }],
-    })
-    expect(Object.keys(keptByWorkspace('kition.agent.local-sources.v2'))).toEqual(['alpha'])
+    }
+    expect(keptAgentLocalSources.readAll([7, 8])).toEqual(alpha)
+    expect(keptByWorkspace('kition.agent.local-sources.v2'), 'nothing is kept of the other workspace').toEqual({ alpha })
   })
 
   it('removes the device-local grant when the session has no sources', () => {

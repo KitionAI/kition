@@ -786,8 +786,16 @@ mod tests {
             let (status, _, answer) =
                 send("GET", "/api/v1/agent/mcp/servers", &with_token, "").await;
             assert_eq!(status, StatusCode::OK, "{answer}");
-            serde_json::from_str::<serde_json::Value>(&answer)
-                .unwrap_or_else(|err| panic!("{err}: {answer}"))
+            let listed = serde_json::from_str::<serde_json::Value>(&answer)
+                .unwrap_or_else(|err| panic!("{err}: {answer}"));
+            let items = listed["data"]["items"]
+                .as_array()
+                .unwrap_or_else(|| panic!("no list of servers: {answer}"));
+            for item in items {
+                let name = item["config"]["name"].as_str();
+                assert!(name.is_some_and(|name| name != "x"), "{answer}");
+            }
+            listed
         };
         let servers_before = servers().await;
         for (method, uri, body) in attacks {
