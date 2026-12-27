@@ -146,6 +146,9 @@ export function useAgentReceipts({ workspace, onError, onWorkspaceDocumentsModif
 
   const viewOf = useCallback((sessionId: number): AgentSessionView | undefined => agentSessionViewsRef.current[sessionId], [])
 
+  /** The chats open in this window, read as they are now. */
+  const openChats = useCallback(() => Object.keys(agentSessionViewsRef.current).map(Number), [])
+
   const commitSessionView = useCallback((sessionId: number, view: AgentSessionView) => {
     if (agentSessionViewsRef.current[sessionId] === view) return
     agentSessionViewsRef.current = { ...agentSessionViewsRef.current, [sessionId]: view }
@@ -320,6 +323,7 @@ export function useAgentReceipts({ workspace, onError, onWorkspaceDocumentsModif
     markSessionBusy,
     clearResyncTimers,
     viewOf,
+    openChats,
     commitSessionView,
     setSendFailure,
     setPendingUserText,

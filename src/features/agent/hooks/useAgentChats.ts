@@ -27,7 +27,7 @@ type AgentChatDocuments = {
  */
 export function useAgentChats({
   workspace, settings, onError, onFeedback, onSettingsSaved, agentSessionViews, agentBusySessions, viewOf,
-  commitSessionView, syncSessionEvents, initialDocumentContext, startDocumentContexts, keepDocumentContextsFor,
+  openChats, commitSessionView, syncSessionEvents, initialDocumentContext, startDocumentContexts, keepDocumentContextsFor,
   histories, onListed,
 }: {
   workspace: AgentWorkspace
@@ -38,6 +38,7 @@ export function useAgentChats({
   agentSessionViews: Record<number, AgentSessionView>
   agentBusySessions: Set<number>
   viewOf: (sessionId: number) => AgentSessionView | undefined
+  openChats: () => number[]
   commitSessionView: (sessionId: number, view: AgentSessionView) => void
   syncSessionEvents: (sessionId: number) => Promise<void>
   initialDocumentContext: (documents?: AgentChatDocuments) => AgentDocumentContext
@@ -101,7 +102,8 @@ export function useAgentChats({
   ) => {
     const revisionAtStart = agentSessionsRevisionRef.current
     try {
-      const response = await listAgentSessions()
+      // The latest hundred: one that is open stays among them, however many came after it.
+      const response = await listAgentSessions(openChats())
       if (agentSessionsRevisionRef.current !== revisionAtStart) {
         return
       }
@@ -116,7 +118,7 @@ export function useAgentChats({
         onError(requestError?.message || i18next.t('errors.loadSessions', { ns: 'agent' }))
       }
     }
-  }, [onError, onListed])
+  }, [onError, onListed, openChats])
 
   /**
    * Names a chat or pins it: shown at once, and kept with the chat by the runtime. A change of the person's that the

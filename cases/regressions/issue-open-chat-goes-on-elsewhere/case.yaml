@@ -5,6 +5,8 @@ intent: >-
   A chat is open in the window while another window or another computer goes on with it: what was
   added shows within a minute or two, or when the window comes to the front, without closing the
   chat. A chat that is as it was is not read, and a turn that runs here is left to its stream.
+  The open chat stays listed and shown when a hundred others came after it, and what is still
+  being read when the workspace is left does not get into the one shown then.
 layer: gate
 dimension: function
 source:
@@ -14,8 +16,9 @@ source:
 input: []
 steps:
   - exec:
-      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/agent/hooks/useWorkspaceAgent.news.spec.ts, src/features/workspace/hooks/useWorkspaceAgentPanel.spec.ts]
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/agent/hooks/useWorkspaceAgent.news.spec.ts, src/features/agent/hooks/useWorkspaceAgent.races.spec.ts, src/features/workspace/hooks/useWorkspaceAgentPanel.spec.ts]
   - cargo-test: { package: kition-agent, test: agent_flow, filter: the_session_list_says_how_far_each_log_goes }
+  - cargo-test: { package: kition-agent, test: agent_flow, filter: the_session_list_has_the_sessions_the_page_names_until_they_are_deleted }
 expected:
   - actual: out:exec
     compare: exit

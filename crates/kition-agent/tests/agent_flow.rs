@@ -2063,6 +2063,54 @@ async fn the_session_list_includes_pinned_sessions_past_the_latest_hundred() {
     assert_eq!(left_out.count(), 1);
 }
 
+/// The page has one open that a hundred others came after: it goes on showing it.
+#[tokio::test]
+async fn the_session_list_has_the_sessions_the_page_names_until_they_are_deleted() {
+    let Fixture { app, db, .. } = app();
+    let mut created = Vec::new();
+    for _ in 0..103 {
+        created.push(new_session(&app).await);
+    }
+    let (open, gone, elsewhere) = (created[0], created[1], created[2]);
+    db.conn()
+        .unwrap_or_else(|err| panic!("{err}"))
+        .execute_batch(&format!(
+            "UPDATE agent_sessions SET updated_at = id; \
+             UPDATE agent_sessions SET workspace_root = '/elsewhere' WHERE id = {elsewhere};"
+        ))
+        .unwrap_or_else(|err| panic!("{err}"));
+    let (status, _) = call(
+        &app,
+        "DELETE",
+        &format!("/agent/sessions/{gone}"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, 200);
+    let latest: Vec<i64> = created[3..].iter().rev().copied().collect();
+    let last = created[102];
+    for (query, more) in [
+        (String::new(), None),
+        (
+            format!("?open={open},{gone},{elsewhere},{last},x"),
+            Some(open),
+        ),
+    ] {
+        let uri = format!("/agent/sessions{query}");
+        let (status, bytes) = call(&app, "GET", &uri, Value::Null).await;
+        assert_eq!(status, 200);
+        let page = data(&bytes);
+        check_sessions_contract("page", &page);
+        let items = page["items"].as_array().cloned().unwrap_or_default();
+        let listed: Vec<i64> = items
+            .iter()
+            .filter_map(|item| item["id"].as_i64())
+            .collect();
+        let expected: Vec<i64> = latest.iter().copied().chain(more).collect();
+        assert_eq!(listed, expected, "{uri}");
+    }
+}
+
 #[tokio::test]
 async fn the_session_list_has_every_old_pinned_session_once() {
     let Fixture { app, db, .. } = app();

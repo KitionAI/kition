@@ -29,6 +29,12 @@ describe('listAgentSessions', () => {
     expect(mocks.get).toHaveBeenCalledOnce()
     expect(mocks.get).toHaveBeenCalledWith('/v1/agent/sessions')
   })
+
+  it('names the chats that are to be among them however old they are', async () => {
+    mocks.get.mockResolvedValue({ items: [] })
+    await listAgentSessions([7, 12])
+    expect(mocks.get).toHaveBeenCalledWith('/v1/agent/sessions?open=7,12')
+  })
 })
 
 describe('updateAgentSession', () => {

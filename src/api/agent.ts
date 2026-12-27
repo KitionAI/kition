@@ -22,9 +22,12 @@ import { runtimeFetch } from '@/services/runtimeAuth'
 export type * from './agentTypes'
 export type AgentSessionChange = AgentSessionsUpdate
 
-/** The workspace's latest 100 chats, then the pinned ones that are older (`agent-sessions.schema.json`). */
-export async function listAgentSessions() {
-  return request.get<{ items: AgentSession[] }>('/v1/agent/sessions')
+/**
+ * The workspace's latest 100 chats, then the pinned ones and those of `open` that are older
+ * (`agent-sessions.schema.json`).
+ */
+export async function listAgentSessions(open: number[] = []) {
+  return request.get<{ items: AgentSession[] }>(`/v1/agent/sessions${open.length ? `?open=${open.join()}` : ''}`)
 }
 
 export async function createAgentSession(input: { title?: string; active_document_path?: string; agent?: AgentId } = {}) {

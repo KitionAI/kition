@@ -123,3 +123,23 @@ it('leaves a chat whose turn runs here to its stream', async () => {
   await settled(finish)
   expect(messages()).toEqual(['Draft a launch note', 'Translate it'])
 })
+
+it('keeps the open chat listed when a hundred others came after it, and lets go of it once it is deleted', async () => {
+  const listed = (id: number) => ({ id, user_id: 1, title: `Chat ${id}`, agent: 'kition', created_at: 1, updated_at: 1 })
+  let latest = [1]
+  const known = new Set([1, 2, 3])
+  // As the runtime answers: the latest ones, then those the page names, as long as they are there.
+  mocks.listAgentSessions.mockImplementation(async (open: number[] = []) => ({
+    items: [...new Set([...latest, ...open])].filter((id) => known.has(id)).map(listed),
+  }))
+  const ids = () => agent.agentSessions.map((session: { id: number }) => session.id)
+  await listAgain()
+  await settled(() => { void agent.openAgentSession({ id: 1 }) })
+  latest = [2, 3]
+  await listAgain()
+  expect(ids()).toEqual([2, 3, 1])
+  expect(messages()).toEqual(['Draft a launch note'])
+  known.delete(1)
+  await listAgain()
+  expect(ids()).toEqual([2, 3])
+})

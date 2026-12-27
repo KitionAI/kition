@@ -138,9 +138,20 @@ struct Listed {
     last_event: Option<i64>,
 }
 
-/// The workspace's latest 100 sessions, then the pinned ones that are older
-/// (`contracts/runtime/agent-sessions.schema.json`).
-async fn list_sessions(State(state): State<AgentState>, user: CurrentUser) -> AppResult<Response> {
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct ListQuery {
+    /// The sessions the page has open, by their numbers: `7,12`.
+    open: String,
+}
+
+/// The workspace's latest 100 sessions, then the pinned ones and the ones open in the page that are
+/// older (`contracts/runtime/agent-sessions.schema.json`).
+async fn list_sessions(
+    State(state): State<AgentState>,
+    user: CurrentUser,
+    Query(query): Query<ListQuery>,
+) -> AppResult<Response> {
     let root = state.agent.workspace().root_text();
     let user_id = user.id;
     let workspace_id = state.workspace_id.clone();
@@ -153,6 +164,15 @@ async fn list_sessions(State(state): State<AgentState>, user: CurrentUser) -> Ap
             let mut older = store::pinned_sessions(conn, user_id, &root)?;
             older.retain(|pinned| items.iter().all(|session| session.id != pinned.id));
             items.extend(older);
+            for id in query
+                .open
+                .split(',')
+                .filter_map(|id| id.parse::<i64>().ok())
+            {
+                if items.iter().all(|session| session.id != id) {
+                    items.extend(store::session_of(conn, id, user_id, &root)?);
+                }
+            }
             items
                 .into_iter()
                 .map(|session| {

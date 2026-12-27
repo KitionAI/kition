@@ -71,6 +71,7 @@ export function useWorkspaceAgent({
     agentBusySessions: receipts.agentBusySessions,
     viewOf: receipts.viewOf,
     commitSessionView: receipts.commitSessionView,
+    openChats: receipts.openChats,
     syncSessionEvents: receipts.syncSessionEvents,
     initialDocumentContext: documents.initialDocumentContext,
     startDocumentContexts: documents.startDocumentContexts,

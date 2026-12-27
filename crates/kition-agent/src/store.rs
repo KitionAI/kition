@@ -85,6 +85,17 @@ pub fn pinned_sessions(
     .map_err(db_error)
 }
 
+/// The user's session `id`, when it is one of `root` or predates workspace scoping.
+pub fn session_of(
+    conn: &Connection,
+    id: i64,
+    user_id: i64,
+    root: &str,
+) -> AppResult<Option<AgentSession>> {
+    let session = find_session(conn, id, user_id)?;
+    Ok(session.filter(|session| [root, ""].contains(&session.workspace_root.as_str())))
+}
+
 pub fn new_session(
     user_id: i64,
     title: &str,
