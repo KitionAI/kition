@@ -3,7 +3,8 @@ id: regressions/issue-long-chat-first-message
 feature: kition.agent.long-chats
 intent: >-
   The part of a long chat that is sent to a model begins with what the person wrote: when the
-  oldest message that fits is an answer, it goes with the question that no longer fits.
+  oldest message that fits is an answer, it goes with the question that no longer fits. An
+  approval of a step brings along what the person had asked for, however long ago that was.
 layer: gate
 dimension: ai
 source:
@@ -13,6 +14,7 @@ source:
 input: []
 steps:
   - cargo-test: { package: kition-harness, filter: an_answer_whose_question_is_cut_off_goes_with_it }
+  - cargo-test: { package: kition-harness, filter: an_approval_goes_with_what_the_person_asked_for }
 expected:
   - actual: out:cargo-test
     compare: exit

@@ -1,7 +1,7 @@
 //! Which logged events a request carries: recent turns in full, older turns
 //! as plain conversation, at most 16 messages of it by default.
 
-use crate::events::{EventBody, SessionEvent};
+use crate::events::{EventBody, MessageSource, SessionEvent};
 
 /// How much history a request carries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,8 +29,8 @@ impl Default for HistoryBudget {
 /// [`crate::events::MessageSource::is_client_input`]; recovery context and tool follow-ups
 /// are dropped) and assistant text replies without tool calls. At most
 /// `older_messages` of them are kept, newest first, plus the newest older
-/// system message. The answers whose question is not among them go too, so what is sent begins with
-/// the person's words.
+/// system message. The answers whose question is not among them go too, and an approval brings along
+/// what the person had asked for, so what is sent begins with the person's words.
 pub fn bound_history(events: &[SessionEvent], budget: HistoryBudget) -> Vec<SessionEvent> {
     let starts: Vec<usize> = events
         .iter()
@@ -53,23 +53,34 @@ pub fn bound_history(events: &[SessionEvent], budget: HistoryBudget) -> Vec<Sess
         .iter()
         .enumerate()
         .filter(|(_, event)| match &event.body {
-            EventBody::UserMessage { source, .. } => source.is_client_input(),
             EventBody::AssistantMessage {
                 tool_calls,
                 content,
                 ..
             } => tool_calls.is_empty() && !content.is_empty(),
-            _ => false,
+            _ => is_client_input(event),
         })
         .map(|(index, _)| index)
         .collect();
-    let skip = conversation.len().saturating_sub(budget.older_messages);
-    let conversation = conversation.get(skip..).unwrap_or_default();
-    let asked = conversation
+    let (cut, newest) =
+        conversation.split_at(conversation.len().saturating_sub(budget.older_messages));
+    let asks = |index: &&usize| is_from_person(&older[**index]);
+    let first_input = newest
         .iter()
-        .position(|index| matches!(older[*index].body, EventBody::UserMessage { .. }))
-        .unwrap_or(conversation.len());
-    let conversation = &conversation[asked..];
+        .map(|index| &older[*index])
+        .chain(recent)
+        .find(|event| is_client_input(event));
+    let conversation: Vec<usize> = match newest.iter().position(|index| asks(&index)) {
+        Some(asked) => newest[asked..].to_vec(),
+        // An approval or a follow-up the person did not write comes first: it goes on from what they
+        // asked for before, so that goes along.
+        None if first_input.is_some_and(|event| !is_from_person(event)) => cut
+            .iter()
+            .rfind(asks)
+            .map(|asked| std::iter::once(asked).chain(newest).copied().collect())
+            .unwrap_or_default(),
+        None => Vec::new(),
+    };
     let system = older
         .iter()
         .rposition(|event| matches!(event.body, EventBody::SystemMessage { .. }));
@@ -82,6 +93,14 @@ pub fn bound_history(events: &[SessionEvent], budget: HistoryBudget) -> Vec<Sess
         .collect();
     kept.extend(recent.iter().cloned());
     kept
+}
+
+fn is_client_input(event: &SessionEvent) -> bool {
+    matches!(&event.body, EventBody::UserMessage { source, .. } if source.is_client_input())
+}
+
+fn is_from_person(event: &SessionEvent) -> bool {
+    matches!(&event.body, EventBody::UserMessage { source, .. } if *source == MessageSource::user())
 }
 
 #[cfg(test)]
@@ -258,6 +277,71 @@ mod tests {
             })
             .collect();
         assert_eq!(texts, ["ask 3", "answer 3"]);
+    }
+
+    /// A task the person approved step by step: every turn after the first begins with an approval.
+    #[test]
+    fn an_approval_goes_with_what_the_person_asked_for() {
+        let mut seq = 0;
+        let mut events = turn(&mut seq, 1, "before");
+        for number in 2..=6 {
+            events.extend(turn(&mut seq, number, &number.to_string()));
+            if number == 2 {
+                continue;
+            }
+            for event in &mut events {
+                if let EventBody::UserMessage {
+                    source, content, ..
+                } = &mut event.body
+                    && *content == [ContentBlock::text(format!("ask {number}"))]
+                {
+                    *source =
+                        MessageSource::new(["approval", "context-action"][number as usize % 2]);
+                }
+            }
+        }
+        for (older_messages, sent) in [
+            (3, vec!["ask 2", "answer 4", "ask 5", "answer 5", "ask 6"]),
+            (1, vec!["ask 2", "answer 5", "ask 6"]),
+            (0, vec!["ask 2", "ask 6"]),
+            (
+                16,
+                vec![
+                    "ask before",
+                    "answer before",
+                    "ask 2",
+                    "answer 2",
+                    "ask 3",
+                    "answer 3",
+                    "ask 4",
+                    "answer 4",
+                    "ask 5",
+                    "answer 5",
+                    "ask 6",
+                ],
+            ),
+        ] {
+            let budget = HistoryBudget {
+                full_turns: 1,
+                older_messages,
+            };
+            let kept = bound_history(&events, budget);
+            let mut texts: Vec<String> = kept
+                .iter()
+                .filter_map(|event| match &event.body {
+                    EventBody::UserMessage { content, .. } => match &content[0] {
+                        ContentBlock::Text { text } => Some(text.clone()),
+                        ContentBlock::Image { .. } => None,
+                    },
+                    EventBody::AssistantMessage { content, .. } if !content.is_empty() => {
+                        Some(content.clone())
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(texts.pop().as_deref(), Some("answer 6"));
+            assert_eq!(texts, sent, "{older_messages}");
+        }
     }
 
     #[test]
