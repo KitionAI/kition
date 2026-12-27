@@ -238,6 +238,20 @@ impl DesktopCommand {
         }
     }
 
+    /// Why a new try would not put Kition's own back at `path`; `None` when it would, and what is there now and
+    /// is not Kition's goes to [`kept`](Self::kept).
+    pub fn refuses(&self, path: &Path) -> Option<PlaceError> {
+        match self.listed() {
+            Ok(ours) => self.free(&ours, path).err(),
+            Err(error) => Some(error),
+        }
+    }
+
+    /// The folder that has what Kition replaced and had not put there.
+    pub fn kept(&self) -> PathBuf {
+        self.home.join("kept")
+    }
+
     /// The version in the file `current`: what `kition-entry` starts, and how `kition` knows that
     /// the path that stays is there.
     fn marked(&self) -> Option<String> {
@@ -614,7 +628,7 @@ impl DesktopCommand {
         };
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         let name = name.trim_start_matches(".kition-");
-        let folder = self.home.join("kept");
+        let folder = self.kept();
         no_link(&folder)?;
         let mut kept = folder.join(format!("{short}-{name}"));
         let mut others = 1;

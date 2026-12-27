@@ -214,8 +214,9 @@ describe('Settings, AI apps', () => {
   })
 
   it('says that another program is in the place of the command, and that it stays', async () => {
-    await mount(answer({ state: 'failed', path: null, version: null, problem: { kind: 'changed', path: PATH, why: null } }))
+    await mount(answer({ state: 'failed', path: null, version: null, problem: { kind: 'changed', path: PATH, also: '/home/ana/.kition/kept', why: null } }))
     expect(find('ai-apps-problem')!.textContent).toContain(`The program at ${PATH} is not the one Kition put there`)
+    expect(find('ai-apps-problem')!.textContent).toContain('is then kept in /home/ana/.kition/kept')
     expect(find('ai-apps-retry')).not.toBeNull()
   })
 

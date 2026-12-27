@@ -128,9 +128,15 @@ impl AppsState {
             Some(CommandState::Placed) => {
                 // What is there now is not what Kition put there and saw running.
                 let changed = there.changed();
-                let kind = if changed.is_some() { "changed" } else { "gone" };
-                let path = changed.unwrap_or_else(|| there.entry());
-                let problem = json!({ "kind": kind, "path": text(&path), "why": null });
+                let path = changed.clone().unwrap_or_else(|| there.entry());
+                let problem = match there.refuses(&path) {
+                    Some(error) => problem(&error),
+                    None if changed.is_some() => {
+                        let kept = text(&there.kept());
+                        json!({ "kind": "changed", "path": text(&path), "also": kept, "why": null })
+                    }
+                    None => json!({ "kind": "gone", "path": text(&path), "why": null }),
+                };
                 ("failed", None, Some(problem))
             }
             Some(CommandState::Refused(error)) => ("failed", None, Some(problem(&error))),
@@ -979,11 +985,28 @@ mod tests {
         let state = desk.look().await;
         assert_eq!(state["command"]["state"], "failed");
         assert_eq!(state["command"]["path"], Value::Null);
+        let kept = text(&desk.stand.command.kept());
         assert_eq!(
             state["command"]["problem"],
-            json!({ "kind": "changed", "path": text(&program), "why": null })
+            json!({ "kind": "changed", "path": text(&program), "also": kept, "why": null })
         );
         assert_eq!(state["apps"][0]["line"], Value::Null);
+    }
+
+    /// Where Kition has a link, a person's own program stays: a new try is not said to replace it.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_program_in_the_place_of_the_link_is_the_persons() {
+        let desk = Desk::new(CommandState::Placed, &[]);
+        put(&desk.stand.command, "1.2.0");
+        let entry = desk.stand.command.entry();
+        good(fs::remove_file(&entry));
+        good(fs::write(&entry, "a person's own"));
+        let state = desk.look().await;
+        assert_eq!(
+            state["command"]["problem"],
+            json!({ "kind": "theirs", "path": text(&entry), "why": null })
+        );
     }
 
     #[cfg(unix)]

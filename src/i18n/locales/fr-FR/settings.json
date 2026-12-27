@@ -676,7 +676,7 @@
       "theirs": "{{path}} ne vient pas de Kition ou a été modifié depuis, et Kition l’a laissé tel quel. Si vous n’en avez pas besoin à cet endroit, déplacez-le ou renommez-le, puis réessayez.",
       "damaged": "La liste des fichiers que Kition a mis là est endommagée, il n’a donc rien changé. Supprimez {{path}} et {{also}}, puis réessayez.",
       "gone": "{{path}} n’est plus là ; un logiciel de sécurité l’a peut-être supprimé. Autorisez-le dans ce logiciel, puis réessayez.",
-      "changed": "Le programme {{path}} n’est pas celui que Kition a installé. Réessayez pour remettre celui de Kition ; l’autre reste dans le dossier « kept », à côté de « bin ».",
+      "changed": "Le programme {{path}} n’est pas celui que Kition a installé. Réessayez pour remettre celui de Kition ; l’autre sera conservé dans {{also}}.",
       "busy": "Un autre Kition faisait la même chose à ce moment-là. Réessayez."
     },
     "earlier": "La version {{version}} d’avant fonctionne encore",

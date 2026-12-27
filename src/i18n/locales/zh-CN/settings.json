@@ -676,7 +676,7 @@
       "theirs": "{{path}} 不是 Kition 放的，或者后来被改过，Kition 没有动它。如果那里用不到它，请移走或改名，然后重试。",
       "damaged": "Kition 用来记录自己放了哪些文件的清单坏了，所以它什么都没动。请删除 {{path}} 和 {{also}}，然后重试。",
       "gone": "{{path}} 不见了，可能被安全软件删除。请在安全软件里允许它，然后重试。",
-      "changed": "{{path}} 的程序不是 Kition 放的那一个。重试会换回 Kition 的；原来那个会留在“bin”旁边的“kept”文件夹里。",
+      "changed": "{{path}} 的程序不是 Kition 放的那一个。重试会换回 Kition 的，原来那个会保存在 {{also}}。",
       "busy": "另一份 Kition 正好也在放。请重试。"
     },
     "earlier": "之前的 {{version}} 版仍然可用",
