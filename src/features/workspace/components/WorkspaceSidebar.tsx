@@ -139,7 +139,6 @@ export function WorkspaceSidebar({
   }
 
   function handleFileDrop(event: ReactDragEvent<HTMLDivElement>) {
-    setFileDragOver(false)
     if (!carriesFiles(event.nativeEvent)) {
       return
     }
@@ -227,6 +226,8 @@ export function WorkspaceSidebar({
             data-testid="document-tree-drop-zone"
             onDragOver={handleFileDragOver}
             onDragLeave={handleFileDragLeave}
+            // On the way down: a row keeps its drop to itself, and no dragleave follows a drop.
+            onDropCapture={() => setFileDragOver(false)}
             onDrop={handleFileDrop}
           >
             <div className="document-private-section">

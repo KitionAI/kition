@@ -185,6 +185,7 @@ features:
       - regressions/issue-narrow-sidebar-controls
       - regressions/issue-sidebar-resize-drag
       - regressions/issue-sidebar-tree-footer
+      - regressions/issue-sidebar-drop-highlight
       - regressions/issue-seed-error-toast
       - regressions/issue-account-pane-title
       - regressions/issue-about-switches

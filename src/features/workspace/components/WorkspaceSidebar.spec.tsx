@@ -3,6 +3,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { WorkspaceSidebar } from './WorkspaceSidebar'
+import { WorkspaceTree } from './WorkspaceTree'
 
 let container: HTMLDivElement
 let root: Root | null = null
@@ -107,6 +108,50 @@ describe('WorkspaceSidebar', () => {
     await act(async () => { zone.dispatchEvent(drop); await Promise.resolve() })
     expect(drop.defaultPrevented).toBe(true)
     expect(onPasteFiles).toHaveBeenCalledWith([{ file, relativePath: 'Poster.psd' }])
+    expect(zone.className).not.toContain('ring-primary/40')
+  })
+
+  it('lets go of the drop highlight when a row of the tree takes the files', async () => {
+    const onPasteFiles = vi.fn()
+    const onImportFiles = vi.fn()
+    await mount(defaultProps({
+      onPasteFiles,
+      treeContent: createElement(WorkspaceTree, {
+        nodes: [{ type: 'folder', path: 'notes', name: 'notes', title: 'notes', parentPath: '', children: [] }],
+        activePath: '',
+        onOpen: vi.fn(),
+        expandedPaths: new Set<string>(),
+        modifiedPaths: new Set<string>(),
+        icons: {},
+        moveTargets: [],
+        onToggleFolder: vi.fn(),
+        onCreateInside: vi.fn(),
+        onDelete: vi.fn(),
+        onDuplicate: vi.fn(),
+        onRename: vi.fn(),
+        onMoveToFolder: vi.fn(),
+        onSetIcon: vi.fn(),
+        onDropNode: vi.fn(),
+        onImportFiles,
+      }),
+    }))
+    const zone = container.querySelector<HTMLElement>('[data-testid="document-tree-drop-zone"]')!
+    const row = zone.querySelector<HTMLElement>('.document-tree-row')!
+    const file = new File(['PK'], 'Letter.docx')
+    const dragOnRow = async (type: string) => {
+      const event = new Event(type, { bubbles: true, cancelable: true })
+      Object.defineProperty(event, 'dataTransfer', {
+        value: { types: ['Files'], files: [file], items: [], dropEffect: 'none', getData: () => '' },
+      })
+      await act(async () => { row.dispatchEvent(event); await Promise.resolve() })
+    }
+
+    await dragOnRow('dragover')
+    expect(zone.className).toContain('ring-primary/40')
+
+    await dragOnRow('drop')
+    expect(onImportFiles).toHaveBeenCalledWith([file], 'notes')
+    expect(onPasteFiles).not.toHaveBeenCalled()
     expect(zone.className).not.toContain('ring-primary/40')
   })
 

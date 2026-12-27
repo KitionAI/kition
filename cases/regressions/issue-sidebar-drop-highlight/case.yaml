@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-sidebar-drop-highlight
+feature: kition.platform.release-checks
+intent: >-
+  Files dropped from the desktop on a row of the sidebar's file tree go into that row's folder, and the
+  highlight that says files can be dropped there goes away, as it does for a drop on the empty part.
+layer: gate
+source:
+  kind: probe
+  from: owner's desktop review, 2026-12-27
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/workspace/components/WorkspaceSidebar.spec.tsx, -t, "lets go of the drop highlight when a row of the tree takes the files"]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-27"
+timeout_s: 60
