@@ -804,7 +804,7 @@
     "title": "Elige cómo usar la IA",
     "account": {
       "title": "Cuenta de Kition",
-      "description": "Incluye créditos gratuitos.",
+      "description": "Usa los modelos de Kition Cloud, que se pagan con créditos.",
       "waiting": "Termina de iniciar sesión en el navegador.",
       "action": "Iniciar sesión",
       "cancel": "Cancelar inicio de sesión",

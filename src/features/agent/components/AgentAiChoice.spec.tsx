@@ -91,7 +91,9 @@ describe('AgentAiChoice', () => {
     expect(container.querySelector('h3')?.textContent).toBe('Choose how to use AI')
     expect(container.textContent).toContain('Commercial Workspace')
     expect(container.textContent).toContain('Kition account')
-    expect(container.textContent).toContain('Includes free credits')
+    expect(container.textContent).toContain('Use Kition Cloud models, paid for with credits.')
+    // An account comes with no credits of its own, so nothing here may promise some.
+    expect(container.textContent).not.toMatch(/free credits/i)
     expect(container.textContent).toContain('Your own API key')
     expect(container.textContent).toContain('You can change this any time in Settings › AI.')
     // Each agent of this computer, installed or not.

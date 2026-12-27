@@ -87,7 +87,7 @@ test('AI Chat asks how to use AI inline, offline and with no model, and Not now 
     await expect(page.getByTestId('agent-composer-input')).toBeVisible()
     await expect(choice.getByRole('heading', { name: 'Choose how to use AI' })).toBeVisible()
     await expect(choice).toContainText('Kition account')
-    await expect(choice).toContainText('Includes free credits')
+    await expect(choice).toContainText('Use Kition Cloud models, paid for with credits.')
     await expect(choice.getByTestId('agent-ai-choice-api-key')).toHaveText('Open Models & providers')
     await expect(choice.getByTestId('agent-ai-choice-agent-codex')).toContainText('Installed')
     await expect(choice.getByTestId('agent-ai-choice-agent-gemini')).toContainText('Not installed')

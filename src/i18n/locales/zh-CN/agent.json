@@ -776,7 +776,7 @@
     "title": "选择如何使用 AI",
     "account": {
       "title": "Kition 账号",
-      "description": "含免费额度。",
+      "description": "使用 Kition Cloud 模型，按额度计费。",
       "waiting": "请在浏览器中完成登录。",
       "action": "登录",
       "cancel": "取消登录",
