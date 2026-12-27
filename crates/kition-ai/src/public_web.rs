@@ -19,7 +19,11 @@ pub const INVALID_URL: &str = "invalid URL";
 /// The client for [`get_public`]: it leaves the redirects to it, and connects to the addresses
 /// that [`check_public_url`] saw.
 pub static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
-    reqwest::Client::builder()
+    let client = reqwest::Client::builder();
+    // The server of the tests is on this computer, which a proxy does not reach.
+    #[cfg(test)]
+    let client = client.no_proxy();
+    client
         .dns_resolver(Arc::new(Checked))
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(10))
@@ -44,11 +48,26 @@ impl Resolve for Checked {
         Box::pin(async move {
             let addresses = match checked {
                 Some(addresses) => addresses,
-                None => tokio::net::lookup_host((name.as_str(), 0)).await?.collect(),
+                None => at_any_port(look_up(name.as_str()).await?),
             };
+            #[cfg(test)]
+            let addresses = tests::reached(addresses);
             Ok(Box::new(addresses.into_iter()) as Addrs)
         })
     }
+}
+
+/// The addresses a name server gives for `host`.
+#[cfg(not(test))]
+async fn look_up(host: &str) -> std::io::Result<Vec<IpAddr>> {
+    let addresses = tokio::net::lookup_host((host, 0)).await?;
+    Ok(addresses.map(|address| address.ip()).collect())
+}
+#[cfg(test)]
+use tests::look_up;
+
+fn at_any_port(addresses: Vec<IpAddr>) -> Vec<SocketAddr> {
+    addresses.into_iter().map(|ip| (ip, 0).into()).collect()
 }
 
 /// Whether `ip` is an address of the public internet.
@@ -95,18 +114,15 @@ pub async fn check_public_url(url: &Url) -> Result<(), String> {
     let public = match host.parse::<IpAddr>() {
         Ok(ip) => is_public(ip),
         Err(_) => {
-            let addresses: Vec<IpAddr> = tokio::net::lookup_host((host, 0))
+            let addresses = look_up(host)
                 .await
-                .map_err(|_| format!("could not resolve {host}"))?
-                .map(|addr| addr.ip())
-                .collect();
+                .map_err(|_| format!("could not resolve {host}"))?;
             let public = resolves_public(host, &addresses);
             if public {
-                let addresses = addresses.into_iter().map(|ip| (ip, 0).into()).collect();
                 CHECKED
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
-                    .insert(host.to_owned(), addresses);
+                    .insert(host.to_owned(), at_any_port(addresses));
             }
             public
         }
@@ -220,29 +236,88 @@ mod tests {
 
     use super::*;
 
+    /// What the name server of the tests answers for a name: each time the next of these, the last
+    /// one again and again.
+    static NAMES: LazyLock<Mutex<HashMap<String, Vec<IpAddr>>>> = LazyLock::new(Mutex::default);
+    /// The public addresses the server of the tests stands for.
+    const SITES: [IpAddr; 2] = [
+        IpAddr::V4(std::net::Ipv4Addr::new(93, 184, 215, 14)),
+        IpAddr::V4(std::net::Ipv4Addr::new(93, 184, 215, 15)),
+    ];
+    const INSIDE: IpAddr = IpAddr::V4(std::net::Ipv4Addr::new(10, 0, 0, 7));
+
+    pub(super) async fn look_up(host: &str) -> std::io::Result<Vec<IpAddr>> {
+        let mut names = NAMES.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(answers) = names.get_mut(host) else {
+            return Err(std::io::Error::other("no such name"));
+        };
+        Ok(vec![if answers.len() > 1 {
+            answers.remove(0)
+        } else {
+            answers[0]
+        }])
+    }
+
+    /// The server of the tests is on this computer; no other address is reached.
+    pub(super) fn reached(addresses: Vec<SocketAddr>) -> Vec<SocketAddr> {
+        let here = |address: SocketAddr| {
+            let site = SITES.contains(&address.ip());
+            site.then(|| SocketAddr::from(([127, 0, 0, 1], address.port())))
+        };
+        addresses.into_iter().filter_map(here).collect()
+    }
+
+    /// A name whose next answer is an address of the local network: a connection that looked it up
+    /// again would go there.
     #[tokio::test]
     async fn a_connection_goes_to_the_address_that_was_checked() {
         let server =
             std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap_or_else(|err| panic!("{err}"));
-        let address = server.local_addr().unwrap_or_else(|err| panic!("{err}"));
+        let port = server
+            .local_addr()
+            .unwrap_or_else(|err| panic!("{err}"))
+            .port();
         std::thread::spawn(move || {
-            for stream in server.incoming().flatten() {
-                let mut stream = stream;
-                let _ = stream.read(&mut [0; 1024]);
-                let _ = stream.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok");
+            for mut stream in server.incoming().flatten() {
+                let mut request = [0; 1024];
+                let read = stream.read(&mut request).unwrap_or_default();
+                let request = String::from_utf8_lossy(&request[..read]).into_owned();
+                let to = |host: &str| {
+                    format!(
+                        "HTTP/1.1 302 Found\r\nlocation: http://{host}:{port}/page\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+                    )
+                };
+                let answer = match request.split(' ').nth(1).unwrap_or_default() {
+                    "/moved" => to("second.checked.example"),
+                    "/inside" => to("inside.checked.example"),
+                    _ => "HTTP/1.1 200 OK\r\ncontent-length: 4\r\nconnection: close\r\n\r\npage"
+                        .to_owned(),
+                };
+                let _ = stream.write_all(answer.as_bytes());
             }
         });
-        // No name server knows the name, so an answer comes from the address noted for it.
-        let host = "checked.invalid";
-        CHECKED
+        NAMES
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert(host.to_owned(), vec![(address.ip(), 0).into()]);
-        let response = CLIENT
-            .get(format!("http://{host}:{}/", address.port()))
-            .send()
+            .extend([
+                ("first.checked.example".to_owned(), vec![SITES[0], INSIDE]),
+                ("second.checked.example".to_owned(), vec![SITES[1], INSIDE]),
+                ("third.checked.example".to_owned(), vec![SITES[0], INSIDE]),
+                ("inside.checked.example".to_owned(), vec![INSIDE]),
+            ]);
+        let get = async |url: String| {
+            get_public(&CLIENT, &url, "*/*", "test", Duration::from_secs(20), 100).await
+        };
+        let page = get(format!("http://first.checked.example:{port}/moved"))
             .await
             .unwrap_or_else(|err| panic!("{err}"));
-        assert_eq!(response.status(), 200);
+        assert_eq!(page.body, b"page");
+        assert_eq!(page.url.host_str(), Some("second.checked.example"));
+        // Each hop is checked by itself, also the last.
+        let refused = get(format!("http://third.checked.example:{port}/inside")).await;
+        assert_eq!(refused.err().as_deref(), Some(LOCAL_ADDRESSES));
+        // Checked again, the name is of the local network now.
+        let again = get(format!("http://first.checked.example:{port}/")).await;
+        assert_eq!(again.err().as_deref(), Some(LOCAL_ADDRESSES));
     }
 }
