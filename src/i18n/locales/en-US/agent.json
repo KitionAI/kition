@@ -794,7 +794,7 @@
     "title": "Choose how to use AI",
     "account": {
       "title": "Kition account",
-      "description": "Includes free credits.",
+      "description": "Use Kition Cloud models, paid for with credits.",
       "waiting": "Finish signing in in your browser.",
       "action": "Sign in",
       "cancel": "Cancel sign-in",
