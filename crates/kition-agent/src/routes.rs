@@ -140,9 +140,11 @@ struct Listed {
 async fn list_sessions(State(state): State<AgentState>, user: CurrentUser) -> AppResult<Response> {
     let root = state.agent.workspace().root_text();
     let user_id = user.id;
+    let workspace_id = state.workspace_id.clone();
     let items = state
         .agent
         .with_db(move |conn| {
+            let last_events = chats::last_events(conn, &workspace_id)?;
             let mut items = store::list_sessions(conn, user_id, &root)?;
             let mut older = store::pinned_sessions(conn, user_id, &root)?;
             older.retain(|pinned| items.iter().all(|session| session.id != pinned.id));
@@ -150,7 +152,12 @@ async fn list_sessions(State(state): State<AgentState>, user: CurrentUser) -> Ap
             items
                 .into_iter()
                 .map(|session| {
-                    let last_event = chats::last_event(conn, session.id)?;
+                    // One that predates workspaces is of none.
+                    let last_event = if session.workspace_id == workspace_id {
+                        last_events.get(&session.id).copied()
+                    } else {
+                        chats::last_event(conn, session.id)?
+                    };
                     Ok(Listed {
                         session,
                         last_event,

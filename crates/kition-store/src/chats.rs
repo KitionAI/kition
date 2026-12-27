@@ -72,12 +72,13 @@ pub fn last_event(conn: &Connection, id: i64) -> AppResult<Option<i64>> {
     )?)
 }
 
-/// The number of the last event of each chat of a workspace, by the chat's row.
+/// The number of the last event of each chat of a workspace that has any, by the chat's row. It looks
+/// each one up at the end of its log: half a million events are not read for it.
 pub fn last_events(conn: &Connection, workspace_id: &str) -> AppResult<HashMap<i64, i64>> {
     let mut statement = conn.prepare(
-        "SELECT chat.id, MAX(event.seq) FROM agent_sessions chat \
-         JOIN agent_session_events event ON event.session_key = 'agent:' || chat.id \
-         WHERE chat.workspace_id = ?1 GROUP BY chat.id",
+        "SELECT id, last FROM (SELECT id, (SELECT MAX(seq) FROM agent_session_events \
+           WHERE session_key = 'agent:' || agent_sessions.id) AS last \
+         FROM agent_sessions WHERE workspace_id = ?1) WHERE last IS NOT NULL",
     )?;
     let last = statement
         .query_map([workspace_id], |row| Ok((row.get(0)?, row.get(1)?)))?
