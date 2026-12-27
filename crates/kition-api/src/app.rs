@@ -217,7 +217,10 @@ fn router_in(deps: &Deps, home: Option<PathBuf>) -> Router {
             crate::kit_resources::KitResources::new(&names, &deps.config.kits_dir, &home);
         // A kit's own program, which a person developing a kit names (KITION_KIT_<KIT>_BINARY), asks for
         // the same files as its editor.
-        drop(deps.kits.clone().with_resources(resources.fetches()));
+        // A draft that an agent left beside a file is compared and merged by the kit's program: the one
+        // the person installed for the `kition` command line, for Kition ships none.
+        let kits = deps.kits.clone().with_resources(resources.fetches());
+        drop(kits.with_review_programs(crate::kit_programs::review_programs(&home)));
         app = app.nest_service("/kit-resources", file_service(resources.router()));
     }
     let routes = app

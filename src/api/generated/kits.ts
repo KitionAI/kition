@@ -417,7 +417,7 @@ export type KitsDraftList = {
 }
 
 /**
- * GET /v1/kits/drafts/compare?path=&previews=: what merging the draft of path would change. 404 reason not-found when there is none.
+ * GET /v1/kits/drafts/compare?path=&previews=: what merging the draft of path would change. 404 reason not-found when there is none. It runs the kit's program: Kition's own, or the one the person has for the kition command line; reason not_installed when there is neither.
  */
 export type KitsDraftCompareQuery = {
   path: KitsWorkspacePath

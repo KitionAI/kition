@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-draft-review-finds-the-kit
+feature: kition.agent.kit-adaptation
+intent: >-
+  Comparing a draft that an agent left beside a file, from the file tree, failed in the installed application,
+  and Merge stayed closed: the comparison runs the kit's program, which Kition does not ship. The one the person
+  has for the `kition` command line runs now, in the version that is in use there.
+layer: gate
+dimension: function
+source:
+  kind: probe
+  from: review of the desktop draft 0.2.2026122611
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-api, filter: a_review_finds_the_program_the_person_has }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-26"

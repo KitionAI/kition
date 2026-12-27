@@ -20,6 +20,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use axum::Router;
 use axum::extract::{FromRef, FromRequestParts, Path as Name, State};
@@ -322,6 +323,15 @@ async fn clean(_: Window, State(state): State<KitProgramsState>) -> AppResult<Re
     Ok(ok(json!({ "files": files, "bytes": bytes })))
 }
 
+/// The program of a kit that the person has in `home`: the version in use there.
+pub fn review_programs(home: &Path) -> kition_kits::FindProgram {
+    let store = kition_cli::store::Store::new(Home::at(home));
+    Arc::new(move |id| {
+        let kit = store.kit(id.strip_prefix("kit.")?)?;
+        Some(kit.in_use()?.executable.clone())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -340,6 +350,30 @@ mod tests {
             "headless": { "executable": format!("kition-{name}"), "protocol": "kition-kit/1" },
         })
         .to_string()
+    }
+
+    /// A review of a draft runs the version of the kit that is in use in the person's store, and none of a kit
+    /// that is not there.
+    #[test]
+    fn a_review_finds_the_program_the_person_has() {
+        let home = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let find = review_programs(home.path());
+        assert_eq!(find("kit.note"), None);
+        let program = format!("kition-note{}", std::env::consts::EXE_SUFFIX);
+        for version in ["0.1.0", "0.2.0"] {
+            let folder = home.path().join("kits/note").join(version);
+            let text = manifest("note", json!({})).replace("0.1.0", version);
+            std::fs::create_dir_all(&folder)
+                .and_then(|()| std::fs::write(folder.join("kit.json"), text))
+                .and_then(|()| std::fs::write(folder.join(&program), "a program"))
+                .unwrap_or_else(|error| panic!("{error}"));
+        }
+        let at = |version: &str| Some(home.path().join("kits/note").join(version).join(&program));
+        assert_eq!(find("kit.note"), at("0.2.0"));
+        std::fs::write(home.path().join("kits/note/pinned"), "0.1.0").unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(find("kit.note"), at("0.1.0"));
+        assert_eq!(find("kit.table"), None);
+        assert_eq!(find("note"), None);
     }
 
     /// The routes for a note kit that is pinned and a table kit that is not, over a registry that
