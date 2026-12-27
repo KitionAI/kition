@@ -1471,6 +1471,7 @@ async fn files_reach_the_editor_as_its_document_names_them() {
 
 /// The commands of a document open in an editor, which searches as a kit's page does: a command with
 /// every word of the query.
+#[cfg(unix)]
 fn searching_editor(name: &str, commands: Vec<Value>) -> Editor {
     Editor::open(
         name,
@@ -1490,6 +1491,7 @@ fn searching_editor(name: &str, commands: Vec<Value>) -> Editor {
     )
 }
 
+#[cfg(unix)]
 fn command_ids(answer: &Value) -> Vec<&str> {
     answer["commands"].as_array().into_iter().flatten().filter_map(|command| command["id"].as_str()).collect()
 }
