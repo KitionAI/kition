@@ -278,6 +278,139 @@ fn a_damaged_program_is_put_right() {
     assert_eq!(version_of(&entry), "1.0.0");
 }
 
+/// Other bytes in a program's place may be a damaged copy or a person's own program: Kition's takes the
+/// place, and they stay beside it, once.
+#[test]
+fn what_was_in_a_programs_place_is_kept() {
+    let mine = "a person's own program";
+    let computer = Computer::new();
+    let brought = computer.brought("1.0.0");
+    let entry = ok(computer.command.place(&brought)).entry;
+    let kept = || -> Vec<(String, String)> {
+        let folder = fs::read_dir(computer.home().join("kept"));
+        let files = folder.into_iter().flatten().map(|file| ok(file).path());
+        let name = |path: &Path| {
+            path.file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+        };
+        files
+            .map(|path| {
+                (
+                    name(&path).unwrap_or_default(),
+                    ok(fs::read_to_string(&path)),
+                )
+            })
+            .collect()
+    };
+    let mut places = vec![computer.command.program("1.0.0")];
+    if cfg!(windows) {
+        places.push(entry.clone());
+    }
+    for place in &places {
+        for text in [mine, "", mine] {
+            ok(fs::write(place, text));
+            ok(computer.command.place(&brought));
+            assert_eq!(version_of(&entry), "1.0.0");
+        }
+        let kept = kept();
+        let [(name, text)] = kept.as_slice() else {
+            panic!("{kept:?}");
+        };
+        assert!(name.ends_with(&format!("-{}", named("kition"))), "{name}");
+        assert_eq!(text, mine);
+    }
+    // What Kition itself put there and replaces is not kept.
+    ok(computer.command.place(&computer.brought("2.0.0")));
+    ok(computer.command.place(&brought));
+    assert_eq!(kept().len(), 1);
+    // Turning the command off leaves it.
+    ok(computer.command.turn_off());
+    assert_eq!(kept().len(), 1);
+}
+
+/// What has the name in `kept` already and is something else stays, and the program is kept beside it. A
+/// program that a person has under another name too, and goes on writing to, is kept as it was.
+#[test]
+fn a_kept_program_is_the_one_that_was_there() {
+    let computer = Computer::new();
+    let brought = computer.brought("1.0.0");
+    ok(computer.command.place(&brought));
+    let (program, kept) = (
+        computer.command.program("1.0.0"),
+        computer.home().join("kept"),
+    );
+    let mine = computer.write("mine", "a person's own program");
+    let replace = || {
+        ok(fs::remove_file(&program));
+        ok(fs::hard_link(&mine, &program));
+        ok(computer.command.place(&brought));
+    };
+    replace();
+    let copies = || -> Vec<PathBuf> {
+        let mut copies: Vec<_> = ok(fs::read_dir(&kept))
+            .map(|file| ok(file).path())
+            .collect();
+        copies.sort();
+        copies
+    };
+    let [copy] = copies()
+        .try_into()
+        .unwrap_or_else(|copies| panic!("{copies:?}"));
+    ok(fs::write(&mine, "written to later"));
+    assert_eq!(ok(fs::read_to_string(&copy)), "a person's own program");
+    ok(fs::write(&copy, "something else"));
+    ok(fs::write(&mine, "a person's own program"));
+    replace();
+    let mut texts: Vec<_> = copies()
+        .iter()
+        .map(|copy| ok(fs::read_to_string(copy)))
+        .collect();
+    texts.sort();
+    assert_eq!(texts, ["a person's own program", "something else"]);
+}
+
+/// A file with the name of the list Kition is writing, and no more in it than how every list begins.
+#[test]
+fn what_only_begins_like_a_list_is_kept() {
+    let computer = Computer::new();
+    let begun = computer.write("desktop/.kition-placed.json", "{");
+    ok(computer.command.place(&computer.brought("1.0.0")));
+    assert!(!begun.exists());
+    let kept = ok(fs::read_dir(computer.home().join("kept")));
+    let kept: Vec<_> = kept.map(|file| ok(file).path()).collect();
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert_eq!(ok(fs::read_to_string(&kept[0])), "{");
+}
+
+/// The page gives a person the command only when what is there is what ran for Kition.
+#[test]
+fn a_command_works_only_as_what_ran() {
+    let computer = Computer::new();
+    assert_eq!(computer.command.works(), None);
+    let brought = computer.brought("1.0.0");
+    ok(computer.command.place(&brought));
+    assert_eq!(computer.command.works().as_deref(), Some("1.0.0"));
+    let mut files = vec![(computer.command.program("1.0.0"), "somebody's program")];
+    if cfg!(windows) {
+        files.push((computer.command.entry(), "somebody's program"));
+    }
+    for (file, text) in files {
+        ok(fs::write(&file, text));
+        assert_eq!(computer.command.in_place().as_deref(), Some("1.0.0"));
+        assert_eq!(computer.command.works(), None, "{}", file.display());
+        ok(computer.command.place(&brought));
+        assert_eq!(computer.command.works().as_deref(), Some("1.0.0"));
+    }
+    // The next version was refused: the one before still works.
+    assert!(
+        computer
+            .command
+            .place(&computer.brought("2.0.0-refused"))
+            .is_err()
+    );
+    assert_eq!(computer.command.works().as_deref(), Some("1.0.0"));
+}
+
 /// The command and what it is told of the kits change together or not at all.
 #[test]
 fn the_command_keeps_the_kits_of_the_kition_it_came_with() {

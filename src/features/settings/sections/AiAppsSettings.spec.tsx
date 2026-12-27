@@ -196,6 +196,29 @@ describe('Settings, AI apps', () => {
     expect(text()).not.toContain('Putting the kition command in place')
   })
 
+  it('says a refused change in its own words, by the kind of the refusal', async () => {
+    await mount(answer())
+    const problem = { kind: 'theirs', path: PATH, why: null } as const
+    api.setAppsCommand.mockRejectedValue(Object.assign(new Error(`${PATH} is in the way`), { response: { status: 409, data: { code: 40900, data: problem } } }))
+    await settle(() => find('ai-apps-switch')!.click())
+    expect(text()).toContain(`${PATH} did not come from Kition, or was changed since`)
+    expect(text()).not.toContain('is in the way')
+  })
+
+  it('asks to install a Kition that runs from a disk image, and changes nothing there', async () => {
+    await mount(answer({ state: 'off', path: null, version: null, offBy: 'place' }, [{ ...cursor, line: null }]))
+    expect(text()).toContain('Drag Kition into the Applications folder and open it there')
+    expect(text()).not.toContain('The kition command is turned off')
+    await settle(() => find('ai-apps-switch')!.click())
+    expect(api.setAppsCommand).not.toHaveBeenCalled()
+  })
+
+  it('says that another program is in the place of the command, and that it stays', async () => {
+    await mount(answer({ state: 'failed', path: null, version: null, problem: { kind: 'changed', path: PATH, why: null } }))
+    expect(find('ai-apps-problem')!.textContent).toContain(`The program at ${PATH} is not the one Kition put there`)
+    expect(find('ai-apps-retry')).not.toBeNull()
+  })
+
   it('keeps the answer of a change over what was read before it or meanwhile', async () => {
     await mount(answer())
     const toggle = () => find('ai-apps-switch')!

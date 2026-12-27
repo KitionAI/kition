@@ -3033,6 +3033,7 @@ name = "kition-command"
 version = "0.0.0"
 dependencies = [
  "hex",
+ "rustix",
  "semver",
  "serde",
  "serde_json",

@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { aiApps, retryAppsCommand, setAppsCommand, type AppsState } from '@/api/apps'
+import { aiApps, retryAppsCommand, setAppsCommand, type AppsProblem, type AppsState } from '@/api/apps'
+import type { RequestError } from '@/api/request'
 
 /** How often the state is read while the command is being put in place (ms). */
 const POLL_MS = 1000
+
+/** Why the command refused a change, when the answer says it by its kind. */
+function refusalOf(error: unknown): AppsProblem | null {
+  const answer = (error as RequestError | undefined)?.response?.data as { data?: AppsProblem | null } | undefined
+  return answer?.data?.kind ? answer.data : null
+}
 
 export type AiAppsStore = {
   /** `null` until it was read. */
@@ -11,8 +18,8 @@ export type AiAppsStore = {
   failed: boolean
   /** What the person asked for and is not answered yet: the command on, or off. */
   wanted: boolean | null
-  /** Why the last change was refused. */
-  refused: string | null
+  /** Why the last change was refused; a text when no answer of the command says it. */
+  refused: AppsProblem | string | null
   refresh: () => void
   retry: () => Promise<void>
   setEnabled: (enabled: boolean) => Promise<void>
@@ -26,7 +33,7 @@ export function useAiApps(): AiAppsStore {
   const [state, setState] = useState<AppsState | null>(null)
   const [failed, setFailed] = useState(false)
   const [wanted, setWanted] = useState<boolean | null>(null)
-  const [refused, setRefused] = useState<string | null>(null)
+  const [refused, setRefused] = useState<AppsProblem | string | null>(null)
   // Answers may come in another order than they were asked for: an older one never replaces a newer.
   const asked = useRef(0)
   const shown = useRef(0)
@@ -61,7 +68,7 @@ export function useAiApps(): AiAppsStore {
       await take(ask)
       done = true
     } catch (error) {
-      if (mounted.current) setRefused(error instanceof Error ? error.message : String(error))
+      if (mounted.current) setRefused(refusalOf(error) ?? (error instanceof Error ? error.message : String(error)))
     } finally {
       changing.current = false
       if (mounted.current) setWanted(null)

@@ -9,17 +9,19 @@
 //! <Kition home>/desktop/bin/<version>/     the program of one version
 //! <Kition home>/desktop/bin/<version>.use  held by a running command of that version, never deleted
 //! <Kition home>/kits/host.json             the kits of the Kition that put the command there
+//! <Kition home>/kept/                      what Kition replaced there that it had not put there
 //! ```
 //!
 //! The path that stays is a symbolic link on macOS and Linux, which alone says what runs, and the
 //! small program `kition-entry` on Windows, where a running program cannot be replaced; it reads
 //! `current`. The command and `host.json` are one state: both change under the lock, and a Kition that
-//! cannot put its own there leaves both as they were. One that is stopped between the two leaves the new
-//! command with the kits of the old Kition, never the other way round, and the next start puts it right.
-//! A file or folder that Kition did not put there, or that a person changed since, stays and is named; only
-//! a program with other bytes than Kition's is a damaged one and is put right. Kition works without any of
-//! it: a system that refuses the copy or the program is reported ([`PlaceError`]) and never waited for
-//! without end.
+//! cannot put its own there leaves both as they were. One that is stopped between the two leaves the newer
+//! command with the kits of the older Kition, never the other way round, whichever of the two is started
+//! later, and the next start puts it right. A file or folder that Kition did not put there, or that a person
+//! changed since, stays and is named; only a program with other bytes than Kition's is a damaged one and is
+//! put right, and those bytes stay in `kept/`, for they may be a person's own program. Kition works without
+//! any of it: a system that refuses the copy or the program is reported ([`PlaceError`]) and never waited
+//! for without end.
 
 mod ours;
 
@@ -36,7 +38,7 @@ use semver::Version;
 
 #[cfg(unix)]
 use ours::link_to;
-use ours::{Ours, beside, digest, digest_of, itself, plain, version_in, what};
+use ours::{Ours, beside, digest, digest_of, itself, open, plain, version_in, what};
 
 const PROGRAM: &str = if cfg!(windows) {
     "kition.exe"
@@ -145,6 +147,9 @@ pub enum Off {
     Environment,
     /// Turned off in Kition's settings.
     Person,
+    /// This Kition runs from a place it does not stay in ([`is_passing`]): the command would tell of a
+    /// Kition that is gone.
+    Passing,
 }
 
 /// The command in one Kition home.
@@ -202,6 +207,35 @@ impl DesktopCommand {
     pub fn in_place(&self) -> Option<String> {
         self.current()
             .filter(|version| may_run(&self.program(version)) && self.entry().exists())
+    }
+
+    /// The version [`in_place`](Self::in_place) when all that starts it is what ran for Kition. One that the
+    /// system has refused since, or that is somebody's own, is not to be given to an app.
+    pub fn works(&self) -> Option<String> {
+        self.in_place().filter(|_| self.changed().is_none())
+    }
+
+    /// What starts the version [`in_place`](Self::in_place) and is not what ran for Kition: the path that
+    /// stays, or the program.
+    pub fn changed(&self) -> Option<PathBuf> {
+        let (entry, program) = (self.entry(), self.program(&self.in_place()?));
+        let Ok(ours) = self.listed() else {
+            return Some(program);
+        };
+        let ran = |path: &Path| {
+            let there = there(path).ok().flatten();
+            there.is_some() && ours.ran(&self.name(path)) == there.as_deref()
+        };
+        let starts = if cfg!(windows) {
+            ran(&entry)
+        } else {
+            matches!(self.found(&ours, &entry), Ok(Found::Ours))
+        };
+        if starts {
+            (!ran(&program)).then_some(program)
+        } else {
+            Some(entry)
+        }
     }
 
     /// The version in the file `current`: what `kition-entry` starts, and how `kition` knows that
@@ -276,6 +310,13 @@ impl DesktopCommand {
             }
         };
         left(&self.starter()) || left(&self.told())
+    }
+
+    /// The files of the command that Kition put there and that are still there.
+    pub fn stays(&self) -> Vec<PathBuf> {
+        let ours = self.listed().unwrap_or_default();
+        let files = ours.files().into_iter().map(|name| self.home.join(name));
+        files.filter(|path| itself(path).is_some()).collect()
     }
 
     /// Takes away what [`place`](Self::place) put there, or says why it did not. A version in use stays
@@ -422,7 +463,13 @@ impl DesktopCommand {
         let (list, text) = (self.list(), ours.text());
         // One that a stopped Kition was writing. Anything else there stays.
         let new = beside(&list);
-        if matches!(plain(&new), Ok(Some(begun)) if Ours::is_begun(&begun)) {
+        if let Ok(Some(begun)) = plain(&new)
+            && Ours::is_begun(&begun)
+        {
+            // So little of a list may be a person's as well.
+            if !Ours::is_surely_begun(&begun) {
+                self.set_aside(&new)?;
+            }
             self.gone(&new)?;
         }
         if ours.is_empty() {
@@ -521,8 +568,8 @@ impl DesktopCommand {
     /// next content is written first. A folder in the place of a listed file is the system's to refuse.
     fn free(&self, ours: &Ours, path: &Path) -> Result<(), PlaceError> {
         let listed = ours.has(&self.name(path));
-        // A program with other bytes than the list says is a damaged one. On Windows there is one at the
-        // path that stays, too.
+        // A program with other bytes than the list says is a damaged one, or a person's own, which stays in
+        // `kept`. On Windows there is one at the path that stays, too.
         let program = path.ends_with(PROGRAM) && (cfg!(windows) || path != self.entry());
         let damaged = listed && program && itself(path).is_some_and(|there| there.is_file());
         let taken = !damaged
@@ -541,6 +588,58 @@ impl DesktopCommand {
         } else {
             Ok(())
         }
+    }
+
+    /// What is at `path`, which Kition is about to replace, stays in `kept` when Kition did not put it there.
+    fn keep_theirs(&self, ours: &Ours, path: &Path) -> Result<(), PlaceError> {
+        match self.found(ours, path)? {
+            Found::Others => self.set_aside(path),
+            _ => Ok(()),
+        }
+    }
+
+    /// Copies the file at `path` into `kept`, under its own name and what it has: the same file is there once.
+    /// The folder is not in `desktop`, which a person may be told to delete. One without a byte is nobody's
+    /// loss.
+    fn set_aside(&self, path: &Path) -> Result<(), PlaceError> {
+        if itself(path).is_none_or(|there| there.is_file() && there.len() == 0) {
+            return Ok(());
+        }
+        let has = there(path)?.unwrap_or_default();
+        // A folder, a link, or a file that is too large to be a damaged program.
+        let Some(short) = has.strip_prefix("sha256-").and_then(|has| has.get(..16)) else {
+            return Err(PlaceError::NotOurs {
+                path: path.to_path_buf(),
+            });
+        };
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let name = name.trim_start_matches(".kition-");
+        let folder = self.home.join("kept");
+        no_link(&folder)?;
+        let mut kept = folder.join(format!("{short}-{name}"));
+        let mut others = 1;
+        loop {
+            match there(&kept)? {
+                Some(there) if there == has => return Ok(()),
+                // A copy that was begun beside it is one that a stopped Kition left.
+                None if itself(&beside(&kept)).is_none() => break,
+                _ => {
+                    others += 1;
+                    kept = folder.join(format!("{short}-{others}-{name}"));
+                }
+            }
+        }
+        make_folder(&kept)?;
+        let mut original = open(path, false).map_err(|error| not_written(path, &error))?;
+        self.fill(&kept, |file| {
+            io::copy(&mut original, file)?;
+            file.seek(SeekFrom::Start(0))?;
+            if digest(&mut *file)? != has {
+                return Err(io::Error::other("it is being written to"));
+            }
+            file.set_permissions(original.metadata()?.permissions())
+        })?;
+        self.exchange(&kept)
     }
 
     /// The disk is about to be changed. A test stops Kition here.
@@ -598,13 +697,25 @@ impl DesktopCommand {
         }
         let ran = ours.ran(&self.name(&program)) == Some(shipped.as_str());
         let mut before = None;
+        let kits = plain(&told).ok().flatten();
+        let mut is_told = kits.as_deref() == Some(brought.kits.as_bytes());
         if !(same && ran && self.starts(brought, &ours)?) {
             self.prove(&mut ours, brought, &shipped, deadline)?;
-            before = Some(self.switch(&mut ours, brought, deadline)?);
+            // The newer command first when it comes, and last when it goes: stopped in between, it is told
+            // of the older Kition's kits, which it knows, and the older one is never told of kits it may not
+            // know.
+            let goes_back = !is_told && self.is_older(version);
+            if goes_back {
+                self.write(&mut ours, &told, brought.kits.as_bytes())?;
+                is_told = true;
+            }
+            let switched = self.switch(&mut ours, brought, deadline);
+            if switched.is_err() && goes_back {
+                self.put_back(&mut ours, &told, kits.as_deref());
+            }
+            before = Some(switched?);
         }
-        // The command first: stopped in between, the new one is told of the kits of the Kition before,
-        // which it knows; the old one is never told of kits it may not know.
-        if plain(&told).ok().flatten().as_deref() != Some(brought.kits.as_bytes()) {
+        if !is_told {
             let written = self.write(&mut ours, &told, brought.kits.as_bytes());
             if let (Err(_), Some(before)) = (&written, &before) {
                 self.switch_back(&mut ours, before);
@@ -612,6 +723,13 @@ impl DesktopCommand {
             written?;
         }
         Ok(ours)
+    }
+
+    /// Whether `version` is an older one than the path that stays starts.
+    fn is_older(&self, version: &str) -> bool {
+        let now = self.current().and_then(|now| Version::parse(&now).ok());
+        let next = Version::parse(version).ok();
+        matches!((now, next), (Some(now), Some(next)) if next < now)
     }
 
     /// The program of `brought` is there, the same as the one Kition ships (`shipped`), and has stated its
@@ -640,7 +758,10 @@ impl DesktopCommand {
             // The copy holds its version, as every command does: this Kition has let go of it meanwhile.
             ask(&beside(&program), version, deadline)?;
             match self.alone(version) {
-                Ok(_alone) => self.exchange(&program)?,
+                Ok(_alone) => {
+                    self.keep_theirs(ours, &program)?;
+                    self.exchange(&program)?;
+                }
                 Err(error) => return in_use(error),
             }
         } else {
@@ -651,7 +772,14 @@ impl DesktopCommand {
                 self.copy(source, shipped, &program)?;
                 self.exchange(&program)?;
             }
-            ask(&program, version, deadline)?;
+            if let Err(error) = ask(&program, version, deadline) {
+                // It may have run before: from now on no app is given it.
+                if !matches!(error, PlaceError::Silent { .. }) && ours.ran(&name).is_some() {
+                    ours.has_not_run(&name);
+                    self.keep(ours)?;
+                }
+                return Err(error);
+            }
         }
         ours.has_run(&name, shipped);
         self.keep(ours)
@@ -754,6 +882,7 @@ impl DesktopCommand {
                         let _ = fs::remove_file(&new);
                     })
                 })
+                .and_then(|()| self.keep_theirs(ours, &entry))
                 .and_then(|()| self.exchange(&entry));
             match renewed {
                 Err(_) if ran => Ok(false),
@@ -845,7 +974,7 @@ impl DesktopCommand {
         }
         // One that may only be read can be locked as well.
         let file = lock_file(&used)
-            .or_else(|error| File::open(&used).map_err(|_| error))
+            .or_else(|error| open(&used, false).map_err(|_| error))
             .map_err(|error| not_written(&used, &error))?;
         let mut attempt = 1;
         loop {
@@ -898,7 +1027,7 @@ impl DesktopCommand {
     /// digest `shipped`. Its bytes only: what a browser noted on the installer (macOS's quarantine) is
     /// not the copy's.
     fn copy(&self, source: &Path, shipped: &str, target: &Path) -> Result<(), PlaceError> {
-        let mut original = File::open(source).map_err(|error| not_written(source, &error))?;
+        let mut original = open(source, true).map_err(|error| not_written(source, &error))?;
         self.fill(target, |file| {
             io::copy(&mut original, file)?;
             file.sync_all()?;
@@ -1095,6 +1224,25 @@ fn make_folder(path: &Path) -> Result<(), PlaceError> {
         .map_err(|error| not_written(path, &error))
 }
 
+/// Whether the app `app` runs from a place it does not stay in. macOS starts an app that was opened from a
+/// disk image or among the downloads from there, or from a folder it makes for that one start; an installed
+/// app is on a disk that can be written.
+pub fn is_passing(app: &Path) -> bool {
+    #[cfg(unix)]
+    let read_only = |path: &Path| {
+        use rustix::fs::StatVfsMountFlags;
+        rustix::fs::statvfs(path).is_ok_and(|disk| disk.f_flag.contains(StatVfsMountFlags::RDONLY))
+    };
+    #[cfg(not(unix))]
+    let read_only = |_: &Path| false;
+    cfg!(target_os = "macos") && is_passing_on(app, read_only)
+}
+
+fn is_passing_on(app: &Path, read_only: impl Fn(&Path) -> bool) -> bool {
+    app.iter().any(|part| part == "AppTranslocation")
+        || (app.starts_with("/Volumes") && read_only(app))
+}
+
 fn lock_file(path: &Path) -> io::Result<File> {
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder)?;
@@ -1126,7 +1274,7 @@ fn not_written(path: &Path, error: &io::Error) -> PlaceError {
 
 /// The digest of a program this Kition ships.
 fn shipped(program: &Path) -> Result<String, PlaceError> {
-    File::open(program)
+    open(program, true)
         .and_then(digest)
         .map_err(|error| not_written(program, &error))
 }
@@ -1290,6 +1438,22 @@ mod tests {
         assert!(!command.enabled(&unset));
     }
 
+    /// A command that tells of a Kition on a disk image would lead to nothing once the image is ejected.
+    #[test]
+    fn an_app_that_runs_where_it_does_not_stay_is_told_from_an_installed_one() {
+        let passing = |app: &str, read_only: bool| is_passing_on(Path::new(app), |_| read_only);
+        let app = "Kition.app/Contents/MacOS/Kition";
+        assert!(passing(&format!("/Volumes/Kition 1/{app}"), true));
+        assert!(passing(
+            &format!("/private/var/folders/x/T/AppTranslocation/1-2/d/{app}"),
+            true
+        ));
+        assert!(!passing(&format!("/Volumes/An external disk/{app}"), false));
+        assert!(!passing(&format!("/Applications/{app}"), true));
+        let own = good(std::env::current_exe());
+        assert!(!is_passing(&own), "{}", own.display());
+    }
+
     #[test]
     fn a_kition_that_never_lets_go_is_not_waited_for_without_end() {
         let home = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
@@ -1363,7 +1527,13 @@ mod tests {
     ) -> bool {
         let mut command = command.clone();
         command.stops = Some(std::sync::Arc::new(changes.into()));
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&command))).is_err()
+        let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&command)));
+        let Err(why) = done else { return false };
+        // Any other panic is a mistake.
+        if why.downcast_ref::<&str>() != Some(&"stopped") {
+            std::panic::resume_unwind(why);
+        }
+        true
     }
 
     /// The names in `folder`, sorted.
@@ -1414,6 +1584,79 @@ mod tests {
             changes += 1;
         }
         assert!(changes > 10, "{changes} changes");
+    }
+
+    /// The same when an older Kition is started after a newer one: the older command is told of its own kits
+    /// alone.
+    #[test]
+    fn a_kition_that_is_stopped_while_it_goes_back_tells_the_older_command_nothing_new() {
+        let folder = good(tempfile::tempdir());
+        let (first, second) = (
+            installed(folder.path(), "1.0.0"),
+            installed(folder.path(), "2.0.0"),
+        );
+        let mut changes = 0;
+        loop {
+            let command = DesktopCommand::in_home(folder.path().join(format!("home {changes}")));
+            good(command.place(&second));
+            let was_stopped = stopped(&command, changes, |command| {
+                good(command.place(&first));
+            });
+            let (runs, told) = (starts(&command), good(fs::read_to_string(command.told())));
+            match runs.as_deref() {
+                Some("1.0.0") => assert_eq!(told, first.kits, "{changes}"),
+                Some("2.0.0") => assert!(told == first.kits || told == second.kits, "{told}"),
+                other => panic!("{changes}: {other:?}"),
+            }
+            good(command.place(&first));
+            assert_eq!(starts(&command).as_deref(), Some("1.0.0"), "{changes}");
+            assert_eq!(good(fs::read_to_string(command.told())), first.kits);
+            if !was_stopped {
+                break;
+            }
+            changes += 1;
+        }
+        assert!(changes > 10, "{changes} changes");
+    }
+
+    /// The same when the program there is a person's own: it is in its place or in `kept` whenever Kition is
+    /// stopped, and in `kept` once in the end.
+    #[test]
+    fn a_kition_that_is_stopped_while_it_keeps_a_program_loses_nothing() {
+        let folder = good(tempfile::tempdir());
+        let brought = installed(folder.path(), "1.0.0");
+        let mine = b"a person's own program".as_slice();
+        let mut changes = 0;
+        loop {
+            let command = DesktopCommand::in_home(folder.path().join(format!("home {changes}")));
+            good(command.place(&brought));
+            let program = command.program("1.0.0");
+            good(fs::write(&program, mine));
+            let was_stopped = stopped(&command, changes, |command| {
+                good(command.place(&brought));
+            });
+            let kept = command.home.join("kept");
+            let is_kept = || {
+                let copies = names(&kept)
+                    .into_iter()
+                    .filter(|name| !name.starts_with('.'));
+                copies
+                    .filter(|name| good(fs::read(kept.join(name))) == mine)
+                    .count()
+            };
+            assert!(
+                good(fs::read(&program)) == mine || is_kept() == 1,
+                "{changes}"
+            );
+            good(command.place(&brought));
+            assert_eq!(starts(&command).as_deref(), Some("1.0.0"), "{changes}");
+            assert_eq!(is_kept(), 1, "{changes}");
+            if !was_stopped {
+                break;
+            }
+            changes += 1;
+        }
+        assert!(changes > 4, "{changes} changes");
     }
 
     /// The same while it takes the command away: once it is off, the next start ends the work.

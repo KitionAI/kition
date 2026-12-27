@@ -3,7 +3,8 @@
 //! `kition.exe` of that version with the same arguments, input and output, and ends as that one ends.
 //! macOS and Linux have a symbolic link there; the program builds on them for its tests.
 
-use std::fs;
+use std::fs::File;
+use std::io::Read;
 use std::path::Path;
 use std::process::{Child, Command};
 use std::thread;
@@ -14,6 +15,8 @@ const PROGRAM: &str = if cfg!(windows) {
 } else {
     "kition"
 };
+/// More than any version has; `current` is one line.
+const LONGEST: u64 = 1024;
 /// Kition may be switching to another version at this moment.
 const ATTEMPTS: u32 = 5;
 
@@ -56,8 +59,13 @@ fn start(folder: &Path) -> Result<Child, String> {
     if !current.is_file() {
         return Err(format!("{} is not there", current.display()));
     }
-    let version =
-        fs::read_to_string(&current).map_err(|error| format!("{}: {error}", current.display()))?;
+    let mut version = String::new();
+    File::open(&current)
+        .and_then(|file| file.take(LONGEST + 1).read_to_string(&mut version))
+        .map_err(|error| format!("{}: {error}", current.display()))?;
+    if version.len() as u64 > LONGEST {
+        return Err(format!("{} names no version", current.display()));
+    }
     let version = version.trim();
     // Anything else could name another program, or this one, which would start itself without end.
     semver::Version::parse(version)

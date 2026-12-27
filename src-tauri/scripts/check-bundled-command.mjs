@@ -15,6 +15,7 @@
  */
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -76,6 +77,14 @@ function place(home, on) {
   return ran.stdout.trim()
 }
 
+/** Ends the Kition `child`: the uninstaller can delete its files only once it is gone. */
+async function end(child) {
+  if (child.exitCode !== null || child.signalCode !== null) return
+  const gone = once(child, 'exit')
+  child.kill()
+  await Promise.race([gone, wait(60_000, undefined, { ref: false }).then(() => assert.fail('the open Kition did not end in a minute'))])
+}
+
 const { app, command } = packaged()
 if (command && target.os === 'macos') {
   // A Mac with an Intel processor builds for Apple's, and cannot run what it built.
@@ -124,7 +133,7 @@ try {
   }
 
   if (windows) {
-    open.kill()
+    await end(open)
     silently(path.join(work, 'Kition', 'uninstall.exe'), `_?=${path.join(work, 'Kition')}`)
     for (const file of [entryIn(home), path.join(home, 'desktop', 'bin', 'current'), toldIn(home)]) assert.ok(!fs.existsSync(file), `the uninstaller left ${file}`)
   }

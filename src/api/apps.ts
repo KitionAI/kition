@@ -3,9 +3,9 @@
  * (`crates/kition-api/src/apps.rs`). Every answer is the state after the request.
  */
 import request from './request'
-import type { AppsApp, AppsCommand, AppsState, AppsTerminal } from './generated/apps'
+import type { AppsApp, AppsCommand, AppsProblem, AppsState, AppsTerminal } from './generated/apps'
 
-export type { AppsApp, AppsCommand, AppsState, AppsTerminal }
+export type { AppsApp, AppsCommand, AppsProblem, AppsState, AppsTerminal }
 
 const quiet = { suppressErrorMessage: true }
 

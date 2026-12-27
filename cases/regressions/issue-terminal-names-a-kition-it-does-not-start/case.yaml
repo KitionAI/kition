@@ -1,0 +1,29 @@
+format: 1
+id: regressions/issue-terminal-names-a-kition-it-does-not-start
+feature: kition.settings.apps
+intent: >-
+  Settings, AI apps said what typing kition starts from the folders of Kition's own PATH too, which a terminal
+  may not have; took any file in the folder of its command for its own; and gave npm's version to a kition.bat
+  or kition.com beside npm's package. A refused change was said in English in every language.
+layer: gate
+dimension: data-safety
+source:
+  kind: probe
+  from: third review of the kition command, problems-close-1226
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-agent, filter: a_terminal_looks_in_its_own_folders_alone }
+  - cargo-test: { package: kition-api, filter: another_program_beside_the_command_is_not_kitions }
+  - cargo-test: { package: kition-api, filter: npms_version_is_not_given_to_a_program_beside_it }
+  - cargo-test: { package: kition-api, filter: a_command_that_cannot_be_taken_away_says_why }
+  - exec: { cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/settings/sections/AiAppsSettings.spec.tsx] }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-26"
+timeout_s: 900

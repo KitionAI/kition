@@ -204,13 +204,18 @@ pub fn find(program: &str) -> Option<PathBuf> {
 /// count. A terminal's own settings may add others.
 pub fn find_typed(program: &str) -> Option<PathBuf> {
     let path = std::env::var("PATH").unwrap_or_default();
-    let login = login_path();
-    let dirs = std::env::split_paths(&login)
-        .chain(std::env::split_paths(&path))
-        .filter(|dir| dir.is_absolute())
-        .collect();
     let pathext = std::env::var("PATHEXT").unwrap_or_default();
-    find_in(dirs, &typed_names(program, cfg!(windows), &pathext))
+    let names = typed_names(program, cfg!(windows), &pathext);
+    find_in(typed_dirs(&login_path(), &path), &names)
+}
+
+/// The folders a terminal looks in: those of the login shell's PATH. Kition's own PATH says it only where no
+/// login shell does, for Kition may have been started with folders that no other terminal has.
+fn typed_dirs(login: &str, own: &str) -> Vec<PathBuf> {
+    let path = if login.is_empty() { own } else { login };
+    std::env::split_paths(path)
+        .filter(|dir| dir.is_absolute())
+        .collect()
 }
 
 fn find_in(dirs: Vec<PathBuf>, names: &[String]) -> Option<PathBuf> {
@@ -274,6 +279,20 @@ mod tests {
             .count();
         assert_eq!(local, 1);
         assert!(dirs.contains(&PathBuf::from("/usr/local/bin")));
+    }
+
+    #[test]
+    fn a_terminal_looks_in_its_own_folders_alone() {
+        let absolute = |name: &str| std::env::temp_dir().join(name);
+        let join = |dirs: &[PathBuf]| {
+            let joined = std::env::join_paths(dirs).unwrap_or_else(|error| panic!("{error}"));
+            joined.to_string_lossy().into_owned()
+        };
+        let login = [absolute("one"), PathBuf::from("relative"), absolute("two")];
+        let own = [absolute("three")];
+        let dirs = typed_dirs(&join(&login), &join(&own));
+        assert_eq!(dirs, [absolute("one"), absolute("two")]);
+        assert_eq!(typed_dirs("", &join(&own)), own);
     }
 
     /// A terminal starts the end that `PATHEXT` has first, within one folder.

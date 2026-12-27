@@ -676,6 +676,7 @@
       "theirs": "{{path}} ne vient pas de Kition ou a été modifié depuis, et Kition l’a laissé tel quel. Si vous n’en avez pas besoin à cet endroit, déplacez-le ou renommez-le, puis réessayez.",
       "damaged": "La liste des fichiers que Kition a mis là est endommagée, il n’a donc rien changé. Supprimez {{path}} et {{also}}, puis réessayez.",
       "gone": "{{path}} n’est plus là ; un logiciel de sécurité l’a peut-être supprimé. Autorisez-le dans ce logiciel, puis réessayez.",
+      "changed": "Le programme {{path}} n’est pas celui que Kition a installé. Réessayez pour remettre celui de Kition ; l’autre reste dans le dossier « kept », à côté de « bin ».",
       "busy": "Un autre Kition faisait la même chose à ce moment-là. Réessayez."
     },
     "earlier": "La version {{version}} d’avant fonctionne encore",
@@ -685,6 +686,9 @@
     "keepBeforeDelete": "Désactivez-la avant de supprimer Kition, sinon la commande reste sur cet ordinateur.",
     "environment": "Cet ordinateur est réglé pour ne pas avoir la commande kition : le réglage KITION_NO_COMMAND est activé. La personne qui a configuré l’ordinateur peut le changer.",
     "off": "La commande kition est désactivée",
+    "passing": "Kition s’exécute depuis une image disque ou depuis vos téléchargements",
+    "passingDescription": "Faites glisser Kition dans le dossier Applications et ouvrez-le à partir de là. Il installera alors la commande kition pour les applications d’IA.",
+    "passingSwitch": "Kition n’est pas encore dans le dossier Applications.",
     "other": "Un autre Kition fournit la commande en ce moment : {{path}}",
     "section": "Applications d’IA sur cet ordinateur",
     "sectionDescription": "Collez la ligne d’une application dans un terminal et appuyez sur Entrée.",

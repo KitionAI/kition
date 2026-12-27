@@ -117,7 +117,7 @@ impl AppsState {
             command,
             None | Some(CommandState::Off(_) | CommandState::Left(..))
         );
-        let version = there.in_place().filter(|_| brings);
+        let version = there.works().filter(|_| brings);
         let entry = version.as_ref().map(|_| there.entry());
         let (state, off_by, problem) = match command {
             None | Some(CommandState::Off(Off::Build)) => ("absent", None, None),
@@ -126,8 +126,12 @@ impl AppsState {
             Some(CommandState::Placing) => ("placing", None, None),
             Some(CommandState::Placed) if version.is_some() => ("placed", None, None),
             Some(CommandState::Placed) => {
-                let gone = json!({ "kind": "gone", "path": text(&there.entry()), "why": null });
-                ("failed", None, Some(gone))
+                // What is there now is not what Kition put there and saw running.
+                let changed = there.changed();
+                let kind = if changed.is_some() { "changed" } else { "gone" };
+                let path = changed.unwrap_or_else(|| there.entry());
+                let problem = json!({ "kind": kind, "path": text(&path), "why": null });
+                ("failed", None, Some(problem))
             }
             Some(CommandState::Refused(error)) => ("failed", None, Some(problem(&error))),
         };
@@ -183,8 +187,14 @@ impl AppsState {
     /// place: `none`, `own`, `other`, or `maybe` for one that is where a terminal may look, which
     /// depends on the terminal's settings.
     fn terminal(&self, placed: Option<&str>) -> (&'static str, Option<Value>) {
-        let own = self.home.join("desktop").join("bin");
-        let is_own = |path: &Path| path.starts_with(&own) || real(path).starts_with(real(&own));
+        // Something else in the command's folder may be somebody's own.
+        let there = DesktopCommand::in_home(&self.home);
+        let program = there.in_place().map(|version| there.program(&version));
+        let own = [Some(there.entry()), program];
+        let is_own = |path: &Path| {
+            let mut own = own.iter().flatten();
+            own.any(|own| path == own || real(path) == real(own))
+        };
         let (typed, path) = match ((self.typed)("kition"), (self.find)("kition")) {
             (Some(path), _) if is_own(&path) => return ("own", None),
             (Some(path), _) => ("other", path),
@@ -216,7 +226,8 @@ impl AppsState {
         on_disk(move || change(command.as_ref()).map(|_| self.state()))
             .await?
             .map(ok)
-            .map_err(|error| AppError::conflict(error.to_string()))
+            // The page says it in the person's language, by its kind.
+            .map_err(|error| AppError::conflict(error.to_string()).with_data(problem(&error)))
     }
 }
 
@@ -256,6 +267,7 @@ fn by(off: Off) -> Option<&'static str> {
     match off {
         Off::Person => Some("person"),
         Off::Environment => Some("environment"),
+        Off::Passing => Some("place"),
         Off::Build => None,
     }
 }
@@ -272,7 +284,7 @@ fn text(path: &Path) -> String {
 }
 
 /// `path` with its links followed, for comparing.
-fn real(path: &Path) -> PathBuf {
+pub(crate) fn real(path: &Path) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
@@ -311,7 +323,8 @@ fn kition_version(program: &Path) -> Option<String> {
 }
 
 /// The version of npm's `@kition/cli` when `program` is its `kition`: a link into the package, or on
-/// Windows a script beside `node_modules`. npm puts no `.exe` there: that one is somebody else's.
+/// Windows a script beside `node_modules`: npm makes `kition`, `kition.cmd` and `kition.ps1`. A program with
+/// another end there, such as `kition.exe` or `kition.bat`, is somebody else's.
 fn npm_version(program: &Path) -> Option<String> {
     let real = real(program);
     let beside = program
@@ -330,7 +343,10 @@ fn npm_version(program: &Path) -> Option<String> {
         .take(4)
         .find_map(package)
         .or_else(|| {
-            let script = program.extension().is_none_or(|kind| kind != "exe");
+            let script = program.extension().is_none_or(|kind| {
+                let npms = |end: &&str| kind.eq_ignore_ascii_case(end);
+                ["cmd", "ps1"].iter().any(npms)
+            });
             script.then(|| package(&beside)).flatten()
         })
 }
@@ -444,7 +460,9 @@ mod tests {
             }
         };
         let name = text(path.strip_prefix(home).unwrap_or(path)).replace('\\', "/");
-        files["files"][name] = json!({ "is": is });
+        // The programs have run for it.
+        let ran = name.ends_with(&format!("/kition{}", std::env::consts::EXE_SUFFIX));
+        files["files"][name] = json!({ "is": is, "ran": ran });
         good(fs::write(&list, files.to_string()));
     }
 
@@ -780,8 +798,10 @@ mod tests {
             good(fs::create_dir_all(stuck.join("a folder")));
             let before = desk.look().await;
             let token = Some(Access::Token);
-            let (status, _) = desk.ask(token, Method::PUT, "/apps/command", &off).await;
+            let (status, problem) = desk.ask(token, Method::PUT, "/apps/command", &off).await;
             assert_eq!(status, StatusCode::CONFLICT, "{stuck:?}");
+            assert_eq!(problem["kind"], "write", "{stuck:?}");
+            assert_eq!(problem["path"], text(stuck), "{stuck:?}");
             assert_eq!(desk.look().await, before, "{stuck:?}");
             assert!(starts.exists() && told.exists(), "{stuck:?}");
             assert!(there.program("1.2.0").is_file(), "{stuck:?}");
@@ -893,6 +913,10 @@ mod tests {
             ("kition.cmd", Some("1.2.0")),
             ("kition", Some("1.2.0")),
             ("kition.exe", None),
+            ("kition.ps1", Some("1.2.0")),
+            ("kition.CMD", Some("1.2.0")),
+            ("kition.bat", None),
+            ("kition.com", None),
         ] {
             let program = folder.path().join(name);
             good(fs::write(&program, "a program"));
@@ -926,6 +950,40 @@ mod tests {
         let state = desk.look().await;
         assert_eq!(state["typed"], "maybe");
         assert_eq!(state["terminal"]["path"], found["path"]);
+    }
+
+    /// A program of a person's own in the folder of Kition's command is another one.
+    #[tokio::test]
+    async fn another_program_beside_the_command_is_not_kitions() {
+        let folder = good(tempfile::tempdir());
+        let own = DesktopCommand::in_home(folder.path().join("Ana Li").join(".kition"));
+        put(&own, "1.2.0");
+        let mine = own.entry().with_file_name("kition.cmd");
+        good(fs::write(&mine, "a person's own"));
+        let desk = Desk::at(folder, CommandState::Placed, &[("kition", mine.clone())]);
+        let state = desk.look().await;
+        assert_eq!(state["typed"], "other");
+        assert_eq!(state["terminal"]["path"], text(&mine));
+        assert_eq!(state["terminal"]["version"], Value::Null);
+    }
+
+    /// The program was replaced since Kition saw it running: no path and no line is given, and the reason
+    /// is told.
+    #[tokio::test]
+    async fn a_command_that_is_not_the_one_that_ran_is_not_given() {
+        let desk = Desk::new(CommandState::Placed, &[("codex", "/opt/codex".into())]);
+        put(&desk.stand.command, "1.2.0");
+        assert_eq!(desk.look().await["command"]["state"], "placed");
+        let program = desk.stand.command.program("1.2.0");
+        good(fs::write(&program, "somebody's program"));
+        let state = desk.look().await;
+        assert_eq!(state["command"]["state"], "failed");
+        assert_eq!(state["command"]["path"], Value::Null);
+        assert_eq!(
+            state["command"]["problem"],
+            json!({ "kind": "changed", "path": text(&program), "why": null })
+        );
+        assert_eq!(state["apps"][0]["line"], Value::Null);
     }
 
     #[cfg(unix)]

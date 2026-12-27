@@ -676,6 +676,7 @@
       "theirs": "{{path}} did not come from Kition, or was changed since, so Kition left it as it is. If you do not need it there, move or rename it, then try again.",
       "damaged": "Kition's list of the files it put there is damaged, so it changed nothing. Delete {{path}} and {{also}}, then try again.",
       "gone": "{{path}} is no longer there; security software may have removed it. Allow it there, then try again.",
+      "changed": "The program at {{path}} is not the one Kition put there. Try again to put Kition's back; the other one stays in the folder “kept”, beside “bin”.",
       "busy": "Another Kition was doing the same at that moment. Try again."
     },
     "earlier": "Version {{version}} from before still works",
@@ -685,6 +686,9 @@
     "keepBeforeDelete": "Turn it off before you delete Kition, or the command stays on this computer.",
     "environment": "This computer is set up to have no kition command: the setting KITION_NO_COMMAND is on. Whoever set up the computer can change it.",
     "off": "The kition command is turned off",
+    "passing": "Kition is running from a disk image or your downloads",
+    "passingDescription": "Drag Kition into the Applications folder and open it there. It then puts the kition command in place for AI apps.",
+    "passingSwitch": "Kition is not in the Applications folder yet.",
     "other": "Another Kition provides the command now: {{path}}",
     "section": "AI apps on this computer",
     "sectionDescription": "Paste the line of an app into a terminal and press Enter.",

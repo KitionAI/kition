@@ -106,11 +106,22 @@ fn flagged_in(
 
 /// [`REMOVE_FLAG`]: what the uninstaller's log gets is the answer.
 fn remove(context: &tauri::Context<tauri::Wry>) {
-    let removed = command(context.package_info(), &[], false)
+    let command = command(context.package_info(), &[], false);
+    let removed = command
+        .as_ref()
         .map(|command| command.uninstall(INSTALLER_PATIENCE));
     match removed {
-        Some(Ok(true)) => println!("the kition command is taken away"),
-        Some(Ok(false)) => println!("the kition command is another Kition's and stays"),
+        Some(Ok(true)) => {
+            println!("the kition command is taken away");
+            // No Kition comes back to delete it.
+            for file in command.iter().flat_map(KitionCommand::stays) {
+                println!(
+                    "an AI app is still using it: once the app is closed, {} can be deleted",
+                    file.display()
+                );
+            }
+        }
+        Some(Ok(false)) => println!("the kition command is or may be another Kition's and stays"),
         Some(Err(error)) => println!("the kition command is not all taken away: {error}"),
         None => println!("there is no kition command to take away"),
     }

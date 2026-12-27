@@ -676,6 +676,7 @@
       "theirs": "{{path}} no es de Kition o se ha modificado después, así que Kition lo ha dejado como está. Si no lo necesitas ahí, muévelo o cámbiale el nombre y vuelve a intentarlo.",
       "damaged": "La lista de los archivos que Kition puso ahí está dañada, así que no ha cambiado nada. Elimina {{path}} y {{also}} y vuelve a intentarlo.",
       "gone": "{{path}} ya no está; puede que lo haya eliminado un programa de seguridad. Permítelo allí y vuelve a intentarlo.",
+      "changed": "El programa de {{path}} no es el que Kition puso ahí. Vuelve a intentarlo para restaurar el de Kition; el otro se queda en la carpeta «kept», junto a «bin».",
       "busy": "Otro Kition estaba haciendo lo mismo en ese momento. Vuelve a intentarlo."
     },
     "earlier": "La versión {{version}} de antes sigue funcionando",
@@ -685,6 +686,9 @@
     "keepBeforeDelete": "Desactívalo antes de eliminar Kition; si no, el comando se queda en este equipo.",
     "environment": "Este equipo está configurado para no tener el comando kition: el ajuste KITION_NO_COMMAND está activado. Puede cambiarlo quien configuró el equipo.",
     "off": "El comando kition está desactivado",
+    "passing": "Kition se está ejecutando desde una imagen de disco o desde tus descargas",
+    "passingDescription": "Arrastra Kition a la carpeta Aplicaciones y ábrelo desde ahí. Entonces instalará el comando kition para las aplicaciones de IA.",
+    "passingSwitch": "Kition aún no está en la carpeta Aplicaciones.",
     "other": "Otro Kition proporciona ahora el comando: {{path}}",
     "section": "Aplicaciones de IA en este equipo",
     "sectionDescription": "Pega la línea de una aplicación en una terminal y pulsa Intro.",

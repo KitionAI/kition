@@ -676,6 +676,7 @@
       "theirs": "{{path}} 不是 Kition 放的，或者后来被改过，Kition 没有动它。如果那里用不到它，请移走或改名，然后重试。",
       "damaged": "Kition 用来记录自己放了哪些文件的清单坏了，所以它什么都没动。请删除 {{path}} 和 {{also}}，然后重试。",
       "gone": "{{path}} 不见了，可能被安全软件删除。请在安全软件里允许它，然后重试。",
+      "changed": "{{path}} 的程序不是 Kition 放的那一个。重试会换回 Kition 的；原来那个会留在“bin”旁边的“kept”文件夹里。",
       "busy": "另一份 Kition 正好也在放。请重试。"
     },
     "earlier": "之前的 {{version}} 版仍然可用",
@@ -685,6 +686,9 @@
     "keepBeforeDelete": "删除 Kition 之前请先关掉这个命令，否则它会留在这台电脑上。",
     "environment": "这台电脑设置成了不放 kition 命令（KITION_NO_COMMAND 已打开）。设置这台电脑的人可以改。",
     "off": "kition 命令已关掉",
+    "passing": "Kition 正从磁盘映像或下载文件夹里运行",
+    "passingDescription": "请把 Kition 拖进“应用程序”文件夹，再从那里打开。之后它会放好 kition 命令，供 AI 应用使用。",
+    "passingSwitch": "Kition 还没有放进“应用程序”文件夹。",
     "other": "另一份 Kition 正在提供这个命令：{{path}}",
     "section": "这台电脑上的 AI 应用",
     "sectionDescription": "把应用的那一行粘贴到终端里，按回车。",

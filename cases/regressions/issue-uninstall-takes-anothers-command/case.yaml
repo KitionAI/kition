@@ -1,0 +1,30 @@
+format: 1
+id: regressions/issue-uninstall-takes-anothers-command
+feature: kition.command.one-install
+intent: >-
+  When what the command is told of the kits could not be read, a Kition that was uninstalled took the command
+  for its own and removed it, though another installed Kition had put it there. It stays now when nobody can
+  tell whose it is. A Kition that runs from a disk image or from among the downloads puts no command in place,
+  for the command would tell of a Kition that is gone, and Settings, AI apps asks to install it.
+layer: gate
+dimension: data-safety
+source:
+  kind: probe
+  from: third review of the kition command, problems-close-1226
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-api, filter: a_command_that_nobody_knows_the_kition_of_stays_when_one_is_uninstalled }
+  - cargo-test: { package: kition-api, filter: an_app_on_a_disk_that_is_not_connected_is_not_gone }
+  - cargo-test: { package: kition-api, filter: a_kition_that_does_not_stay_puts_no_command_in_place }
+  - cargo-test: { package: kition-command, filter: an_app_that_runs_where_it_does_not_stay_is_told_from_an_installed_one }
+  - exec: { cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/settings/sections/AiAppsSettings.spec.tsx] }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-26"
+timeout_s: 900

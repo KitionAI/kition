@@ -7,11 +7,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use kition_command::{Brought, DesktopCommand, Off, PlaceError, Placed};
+use kition_cli::home::{Home, read_small};
+use kition_command::{Brought, DesktopCommand, Off, PlaceError, Placed, is_passing};
 use kition_kits::KitDefinition;
 use serde::Deserialize;
 
-use crate::apps::{BroughtCommand, CommandState, other_provider};
+use crate::apps::{BroughtCommand, CommandState, real};
 use crate::kit_programs::{host_pins, this_app};
 use crate::kit_resources::default_home;
 
@@ -27,6 +28,9 @@ pub struct KitionCommand {
     brought: Brought,
     /// A Kition that is being developed: the command there is an installed Kition's, and stays as it is.
     development: bool,
+    /// This Kition runs from a disk image or another place it does not stay in: it puts nothing there, and
+    /// the command of an installed one stays as it is.
+    passing: bool,
     env: fn(&str) -> Option<String>,
     state: Mutex<CommandState>,
     /// One change at a time: the last one says the state.
@@ -57,9 +61,11 @@ impl KitionCommand {
             version: String,
         }
         let pin: Pin = serde_json::from_str(PIN).ok()?;
+        let own = this_app()?;
         Some(Self {
             home: home.to_path_buf(),
-            own: this_app()?,
+            passing: is_passing(&own),
+            own,
             there: DesktopCommand::in_home(home),
             brought: Brought {
                 program,
@@ -85,7 +91,7 @@ impl KitionCommand {
         let state = match self.off() {
             None => self.there.place_within(patience, &self.brought).into(),
             // The command there is an installed Kition's.
-            Some(Off::Build) => CommandState::Off(Off::Build),
+            Some(off @ (Off::Build | Off::Passing)) => CommandState::Off(off),
             Some(Off::Environment) => {
                 self.without(Off::Environment, &self.there.remove_within(patience))
             }
@@ -105,15 +111,41 @@ impl KitionCommand {
     }
 
     /// This Kition is being uninstalled: its command goes with it, but for a version that an app is using.
-    /// `false`, and the command stays, when another installed Kition provides it now, or this one never
-    /// did. What the person chose in Settings is kept for a Kition that is installed later.
+    /// `false`, and the command stays, when another installed Kition provides it now, this one never did, or
+    /// nobody can tell whose it is. What the person chose in Settings is kept for a Kition that is installed
+    /// later.
     pub fn uninstall(&self, patience: Duration) -> Result<bool, PlaceError> {
         if self.development {
             return Ok(false);
         }
         let _turn = held(&self.turn);
-        self.there
-            .remove_when(patience, || other_provider(&self.home, &self.own).is_none())
+        self.there.remove_when(patience, || self.is_own())
+    }
+
+    /// The files of the command that are still there, for an app is using it.
+    pub fn stays(&self) -> Vec<PathBuf> {
+        self.there.stays()
+    }
+
+    /// Whether the command there is this Kition's, or of none that is installed, by what it is told of the
+    /// kits.
+    fn is_own(&self) -> bool {
+        let told = Home::at(&self.home).kits().join("host.json");
+        if std::fs::symlink_metadata(&told).is_err() {
+            // Nothing is there, or a Kition was stopped before it told its command: this one's version is
+            // this one's.
+            let version = self.there.current();
+            return version.is_none_or(|version| version == self.brought.version);
+        }
+        let Ok(told) = read_small(&told) else {
+            return false;
+        };
+        let app = serde_json::from_str::<serde_json::Value>(&told).ok();
+        let app = app.and_then(|told| Some(PathBuf::from(told["executable"].as_str()?)));
+        match app {
+            Some(app) => real(&app) == real(&self.own) || is_gone(&app),
+            None => told == self.brought.kits,
+        }
     }
 
     /// The state of a Kition that is to have no command, after it was `taken` away or was not. Files
@@ -131,19 +163,38 @@ impl KitionCommand {
     }
 
     fn off(&self) -> Option<Off> {
-        self.there.off_in(self.development, &self.env)
+        // An app that does not stay where it is takes nothing away either.
+        match self.there.off_in(self.development, &self.env) {
+            Some(Off::Build) => Some(Off::Build),
+            _ if self.passing => Some(Off::Passing),
+            off => off,
+        }
     }
 
     /// Whether the window of this Kition may change nothing: neither the command there nor what the person
     /// chose for it.
     fn is_kept_out(&self) -> bool {
-        matches!(self.off(), Some(Off::Build | Off::Environment))
+        matches!(
+            self.off(),
+            Some(Off::Build | Off::Environment | Off::Passing)
+        )
     }
 
     fn now(&self, state: CommandState) -> CommandState {
         *held(&self.state) = state.clone();
         state
     }
+}
+
+/// Whether the app `app` was deleted. One on a disk that is not connected now, or that this account may not
+/// look for, may be there again.
+fn is_gone(app: &Path) -> bool {
+    let disk: Option<PathBuf> = if app.starts_with("/Volumes") {
+        Some(app.iter().take(3).collect())
+    } else {
+        app.ancestors().last().map(Path::to_path_buf)
+    };
+    matches!(app.try_exists(), Ok(false)) && disk.is_some_and(|disk| disk.exists())
 }
 
 /// How long the command may take when Kition starts or the person asks: a virus scanner reads a new
@@ -387,6 +438,77 @@ pub(crate) mod tests {
         good(command.set_enabled(false));
         assert_eq!(command.uninstall(PATIENCE), Ok(true));
         assert_eq!(command.state(), CommandState::Off(Off::Person));
+    }
+
+    /// What the command is told of the kits says whose it is. When that cannot be read, another Kition may
+    /// have put the command there, and it stays.
+    #[test]
+    fn a_command_that_nobody_knows_the_kition_of_stays_when_one_is_uninstalled() {
+        let folder = good(tempfile::tempdir());
+        let mut command = installed(folder.path(), |_| None);
+        command.brought.kits = host_pins(&[], "1.2.3", &command.own).to_string();
+        assert_eq!(command.settle(PATIENCE), CommandState::Placed);
+        let version = command.there.in_place();
+        let told = folder.path().join("home").join("kits").join("host.json");
+        let gone = folder.path().join("deleted").join("Kition");
+        let of_nobody = host_pins(&[], "1.2.3", &gone).to_string();
+        for text in ["{", r#"{ "format": 1 }"#] {
+            good(fs::write(&told, text));
+            assert_eq!(command.uninstall(PATIENCE), Ok(false), "{text}");
+            assert_eq!(command.there.in_place(), version, "{text}");
+        }
+        good(fs::remove_file(&told));
+        // The Kition that it tells of is not there any more.
+        command.brought.kits = of_nobody;
+        assert_eq!(command.settle(PATIENCE), CommandState::Placed);
+        assert_eq!(command.uninstall(PATIENCE), Ok(true));
+        assert_eq!(command.there.in_place(), None);
+        assert!(command.stays().is_empty());
+    }
+
+    #[test]
+    fn an_app_on_a_disk_that_is_not_connected_is_not_gone() {
+        let folder = good(tempfile::tempdir());
+        assert!(is_gone(&folder.path().join("Kition")));
+        assert!(!is_gone(folder.path()));
+        let away = if cfg!(windows) {
+            r"B:\Kition\kition.exe"
+        } else {
+            "/Volumes/No such disk of anybody's/Kition.app"
+        };
+        assert!(!is_gone(Path::new(away)));
+    }
+
+    /// One that runs from a disk image puts nothing in the Kition home, and leaves what an installed Kition
+    /// put there.
+    #[test]
+    fn a_kition_that_does_not_stay_puts_no_command_in_place() {
+        let folder = good(tempfile::tempdir());
+        let mut passing = installed(folder.path(), |_| None);
+        passing.passing = true;
+        let off = CommandState::Off(Off::Passing);
+        assert_eq!(passing.settle(PATIENCE), off);
+        assert_eq!(passing.state(), off);
+        assert_eq!(passing.place(), off);
+        assert_eq!(passing.set_enabled(true), Err(PlaceError::TurnedOff));
+        assert_eq!(passing.there.in_place(), None);
+        assert_eq!(told_in(folder.path()), None);
+
+        let command = installed(folder.path(), |_| None);
+        assert_eq!(command.settle(PATIENCE), CommandState::Placed);
+        assert_eq!(passing.settle(PATIENCE), off);
+        assert_eq!(passing.set_enabled(false), Err(PlaceError::TurnedOff));
+        assert_eq!(
+            command.there.in_place(),
+            Some(command.brought.version.clone())
+        );
+        // Nor does it take away what the person turned off in the installed one a moment ago.
+        good(std::fs::write(
+            folder.path().join("home").join("desktop").join("off"),
+            "The kition command was turned off in Kition's settings.\n",
+        ));
+        assert_eq!(passing.settle(PATIENCE), off);
+        assert!(command.there.in_place().is_some());
     }
 
     /// Another Kition is at it and does not end: the wait has the limit that the installer says, also

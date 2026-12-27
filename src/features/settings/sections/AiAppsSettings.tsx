@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
+import type { TFunction } from 'i18next'
 import { CheckIcon as Check, CopyIcon as Copy, LoaderCircleIcon as LoaderCircle } from '@kition/tessera/icons/react'
 import { Button } from '@kition/tessera/ui'
-import type { AppsApp, AppsCommand, AppsState } from '@/api/apps'
+import type { AppsApp, AppsCommand, AppsProblem, AppsState } from '@/api/apps'
 import { AgentLogo } from '@/features/agent/public'
 import { SwitchRow } from '@/features/settings/ui/rows'
 import { SettingsGroup, SettingsPage } from '@/features/settings/ui/SettingsPage'
@@ -69,6 +70,11 @@ export function AiAppsSettings() {
   )
 }
 
+/** A refusal in the person's language, with the system's own reason in it. */
+function problemText(t: TFunction<'settings'>, { kind, path, also, why }: AppsProblem): string {
+  return t(`apps.problem.${kind}`, { path: path ?? '', also: also ?? '', why: why ?? '' })
+}
+
 /** The computer refused the command, or did not let it go: the system's reason, what to do, and Try again. */
 function CommandProblem({ command, store }: { command: AppsCommand; store: AiAppsStore }) {
   const { t } = useTranslation('settings')
@@ -78,7 +84,7 @@ function CommandProblem({ command, store }: { command: AppsCommand; store: AiApp
     <div className="settings-page-note is-error flex items-center justify-between gap-3" role="alert" data-testid="ai-apps-problem">
       <div className="min-w-0 space-y-0.5 break-words">
         <strong className="font-medium">{t(command.offBy ? 'apps.left' : 'apps.failed')}</strong>
-        <p>{t(`apps.problem.${problem.kind}`, { path: problem.path ?? '', also: problem.also ?? '', why: problem.why ?? '' })}</p>
+        <p>{problemText(t, problem)}</p>
         <p>{t('apps.works')}</p>
       </div>
       <Button
@@ -110,6 +116,7 @@ function CommandRow({ command, store }: { command: AppsCommand; store: AiAppsSto
   if (!command.path) {
     // A refusal is told above.
     if (command.state === 'failed') return null
+    if (command.offBy === 'place') return <SettingsRow title={t('apps.passing')} description={t('apps.passingDescription')} note={other} />
     return <SettingsRow title={t(command.state === 'off' ? 'apps.off' : 'apps.absent')} note={other} />
   }
   const earlier = command.state === 'failed'
@@ -129,14 +136,16 @@ function CommandSwitch({ command, store }: { command: AppsCommand; store: AiApps
   if (command.state === 'absent') return null
   // Windows' uninstaller takes the command away; the other systems have none.
   const uninstaller = window.__KITION_DESKTOP__?.platform === 'win32'
+  // Neither is for this window to change: how Kition was started, and where it is.
+  const disabledReason = command.offBy === 'environment' ? t('apps.environment') : command.offBy === 'place' ? t('apps.passingSwitch') : undefined
   return (
     <SwitchRow
       title={t('apps.keep')}
       description={uninstaller ? t('apps.keepDescription') : `${t('apps.keepDescription')} ${t('apps.keepBeforeDelete')}`}
       checked={store.wanted ?? !command.offBy}
       onCheckedChange={(enabled) => void store.setEnabled(enabled)}
-      disabledReason={command.offBy === 'environment' ? t('apps.environment') : undefined}
-      error={store.refused ?? undefined}
+      disabledReason={disabledReason}
+      error={store.refused === null ? undefined : typeof store.refused === 'string' ? store.refused : problemText(t, store.refused)}
       testId="ai-apps-switch"
     />
   )

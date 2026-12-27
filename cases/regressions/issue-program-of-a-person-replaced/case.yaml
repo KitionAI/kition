@@ -1,0 +1,28 @@
+format: 1
+id: regressions/issue-program-of-a-person-replaced
+feature: kition.command.one-install
+intent: >-
+  Other bytes in the place of the kition command's program were taken for a damaged copy and replaced, also
+  when they were a person's own program; a file that began like Kition's list was deleted. Kition's takes the
+  place, and what was there stays in kept, once. Settings, AI apps gives no path and no line for a
+  program that is not the one that ran for Kition.
+layer: gate
+dimension: data-safety
+source:
+  kind: probe
+  from: third review of the kition command, problems-close-1226
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-command, filter: what_was_in_a_programs_place_is_kept }
+  - cargo-test: { package: kition-command, filter: what_only_begins_like_a_list_is_kept }
+  - cargo-test: { package: kition-command, filter: a_kept_program_is_the_one_that_was_there }
+  - cargo-test: { package: kition-command, filter: a_kition_that_is_stopped_while_it_keeps_a_program_loses_nothing }
+  - cargo-test: { package: kition-command, filter: a_command_works_only_as_what_ran }
+  - cargo-test: { package: kition-api, filter: a_command_that_is_not_the_one_that_ran_is_not_given }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+since: "2026-12-26"
+timeout_s: 900

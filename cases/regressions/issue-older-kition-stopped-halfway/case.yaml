@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-older-kition-stopped-halfway
+feature: kition.command.one-install
+intent: >-
+  An older Kition that is opened after a newer one puts its own command back and tells it of its own kits.
+  Stopped between the two, the older command was told of the newer Kition's kits, which it may not know. The
+  newer command is the one that is told of the other's kits, whichever Kition comes later.
+layer: gate
+dimension: data-safety
+source:
+  kind: probe
+  from: third review of the kition command, problems-close-1226
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-command, filter: a_kition_that_is_stopped_while_it_goes_back_tells_the_older_command_nothing_new }
+  - cargo-test: { package: kition-command, filter: a_kition_that_is_stopped_anywhere_leaves_a_command_that_works }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+since: "2026-12-26"
+timeout_s: 900

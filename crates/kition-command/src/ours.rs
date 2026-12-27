@@ -25,6 +25,8 @@ const FORMAT: u64 = 1;
 const BIN: &str = "desktop/bin/";
 /// The most that is read of a file that is a line or a list.
 const SMALL: u64 = 16 * 1024 * 1024;
+/// The most that is read of a program; no program of Kition's is as large.
+const LARGE: u64 = 1024 * 1024 * 1024;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Ours {
@@ -74,9 +76,19 @@ impl Ours {
     /// Whether `text` is a list that Kition had begun to write: all of the beginning that every list has,
     /// or as much of it as there is.
     pub fn is_begun(text: &[u8]) -> bool {
+        Self::head().starts_with(text) || Self::is_surely_begun(text)
+    }
+
+    /// Whether `text` has all of the beginning that every list has. Less than that, such as a single `{`, a
+    /// person may have written as well.
+    pub fn is_surely_begun(text: &[u8]) -> bool {
+        text.starts_with(&Self::head())
+    }
+
+    /// The beginning that every list has.
+    fn head() -> Vec<u8> {
         let empty = Self::default().text();
-        let head = empty.split('}').next().unwrap_or_default().as_bytes();
-        text.starts_with(head) || head.starts_with(text)
+        empty.split('}').next().unwrap_or_default().into()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -152,6 +164,13 @@ impl Ours {
         }
     }
 
+    /// The program at `file` does not run any more.
+    pub fn has_not_run(&mut self, file: &str) {
+        if let Some(put) = self.files.get_mut(file) {
+            put.ran = false;
+        }
+    }
+
     pub fn forget(&mut self, file: &str) {
         self.files.remove(file);
     }
@@ -182,21 +201,51 @@ pub fn itself(path: &Path) -> Option<fs::Metadata> {
     fs::symlink_metadata(path).ok()
 }
 
-/// The bytes of the plain file at `path`, `None` when nothing is there. Anything else is refused before
-/// it is opened: a pipe would be waited for without an end.
+/// The bytes of the plain file at `path`, `None` when nothing is there. Anything else is refused.
 pub fn plain(path: &Path) -> io::Result<Option<Vec<u8>>> {
-    let Some(file) = itself(path) else {
+    if itself(path).is_none() {
         return Ok(None);
-    };
-    if !file.is_file() || file.len() > SMALL {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "it is not a file of Kition's",
-        ));
     }
     let mut bytes = Vec::new();
-    File::open(path)?.take(SMALL).read_to_end(&mut bytes)?;
+    let read = open(path, false)?.take(SMALL + 1).read_to_end(&mut bytes)?;
+    if read as u64 > SMALL {
+        return Err(not_plain());
+    }
     Ok(Some(bytes))
+}
+
+/// The plain file at `path`, or with `links` the one a link there leads to, open for reading. Anything else
+/// is refused, and a pipe is not waited for, also one that took the file's place a moment ago.
+pub fn open(path: &Path, links: bool) -> io::Result<File> {
+    // A link in the file's place does not open on macOS and Linux, and says less of itself there.
+    if !links && itself(path).is_some_and(|there| !there.is_file()) {
+        return Err(not_plain());
+    }
+    let file = open_at_once(path, links)?;
+    if !file.metadata()?.is_file() {
+        return Err(not_plain());
+    }
+    Ok(file)
+}
+
+fn not_plain() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, "it is not a file of Kition's")
+}
+
+#[cfg(unix)]
+fn open_at_once(path: &Path, links: bool) -> io::Result<File> {
+    use rustix::fs::{Mode, OFlags};
+    let follow = if links {
+        OFlags::empty()
+    } else {
+        OFlags::NOFOLLOW
+    };
+    let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NONBLOCK | follow;
+    Ok(File::from(rustix::fs::open(path, flags, Mode::empty())?))
+}
+#[cfg(not(unix))]
+fn open_at_once(path: &Path, _links: bool) -> io::Result<File> {
+    File::open(path)
 }
 
 /// The digest of all that `bytes` has.
@@ -221,11 +270,12 @@ pub fn link_to(target: &Path) -> String {
 }
 
 /// What is at `path`, as the list names it: the digest of a file, and where a link leads. `None` when
-/// nothing is there; anything else, such as a folder, has a name that nothing of Kition's has.
+/// nothing is there; anything else, such as a folder or a file larger than any program of Kition's, has a
+/// name that nothing of Kition's has.
 pub fn what(path: &Path) -> io::Result<Option<String>> {
     match itself(path) {
         None => Ok(None),
-        Some(file) if file.is_file() => digest(File::open(path)?).map(Some),
+        Some(file) if file.is_file() && file.len() <= LARGE => digest(open(path, false)?).map(Some),
         Some(link) if link.is_symlink() => fs::read_link(path).map(|to| Some(link_to(&to))),
         Some(_) => Ok(Some(String::new())),
     }
@@ -344,5 +394,29 @@ mod tests {
         for other in ["a person's own", "{}", "{ \"format\": 1 }"] {
             assert!(!Ours::is_begun(other.as_bytes()), "{other}");
         }
+        assert!(Ours::is_surely_begun(whole.as_bytes()));
+        for little in ["", "{", "{\n  \"format\": 1"] {
+            assert!(!Ours::is_surely_begun(little.as_bytes()), "{little}");
+        }
+    }
+
+    /// A pipe that took a file's place after it was looked at: what is opened is looked at again.
+    #[cfg(unix)]
+    #[test]
+    fn a_pipe_and_a_link_are_no_files() {
+        let folder = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let [file, link, pipe] = ["file", "link", "pipe"].map(|name| folder.path().join(name));
+        fs::write(&file, "text").unwrap_or_else(|error| panic!("{error}"));
+        std::os::unix::fs::symlink(&file, &link).unwrap_or_else(|error| panic!("{error}"));
+        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+        assert!(made.is_ok_and(|status| status.success()));
+        assert!(open(&file, false).is_ok() && open(&link, true).is_ok());
+        assert!(open(&link, false).is_err() && open_at_once(&link, false).is_err());
+        assert!(open(&pipe, true).is_err() && open(&pipe, false).is_err());
+        let opened = open_at_once(&pipe, false).and_then(|pipe| pipe.metadata());
+        assert!(
+            opened.is_ok_and(|pipe| !pipe.is_file()),
+            "it was waited for"
+        );
     }
 }
