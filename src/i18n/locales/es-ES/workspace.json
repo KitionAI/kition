@@ -315,7 +315,10 @@
       "draftChanged": "El agente cambió su borrador después de esta comparación. Revisa la nueva comparación y decide.",
       "overwrite": "Fusionar y reemplazar",
       "dirty": "Este archivo tiene ediciones sin guardar en su editor abierto. Guárdalas o descártalas y luego fusiona.",
-      "mergedHint": "El archivo contiene ahora el borrador del agente."
+      "mergedHint": "El archivo contiene ahora el borrador del agente.",
+      "mergedInPart": "El archivo se ha combinado, pero no se ha podido guardar con él todo el borrador",
+      "noProgram": "Kition necesita el programa de este kit para comparar el borrador. Descárgalo en Ajustes, Kits, y vuelve a comparar.",
+      "compareAgain": "Comparar de nuevo"
     },
     "openUrl": {
       "title": "¿Abrir esta dirección web?",

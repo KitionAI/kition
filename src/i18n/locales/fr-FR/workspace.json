@@ -315,7 +315,10 @@
       "draftChanged": "L’agent a modifié son brouillon après cette comparaison. Consultez la nouvelle comparaison, puis décidez.",
       "overwrite": "Fusionner et remplacer",
       "dirty": "Ce fichier a des modifications non enregistrées dans son éditeur ouvert. Enregistrez-les ou annulez-les, puis fusionnez.",
-      "mergedHint": "Le fichier contient désormais le brouillon de l'agent."
+      "mergedHint": "Le fichier contient désormais le brouillon de l'agent.",
+      "mergedInPart": "Le fichier est fusionné, mais tout le brouillon n’a pas pu être conservé avec lui",
+      "noProgram": "Kition a besoin du programme de ce kit pour comparer le brouillon. Téléchargez-le dans Paramètres, Kits, puis comparez à nouveau.",
+      "compareAgain": "Comparer à nouveau"
     },
     "openUrl": {
       "title": "Ouvrir cette adresse web ?",

@@ -16,14 +16,22 @@ const api = vi.hoisted(() => ({
   reviewed: [] as Array<KitsDraftVersions | undefined>,
   merged: [] as Array<{ path: string; overwrite: boolean }>,
   discarded: [] as string[],
+  // What the merge could not keep with the file: the draft stays then.
+  kept: null as string[] | null,
+  // Why there is no comparison, as the runtime says it.
+  refused: null as { reason: string; message: string } | null,
 }))
 vi.mock('@/api/kits', () => ({
   listKitDrafts: async () => api.drafts,
-  compareKitDraft: async () => (api.stored ? { ...api.comparison, versions: api.stored } : api.comparison),
+  compareKitDraft: async () => {
+    if (api.refused) throw Object.assign(new Error(api.refused.message), { response: { status: 409, data: { data: { reason: api.refused.reason } } } })
+    return api.stored ? { ...api.comparison, versions: api.stored } : api.comparison
+  },
   mergeKitDraft: async (path: string, overwrite: boolean, versions?: KitsDraftVersions) => {
     if (overwrite) api.reviewed.push(versions)
     if ((api.stale && !overwrite) || (api.stored && JSON.stringify(versions) !== JSON.stringify(api.stored))) throw Object.assign(new Error('stale'), { response: { status: 409, data: { data: { reason: 'stale' } } } })
     api.merged.push({ path, overwrite })
+    if (api.kept) return { path, merged: true, sha256: '0'.repeat(64), warnings: api.kept, draftKept: true }
     api.drafts = []
     return { path, merged: true, sha256: '0'.repeat(64) }
   },
@@ -47,6 +55,7 @@ vi.mock('@/lib/notify', () => ({
   notify: {
     success: (title: string, options?: { description?: string }) => notices.push(['success', title, options?.description]),
     info: (title: string) => notices.push(['info', title, undefined]),
+    warning: (title: string, options?: { description?: string }) => notices.push(['warning', title, options?.description]),
     error: (title: string, options?: { description?: string }) => notices.push(['error', title, options?.description]),
   },
 }))
@@ -82,7 +91,7 @@ async function render() {
 
 describe('headless drafts in the workspace', () => {
   beforeEach(() => {
-    Object.assign(api, { drafts: [draft()], comparison, stale: false, stored: null, reviewed: [], merged: [], discarded: [] })
+    Object.assign(api, { drafts: [draft()], comparison, stale: false, stored: null, reviewed: [], merged: [], discarded: [], kept: null, refused: null })
     open.document = null
     notices.length = 0
     host = document.createElement('div')
@@ -177,6 +186,29 @@ describe('headless drafts in the workspace', () => {
     await vi.waitFor(() => expect(api.discarded).toEqual([PATH]))
     expect(api.merged).toEqual([])
     await vi.waitFor(() => expect(byTestId('headless-draft-badge')).toBeNull())
+  })
+
+  it('says what a merge could not keep with the file, and leaves the draft', async () => {
+    api.kept = ['Its comments could not be stored.']
+    await render()
+    await act(async () => byTestId('headless-draft-badge')?.click())
+    await vi.waitFor(() => expect((byTestId('headless-draft-merge') as HTMLButtonElement | null)?.disabled).toBe(false))
+    await act(async () => byTestId('headless-draft-merge')?.click())
+    await vi.waitFor(() => expect(notices).toEqual([['warning', 'The file is merged, but not all of the draft could be kept with it', 'Its comments could not be stored.']]))
+    expect(byTestId('headless-draft-badge')).not.toBeNull()
+  })
+
+  it('names what a comparison needs, and compares again when the person has it', async () => {
+    api.refused = { reason: 'not_installed', message: 'the headless executable of Sheet is not installed' }
+    await render()
+    await act(async () => byTestId('headless-draft-badge')?.click())
+    await vi.waitFor(() => expect(byTestId('headless-draft-review')?.textContent).toContain('Download it in Settings, Kits'))
+    expect(document.body.textContent).not.toContain('headless executable')
+    expect((byTestId('headless-draft-merge') as HTMLButtonElement).disabled).toBe(true)
+    api.refused = null
+    await act(async () => byTestId('headless-draft-compare-again')?.click())
+    await vi.waitFor(() => expect((byTestId('headless-draft-merge') as HTMLButtonElement | null)?.disabled).toBe(false))
+    expect(byTestId('headless-draft-summary')).not.toBeNull()
   })
 
   it('says when the kit compares by summary and preview only', async () => {

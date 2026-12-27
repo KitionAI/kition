@@ -100,16 +100,19 @@ export function closeHeadlessDraftReview() {
  * (merging would drop those edits; the person may merge with `overwrite`, naming the `versions` of
  * the comparison they reviewed) or, with `overwrite`, since that comparison, and when the agent changed the draft since
  * that comparison; `dirty` when the file is open in a kit
- * editor with unsaved edits, which a merge never replaces (standard H6).
+ * editor with unsaved edits, which a merge never replaces (standard H6). `kept`: the file is merged and
+ * the draft stays, for something of it, such as its comments, is only there; the runtime says what.
  */
-export type HeadlessDraftMerge = 'merged' | 'stale' | 'dirty'
+export type HeadlessDraftMerge = 'merged' | 'stale' | 'dirty' | { kept: string }
 
 /** Merges the draft of `path` as the person's decision on `reviewed`; an open, clean kit editor reloads the file. */
 export async function mergeHeadlessDraft(path: string, overwrite = false, reviewed?: Pick<KitsDraftComparison, 'version' | 'versions'>): Promise<HeadlessDraftMerge> {
   const open = mountedKitDocument(path)
   if (open && (await open.connection.state()).dirty) return 'dirty'
+  let kept: string | null = null
   try {
-    await mergeKitDraft(path, overwrite, overwrite ? reviewed?.versions : undefined, reviewed?.version ?? undefined)
+    const answer = await mergeKitDraft(path, overwrite, overwrite ? reviewed?.versions : undefined, reviewed?.version ?? undefined)
+    if (answer.draftKept || answer.warnings?.length) kept = (answer.warnings ?? []).join(' ')
   } catch (error) {
     if (kitDraftRefusal(error) === 'stale') return 'stale'
     throw error
@@ -119,7 +122,7 @@ export async function mergeHeadlessDraft(path: string, overwrite = false, review
     if (stamp) open.connection.fileChanged(stamp)
   }
   await refreshHeadlessDrafts()
-  return 'merged'
+  return kept === null ? 'merged' : { kept }
 }
 
 /** Discards the draft of `path`, at the `version` the person reviewed (`stale` when the agent changed it since); the file stays as it is. */

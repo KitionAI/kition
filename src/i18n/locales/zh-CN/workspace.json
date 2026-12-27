@@ -315,7 +315,10 @@
       "draftChanged": "你查看之后，智能体又改了草稿。请看过新的对比再决定。",
       "overwrite": "合并并替换",
       "dirty": "这个文件在打开的编辑器里有未保存的修改。请先保存或放弃，再合并。",
-      "mergedHint": "文件现在是 agent 的草稿内容。"
+      "mergedHint": "文件现在是 agent 的草稿内容。",
+      "mergedInPart": "已合并到文件，但草稿里有些内容没能一起保存",
+      "noProgram": "要比较草稿，需要这个 kit 的程序。请在“设置 → 套件”里下载它，再重新比较。",
+      "compareAgain": "重新比较"
     },
     "openUrl": {
       "title": "打开这个网址？",

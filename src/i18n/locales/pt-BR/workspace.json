@@ -315,7 +315,10 @@
       "draftChanged": "O agente alterou o rascunho depois desta comparação. Veja a nova comparação e decida.",
       "overwrite": "Mesclar e substituir",
       "dirty": "Este arquivo tem edições não salvas no editor aberto. Salve ou descarte-as e depois mescle.",
-      "mergedHint": "O arquivo agora contém o rascunho do agente."
+      "mergedHint": "O arquivo agora contém o rascunho do agente.",
+      "mergedInPart": "O arquivo foi mesclado, mas nem tudo do rascunho pôde ser guardado com ele",
+      "noProgram": "O Kition precisa do programa deste kit para comparar o rascunho. Baixe-o em Configurações, Kits, e compare de novo.",
+      "compareAgain": "Comparar de novo"
     },
     "openUrl": {
       "title": "Abrir este endereço da web?",

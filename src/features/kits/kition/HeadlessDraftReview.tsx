@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TriangleAlertIcon as AlertTriangle, BotIcon as Bot, CheckIcon as Check, LoaderCircleIcon as Loader2, XIcon as X } from '@kition/tessera/icons/react'
 import { Button, Sheet } from '@kition/tessera/ui'
-import { compareKitDraft, type KitsDraftComparison } from '@/api/kits'
+import { compareKitDraft, kitDraftRefusal, type KitsDraftComparison } from '@/api/kits'
 import { notify } from '@/lib/notify'
 import { recordChecklistItem } from '@/services/desktopState'
 import {
@@ -139,6 +139,7 @@ function HeadlessDraftReviewSheet({ path }: { path: string }) {
   const draft = useHeadlessDraft(path)
   const [comparison, setComparison] = useState<KitsDraftComparison | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
   const [busy, setBusy] = useState(false)
   const [confirmOverwrite, setConfirmOverwrite] = useState(false)
 
@@ -152,13 +153,16 @@ function HeadlessDraftReviewSheet({ path }: { path: string }) {
         if (current) setComparison(answer)
       },
       (error: unknown) => {
-        if (current) setFailure(message(error))
+        if (!current) return
+        // Both sides are made by the kit's own program, which Settings, Kits downloads.
+        const missing = kitDraftRefusal(error) === 'not_installed'
+        setFailure(missing ? t('kitEditor.headlessDraft.noProgram') : `${t('kitEditor.draft.compareFailed')}: ${message(error)}`)
       },
     )
     return () => {
       current = false
     }
-  }, [path, draft?.updated])
+  }, [path, draft?.updated, attempt, t])
 
   // Something moved since the comparison: it is shown again as it is now. A draft the agent changed is
   // the person's to read before they decide; a file that changed asks for the overwrite.
@@ -178,6 +182,11 @@ function HeadlessDraftReviewSheet({ path }: { path: string }) {
         if (!(await compareAgain())) setConfirmOverwrite(true)
       }
       else if (outcome === 'dirty') notify.error(t('kitEditor.draft.mergeFailed'), { description: t('kitEditor.headlessDraft.dirty') })
+      else if (typeof outcome === 'object') {
+        void recordChecklistItem('agentChange')
+        notify.warning(t('kitEditor.headlessDraft.mergedInPart'), { description: outcome.kept })
+        closeHeadlessDraftReview()
+      }
       else {
         // The person kept the agent's change (Getting Started, kept on this computer only).
         void recordChecklistItem('agentChange')
@@ -245,9 +254,12 @@ function HeadlessDraftReviewSheet({ path }: { path: string }) {
           </p>
         ) : null}
         {failure ? (
-          <p role="alert" className="kit-draft-review__failure">
-            {t('kitEditor.draft.compareFailed')}: {failure}
-          </p>
+          <div role="alert" className="kit-draft-review__failure">
+            <p>{failure}</p>
+            <Button variant="secondary" size="sm" type="button" onClick={() => setAttempt((made) => made + 1)} data-testid="headless-draft-compare-again">
+              {t('kitEditor.headlessDraft.compareAgain')}
+            </Button>
+          </div>
         ) : !comparison ? (
           <p className="kit-draft-review__loading">
             <Loader2 className="size-4 animate-spin" aria-hidden="true" />
