@@ -43,6 +43,9 @@
 //! - Content: `<prefix>_inspect` answers the rows or paragraphs its target names from the document
 //!   in the editor, unsaved edits included, as headless (`regressions/issue-live-inspect-content`).
 //!
+//! - Search: `<prefix>_commands` finds in an open document what it finds in the closed file: several
+//!   ids, phrases between commas, and the closest by spelling (`regressions/issue-live-command-search`).
+//!
 //! - Files: a step's file parameter is a workspace path (KHP A29) here too, checked before anything
 //!   reaches the editor, which gets it as its document names files
 //!   (`regressions/issue-files-by-workspace-path`).
@@ -53,7 +56,7 @@
 //! Cases: `sdk.agent.live-editor/atomic-run`, `sdk.agent.live-editor/call-context`,
 //! `sdk.agent.live-editor/receipts`, `sdk.agent.live-editor/premise-guard`,
 //! `regressions/issue-live-render-view-schema`, `regressions/issue-live-inspect-content`,
-//! `regressions/issue-live-own-reads-kept`.
+//! `regressions/issue-live-own-reads-kept`, `regressions/issue-live-command-search`.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -61,6 +64,10 @@ use std::sync::{Arc, Mutex};
 use kition_kits::tools;
 use kition_kits::{KitDefinition, KitManager};
 use serde_json::{Value, json};
+
+#[cfg(unix)]
+#[path = "support/binary.rs"]
+mod binary;
 
 /// A kit `kit.<name>` editing `.<name>` files, with no headless kit: every call goes to the editor.
 /// A name starting `lvrender` declares the render command `file.render` (`agent.render`), and one
@@ -1458,4 +1465,130 @@ async fn files_reach_the_editor_as_its_document_names_them() {
     editor.call("batch", batch("team clip.mp4")).await.unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(editor.got("batch").last().map(|call| call["ops"][0]["params"]["path"].clone()), Some(json!("../team clip.mp4")));
     editor.close().await;
+}
+
+// ---- `<prefix>_commands`: one search, open or closed ----
+
+/// The commands of a document open in an editor, which searches as a kit's page does: a command with
+/// every word of the query.
+fn searching_editor(name: &str, commands: Vec<Value>) -> Editor {
+    Editor::open(
+        name,
+        &[],
+        Box::new(move |tool, arguments| match tool {
+            "commands" => {
+                let query = arguments["query"].as_str().unwrap_or_default().to_lowercase();
+                let has = |command: &Value| {
+                    let text = format!("{} {} {}", command["id"], command["title"], command["description"]).to_lowercase();
+                    query.split_whitespace().all(|word| text.contains(word))
+                };
+                let found: Vec<&Value> = commands.iter().filter(|command| has(command)).collect();
+                json!({ "result": { "commands": found, "total": found.len() } })
+            }
+            _ => json!({ "result": {} }),
+        }),
+    )
+}
+
+fn command_ids(answer: &Value) -> Vec<&str> {
+    answer["commands"].as_array().into_iter().flatten().filter_map(|command| command["id"].as_str()).collect()
+}
+
+/// The same searches of the same commands: in the file through the kit's program, and in the editor.
+#[cfg(unix)]
+#[tokio::test]
+async fn search_finds_in_an_open_document_what_it_finds_in_the_closed_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let Some(mock) = binary::mock_binary() else { return };
+    let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+    let script = dir.path().join("kition-mock.sh");
+    std::fs::write(&script, format!("#!/bin/sh\nKITION_KIT_MOCK_AS=kit.lvsearch:lvsearch exec '{}' \"$@\"\n", mock.display()))
+        .unwrap_or_else(|err| panic!("{err}"));
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap_or_else(|err| panic!("{err}"));
+    std::fs::write(dir.path().join("a.lvsearch"), "hello").unwrap_or_else(|err| panic!("{err}"));
+    let manifest = json!({
+        "khp": "1.0", "id": "kit.lvsearch", "name": "Kition lvsearch", "version": "0.0.0",
+        "formats": [{ "id": "lvsearch", "extensions": ["lvsearch"], "role": "edit" }],
+        "agent": { "prefix": "lvsearch", "tools": "document" },
+        "headless": { "executable": "kition-kit-mock", "protocol": "kition-kit/1" }
+    });
+    let headless = KitDefinition::from_manifest(&manifest).unwrap_or_else(|error| panic!("{error}"));
+    let closed = KitManager::new(Some(dir.path().to_path_buf()), vec![(headless, Some(script))]);
+    let search = async |query: &str| {
+        let input = json!({ "path": "a.lvsearch", "query": query, "detail": true });
+        match tools::call(&closed, "lvsearch_commands", &input).await {
+            Some(Ok(answer)) => answer.output,
+            other => panic!("{query}: {:?}", other.map(|answer| answer.map(|_| ()).map_err(|error| error.message))),
+        }
+    };
+    let all = search("").await;
+    let rows: Vec<Value> = all["commands"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .cloned()
+        .map(|mut command| {
+            command["schema"] = command["params"].take();
+            command
+        })
+        .collect();
+    assert!(rows.len() >= 3, "{all}");
+    let editor = searching_editor("lvsearch", rows);
+    let queries = [
+        "text.clear text.append",
+        "text.clear, text.append",
+        "append text, removes all",
+        "append somewhere",
+        "text.apend",
+        "text.append text.nosuch",
+    ];
+    for query in queries {
+        let in_file = search(query).await;
+        let open = editor.call("commands", json!({ "query": query, "detail": true })).await.unwrap_or_else(|error| panic!("{error}"));
+        assert!(!command_ids(&in_file).is_empty(), "{query}: {in_file}");
+        assert_eq!(command_ids(&open), command_ids(&in_file), "{query}: {open}");
+    }
+    let two = editor.call("commands", json!({ "query": "text.clear text.append" })).await.unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(command_ids(&two), ["text.clear", "text.append"], "{two}");
+    assert!(two["commands"][1]["params"]["properties"]["text"].is_object(), "in full: {two}");
+    editor.close().await;
+    closed.shutdown().await;
+}
+
+/// A host whose kits are its editors has no `<prefix>_create`, so a search does not send the agent to it.
+#[tokio::test]
+async fn search_names_no_create_tool_where_there_is_none() {
+    let manifest = json!({
+        "khp": "1.0", "id": "kit.lvnocreate", "name": "Kition lvnocreate", "version": "0.0.0",
+        "formats": [{ "id": "lvnocreate", "extensions": ["lvnocreate"], "role": "edit" }],
+        "creates": [{ "id": "lvnocreate.blank", "extension": "lvnocreate" }],
+        "agent": { "prefix": "lvnocreate", "tools": "document" }
+    });
+    let kit = KitDefinition::from_manifest(&manifest).unwrap_or_else(|error| panic!("{error}"));
+    for (editors, told) in [(false, true), (true, false)] {
+        let kits = KitManager::new(Some(std::env::temp_dir()), vec![(kit, None)]);
+        let kits = if editors { kits.with_editors() } else { kits };
+        let bridge = kits.bridge().clone();
+        let (session, mut rx) = bridge.connect();
+        tokio::spawn(async move {
+            while let Some(message) = rx.recv().await {
+                let result = match message["method"].as_str() {
+                    Some("kit/documents") => {
+                        json!({ "documents": [{ "path": "a.lvnocreate", "kit": "kit.lvnocreate", "dirty": false, "revision": 1, "capabilities": [] }] })
+                    }
+                    _ => json!({ "commands": [{ "id": "text.append", "title": "Append text", "schema": { "type": "object" } }], "total": 1 }),
+                };
+                let _ = bridge.receive(session, &json!({ "jsonrpc": "2.0", "id": message["id"], "result": result }));
+            }
+        });
+        let input = json!({ "path": "a.lvnocreate", "query": "new document" });
+        let answer = match tools::call(&kits, "lvnocreate_commands", &input).await {
+            Some(Ok(answer)) => answer,
+            Some(Err(error)) => panic!("{}", error.message),
+            None => panic!("no such tool"),
+        };
+        assert_eq!(answer.summary.contains("lvnocreate_create"), told, "{}", answer.summary);
+        assert_eq!(answer.output.to_string().contains("lvnocreate_create"), told, "{}", answer.output);
+        kits.shutdown().await;
+    }
 }

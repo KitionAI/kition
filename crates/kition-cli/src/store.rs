@@ -564,10 +564,10 @@ impl Held {
         })?;
         if broken {
             // Not a complete version (left by hand, or by a program that does not rename into
-            // place): set it aside rather than mix files into it.
-            let aside = crate::fetch::scratch(&self.store.home.tmp(), &format!("broken-{name}-{version}"));
-            let _ = std::fs::rename(&target, &aside);
-            let _ = std::fs::remove_dir_all(&aside);
+            // place): set it aside rather than mix files into it. What is in it may be a person's.
+            if let Some(kept) = self.store.home.keep_aside(&target, &format!("{name}-{version}"))? {
+                eprintln!("kition: {} was not a complete {name}: what was in it is in {}", target.display(), kept.display());
+            }
         }
         match std::fs::rename(unpacked, &target) {
             Ok(()) => Ok(Outcome::Installed(version.clone())),

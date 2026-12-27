@@ -51,9 +51,10 @@ pub use errors::{ErrorCode, KitToolError};
 use crate::bridge::{BridgeFailure, LiveDocument};
 use crate::definitions::{KitExport, known};
 use crate::drafts::{self, DraftState};
-use crate::manager::{Caller, DocumentView, ExecuteFailure, KitDefinition, KitError, KitManager, PreviewRequest, SaveFailure};
+use crate::manager::{Caller, CommandView, DocumentView, ExecuteFailure, KitDefinition, KitError, KitManager, PreviewRequest, SaveFailure};
 use kition_kit::paging::STEP_RESULT_LIMIT;
 use kition_kit::schema::editor_only_instead;
+use kition_kit_process_protocol::types::CommandInfo;
 use kition_kit_process_protocol::{ErrorReason, Origin};
 
 const PREVIEW_SIZE: u32 = 1024;
@@ -4929,51 +4930,64 @@ async fn commands(kits: &KitManager, kit: &KitDefinition, input: &Value) -> KitT
     let detail = input.get("detail").and_then(Value::as_bool) == Some(true);
     let page = if query.is_empty() { Some(Page::from_input(input)?) } else { None };
     if let Some(document) = live(kits, kit, &path).await {
-        let answer = kits.bridge().call(&document, "commands", json!({ "query": query })).await?;
-        let found: Vec<Value> = answer["commands"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .cloned()
-            .map(|mut command| {
-                if let Some(object) = command.as_object_mut()
-                    && let Some(schema) = object.remove("schema")
-                {
-                    object.insert("params".into(), schema);
-                }
-                command
-            })
-            .collect();
+        // All of the editor's commands, searched here: its own search finds only a command with every
+        // word of the query, and takes several ids or phrases for one.
+        let answer = kits.bridge().call(&document, "commands", json!({ "query": "" })).await?;
+        let listed: Vec<CommandInfo> = answer["commands"].as_array().into_iter().flatten().filter_map(editors_command).collect();
+        let found: Vec<Value> = crate::manager::found(&listed, &query).into_iter().map(found_command).collect();
         let persons = person_commands(kits, kit, None, &query, &found).await;
-        return Ok(answer_commands(kit, &query, page, found, &persons, detail));
+        let hint = if page.is_none() { file_tool_hint(kit, &query) } else { None };
+        // A host whose kits are its editors makes a new file by a tool of its own.
+        let creates = !kits.editors() || kits.has_executable(kit.id);
+        let hint = hint.filter(|hint| creates || !hint.contains(&tool_name(kit, Action::Create)));
+        return Ok(answer_commands_with(kit, &query, page, found, &persons, detail, hint));
     }
     // A file that is not there yet has the kit's commands all the same: what the agent will use once
     // it made the file.
     let document = if kits.resolve(&path)?.exists() { Some(kits.open(Caller::Agent, &path).await?.document_id) } else { None };
     let found = kits.commands(Caller::Agent, kit.id, document.as_deref(), Some(&query)).await?;
-    let found: Vec<Value> = found
-        .into_iter()
-        .map(|command| {
-            let mut entry = json!({
-                "id": command.id,
-                "title": command.title,
-                "description": command.description,
-                "params": command.params,
-                "enabled": command.enabled,
-                "mutates": command.mutates,
-                "closest": command.closest,
-                "allWords": command.all_words,
-                "matched": command.matched,
-            });
-            // What a read command answers (KHP A1), so the agent knows the result's shape before it runs.
-            if let Some(output) = command.output {
-                entry["output"] = output;
-            }
-            entry
-        })
-        .collect();
+    let found: Vec<Value> = found.into_iter().map(found_command).collect();
     let persons = person_commands(kits, kit, document.as_deref(), &query, &found).await;
     Ok(answer_commands(kit, &query, page, found, &persons, detail))
+}
+
+/// A command a search found, as [`answer_commands`] takes it.
+fn found_command(command: CommandView) -> Value {
+    let mut entry = json!({
+        "id": command.id,
+        "title": command.title,
+        "description": command.description,
+        "params": command.params,
+        "enabled": command.enabled,
+        "mutates": command.mutates,
+        "closest": command.closest,
+        "allWords": command.all_words,
+        "matched": command.matched,
+    });
+    // What a read command answers (KHP A1), so the agent knows the result's shape before it runs.
+    if let Some(output) = command.output {
+        entry["output"] = output;
+    }
+    entry
+}
+
+/// A command as an open editor lists it (`ai/commands`: its parameters are `schema`), as a kit's
+/// program lists it. One the editor does not call disabled is enabled.
+fn editors_command(command: &Value) -> Option<CommandInfo> {
+    let text = |name: &str| command[name].as_str().map(str::to_owned);
+    Some(CommandInfo {
+        id: text("id")?,
+        title: text("title").unwrap_or_default(),
+        description: text("description"),
+        group: String::new(),
+        params: command["schema"].clone(),
+        output: Some(command["output"].clone()).filter(Value::is_object),
+        mutates: command["mutates"] == true,
+        enabled: command["enabled"] != false,
+        menu: Vec::new(),
+        shortcut: None,
+        keywords: Vec::new(),
+    })
 }
 
 /// A command the kit keeps for a person (`agent.editorOnly`), as a search finds it.
@@ -5010,13 +5024,9 @@ async fn person_commands(kits: &KitManager, kit: &KitDefinition, document_id: Op
 /// Whether `found` holds a command an agent may run with every word of `query`, and `query` is not
 /// the id of one it may not.
 fn answers_search(kit: &KitDefinition, query: &str, found: &[Value]) -> bool {
-    let words: Vec<String> = query.to_lowercase().split_whitespace().map(str::to_owned).collect();
     editor_only(kit, query.trim()).is_none()
         && found.iter().any(|command| {
-            command["id"].as_str().is_some_and(|id| editor_only(kit, id).is_none())
-                && command["closest"] != true
-                // An open editor answers only commands with every word, and does not say so.
-                && command["allWords"].as_bool().unwrap_or(!words.is_empty())
+            command["id"].as_str().is_some_and(|id| editor_only(kit, id).is_none()) && command["closest"] != true && command["allWords"] == true
         })
 }
 
@@ -5092,6 +5102,19 @@ fn answer_commands(
     detail: bool,
 ) -> KitToolOutput {
     let hint = if page.is_none() { file_tool_hint(kit, query) } else { None };
+    answer_commands_with(kit, query, page, found, persons, detail, hint)
+}
+
+/// [`answer_commands`] with the `hint` of the tool that does what `query` asks for ([`file_tool_hint`]).
+fn answer_commands_with(
+    kit: &KitDefinition,
+    query: &str,
+    page: Option<Page>,
+    found: Vec<Value>,
+    persons: &[PersonCommand],
+    detail: bool,
+    hint: Option<String>,
+) -> KitToolOutput {
     let options = hint.as_ref().and_then(|_| export_options(kit, query, &found));
     let (found, used) = with_shared_types(found, kit);
     let mut answer = match page {

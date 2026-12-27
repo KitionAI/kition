@@ -1987,28 +1987,7 @@ impl KitManager {
         let inner = document_id;
         let params = CommandsListParams { document_id: inner.map(str::to_owned), groups: None };
         let (_, list) = self.call::<methods::CommandsList>(kit, caller, &params).await?;
-        let searches = searches(query.unwrap_or_default());
-        let mut answers: Vec<Vec<CommandView>> = searches.iter().map(|search| ranked(&list.commands, search)).collect();
-        if answers.len() <= 1 {
-            return Ok(answers.pop().unwrap_or_else(|| ranked(&list.commands, "")));
-        }
-        // Several searches in one query: the best of each, then the second of each, once each; of a
-        // command's id, that command alone.
-        for (search, answer) in searches.iter().zip(&mut answers) {
-            if answer.iter().any(|command| command.id == *search) {
-                answer.retain(|command| command.id == *search);
-            }
-        }
-        let mut seen = std::collections::HashSet::new();
-        let mut found = Vec::new();
-        for place in 0..answers.iter().map(Vec::len).max().unwrap_or(0) {
-            for answer in &answers {
-                if let Some(command) = answer.get(place).filter(|command| seen.insert(command.id.clone())) {
-                    found.push(CommandView { closest: false, ..command.clone() });
-                }
-            }
-        }
-        Ok(found)
+        Ok(found(&list.commands, query.unwrap_or_default()))
     }
 
     pub async fn execute(
@@ -3132,6 +3111,33 @@ pub(crate) fn searches(query: &str) -> Vec<String> {
     let mut seen = std::collections::HashSet::new();
     out.retain(|search| seen.insert(search.clone()));
     out
+}
+
+/// What `query` finds in `commands`, a kit's whole list (its program's, or its open editor's), the best
+/// first; all of them for an empty one.
+pub(crate) fn found(commands: &[CommandInfo], query: &str) -> Vec<CommandView> {
+    let searches = searches(query);
+    let mut answers: Vec<Vec<CommandView>> = searches.iter().map(|search| ranked(commands, search)).collect();
+    if answers.len() <= 1 {
+        return answers.pop().unwrap_or_else(|| ranked(commands, ""));
+    }
+    // Several searches in one query: the best of each, then the second of each, once each; of a
+    // command's id, that command alone.
+    for (search, answer) in searches.iter().zip(&mut answers) {
+        if answer.iter().any(|command| command.id == *search) {
+            answer.retain(|command| command.id == *search);
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut found = Vec::new();
+    for place in 0..answers.iter().map(Vec::len).max().unwrap_or(0) {
+        for answer in &answers {
+            if let Some(command) = answer.get(place).filter(|command| seen.insert(command.id.clone())) {
+                found.push(CommandView { closest: false, ..command.clone() });
+            }
+        }
+    }
+    found
 }
 
 /// The commands a search finds, the best first.

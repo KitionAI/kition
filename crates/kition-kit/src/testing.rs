@@ -400,14 +400,14 @@ pub fn check_host_steps<D>(
         text.split_once(':').map(|(kind, _)| kind).filter(|kind| !kind.is_empty() && kind.chars().all(|c| c.is_ascii_alphabetic()))
     }
     /// Where two answers differ in their members or their ids' types. `authors`: who wrote the comments of
-    /// each, the agent and the host.
-    fn differs(agent: &Value, host: &Value, authors: &[String; 2], at: &str) -> Option<String> {
+    /// each, the agent and the host, in what a command of comments answers.
+    fn differs(agent: &Value, host: &Value, authors: [Option<&String>; 2], at: &str) -> Option<String> {
         match (agent, host) {
             (Value::Object(a), Value::Object(h)) => {
                 match a.keys().find(|key| !h.contains_key(*key)).or_else(|| h.keys().find(|key| !a.contains_key(*key))) {
                     Some(key) => Some(format!("{at}.{key} is in one answer only")),
                     None => a.iter().find_map(|(key, value)| match (value, h.get(key)?) {
-                        (Value::String(agent), Value::String(host)) if key == "author" && [agent, host] == authors.each_ref() => None,
+                        (Value::String(agent), Value::String(host)) if key == "author" && [Some(agent), Some(host)] == authors => None,
                         (value, host) => differs(value, host, authors, &format!("{at}.{key}")),
                     }),
                 }
@@ -443,7 +443,10 @@ pub fn check_host_steps<D>(
     let (_, agent) = both(&origins[0], None).map_err(|error| format!("an agent's {error}"))?;
     let (doc, host) = both(&origins[1], Some(Role::System)).map_err(|error| format!("a host's {error}"))?;
     let authors = origins.each_ref().map(crate::comments::author_of);
-    match agent.iter().zip(&host).enumerate().find_map(|(index, (agent, host))| differs(agent, host, &authors, &format!("step {index}: answer"))) {
+    let of_comments = |index: usize| steps[index]["command"].as_str().is_some_and(|command| command.starts_with("comment."));
+    match agent.iter().zip(&host).enumerate().find_map(|(index, (agent, host))| {
+        differs(agent, host, authors.each_ref().map(|author| of_comments(index).then_some(author)), &format!("step {index}: answer"))
+    }) {
         Some(difference) => Err(difference),
         None => Ok(doc),
     }

@@ -180,6 +180,36 @@ impl Home {
             .map_err(|_| "another kition is changing the same registrations and is not done: try again in a moment".to_owned())
     }
 
+    /// `kept/`: what was in the place of something kition installed and is not known to be kition's. Only the
+    /// person deletes it.
+    pub fn kept(&self) -> PathBuf {
+        self.root.join("kept")
+    }
+
+    /// Moves `there`, which is in the place of something that is to be installed, into `kept/`, under a name of
+    /// its own that begins with `name`; answers where it is, or `None` when it was an empty folder, which goes.
+    /// When it cannot be moved it stays, and that is an error.
+    pub(crate) fn keep_aside(&self, there: &Path, name: &str) -> Result<Option<PathBuf>, String> {
+        let is_folder = std::fs::symlink_metadata(there).is_ok_and(|there| there.is_dir());
+        // The system deletes no folder that has something in it.
+        if is_folder && std::fs::remove_dir(there).is_ok() {
+            return Ok(None);
+        }
+        let kept = crate::fetch::scratch(&self.kept(), name);
+        // A link may lead to a folder that is cleaned, `tmp/` for one.
+        if std::fs::symlink_metadata(self.kept()).is_ok_and(|there| there.file_type().is_symlink()) {
+            return Err(format!(
+                "{} is in the way, and {} is a link: move the first elsewhere, then try again",
+                there.display(),
+                self.kept().display()
+            ));
+        }
+        std::fs::create_dir_all(self.kept()).and_then(|()| std::fs::rename(there, &kept)).map_err(|error| {
+            format!("{} is in the way and cannot be moved to {}: {error}: move it elsewhere, then try again", there.display(), kept.display())
+        })?;
+        Ok(Some(kept))
+    }
+
     /// `data/`: what a gateway keeps for a person beside a workspace, never in it (view state),
     /// one folder per workspace.
     pub fn data(&self) -> PathBuf {

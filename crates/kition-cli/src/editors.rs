@@ -208,9 +208,10 @@ impl Editors {
         std::fs::create_dir_all(&folder).map_err(|error| format!("cannot write {}: {error}", folder.display()))?;
         let target = folder.join(version.to_string());
         if target.exists() && read_installed(&target, name).is_none() {
-            let aside = crate::fetch::scratch(&self.store.home().tmp(), &format!("broken-editor-{name}-{version}"));
-            let _ = std::fs::rename(&target, &aside);
-            let _ = std::fs::remove_dir_all(&aside);
+            // What is in it may be a person's.
+            if let Some(kept) = self.store.home().keep_aside(&target, &format!("{name}-{version}-editor"))? {
+                eprintln!("kition: {} was not a complete editor of {name}: what was in it is in {}", target.display(), kept.display());
+            }
         }
         match std::fs::rename(ready, &target) {
             Ok(()) => Ok(Outcome::Installed(version.clone())),
