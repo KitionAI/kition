@@ -65,7 +65,7 @@ mod tests {
                 |row| row.get(0),
             )
             .unwrap_or_default();
-        assert_eq!(tables, 10);
+        assert_eq!(tables, 5);
         run(&mut conn).unwrap_or_else(|err| panic!("rerun: {err}"));
     }
 
