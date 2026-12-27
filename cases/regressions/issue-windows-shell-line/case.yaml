@@ -4,7 +4,8 @@ feature: kition.agent.tool-policy
 intent: >-
   On Windows a shell line is approved the way cmd.exe reads it: a line with a quote, a backslash,
   a caret, a percent sign or a semicolon asks the person, because cmd.exe can find a second
-  command where the policy sees text.
+  command where the policy sees text. A path on another drive (C:notes.txt) leaves the workspace,
+  and a git.bat in the workspace is not run in place of git.
 layer: gate
 dimension: security
 source:
@@ -15,6 +16,7 @@ input: []
 steps:
   - cargo-test: { package: kition-agent, filter: a_line_for_cmd_that_quotes_or_escapes_asks }
   - cargo-test: { package: kition-agent, filter: a_line_is_split_as_this_computers_shell_reads_it }
+  - cargo-test: { package: kition-agent, filter: a_drive_leaves_the_workspace_where_there_are_drives }
 expected:
   - actual: out:cargo-test
     compare: exit

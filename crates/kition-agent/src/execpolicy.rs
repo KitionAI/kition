@@ -175,12 +175,18 @@ fn git_program_option(tokens: &[String]) -> Option<&String> {
 /// absolute or drive paths, the home directory (`~`), a variable the shell expands, or `..`
 /// climbing above where it starts. The value of `--flag=value` is checked the same way.
 fn leaves_workspace(token: &str) -> bool {
+    leaves_folder(token, cfg!(windows))
+}
+
+/// [`leaves_workspace`] as a computer with or without drives reads it. With them `C:notes.txt` is a
+/// file of drive C, in the folder that drive is at.
+fn leaves_folder(token: &str, drives: bool) -> bool {
     let value = value_of(token).trim_matches(|c| c == '"' || c == '\'');
     if value.starts_with('/')
         || value.starts_with('\\')
         || value.starts_with('~')
         || value.contains('$')
-        || matches!(value.as_bytes(), [drive, b':', rest @ ..] if drive.is_ascii_alphabetic() && matches!(rest.first(), None | Some(b'/' | b'\\')))
+        || matches!(value.as_bytes(), [drive, b':', rest @ ..] if drive.is_ascii_alphabetic() && (drives || matches!(rest.first(), None | Some(b'/' | b'\\'))))
     {
         return true;
     }
@@ -1050,6 +1056,16 @@ mod tests {
                 "{command}"
             );
         }
+    }
+
+    #[test]
+    fn a_drive_leaves_the_workspace_where_there_are_drives() {
+        for token in ["C:notes.txt", "c:", "D:/x", "--file=C:x", "\"C:x\""] {
+            assert!(leaves_folder(token, true), "{token}");
+        }
+        assert!(leaves_folder("C:\\x", false));
+        assert!(!leaves_folder("a:b", false));
+        assert!(!leaves_folder("todo:now", true));
     }
 
     #[test]
