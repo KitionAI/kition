@@ -22,7 +22,7 @@ function refused(status: number) {
 beforeEach(() => {
   window.localStorage.clear()
   mocks.updateAgentSession.mockReset()
-  mocks.updateAgentSession.mockResolvedValue({})
+  mocks.updateAgentSession.mockResolvedValue({ earlier: true })
 })
 
 describe('carryOverChatNames', () => {
@@ -47,13 +47,14 @@ describe('carryOverChatNames', () => {
     mocks.updateAgentSession.mockImplementation(async (id: number) => {
       if (id === 4) throw refused(404)
       if (id === 5) throw refused(500)
-      return {}
+      return { earlier: true }
     })
     await expect(carryOverChatNames('/a')).resolves.toBe(true)
-    expect(kept()).toEqual({ '/a': { 5: { title: 'Later' } } })
+    expect(kept()).toEqual({ '/a': { 4: { title: 'Gone' }, 5: { title: 'Later' } } })
 
+    keep({ '/a': { 5: { title: 'Later' } } })
     mocks.updateAgentSession.mockReset()
-    mocks.updateAgentSession.mockRejectedValueOnce(new Error('no runtime')).mockResolvedValueOnce({})
+    mocks.updateAgentSession.mockRejectedValueOnce(new Error('no runtime')).mockResolvedValueOnce({ earlier: true })
     await expect(carryOverChatNames('/a')).resolves.toBe(false)
     await expect(carryOverChatNames('/a')).resolves.toBe(true)
     expect(mocks.updateAgentSession.mock.calls).toEqual([
