@@ -42,15 +42,22 @@ test('creates HTML from the workspace, edits it, and reopens the saved source', 
  */
 const autosaveOff = (page: Page) => page.addInitScript(() => localStorage.setItem('kit.html.autosave', 'off'))
 
-test('opens HTM, clears and restores source, and saves through the kit file API', async ({ page, baseURL }) => {
+test('opens HTM, takes text without markup, clears and restores source, and saves through the kit file API', async ({ page, baseURL }) => {
   test.setTimeout(120_000)
   await autosaveOff(page)
   const { host, saves, kit } = await openInKitFrame(page, baseURL!, 'Page.HTM', Buffer.from(original), {}, { persist: true })
   try {
     const source = kit.getByTestId('html-source')
     await expect(source).toHaveValue(original, { timeout: 60_000 })
-    await source.fill('not HTML markup')
+    // What is no page is refused, and the source is as it was.
+    await source.fill('bad\u0001text')
     await expect(source).toHaveValue(original)
+    // Text without any tag is a page too.
+    await source.fill('not HTML markup')
+    await expect(kit.getByTestId('html-unsaved')).toBeVisible()
+    await kit.getByTestId('html-save').click()
+    await expect.poll(() => saves.at(-1)?.bytes.toString()).toBe('not HTML markup')
+    await expect(source).toHaveValue('not HTML markup')
     await source.fill('')
     await expect(kit.getByTestId('html-unsaved')).toBeVisible()
     await kit.getByTestId('html-save').click()

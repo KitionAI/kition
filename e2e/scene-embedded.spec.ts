@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { kitEngine, openInKitFrame, openKitWorkspace } from './helpers/embeddedKit'
+import { kitEngine, openInKitFrame, openKitWorkspace, requireKitPackage } from './helpers/embeddedKit'
 
 /**
  * Kition's 3D scenes are `.kscene` files the Scene kit (`kit.scene`, KitionAI/kition-scene) edits
@@ -8,15 +8,19 @@ import { kitEngine, openInKitFrame, openKitWorkspace } from './helpers/embeddedK
  * with the kit's engine in the page. The editor's own behavior is tested in the kit's repository.
  */
 
-type NodeSceneDocument = { execute(command: string, params: string): string; inspect(): string; save(): Uint8Array; free(): void }
+type NodeSceneDocument = { execute(command: string, params: string): string; inspect(): string; savesPackages(): void; save(): Uint8Array; free(): void }
 const engine = kitEngine<{ SceneDocument: { create(name: string, width: number, height: number): NodeSceneDocument; open(name: string, bytes: Uint8Array): NodeSceneDocument } }>('scene', 'kition_scene_kit')
 const missing = 'the Scene kit is not built into public/kits/scene-ui (scripts/fetch-kits.mjs or scripts/build-kit-ui.sh scene)'
 
-/** A scene made by the engine the page runs: the starter scene and a sphere beside the cube. */
+/**
+ * A scene made by the engine the page runs: the starter scene and a sphere beside the cube. It carries its
+ * meshes, as a copy someone sends does: the workspace it is written to has never kept them.
+ */
 async function roomFixture() {
   const sdk = await engine.load()
   const doc = sdk.SceneDocument.create('Room.kscene', 1280, 720)
   doc.execute('object.addUvSphere', JSON.stringify({ name: 'Ball', location: [3, 0, 1] }))
+  doc.savesPackages()
   const bytes = Buffer.from(doc.save())
   doc.free()
   return bytes
@@ -66,7 +70,7 @@ test('opens a scene in the Scene kit’s own editor, edits it, and saves it thro
 })
 
 test('makes a new scene with the Scene kit’s engine from the create menu and opens it in the kit', async ({ page, baseURL }) => {
-  test.skip(!engine.built, missing)
+  requireKitPackage('scene', engine.built, missing)
   test.setTimeout(120_000)
   const { host, saves } = await openKitWorkspace(page, baseURL!, {}, { persist: true })
   try {
@@ -77,6 +81,9 @@ test('makes a new scene with the Scene kit’s engine from the create menu and o
     await expect(page.locator('[data-testid="kit-frame"][data-active="true"]')).toBeVisible()
     const kit = page.frameLocator('[data-testid="kit-frame"][data-active="true"] [data-testid="kit-frame-window"]')
     await expect(kit.getByTestId('scene-status')).toContainText('3 objects', { timeout: 60_000 })
+    // The first cube is there to be seen: its mesh is kept beside the file, not in it.
+    await kit.locator('[data-testid="scene-outliner-item"][data-name="Cube"]').click()
+    await expect(kit.getByTestId('scene-mesh-stats')).toContainText('8 vertices')
   } finally {
     await host.dispose()
   }
@@ -93,7 +100,12 @@ test('path traces a scene with parallel workers inside Kition’s kit frame', as
     await kit.getByTestId('scene-cmd-render.image').click()
     await expect(kit.getByTestId('scene-render-dialog')).toBeVisible()
     await kit.getByTestId('scene-render-engine-path').click()
-    if ((await kit.getByTestId('scene-render-cancel').count()) === 1) await kit.getByTestId('scene-render-cancel').click()
+    // Path Tracing renders at once: stop that one, unless it ends before the click does.
+    await expect(async () => {
+      const cancel = kit.getByTestId('scene-render-cancel')
+      if (await cancel.isVisible()) await cancel.click({ timeout: 1_000 })
+      await expect(kit.getByTestId('scene-render-start')).toBeVisible({ timeout: 1_000 })
+    }).toPass({ timeout: 60_000 })
     for (const [field, value] of [['scene-render-samples', '2'], ['scene-render-workers', '2']] as const) {
       const input = kit.getByTestId(field).locator('input')
       await input.fill(value)
