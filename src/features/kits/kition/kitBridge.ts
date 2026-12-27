@@ -1,4 +1,5 @@
 import type { KitsBridgeChanged, KitsBridgeCommand, KitsBridgeDocument, KitsBridgeDraftInfo, KitsBridgeLiveDocument, KitsBridgeRunStep } from '@/api/kits'
+import { uint8ArrayToBase64 } from '@/services/desktopClient/base64'
 import { runtimeBridge, type BridgeChannel } from '@/services/runtimeBridge'
 
 /**
@@ -20,10 +21,16 @@ export type BridgeEditor = {
   kitId: string
   revision: () => number
   dirty: () => boolean
+  /**
+   * What the kit's editor lists that it can do (Kit UI protocol capabilities). The runtime goes by it: with
+   * `context` a step's `on` and names (`as`, `$name`) reach the editor, with `changes` and `premises` it reads
+   * `follow` and `premise` below, with `outputs` it takes an export's files with `takeOutput`.
+   */
+  capabilities?: readonly string[]
   /** The document as the agent sees it (or its draft, with `draft`), at the part it asked for; an embedded kit UI answers asynchronously. */
   inspect: (options?: InspectOptions) => KitsBridgeLiveDocument | Promise<KitsBridgeLiveDocument>
   commands: (query: string) => Promise<KitsBridgeCommand[]>
-  run: (steps: Array<{ command: string; params?: Record<string, unknown> }>, save: boolean, options?: RunOptions) => Promise<{ completed: KitsBridgeRunStep[]; saved: boolean }>
+  run: (steps: Array<{ command: string; params?: Record<string, unknown> }>, save: boolean, options?: RunOptions) => Promise<{ completed: KitsBridgeRunStep[]; saved: boolean; closed?: boolean; notRun?: number }>
   /** A PNG of the whole document (or its draft), at most `maxSize` pixels on its longer side, as base64. */
   preview: (maxSize: number, options?: DraftOption) => Promise<string>
   /**
@@ -55,6 +62,15 @@ export type BridgeEditor = {
   beforeAgentWrite?: () => Promise<void>
   /** The kit's diagnostics on the document or the agent's draft (`document/check`, KHP A21), when the kit lists `check`. */
   check?: (options?: DraftOption) => Promise<unknown[]>
+  /**
+   * The version of the document's KDM state, and what changed since one (`ai/version`, `ai/changes`), when the
+   * kit lists `changes`: the runtime tells the agent by them what its call and what others changed.
+   */
+  follow?: { version: () => Promise<string>; changes: (since: string) => Promise<Record<string, unknown>> }
+  /** What the runtime asks before a write, to know what the write depends on (`ai/premise`), when the kit lists `premises`. */
+  premise?: (method: string, params: Record<string, unknown>) => Promise<unknown>
+  /** The next piece of a file a command of the last run made (`ai/takeOutput`), when the kit lists `outputs`. */
+  takeOutput?: (output: string, options?: DraftOption) => Promise<ArrayBuffer>
 }
 
 /** A `model/batch` as the agent sends it. */
@@ -129,7 +145,13 @@ async function checkpointFirst(editor: BridgeEditor) {
 async function handle(method: string, params: Record<string, unknown>) {
   switch (method) {
     case 'kit/documents': {
-      const documents: KitsBridgeDocument[] = [...editors.values()].map((editor) => ({ path: editor.path, kit: editor.kitId, dirty: editor.dirty(), revision: editor.revision() }))
+      const documents: KitsBridgeDocument[] = [...editors.values()].map((editor) => ({
+        path: editor.path,
+        kit: editor.kitId,
+        dirty: editor.dirty(),
+        revision: editor.revision(),
+        ...(editor.capabilities ? { capabilities: [...editor.capabilities] } : {}),
+      }))
       return { documents }
     }
     case 'kit/call': {
@@ -149,8 +171,10 @@ async function handle(method: string, params: Record<string, unknown>) {
           if (onDraft.draft && !editor.draft) throw new Error(`${editor.path} is open in an editor that keeps no drafts; edit it live`)
           const saves = !onDraft.draft && args.save !== false
           if (saves) await checkpointFirst(editor)
-          const { completed, saved } = await editor.run(steps, saves, { ...onDraft, ...hostOrigin(args) })
-          return { completed, saved, document: await editor.inspect(onDraft) }
+          const result = await editor.run(steps, saves, { ...onDraft, ...hostOrigin(args) })
+          // A run that closed the document leaves nothing to inspect.
+          const closed = result.closed === true || (result.completed.at(-1)?.result as { closed?: unknown } | null | undefined)?.closed === true
+          return closed ? { ...result } : { ...result, document: await editor.inspect(onDraft) }
         }
         case 'describe':
         case 'batch': {
@@ -171,6 +195,19 @@ async function handle(method: string, params: Record<string, unknown>) {
         case 'check': {
           if (!editor.check) throw new BridgeRefusal(`${editor.path} is open in an editor whose kit cannot check documents yet`, { code: 'unsupported' })
           return { diagnostics: await editor.check(onDraft) }
+        }
+        case 'version':
+        case 'changes': {
+          if (!editor.follow) throw new BridgeRefusal(`${editor.path} is open in an editor that keeps no versions of its document`, { code: 'unsupported' })
+          return params.tool === 'version' ? { version: await editor.follow.version() } : editor.follow.changes(String(args.since ?? ''))
+        }
+        case 'premise': {
+          if (!editor.premise) throw new BridgeRefusal(`${editor.path} is open in an editor that does not say what a write depends on`, { code: 'unsupported' })
+          return editor.premise(String(args.method ?? ''), (args.params ?? {}) as Record<string, unknown>)
+        }
+        case 'take_output': {
+          if (!editor.takeOutput) throw new BridgeRefusal(`${editor.path} is open in an editor that hands over no files of its commands`, { code: 'unsupported' })
+          return { data: uint8ArrayToBase64(new Uint8Array(await editor.takeOutput(String(args.output ?? ''), onDraft))) }
         }
         case 'draft_ready':
         case 'draft_reopen': {

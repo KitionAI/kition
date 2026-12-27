@@ -325,4 +325,77 @@ describe('kitBridge on the shared bridge stream', () => {
     expect(saves).toEqual(['agent', 'person'])
     withdraw()
   })
+
+  // Case: regressions/issue-bridge-editor-capabilities.
+  it('says what an open editor can do, and answers the runtime what it asks for that', async () => {
+    const { registerBridgeEditor } = await import('./kitBridge')
+    const document = { summary: '', dirty: false, canUndo: false, canRedo: false, details: {} }
+    const ran: unknown[] = []
+    const asked: unknown[] = []
+    const withdraw = registerBridgeEditor({
+      path: 'notes/c.docx',
+      kitId: 'kit.doc',
+      revision: () => 1,
+      dirty: () => false,
+      capabilities: ['context', 'changes', 'premises', 'outputs', 'step-names'],
+      inspect: () => ({ path: 'notes/c.docx', ...document }),
+      commands: async () => [],
+      run: async (steps) => {
+        ran.push(steps)
+        return steps[0].command === 'file.close'
+          ? { completed: [{ command: 'file.close', changed: false, result: { closed: true } }], saved: false, closed: true, notRun: 1 }
+          : { completed: [{ command: 'shape.add', changed: true, result: null, as: 'box', id: 'shape:4' }], saved: true }
+      },
+      preview: async () => '',
+      follow: { version: async () => 'v2', changes: async (since) => ({ changes: { since }, version: 'v2' }) },
+      premise: async (method, params) => {
+        asked.push([method, params])
+        return null
+      },
+      takeOutput: async (output, options) => new TextEncoder().encode(`${output}${options?.draft ? ' draft' : ''}`).buffer as ArrayBuffer,
+    })
+    const plain = registerBridgeEditor({
+      path: 'art/p.kvector',
+      kitId: 'kit.vector',
+      revision: () => 1,
+      dirty: () => false,
+      inspect: () => ({ path: 'art/p.kvector', ...document }),
+      commands: async () => [],
+      run: async () => ({ completed: [], saved: false }),
+      preview: async () => '',
+    })
+    const stream = FakeEventSource.streams.at(-1)!
+    stream.emit({ method: 'bridge.ready', params: { session: 12 } })
+    const call = (id: number, tool: string, args: Record<string, unknown> = {}, path = 'notes/c.docx', kit = 'kit.doc') => stream.emit({ id, method: 'kit/call', params: { path, kit, tool, arguments: args } })
+    stream.emit({ id: 41, method: 'kit/documents', params: {} })
+    call(42, 'version')
+    call(43, 'changes', { since: 'v1' })
+    call(44, 'premise', { method: 'plan', params: { steps: [] } })
+    call(45, 'take_output', { output: 'out-1', draft: true })
+    const step = { command: 'shape.add', params: { size: 2 }, context: { targets: ['shape:3'] }, as: 'box' }
+    call(46, 'run', { steps: [step] })
+    call(47, 'run', { steps: [{ command: 'file.close' }, step] })
+    const tools = ['version', 'changes', 'premise', 'take_output']
+    tools.forEach((tool, index) => call(50 + index, tool, {}, 'art/p.kvector', 'kit.vector'))
+    await settle()
+    await settle()
+    const byId = (id: number) => posted.find((entry) => entry.message.id === id)?.message
+    expect(byId(41)?.result).toMatchObject({
+      documents: [{ path: 'notes/c.docx', capabilities: ['context', 'changes', 'premises', 'outputs', 'step-names'] }, { path: 'art/p.kvector' }],
+    })
+    expect(byId(42)?.result).toEqual({ version: 'v2' })
+    expect(byId(43)?.result).toEqual({ changes: { since: 'v1' }, version: 'v2' })
+    // The kit's "nothing to say" stays that, not an empty answer.
+    expect(byId(44)).toHaveProperty('result', null)
+    expect(asked).toEqual([['plan', { steps: [] }]])
+    expect(byId(45)?.result).toEqual({ data: btoa('out-1 draft') })
+    // A step reaches the editor with its context and its name, and the name's id comes back.
+    expect(ran[0]).toEqual([step])
+    expect(byId(46)?.result).toMatchObject({ completed: [{ as: 'box', id: 'shape:4' }], saved: true, document: { path: 'notes/c.docx' } })
+    // A run that closed the document says so, and nothing is read from it after.
+    expect(byId(47)?.result).toEqual({ completed: [{ command: 'file.close', changed: false, result: { closed: true } }], saved: false, closed: true, notRun: 1 })
+    for (const [index] of tools.entries()) expect(byId(50 + index)?.error).toMatchObject({ data: { code: 'unsupported' } })
+    withdraw()
+    plain()
+  })
 })

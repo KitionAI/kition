@@ -645,6 +645,10 @@ export type KitsBridgeDocument = {
   kit: KitsKitId
   dirty: boolean
   revision: number
+  /**
+   * What the kit's editor lists that it can do (Kit UI protocol capabilities): `context`, `changes`, `premises`, `outputs`, .... Absent, the runtime takes it for an editor that does none of it.
+   */
+  capabilities?: string[]
 }
 
 export type KitsBridgeDocumentsResult = {
@@ -652,12 +656,12 @@ export type KitsBridgeDocumentsResult = {
 }
 
 /**
- * kit/call: one of the kit's document tools on the live document. `commands` takes {query}; `run` takes {steps: [{command, params?}], save, draft?}; `inspect` takes {draft?}. With `draft: true` they work on the agent's draft of the document (KHP A12); `draft_ready` and `draft_reopen` take {} and answer the draft's {state, revision}. `describe` takes {draft?} and answers the kit's model/describe; `batch` takes {origin, ops, load, save?, draft?} and answers the model/batch {refs, results, loaded} with `saved` (Kit UI protocol section 7a; the agent's `<prefix>_query` and `<prefix>_batch`). `check` takes {draft?} and answers the kit's {diagnostics: [{code, severity, target, message, fix?}]} (KHP A21; the agent's `<prefix>_check`), refused with `data.code` `unsupported` by an editor whose kit cannot check. A refusal's JSON-RPC error carries `data` ({code, index, message} for the object model). Merging and discarding a draft are the person's, never a bridge call.
+ * kit/call: one of the kit's document tools on the live document. `commands` takes {query}; `run` takes {steps: [{command, params?, context?, as?}], save, draft?} (`context` only with the capability `context`, `as` with `step-names`); `inspect` takes {draft?}. With `draft: true` they work on the agent's draft of the document (KHP A12); `draft_ready` and `draft_reopen` take {} and answer the draft's {state, revision}. `describe` takes {draft?} and answers the kit's model/describe; `batch` takes {origin, ops, load, save?, draft?} and answers the model/batch {refs, results, loaded} with `saved` (Kit UI protocol section 7a; the agent's `<prefix>_query` and `<prefix>_batch`). `check` takes {draft?} and answers the kit's {diagnostics: [{code, severity, target, message, fix?}]} (KHP A21; the agent's `<prefix>_check`), refused with `data.code` `unsupported` by an editor whose kit cannot check. `version` takes {} and answers {version}, `changes` takes {since} and answers {changes, version, unavailable?} (capability `changes`); `premise` takes {method, params} and answers what the kit answers, which may be null (`premises`); `take_output` takes {output, draft?} and answers {data}, the next piece of the file as base64 (`outputs`); each is refused with `unsupported` by an editor whose kit does not list the capability. A refusal's JSON-RPC error carries `data` ({code, index, message} for the object model). Merging and discarding a draft are the person's, never a bridge call.
  */
 export type KitsBridgeCallParams = {
   path: KitsWorkspacePath
   kit: KitsKitId
-  tool: "inspect" | "commands" | "run" | "draft_ready" | "draft_reopen" | "describe" | "batch" | "check"
+  tool: "inspect" | "commands" | "run" | "draft_ready" | "draft_reopen" | "describe" | "batch" | "check" | "version" | "changes" | "premise" | "take_output"
   arguments: Record<string, unknown>
 }
 
@@ -706,12 +710,31 @@ export type KitsBridgeRunStep = {
    * The command's JSON result.
    */
   result: unknown
+  /**
+   * The name the step gave what it created (capability `step-names`).
+   */
+  as?: string
+  /**
+   * The id the name stands for.
+   */
+  id?: unknown
 }
 
 export type KitsBridgeRunResult = {
   completed: KitsBridgeRunStep[]
   saved: boolean
-  document: KitsBridgeLiveDocument
+  /**
+   * The run closed the document.
+   */
+  closed?: boolean
+  /**
+   * How many steps after the one that closed the document did not run.
+   */
+  notRun?: number
+  /**
+   * The document after the run; absent when the run closed it.
+   */
+  document?: KitsBridgeLiveDocument
 }
 
 export type KitsBridgePreviewParams = {

@@ -20,7 +20,7 @@ import { documentDataConflict, DocumentDataConflictBanner } from './documentData
 import { checkpointBeforeAgentWrite, kitHistoryHandlers } from './kitCheckpoints'
 import { agentInspect, kitEditorState } from './editorState'
 import { openWithUnsavedEdits, registerBridgeEditor, reportBridgeChange } from './kitBridge'
-import { bridgeModel, registerPackageSchema } from './kitBridgeModel'
+import { bridgeModel, bridgeReads, registerPackageSchema } from './kitBridgeModel'
 import { setKitDraft } from './kitDrafts'
 import { kitionActions } from './kitActions'
 import { kitionHostActions, type KitHostActionContext } from './kitHostActions'
@@ -660,11 +660,10 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
           // The agent's drafts (Kit UI protocol section 7d): it may ask for review or take one back.
           draft: mounted.capabilities.includes('draft') ? { ready: () => mounted!.draft.ready(), reopen: () => mounted!.draft.reopen() } : undefined,
           model: bridgeModel(mounted, kit.kitId),
+          ...bridgeReads(mounted, kit.kitId),
           save: readOnly ? undefined : (by) => agentSaves.run(async () => (await mounted!.save()).saved && (by === 'agent' || !conflict.standing()), by === 'agent'),
           // The checkpoint's save is the agent's only once it saves (not while it looks up the newest checkpoint).
           beforeAgentWrite: readOnly ? undefined : () => checkpointBeforeAgentWrite(path, editor, () => agentSaves.run(() => editor.save())),
-          // Diagnostics (KHP A21): only from a kit that lists `check`, so an older one is refused, not "fine".
-          check: mounted.capabilities.includes('check') ? (options) => mounted!.check(options) : undefined,
         })
         const withdrawTest = registerKitTestFrame(path, mounted)
         const withdrawConnection = registerKitConnection({ path, kitId: kit.kitId, connection: mounted, readOnly })

@@ -39,6 +39,22 @@ export async function kitSchema(kitId: string) {
 }
 
 /**
+ * What the runtime follows an open document by, each when the kit lists the capability it needs: its versions
+ * and what changed (`changes`), what a write depends on (`premises`), the files its commands make (`outputs`),
+ * its diagnostics (`check`, KHP A21: a kit without them is refused, not "fine").
+ */
+export function bridgeReads(connection: KitConnection, kitId: string): Pick<BridgeEditor, 'capabilities' | 'follow' | 'premise' | 'takeOutput' | 'check'> {
+  const { ai, capabilities } = connection
+  return {
+    capabilities,
+    ...(capabilities.includes('changes') ? { follow: { version: () => ai.version(), changes: async (since: string) => ai.changes(since, await kitSchema(kitId)) } } : {}),
+    ...(capabilities.includes('premises') ? { premise: (method: string, params: Record<string, unknown>) => ai.premise(method, params) } : {}),
+    ...(capabilities.includes('outputs') ? { takeOutput: (output: string, options?: { draft?: boolean }) => ai.takeOutput(output, options) } : {}),
+    ...(capabilities.includes('check') ? { check: (options?: { draft?: boolean }) => connection.check(options) } : {}),
+  }
+}
+
+/**
  * The kit's object model for the agent's query and batch tools (Kit UI protocol section 7a), when
  * it lists `model`, with the kit's registered schema. Only a kit that also lists `draft-model`
  * runs them on the agent's draft.

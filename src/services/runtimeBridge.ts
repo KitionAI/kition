@@ -78,7 +78,8 @@ export function createRuntimeBridge(connection: BridgeConnection): BridgeTranspo
       })
       .then(
         (result) => {
-          if (message.id != null) send(replyTo, { id: message.id, result: result ?? {} })
+          // `null` is an answer of its own (a kit's "nothing to say"), other than an empty one.
+          if (message.id != null) send(replyTo, { id: message.id, result: result === undefined ? {} : result })
         },
         (error: unknown) => {
           // A notification has no answer to carry its failure: say it on the console instead.

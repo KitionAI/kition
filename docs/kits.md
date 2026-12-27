@@ -48,8 +48,11 @@ holds one event stream per window (`GET /v1/kits/bridge`, one JSON-RPC
 message per event: `kit/documents`, `kit/call`, `kit/preview`) and answers
 with `POST /v1/kits/bridge?session=` (and sends `kit.changed`). `KitFrame`
 forwards it to the kit's editor as `ai/*` (`kition/kitBridge.ts`; runtime
-side `crates/kition-kits/src/bridge.rs`). With
-no window open on the file, the agent uses the headless kit as before. Kition
+side `crates/kition-kits/src/bridge.rs`). `kit/documents` names each open editor
+with the capabilities its kit lists, and the runtime goes by them: with `context`
+a step may say what it works on (`on`, `at`), with `changes` an answer says what
+the call changed. A capability that is not passed on is refused as if the kit did
+not have it. With no window open on the file, the agent uses the headless kit as before. Kition
 Desktop ships every kit's editor and no headless executable, so its runtime says
 it shows kits in editors (`KitManager::with_editors`, `crates/kition-api/src/app.rs`):
 a kit without its executable offers the tools its open editor runs (all but

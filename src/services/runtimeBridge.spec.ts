@@ -55,6 +55,19 @@ describe('runtimeBridge', () => {
     ])
   })
 
+  // Case: regressions/issue-bridge-editor-capabilities.
+  it('answers `null` as it is, and nothing at all as an empty answer', async () => {
+    const { connection, posted, send } = fakeConnection()
+    const bridge = createRuntimeBridge(connection)
+    bridge.open({ handles: () => true, handle: (method) => (method === 'kit/null' ? null : undefined) })
+    send({ method: 'bridge.ready', params: { session: 5 } })
+    send({ id: 1, method: 'kit/null', params: {} })
+    send({ id: 2, method: 'kit/nothing', params: {} })
+    await settle()
+    await settle()
+    expect(posted.map((entry) => entry.message.result)).toEqual([null, {}])
+  })
+
   it('answers an immediate method at once, while an earlier request of its channel still runs', async () => {
     const { connection, posted, send } = fakeConnection()
     const bridge = createRuntimeBridge(connection)

@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-bridge-editor-capabilities
+feature: kition.agent.kit-object-model
+intent: >-
+  The runtime hears what the editor of an open document can do (`capabilities` in `kit/documents`),
+  and the bridge answers what it asks for that: the document's version and changes, what a write
+  depends on, and the files of a command. A step's context and name reach the editor, and a run
+  that closed the document says so. The list was left out, so every call on an open document that
+  used `on`, `at` or `as` was refused and no answer said what it changed.
+layer: gate
+source:
+  kind: issue
+  from: src/features/kits/kition/kitBridge.spec.ts
+  license: owned
+  note: Found when an agent edited a document open in Kition Desktop with `on`, which works in the closed file.
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/kitBridge.spec.ts, src/features/kits/kition/kitBridgeModel.spec.ts, src/features/kits/kition/KitFrame.spec.tsx, src/services/runtimeBridge.spec.ts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-27"

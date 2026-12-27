@@ -147,7 +147,7 @@ const stateWritesOver: unknown[] = []
 const writes: Array<{ path: string; document?: string }> = []
 vi.mock('@/api/kits', () => ({ notifyKitFileChanged: () => undefined, writeKitFile: vi.fn(async (path: string, _bytes: Uint8Array, options?: { document?: string }) => void writes.push({ path, ...options })) }))
 /** The editors KitFrame offered the agent's bridge, oldest first. */
-const bridgeEditors = vi.hoisted(() => [] as Array<{ dirty: () => boolean; save?: (by: 'agent' | 'person') => Promise<boolean>; run: (steps: Array<{ command: string }>, save: boolean) => Promise<unknown>; beforeAgentWrite?: () => Promise<void> }>)
+const bridgeEditors = vi.hoisted(() => [] as Array<{ capabilities?: readonly string[]; follow?: unknown; dirty: () => boolean; save?: (by: 'agent' | 'person') => Promise<boolean>; run: (steps: Array<{ command: string }>, save: boolean) => Promise<unknown>; beforeAgentWrite?: () => Promise<void> }>)
 /** The workspace files open in another tab with unsaved edits. */
 const openUnsaved = vi.hoisted(() => new Set<string>())
 vi.mock('./kitBridge', () => ({
@@ -1177,5 +1177,25 @@ describe('a document whose comments another writer changed (document-data standa
     await refusedSave()
     expect(notice()).toBeNull()
     expect(bridgeEditors.at(-1)!.dirty()).toBe(false)
+  })
+})
+
+// Case: regressions/issue-bridge-editor-capabilities.
+describe('what the runtime hears of an open editor', () => {
+  beforeEach(() => {
+    bridgeEditors.length = 0
+  })
+
+  it("is the kit's own list of capabilities, with the reads they stand for", async () => {
+    kitLists.capabilities = ['kdm-state', 'context', 'changes']
+    await mount()
+    expect(bridgeEditors.at(-1)!.capabilities).toEqual(['kdm-state', 'context', 'changes'])
+    expect(bridgeEditors.at(-1)!.follow).toBeDefined()
+  })
+
+  it('offers no reads a kit does not list', async () => {
+    await mount()
+    expect(bridgeEditors.at(-1)!.capabilities).toEqual(['kdm-state'])
+    expect(bridgeEditors.at(-1)!.follow).toBeUndefined()
   })
 })

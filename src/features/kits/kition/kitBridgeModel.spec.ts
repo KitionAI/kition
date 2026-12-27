@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { designKit } from '@kition/sdk/script/kits/design'
 import { layoutKit } from '@kition/sdk/script/kits/layout'
 import type { KitConnection } from '@kition/sdk/host'
-import { bridgeModel, kitSchema, registerPackageSchema } from './kitBridgeModel'
+import { bridgeModel, bridgeReads, kitSchema, registerPackageSchema } from './kitBridgeModel'
 
 /** A kit connection whose object model records what Kition asked it. */
 function connection(capabilities: string[]) {
@@ -68,5 +68,38 @@ describe('bridgeModel', () => {
 
   it('offers no object model for a kit that lists none', () => {
     expect(bridgeModel(connection([]).connection, 'kit.design')).toBeUndefined()
+  })
+})
+
+// Case: regressions/issue-bridge-editor-capabilities.
+describe('bridgeReads', () => {
+  const reading = (capabilities: string[]) => {
+    const ai = {
+      version: vi.fn(async () => 'v2'),
+      changes: vi.fn(async (_since: string, _schema?: object) => ({ version: 'v2' })),
+      premise: vi.fn(async (_method: string, _params: unknown) => null),
+      takeOutput: vi.fn(async (_output: string, _options?: unknown) => new ArrayBuffer(1)),
+    }
+    const check = vi.fn(async (_options?: unknown) => [])
+    return { ai, check, reads: bridgeReads({ capabilities, ai, check } as unknown as KitConnection, 'kit.design') }
+  }
+
+  it('hands on what the kit lists, and asks for changes with its schema', async () => {
+    const capabilities = ['context', 'changes', 'premises', 'outputs', 'check']
+    const { ai, check, reads } = reading(capabilities)
+    expect(reads.capabilities).toEqual(capabilities)
+    expect(await reads.follow!.version()).toBe('v2')
+    await reads.follow!.changes('v1')
+    expect(ai.changes).toHaveBeenCalledWith('v1', designKit.schema)
+    expect(await reads.premise!('plan', { steps: [] })).toBeNull()
+    expect(ai.premise).toHaveBeenCalledWith('plan', { steps: [] })
+    await reads.takeOutput!('out-1', { draft: true })
+    expect(ai.takeOutput).toHaveBeenCalledWith('out-1', { draft: true })
+    expect(await reads.check!({ draft: true })).toEqual([])
+    expect(check).toHaveBeenCalledWith({ draft: true })
+  })
+
+  it('offers nothing a kit does not list', () => {
+    expect(reading(['context']).reads).toEqual({ capabilities: ['context'] })
   })
 })
