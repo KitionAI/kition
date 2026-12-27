@@ -6,6 +6,7 @@ vi.mock('@/api/agent', () => mocks)
 
 import { chatIdentity } from './__fixtures__/chatIdentity'
 import { carryOverChatNames, carryOverDrafts, forgetAgentChatName } from './agentChatCarryOver'
+import { forgetAgentChat } from './agentChatDelete'
 import { nameAgentChats } from './agentChatStorage'
 import { keptAgentDrafts } from './agentComposerStore'
 
@@ -62,6 +63,15 @@ describe('carryOverChatNames', () => {
     expect(kept()).toBeNull()
   })
 
+  it('keeps a name that the runtime took for no chat: the number is another chat\'s there', async () => {
+    keep({ '/a': { 7: { title: 'Mine', pinned: true }, 8: { title: 'Taken' } } })
+    mocks.updateAgentSession.mockImplementation(async (id: number) => (id === 8 ? { id, earlier: true } : { id }))
+    await expect(carryOverChatNames('/a')).resolves.toBe(true)
+    expect(kept()).toEqual({ '/a': { 7: { title: 'Mine', pinned: true } } })
+    await expect(carryOverChatNames('/a')).resolves.toBe(false)
+    expect(kept()).toEqual({ '/a': { 7: { title: 'Mine', pinned: true } } })
+  })
+
   it('drops what is no chat\'s', async () => {
     keep({ '/a': { drafts: { title: 'No number' }, 0: { title: 'None' }, '-3': { title: 'None' }, 1.5: { pinned: true }, 8: null } })
     await expect(carryOverChatNames('/a')).resolves.toBe(false)
@@ -89,21 +99,66 @@ describe('forgetAgentChatName', () => {
 
 describe('carryOverDrafts', () => {
   const draftsKey = 'kition.agent.drafts.v1'
-  const chat = (id: number, was: number) => ({ id, ...chatIdentity(was), user_id: 1, title: 'New chat', created_at: 1, updated_at: 1 })
+  const historiesKey = 'kition.agent.chat-history.v1'
+  const chat = (id: number, was = id) => (
+    { id, ...chatIdentity(was), earlier: id === was, user_id: 1, title: 'New chat', created_at: 1, updated_at: 1 }
+  )
+  const keepDrafts = (drafts: unknown) => window.localStorage.setItem(draftsKey, JSON.stringify(drafts))
+  const drafts = () => JSON.parse(window.localStorage.getItem(draftsKey) ?? 'null')
 
-  it('gives an unsent draft to the chat that had the number it was kept by, once, and never to another', () => {
-    window.localStorage.setItem(draftsKey, JSON.stringify({ '/a': { 1: 'Half a thought', 2: 'Lost its chat', 3: 'Not listed' } }))
-    window.localStorage.setItem('kition.agent.chat-history.v1', '{"/a":{"1":{"replaced":[{"from":1,"to":2}]}}}')
+  it('gives an unsent draft to the chat that had the number it was kept by, once, and takes nothing else away', () => {
+    keepDrafts({ '/a': { 1: 'Half a thought', 2: 'Lost its chat', 3: 'Not listed' }, '/b': { 1: 'Another workspace' } })
+    const histories = '{"/a":{"1":{"replaced":[{"from":1,"to":2}]}}}'
+    window.localStorage.setItem(historiesKey, histories)
     // Row 2 is another chat by now, and row 3 is not among the listed ones.
-    const chats = [chat(1, 1), chat(2, 9)]
-    nameAgentChats(chats)
+    const chats = [chat(1), chat(2, 9)]
+    nameAgentChats('/a', chats)
     carryOverDrafts(' /a ', chats)
     expect(keptAgentDrafts.readAll([1, 2])).toEqual({ 1: 'Half a thought' })
-    expect(JSON.parse(window.localStorage.getItem(draftsKey)!)).toEqual({ '/a': { 2: 'Lost its chat', 3: 'Not listed' } })
-    expect(window.localStorage.getItem('kition.agent.chat-history.v1')).toBeNull()
+    expect(drafts()).toEqual({ '/a': { 2: 'Lost its chat', 3: 'Not listed' }, '/b': { 1: 'Another workspace' } })
+    expect(window.localStorage.getItem(historiesKey)).toBe(histories)
 
-    keptAgentDrafts.write(1, 'Another thought')
+    keptAgentDrafts.write(1, undefined)
     carryOverDrafts('/a', chats)
-    expect(keptAgentDrafts.read(1)).toBe('Another thought')
+    expect(keptAgentDrafts.read(1)).toBeUndefined()
+  })
+
+  it('gives nothing to a chat of another computer that has the number there and here', () => {
+    keepDrafts({ '/a': { 7: 'Of my seventh chat' } })
+    // The database is new: the first row 7 in it is the seventh chat of the other computer.
+    const other = { ...chat(7), earlier: undefined }
+    nameAgentChats('/a', [other])
+    carryOverDrafts('/a', [other])
+    expect(keptAgentDrafts.read(7)).toBeUndefined()
+    forgetAgentChat('/a', 7)
+    expect(drafts()).toEqual({ '/a': { 7: 'Of my seventh chat' } })
+  })
+
+  it('takes a draft away only when it is where it belongs: not from a full storage, and not beside a newer one', () => {
+    keepDrafts({ '/a': { 1: 'First', 2: 'Second' } })
+    const chats = [chat(1), chat(2)]
+    nameAgentChats('/a', chats)
+    keptAgentDrafts.write(2, 'Written since')
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError')
+    })
+    carryOverDrafts('/a', chats)
+    setItem.mockRestore()
+    expect(drafts()).toEqual({ '/a': { 1: 'First', 2: 'Second' } })
+
+    carryOverDrafts('/a', chats)
+    expect(keptAgentDrafts.readAll([1, 2])).toEqual({ 1: 'First', 2: 'Written since' })
+    expect(drafts()).toEqual({ '/a': { 2: 'Second' } })
+  })
+
+  it('forgets what was kept of a chat the person deletes, and of no other', () => {
+    window.localStorage.setItem(historiesKey, JSON.stringify({ '/a': { 1: { replaced: [] }, 2: { replaced: [] } } }))
+    keep({ '/a': { 1: { title: 'Gone' } } })
+    keepDrafts({ '/a': { 1: 'Gone' }, '/b': { 1: 'B' } })
+    nameAgentChats('/a', [chat(1)])
+    forgetAgentChat('/a', 1)
+    expect(JSON.parse(window.localStorage.getItem(historiesKey)!)).toEqual({ '/a': { 2: { replaced: [] } } })
+    expect(drafts()).toEqual({ '/b': { 1: 'B' } })
+    expect(window.localStorage.getItem(key)).toBeNull()
   })
 })

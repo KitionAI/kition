@@ -165,13 +165,13 @@ export function useAgentChats({
   }) => {
     onError('')
     onFeedback('')
-    const generation = workspace.generation
+    const { generation, root } = workspace
 
     try {
       // Kition Agent is the runtime's default, so only another agent is named.
       const agent = options?.agent ?? newChatAgent(defaultAgent, agents)
       const session = await createAgentSession(agent === 'kition' ? {} : { agent })
-      nameAgentChats([session])
+      nameAgentChats(root, [session])
       // Made for the workspace before a switch: it is that workspace's chat, not this one's.
       if (workspace.generation !== generation) {
         keepDocumentContextsFor(session.id, options)

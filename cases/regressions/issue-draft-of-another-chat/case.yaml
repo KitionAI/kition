@@ -5,7 +5,8 @@ intent: >-
   The runtime's database is lost and the chats come back from the workspace folder with other
   numbers, or the folder of the workspace is moved: the unsent draft, the replaced messages, the
   conversation a chat was branched from, its local folders and its documents stay with their own
-  chat. A draft an earlier version kept goes to its chat once, and never to another one.
+  chat. A draft an earlier version kept goes to its chat once, never to another one, and is taken
+  away only once it is there.
 layer: gate
 dimension: data-safety
 source:
@@ -15,7 +16,7 @@ source:
 input: []
 steps:
   - exec:
-      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/agent/hooks/useWorkspaceAgent.identity.spec.ts, src/features/agent/lib/agentChatCarryOver.spec.ts]
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/agent/hooks/useWorkspaceAgent.identity.spec.ts, src/features/agent/lib/agentChatCarryOver.spec.ts, src/features/agent/lib/agentChatStorage.spec.ts]
 expected:
   - actual: out:exec
     compare: exit

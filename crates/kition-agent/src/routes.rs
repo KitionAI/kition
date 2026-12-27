@@ -125,11 +125,14 @@ async fn skills(State(state): State<AgentState>, _user: CurrentUser) -> Response
     ok(json!({ "items": catalog::public_skills(&catalog::skills(state.agent.workspace().root())) }))
 }
 
-/// A session as the list says it.
+/// A session, and what of it is in no column of its row.
 #[derive(Serialize)]
 struct Listed {
     #[serde(flatten)]
     session: AgentSession,
+    /// An earlier version gave it its number, here: what that version's page kept by it is this chat's.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    earlier: bool,
     /// The number of its log's last event: what the page reads on from when it has fewer.
     #[serde(skip_serializing_if = "Option::is_none")]
     last_event: Option<i64>,
@@ -145,6 +148,7 @@ async fn list_sessions(State(state): State<AgentState>, user: CurrentUser) -> Ap
         .agent
         .with_db(move |conn| {
             let last_events = chats::last_events(conn, &workspace_id)?;
+            let last_earlier = chats::last_earlier(conn)?;
             let mut items = store::list_sessions(conn, user_id, &root)?;
             let mut older = store::pinned_sessions(conn, user_id, &root)?;
             older.retain(|pinned| items.iter().all(|session| session.id != pinned.id));
@@ -159,6 +163,7 @@ async fn list_sessions(State(state): State<AgentState>, user: CurrentUser) -> Ap
                         chats::last_event(conn, session.id)?
                     };
                     Ok(Listed {
+                        earlier: session.id <= last_earlier,
                         session,
                         last_event,
                     })
@@ -241,17 +246,19 @@ async fn update_session(
         pinned: request.pinned,
         earlier: request.earlier,
     };
-    state
+    let last_earlier = state
         .agent
-        .with_db(move |conn| store::update_session(conn, session.id, &change))
+        .with_db(move |conn| {
+            store::update_session(conn, session.id, &change)?;
+            chats::last_earlier(conn)
+        })
         .await
         .map_err(|_| AppError::internal("Failed to update agent session"))?;
-    Ok(ok(session::owned_session(
-        &state.agent,
-        session.id,
-        user.id,
-    )
-    .await?))
+    Ok(ok(Listed {
+        earlier: session.id <= last_earlier,
+        session: session::owned_session(&state.agent, session.id, user.id).await?,
+        last_event: None,
+    }))
 }
 
 #[derive(Debug, Default, Deserialize)]

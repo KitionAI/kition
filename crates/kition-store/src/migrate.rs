@@ -26,6 +26,9 @@ pub fn run(conn: &mut Connection) -> AppResult<()> {
                     "ALTER TABLE `{}` ADD `{}` {}",
                     table.name, column.name, column.definition
                 ))?;
+                if (table.name.as_str(), column.name.as_str()) == ("agent_sessions", "chat_id") {
+                    chats::note_earlier(&tx)?;
+                }
             }
         }
     }
@@ -80,5 +83,26 @@ mod tests {
             columns.iter().any(|c| c == "nickname"),
             "missing columns are added"
         );
+    }
+
+    /// Before it had the chats' ids, a page kept what it knows of a chat by the row's number.
+    #[test]
+    fn the_rows_an_earlier_version_numbered_are_noted_once() {
+        let add = "INSERT INTO agent_sessions (user_id, title) VALUES (1, 'Plan')";
+        let mut new = Connection::open_in_memory().unwrap_or_else(|err| panic!("{err}"));
+        let mut old = Connection::open_in_memory().unwrap_or_else(|err| panic!("{err}"));
+        old.execute_batch(&format!(
+            "CREATE TABLE `agent_sessions` (`id` integer PRIMARY KEY AUTOINCREMENT,\
+             `user_id` integer NOT NULL,`title` text NOT NULL); {add}; {add};"
+        ))
+        .unwrap_or_else(|err| panic!("{err}"));
+        for _ in 0..2 {
+            for (conn, earlier) in [(&mut new, Some(0)), (&mut old, Some(2))] {
+                run(conn).unwrap_or_else(|err| panic!("{err}"));
+                conn.execute_batch(add)
+                    .unwrap_or_else(|err| panic!("{err}"));
+                assert_eq!(chats::last_earlier(conn).ok(), earlier);
+            }
+        }
     }
 }

@@ -2193,6 +2193,31 @@ async fn an_earlier_versions_name_and_pin_replace_nothing_the_person_gave_since(
             (&named["own_title"], &named["pinned"]),
             (&json!(name), &json!(pinned))
         );
+        assert_eq!(named["earlier"], json!(true), "its page may forget them");
+    }
+}
+
+/// A row made since has a number that is another chat's in what that version's page kept.
+#[tokio::test]
+async fn only_a_chat_that_an_earlier_version_numbered_here_takes_its_name() {
+    let Fixture { app, db, .. } = app();
+    let old = new_session(&app).await;
+    kition_store::chats::note_earlier(&db.conn().unwrap_or_else(|err| panic!("{err}")))
+        .unwrap_or_else(|err| panic!("{err}"));
+    let new = new_session(&app).await;
+    let listed = listed_sessions(&app).await;
+    for (id, takes) in [(old, true), (new, false)] {
+        let uri = format!("/agent/sessions/{id}");
+        let earlier = json!({ "own_title": "Harbour", "earlier": true });
+        let (status, bytes) = call(&app, "PATCH", &uri, earlier).await;
+        assert_eq!(status, 200);
+        let named = data(&bytes);
+        let row = listed.iter().find(|item| item["id"] == id);
+        for session in [Some(&named), row] {
+            let said = session.and_then(|session| session.get("earlier"));
+            assert_eq!(said, takes.then_some(&json!(true)), "{id}");
+        }
+        assert_eq!(named["own_title"] == "Harbour", takes);
     }
 }
 

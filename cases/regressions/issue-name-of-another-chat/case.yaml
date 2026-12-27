@@ -4,7 +4,8 @@ feature: kition.agent.chat-history
 intent: >-
   The page of an earlier version kept the names and pins of the chats by their number and gives
   them to the runtime once. After the database was made anew from the workspace folder the number
-  is another chat's: that one keeps the name it has.
+  is another chat's, perhaps the one another computer made with it: that one keeps the name it
+  has, and the page keeps what it could not give.
 layer: gate
 dimension: data-safety
 source:
@@ -14,6 +15,8 @@ source:
 input: []
 steps:
   - cargo-test: { package: kition-store, filter: an_earlier_versions_title_and_pin_are_never_given_to_another_chat }
+  - cargo-test: { package: kition-store, filter: the_rows_an_earlier_version_numbered_are_noted_once }
+  - cargo-test: { package: kition-agent, test: agent_flow, filter: only_a_chat_that_an_earlier_version_numbered_here_takes_its_name }
 expected:
   - actual: out:cargo-test
     compare: exit

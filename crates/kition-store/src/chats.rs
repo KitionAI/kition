@@ -86,6 +86,24 @@ pub fn last_events(conn: &Connection, workspace_id: &str) -> AppResult<HashMap<i
     Ok(last)
 }
 
+/// Notes the last row that an earlier version numbered, when the database of that version gets the
+/// chats' ids. Its page kept a chat's name, pin and draft by that number. A row made since may have
+/// the number that another chat had in another database: on another computer, or in the one before.
+pub fn note_earlier(conn: &Connection) -> AppResult<()> {
+    let last: i64 = conn.query_row(
+        "SELECT COALESCE(MAX(id), 0) FROM agent_sessions",
+        [],
+        |row| row.get(0),
+    )?;
+    conn.pragma_update(None, "user_version", last)?;
+    Ok(())
+}
+
+/// The last row that an earlier version numbered; 0 in a database that this one made.
+pub fn last_earlier(conn: &Connection) -> AppResult<i64> {
+    Ok(conn.pragma_query_value(None, "user_version", |row| row.get(0))?)
+}
+
 /// Names a chat, in place of what its messages would call it. A title is always later than the
 /// one the person saw before it, also on a computer whose clock is behind.
 pub fn set_own_title(conn: &Connection, id: i64, title: &str, at: Millis) -> AppResult<()> {
@@ -109,29 +127,25 @@ pub fn set_pinned(conn: &Connection, id: i64, pinned: bool, at: Millis) -> AppRe
 
 /// Gives a chat the title and the pin that an earlier version kept outside the database, without a
 /// time: any that the person gave it since counts, here and on every other computer. A title that
-/// says what the chat is called anyway is none of the person's. That version kept them by the
-/// chat's row, and the id its chats have got since ends in that number: a row of another chat, in
-/// a database made anew from the workspaces, takes nothing.
+/// says what the chat is called anyway is none of the person's. Only a row which that version
+/// numbered in this database ([`note_earlier`]) takes them: any other is another chat's.
 pub fn set_earlier(
     conn: &Connection,
     id: i64,
     title: Option<&str>,
     pinned: Option<bool>,
 ) -> AppResult<()> {
-    let same =
-        format!("id = ?1 AND substr({ORIGIN}, 17) = printf('%016x', id) AND deleted_at IS NULL");
+    if id > last_earlier(conn)? {
+        return Ok(());
+    }
     conn.execute(
-        &format!(
-            "UPDATE agent_sessions SET own_title = ?2, own_title_at = 1 WHERE {same} \
-             AND COALESCE(own_title_at, 0) = 0 AND title <> ?2"
-        ),
+        "UPDATE agent_sessions SET own_title = ?2, own_title_at = 1 \
+         WHERE id = ?1 AND deleted_at IS NULL AND COALESCE(own_title_at, 0) = 0 AND title <> ?2",
         params![id, title],
     )?;
     conn.execute(
-        &format!(
-            "UPDATE agent_sessions SET pinned = ?2, pinned_at = 1 WHERE {same} \
-             AND COALESCE(pinned_at, 0) = 0 AND ?2 IS NOT NULL"
-        ),
+        "UPDATE agent_sessions SET pinned = ?2, pinned_at = 1 \
+         WHERE id = ?1 AND deleted_at IS NULL AND COALESCE(pinned_at, 0) = 0 AND ?2 IS NOT NULL",
         params![id, pinned],
     )?;
     Ok(())
@@ -467,45 +481,29 @@ mod tests {
         );
     }
 
-    /// It kept them by the chat's row, which is another chat's in a database made anew.
+    /// It kept them by the chat's row, which is another chat's in a database made anew, whatever
+    /// number that one had where it was made.
     #[test]
     fn an_earlier_versions_title_and_pin_are_never_given_to_another_chat() {
-        let db = Db::open_in_memory().unwrap_or_else(|err| panic!("{err}"));
-        let conn = db.conn().unwrap_or_else(|err| panic!("{err}"));
         let of_row = |row: i64| format!("{:016x}{row:016x}", 1_791_518_226_000_i64);
-        let ids = [
-            // The chat that was row 2, in a database made anew.
-            of_row(2),
-            // The chat this row always was.
-            of_row(2),
-            // One made since.
-            "9f0c1d2e3a4b5c6d7e8f901a2b3c4d5e".to_owned(),
-            // One this row always was, that has parted from what another computer went on with.
-            "0a1b2c3d4e5f60718293a4b5c6d7e8f9".to_owned(),
-        ]
-        .map(|chat_id| chat(&conn, "Plan", &chat_id));
-        conn.execute(
-            "UPDATE agent_sessions SET origin_id = ?2 WHERE id = ?1",
-            params![ids[3], of_row(4)],
-        )
-        .unwrap_or_else(|err| panic!("{err}"));
-        let given = ids.map(|id| {
-            set_earlier(&conn, id, Some("Harbour"), Some(true))
-                .unwrap_or_else(|err| panic!("{err}"));
-            let row = rows::find::<AgentSession>(&conn, id).ok().flatten();
-            let row = row.unwrap_or_default();
-            (row.id, row.own_title, row.pinned)
-        });
-        let (none, name) = (String::new(), "Harbour".to_owned());
-        assert_eq!(
-            given,
-            [
-                (1, none.clone(), false),
-                (2, name.clone(), true),
-                (3, none, false),
-                (4, name, true)
-            ]
-        );
+        for noted in [true, false] {
+            let db = Db::open_in_memory().unwrap_or_else(|err| panic!("{err}"));
+            let conn = db.conn().unwrap_or_else(|err| panic!("{err}"));
+            let always = chat(&conn, "Plan", &of_row(1));
+            if noted {
+                note_earlier(&conn).unwrap_or_else(|err| panic!("{err}"));
+            }
+            // The second chat of another computer, which that version numbered there.
+            let brought = chat(&conn, "Plan", &of_row(2));
+            for (id, taken) in [(always, noted), (brought, false)] {
+                set_earlier(&conn, id, Some("Harbour"), Some(true))
+                    .unwrap_or_else(|err| panic!("{err}"));
+                let row = rows::find::<AgentSession>(&conn, id).ok().flatten();
+                let row = row.unwrap_or_default();
+                let name = if taken { "Harbour" } else { "" };
+                assert_eq!((row.own_title.as_str(), row.pinned), (name, taken), "{id}");
+            }
+        }
     }
 
     #[test]

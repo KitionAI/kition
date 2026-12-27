@@ -27,7 +27,7 @@ export function useAgentListedChats({ workspace, receipts, composer, documents, 
   busyRef.current = agentBusySessions
 
   return useCallback((sessions: AgentSession[]) => {
-    nameAgentChats(sessions)
+    nameAgentChats(workspace.root, sessions)
     carryOverDrafts(workspace.root, sessions)
     const ids = sessions.map((session) => session.id)
     loadComposerDrafts(ids)

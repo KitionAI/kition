@@ -31,6 +31,10 @@ export type AgentSessionsSession = {
    */
   last_event?: number
   /**
+   * Only in the list and in the answer to an `update`: true when an earlier version gave the session its number, in this database, so that what that version's page kept by the number is this chat's. Missing for any other: another chat may have had its number there.
+   */
+  earlier?: boolean
+  /**
    * The identity of the workspace the chat belongs to (`.kition/workspace.json`), the same wherever its folder is; empty for a session that predates it.
    */
   workspace_id?: string
@@ -60,7 +64,7 @@ export type AgentSessionsUpdate = {
   own_title?: string
   pinned?: boolean
   /**
-   * `own_title` and `pinned` are what an earlier version kept outside the runtime: each is taken only when the person gave the session none since, on any computer, and a title only when the session is not called so anyway. A session whose `chat_id` does not end in its number is not one that version knew, and takes neither.
+   * `own_title` and `pinned` are what an earlier version kept outside the runtime: each is taken only when the person gave the session none since, on any computer, and a title only when the session is not called so anyway. A session that is not `earlier` takes neither: the answer says whether it is.
    */
   earlier?: boolean
 }
