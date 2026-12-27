@@ -141,7 +141,7 @@ impl Registries {
             .or_else(|| env("NPM_CONFIG_USERCONFIG"))
             .map(std::path::PathBuf::from)
             .or_else(|| home.map(|home| home.join(".npmrc")));
-        let npmrc = file.and_then(|file| std::fs::read_to_string(file).ok()).unwrap_or_default();
+        let npmrc = file.and_then(|file| crate::read_plain(&file, 1024 * 1024).ok()).unwrap_or_default();
         Self::from_settings(&env, &npmrc)
     }
 

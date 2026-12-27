@@ -89,6 +89,7 @@ static SCHEMA: LazyLock<String> = LazyLock::new(|| {
     // an item may lack its key until a write issues it; `declared` marks `keys` `perWriter`.
     if let Ok(mode) = std::env::var("KITION_KIT_MOCK_ISSUED") {
         schema["types"]["Root"]["fields"]["keys"] = json!({"kind":"map","perWriter":mode == "declared"});
+        schema["types"]["Root"]["fields"]["setting"] = json!({"kind":"json","optional":true});
         schema["types"]["Item"]["fields"]["key"]["optional"] = json!(true);
     }
     schema.to_string()
@@ -99,10 +100,11 @@ fn issues_ids() -> bool {
     std::env::var_os("KITION_KIT_MOCK_ISSUED").is_some()
 }
 
-/// `matrix.make {touch?}`: makes an item at the end of `items` with an id this writer issues
-/// (its entry of the root's `keys`), issues the key of every item that has none, and with `touch`
-/// also writes the first item's `data` (content another writer may have changed). Its premise
-/// states nothing: it names no object.
+/// `matrix.make {touch?, setting?, reorder?}`: makes an item at the end of `items` with an id this
+/// writer issues (its entry of the root's `keys`) and issues the key of every item that has none. Its
+/// premise states nothing: it names no object. The parameters also write content another writer may
+/// have changed: `touch` the first item's `data`, `setting` the root's `setting`, and `reorder` puts
+/// the first item's first member last (`KITION_KIT_MOCK_MEMBERS`).
 fn make(kdm_state: &mut KdmState, params: &Map<String, Value>, origin: &Origin) -> Result<Edited, String> {
     let root = ObjectId::from_string("matrix-root");
     kdm_state
@@ -119,10 +121,22 @@ fn make(kdm_state: &mut KdmState, params: &Map<String, Value>, origin: &Origin) 
             {
                 tx.set(first, "data", json!({"touched":true}))?;
             }
+            if let Some(setting) = params.get("setting") {
+                tx.set(&root, "setting", setting.clone())?;
+            }
+            if params.get("reorder") == Some(&json!(true))
+                && let Some(first) = items.first()
+            {
+                let group = ObjectId::from_string(tx.get(first, "data")?.as_str().unwrap_or_default());
+                let last = tx.list_items(&group, "members")?.len().saturating_sub(1);
+                tx.list_move(&group, "members", 0, last)?;
+            }
+            let data =
+                if std::env::var_os("KITION_KIT_MOCK_MEMBERS").is_some() { json!(tx.create("Group", Map::new())?.as_str()) } else { json!({}) };
             let fields = Map::from_iter([
                 ("key".into(), json!(format!("made:{next}"))),
                 ("name".into(), json!("Made")),
-                ("data".into(), json!({})),
+                ("data".into(), data),
                 ("extra".into(), json!(0)),
             ]);
             let made = tx.create("Item", fields)?;
@@ -168,6 +182,11 @@ pub fn build(text: &str) -> Result<KdmState, String> {
             if kind != "text" {
                 fields.insert("body".into(), json!(file["body"].as_str().unwrap_or_default()));
             }
+        }
+        if issues_ids()
+            && let Some(setting) = file.get("setting")
+        {
+            fields.insert("setting".into(), setting.clone());
         }
         let root = tx.create_with_id("Root", &ObjectId::from_string("matrix-root"), fields)?;
         let mut inline = Map::new();
@@ -259,6 +278,12 @@ pub fn text_of(kdm_state: &KdmState) -> Result<String, String> {
             kdm_state.get(&root, "body").map_err(|error| error.to_string())?
         };
         file["starred"] = kdm_state.get(&root, "starred").map_err(|error| error.to_string())?;
+    }
+    if issues_ids() {
+        let setting = kdm_state.get(&ObjectId::from_string("matrix-root"), "setting").map_err(|error| error.to_string())?;
+        if !setting.is_null() {
+            file["setting"] = setting;
+        }
     }
     for field in ["items", "other"] {
         let ids = kdm_state.list(&ObjectId::from_string("matrix-root"), field).map_err(|e| e.to_string())?;
@@ -421,6 +446,9 @@ pub fn under(kdm_state: &KdmState, command: &str, params: &Map<String, Value>) -
     if command == "matrix.make" {
         return Ok(Some(json!({"objects":[]})));
     }
+    if command == "matrix.setting" {
+        return Ok(Some(json!({"objects":[],"premises":[{"id":"matrix-root","fields":["setting"],"positions":[]}]})));
+    }
     if std::env::var_os("KITION_KIT_MOCK_CONDITIONAL").is_some() && params.contains_key("predicate") {
         let objects = conditional_objects(kdm_state, &json!(params));
         return Ok(Some(json!({"objects":objects,"covers":{"fields":["data"]},
@@ -528,6 +556,11 @@ pub fn edit(kdm_state: &mut KdmState, command: &str, params: &Map<String, Value>
     if command == "matrix.make" {
         return make(kdm_state, params, origin);
     }
+    if command == "matrix.setting" {
+        let value = params.get("value").cloned().unwrap_or_default();
+        kdm_state.transact(origin, |tx| tx.set(&ObjectId::from_string("matrix-root"), "setting", value)).map_err(|e| e.to_string())?;
+        return Ok(Edited { result: None, changed: true, selection: None });
+    }
     let id = resolve(kdm_state, params).ok_or("missing matrix record")?;
     let field = params.get("write").and_then(Value::as_str).unwrap_or("extra");
     let mut pieces = field.split('.');
@@ -605,7 +638,9 @@ pub fn commands() -> Vec<(&'static str, &'static str, bool, Value)> {
         ));
     }
     if issues_ids() {
-        commands.push(("matrix.make", "Make an item", true, json!({"type":"object","properties":{"touch":{"type":"boolean"}}})));
+        let made = json!({"touch":{"type":"boolean"},"setting":{"type":"integer"},"reorder":{"type":"boolean"}});
+        commands.push(("matrix.make", "Make an item", true, json!({"type":"object","properties":made})));
+        commands.push(("matrix.setting", "Write the root's setting", true, json!({"type":"object","properties":{"value":{"type":"integer"}}})));
     }
     commands.push((
         "matrix.targeted",

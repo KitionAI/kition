@@ -10,7 +10,7 @@
 //! for the folder, and the lock's `about` for the engine alone.
 //!
 //! What the hosts' crates share about reading a file is here as well: its hash, read once for as long as it
-//! stays as it is ([`file_hash`]).
+//! stays as it is ([`file_hash`]), and reading one without waiting for a pipe in its place ([`open_plain`]).
 
 mod fetches;
 mod folder;
@@ -32,4 +32,4 @@ pub use lock::{FILE_NAME, FORMAT, Install, License, Lock, LockedFile};
 #[cfg(feature = "npm")]
 pub use npm::Npm;
 pub use repository::{RepositoryFiles, place_beside_program};
-pub use sound::{Sound, read_regular};
+pub use sound::{Sound, open_plain, read_plain, read_regular};

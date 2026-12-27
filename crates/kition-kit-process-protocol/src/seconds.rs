@@ -241,8 +241,8 @@ pub fn ticks_in(node: &Value, value: &mut Value, pointer: &str, name: &str) -> R
     Ok(())
 }
 
-/// [`ticks_in`] for a definition in the description language (`members`, `items`, `tuple`,
-/// `oneOf`, `type`).
+/// [`ticks_in`] for a definition in the description language (`members`, `entries`, `items`,
+/// `variants`, `type`).
 fn def_ticks_in(def: &Value, value: &mut Value, pointer: &str, name: &str) -> Result<(), String> {
     if value.is_null() {
         return Ok(());
@@ -254,10 +254,11 @@ fn def_ticks_in(def: &Value, value: &mut Value, pointer: &str, name: &str) -> Re
     if let Some(inner) = def.get("type").and_then(Value::as_str).and_then(shared_definition).filter(def_holds_time) {
         return def_ticks_in(&inner, value, pointer, name);
     }
+    let variant = variant_of(def, value);
     match value {
         Value::Object(members) => {
             for (key, inner) in members.iter_mut() {
-                if let Some(member) = described_member(def, key) {
+                if let Some(member) = described_member(def, key).or_else(|| described_member(variant.as_ref()?, key)) {
                     def_ticks_in(&member, inner, &format!("{pointer}/{}", token(key)), &format!("{name}.{key}"))?;
                 }
             }
@@ -302,6 +303,31 @@ fn described_member(def: &Value, key: &str) -> Option<Value> {
         .filter(|(prefix, _)| key.starts_with(prefix.as_str()))
         .max_by_key(|(prefix, _)| prefix.len())
         .map(|(_, described)| described.clone())
+}
+
+/// The one of `def`'s `variants` that the object `value` takes, by the rule of the description
+/// language (M31): the word in the member `tag` names, else the one variant a member of the object
+/// is called like, else `*`. A shared type it names is written out.
+fn variant_of(def: &Value, value: &Value) -> Option<Value> {
+    let (variants, held) = (def.get("variants")?.as_object()?, value.as_object()?);
+    let name = match def.get("tag").and_then(Value::as_str) {
+        Some(tag) => held.get(tag).and_then(Value::as_str),
+        None => variants.keys().map(String::as_str).find(|name| held.contains_key(*name)),
+    };
+    let taken = name.filter(|name| *name != "*").and_then(|name| variants.get(name)).or_else(|| variants.get("*"))?;
+    Some(taken.get("type").and_then(Value::as_str).and_then(shared_definition).unwrap_or_else(|| taken.clone()))
+}
+
+/// The description of the member `key` of a value whose variant nobody knows, a path alone being
+/// given: where every variant that has the member holds the same kind of time in it, or none does.
+fn agreed_member(def: &Value, key: &str) -> Option<Value> {
+    let mut found = def.get("variants")?.as_object()?.values().filter_map(|variant| described_member(variant, key));
+    let first = found.next()?;
+    let alike = |other: Value| match (Clock::of_def(&first), Clock::of_def(&other)) {
+        (None, None) => other == first || !(def_holds_time(&first) || def_holds_time(&other)),
+        (one, another) => one == another,
+    };
+    found.all(alike).then_some(first)
 }
 
 /// A JSON Pointer token.
@@ -376,10 +402,11 @@ fn def_seconds_out(def: &Value, value: &mut Value) {
     if let Some(inner) = def.get("type").and_then(Value::as_str).and_then(shared_definition).filter(def_holds_time) {
         return def_seconds_out(&inner, value);
     }
+    let variant = variant_of(def, value);
     match value {
         Value::Object(members) => {
             for (key, inner) in members.iter_mut() {
-                if let Some(member) = described_member(def, key) {
+                if let Some(member) = described_member(def, key).or_else(|| described_member(variant.as_ref()?, key)) {
                     def_seconds_out(&member, inner);
                 }
             }
@@ -636,8 +663,8 @@ pub fn objects_out(timed: &HashMap<String, Map<String, Value>>, value: &mut Valu
 }
 
 /// The description of the member at `path` (`start`, `keys.0.time`, `keys.*.time`) inside a
-/// field described by `def`, through its `members`, `items` (an index or `*`), map entries and
-/// shared types; the field's own for no path.
+/// field described by `def`, through its `members`, `items` (an index or `*`), map entries,
+/// shared types and variants that agree; the field's own for no path.
 fn member_def(def: &Value, path: Option<&str>) -> Option<Value> {
     let mut at = def.clone();
     for part in path.into_iter().flat_map(|path| path.split('.')) {
@@ -649,7 +676,7 @@ fn member_def(def: &Value, path: Option<&str>) -> Option<Value> {
         } else if let Some(member) = at.get("members").and_then(|members| members.get(part)) {
             member.clone()
         } else {
-            described_member(&at, part)?
+            described_member(&at, part).or_else(|| agreed_member(&at, part))?
         };
     }
     Some(at)
@@ -1182,6 +1209,64 @@ mod tests {
             Tick::from_seconds_text(&float.to_string()) != Ok(*tick)
         });
         assert!(lost.count() > 0);
+    }
+
+    /// regressions (kition-motion, Time Remap): a time in a value of several kinds (`variants`) went
+    /// to the agent in ticks, and one it wrote was taken for ticks. The kind is told by the `tag`
+    /// member, or by the member that names it.
+    #[test]
+    fn a_time_among_the_kinds_of_a_value_reads_and_writes_seconds() {
+        let timed = timed_fields(&json!({
+            "types": { "Node": { "fields": {
+                "keys": { "kind": "json", "items": { "type": "Key" } },
+                "span": { "kind": "json", "type": "Span" },
+                "data": { "kind": "json", "type": "Data" }
+            } } },
+            "definitions": {
+                "Key": { "members": { "time": { "type": "kdm.Tick" }, "value": { "type": "PropValue" } } },
+                "PropValue": { "tag": "kind", "variants": {
+                    "scalar": { "members": { "value": { "kind": "number" } } },
+                    "time": { "members": { "value": { "type": "kdm.Tick" } } }
+                } },
+                "Span": { "tag": "kind", "variants": { "workArea": {}, "custom": { "members": { "start": { "type": "kdm.Tick" }, "end": { "type": "kdm.Tick" } } } } },
+                "Data": { "members": { "common": { "kind": "string" } }, "variants": {
+                    "range": { "members": { "range": { "type": "kdm.TimeRange" } } },
+                    "*": { "members": { "length": { "type": "kdm.Tick" } } }
+                } }
+            }
+        }));
+        let agent = json!({
+            "keys": [{ "time": 0, "value": { "kind": "time", "value": 1.5 } }, { "time": 2, "value": { "kind": "scalar", "value": 1.5 } }],
+            "span": { "kind": "custom", "start": 1, "end": 2 },
+            "data": { "common": "A", "range": { "start": 1, "duration": 0.5 } }
+        });
+        let stored = json!({
+            "keys": [{ "time": 0, "value": { "kind": "time", "value": TICKS * 3 / 2 } }, { "time": 2 * TICKS, "value": { "kind": "scalar", "value": 1.5 } }],
+            "span": { "kind": "custom", "start": TICKS, "end": 2 * TICKS },
+            "data": { "common": "A", "range": { "start": TICKS, "duration": TICKS / 2 } }
+        });
+        let mut read = json!({ "objects": [{ "type": "Node", "fields": stored }] });
+        objects_out(&timed, &mut read);
+        assert_eq!(read["objects"][0]["fields"], agent);
+        let mut ops = json!([{ "op": "create", "type": "Node", "fields": agent }]);
+        ops_in(&timed, &mut ops, "/ops").unwrap();
+        assert_eq!(ops[0]["fields"], stored);
+        let mut plain = json!({ "objects": [{ "type": "Node", "fields": { "span": { "kind": "workArea" }, "data": { "length": TICKS } } }] });
+        objects_out(&timed, &mut plain);
+        assert_eq!(plain["objects"][0]["fields"], json!({ "span": { "kind": "workArea" }, "data": { "length": 1 } }));
+
+        // A change of one member names a path and not the kind: a time where every kind that has the
+        // member says so; a number of an unknown kind is left as it is.
+        let mut receipt = json!({ "changed": [{ "id": "node:1", "type": "Node", "fields": [], "edits": [
+            { "field": "keys.0", "before": null, "after": { "time": TICKS, "value": { "kind": "time", "value": TICKS } } },
+            { "field": "span.start", "before": 0, "after": TICKS },
+            { "field": "data.range.duration", "before": 0, "after": TICKS },
+            { "field": "keys.0.value.value", "before": 1, "after": 2 }
+        ] }] });
+        objects_out(&timed, &mut receipt);
+        let edits = &receipt["changed"][0]["edits"];
+        assert_eq!(edits[0]["after"], json!({ "time": 1, "value": { "kind": "time", "value": 1 } }), "{receipt}");
+        assert_eq!((edits[1]["after"].clone(), edits[2]["after"].clone(), edits[3]["after"].clone()), (json!(1), json!(1), json!(2)), "{receipt}");
     }
 
     /// A position in music is read from quarter notes and written back in them, beside a time in

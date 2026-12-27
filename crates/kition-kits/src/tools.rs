@@ -1666,6 +1666,20 @@ fn paragraph_span(target: Option<&Value>) -> Option<(usize, Option<usize>)> {
     Some((asked.first().and_then(Value::as_u64).unwrap_or(0) as usize, asked.get(1).and_then(Value::as_u64).map(|n| n as usize)))
 }
 
+/// The first paragraph, the limit for this answer and the limit for all continuations
+/// (both exclusive). Only an open-ended read continues to the end of the document.
+fn paragraph_limits(span: Option<(usize, Option<usize>)>, total: usize) -> (usize, usize, usize) {
+    let (from, last) = span.unwrap_or_default();
+    let from = from.min(total);
+    match last {
+        Some(last) => {
+            let end = last.saturating_add(1).min(total);
+            (from, end, end)
+        }
+        None => (from, total.min(from + CONTENT_BLOCKS), total),
+    }
+}
+
 /// The first and last paragraph of the page an inspect's `target` names (`page:<n>`), by the `pages` a
 /// kit's content gives: the pair for each page, or `[]` for one without a paragraph.
 fn page_span(target: Option<&Value>, pages: Option<&Value>) -> Option<(usize, Option<usize>)> {
@@ -1830,11 +1844,8 @@ fn cut_content(mut content: Map<String, Value>, target: Option<&Value>) -> Value
     if let Some(block) = part {
         out.insert("paragraphs".into(), json!([block]));
     } else {
-        let page = page_span(target, content.get("pages"));
-        let span = paragraph_span(target).or(page);
-        let (from, to) = span.unwrap_or((0, None));
-        let from = from.min(total);
-        let to = to.map_or_else(|| total.min(from + CONTENT_BLOCKS), |t| (t + 1).min(total));
+        let span = paragraph_span(target).or_else(|| page_span(target, content.get("pages")));
+        let (from, to, end) = paragraph_limits(span, total);
         if span.is_none() {
             for (_, more) in &mut content {
                 cut_block(more);
@@ -1863,8 +1874,6 @@ fn cut_content(mut content: Map<String, Value>, target: Option<&Value>) -> Value
             used.extend(named);
             shown.push(block);
         }
-        // A page asked for ends where the page does, the document where it does.
-        let end = page.filter(|page| span == Some(*page)).map_or(total, |_| to);
         let to = from + shown.len();
         let some = !shown.is_empty();
         out.insert("paragraphs".into(), Value::Array(shown));
@@ -1954,8 +1963,7 @@ fn more_paragraphs(from: usize, to: usize, end: usize, total: usize) -> String {
 
 /// `file.inspect`'s blocks as paragraphs: index, style, kind and text.
 fn document_content(blocks: &[Value], span: Option<(usize, Option<usize>)>) -> Value {
-    let (from, to) = span.unwrap_or((0, None));
-    let to = to.map_or_else(|| blocks.len().min(from + CONTENT_BLOCKS), |t| (t + 1).min(blocks.len()));
+    let (from, to, end) = paragraph_limits(span, blocks.len());
     let paragraphs: Vec<Value> = blocks
         .iter()
         .skip(from)
@@ -1971,8 +1979,8 @@ fn document_content(blocks: &[Value], span: Option<(usize, Option<usize>)>) -> V
         })
         .collect();
     let mut content = json!({ "paragraphs": paragraphs, "total": blocks.len() });
-    if to < blocks.len() {
-        content["more"] = json!(more_paragraphs(from, to, blocks.len(), blocks.len()));
+    if to < end {
+        content["more"] = json!(more_paragraphs(from, to, end, blocks.len()));
     }
     content
 }
@@ -5370,6 +5378,59 @@ fn refuse_create_size(kit: &KitDefinition, input: &Value) -> Result<(), KitToolE
     Err(KitToolError::invalid(format!("{}'s new documents have no size of their own: leave `size` out. Nothing was created.", kit.name)))
 }
 
+/// Why no document was made at `path` from `from`. A refusal of what `from` makes
+/// (`template_unsupported`) is told in the call's own words (agent interface R11): the kit names the
+/// file it was to write, which is another than `path` when that name was taken, and not what the call
+/// may give instead.
+fn refuse_from(kit: &KitDefinition, path: &str, from: &str, error: KitError) -> KitToolError {
+    let unsupported = matches!(&error, KitError::Kit { reason: Some(ErrorReason::TemplateUnsupported), .. });
+    let refused = KitToolError::from(error);
+    if !unsupported {
+        return refused;
+    }
+    let extension_of = |name: &str| name.rsplit_once('.').map(|(_, extension)| extension.to_ascii_lowercase()).unwrap_or_default();
+    let listed = |extensions: &[String]| extensions.iter().map(|extension| format!(".{extension}")).collect::<Vec<_>>().join(", ");
+    let formats = template_formats(kit);
+    let wanted = extension_of(path);
+    let source = extension_of(from);
+    let made = formats.iter().find(|(own, _)| own.contains(&source)).map(|(_, written)| written).filter(|written| !written.contains(&wanted));
+    let created: Vec<String> = made.into_iter().flatten().filter(|written| kit.creates.iter().any(|(known, _)| known == written)).cloned().collect();
+    let sources: Vec<String> = formats.iter().filter(|(_, written)| written.contains(&wanted)).flat_map(|(own, _)| own.clone()).collect();
+    let (path, from) = (json!(path), json!(from));
+    let mut said = match made {
+        None => format!("`from` is {from}: {}.", refused.message.trim_end_matches('.')),
+        Some(written) if created.is_empty() => format!(
+            "`path` is {path}: a new document made from {from} is a {} file, which {} does not make.",
+            listed(written),
+            tool_name(kit, Action::Create)
+        ),
+        Some(_) => {
+            format!("`path` is {path}: a new document made from {from} is a {0} file. Give a `path` that ends in {0}.", listed(&created))
+        }
+    };
+    if !sources.is_empty() && !sources.contains(&source) {
+        said.push_str(&format!(" For a .{wanted} file, give `from` one of these: {}.", listed(&sources)));
+    }
+    said.push_str(" Nothing was created.");
+    KitToolError { message: said, ..refused }
+}
+
+/// The kit's manifest formats as a new document is made from them: a format's own extensions, and
+/// those of the format the document is written in (`instantiatesAs`, else the same).
+fn template_formats(kit: &KitDefinition) -> Vec<(Vec<String>, Vec<String>)> {
+    let manifest: Value = serde_json::from_str(kit.manifest).unwrap_or_default();
+    let extensions =
+        |format: &Value| format["extensions"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_ascii_lowercase).collect();
+    let formats = manifest["formats"].as_array().cloned().unwrap_or_default();
+    formats
+        .iter()
+        .map(|format| {
+            let written = format["instantiatesAs"].as_str().and_then(|id| formats.iter().find(|other| other["id"] == id)).unwrap_or(format);
+            (extensions(format), extensions(written))
+        })
+        .collect()
+}
+
 /// `<prefix>_create`: a new file through the kit (KHP A41); the result lists it (A30).
 async fn create(kits: &KitManager, kit: &'static KitDefinition, input: &Value) -> KitToolResult {
     let path = kit_path(input, kit)?;
@@ -5415,7 +5476,7 @@ async fn create(kits: &KitManager, kit: &'static KitDefinition, input: &Value) -
         options.insert("source".into(), source.clone());
     }
     let view = match from {
-        Some(template) => kits.create_from(Caller::Agent, kit, &path, template).await?,
+        Some(from) => kits.create_from(Caller::Agent, kit, &path, from).await.map_err(|error| refuse_from(kit, &path, from, error))?,
         None => kits.create_at(Caller::Agent, &path, options).await?,
     };
     let written = view.path.clone().unwrap_or(path);
@@ -7358,6 +7419,39 @@ mod tests {
         for (id, text) in [("para:1", "x".repeat(300)), ("para:d7", "second".into()), ("para:h", "Head".into())] {
             let one = content(json!({ "id": id }));
             assert_eq!((one["paragraphs"].as_array().map(Vec::len), &one["paragraphs"][0]["text"]), (Some(1), &json!(text)), "{id}");
+        }
+    }
+
+    #[test]
+    fn inspect_continuations_respect_the_requested_end() {
+        let blocks: Vec<_> = (0..202).map(|i| json!({"index": i, "text": "字".repeat(160)})).collect();
+        let read = json!({"content": {"paragraphs": blocks, "pages": [[0, 0], [1, 200], [201, 201]], "formats": {}}});
+        let mut target = json!({"id": "page:2"});
+        let mut from = 1;
+        while from <= 200 {
+            let part = read_content(read.clone(), Some(&target)).unwrap_or_default();
+            assert_eq!(part["total"], 202);
+            let shown = part["paragraphs"].as_array().map_or(0, Vec::len);
+            assert!(shown > 0);
+            assert_eq!(part["paragraphs"][0]["index"], from);
+            let next = from + shown;
+            if next <= 200 {
+                assert_eq!(part["more"], more_paragraphs(from, next, 201, 202));
+                target = json!({"paragraphs": [next, 200]});
+            } else {
+                assert_eq!(next, 201);
+                assert!(part.get("more").is_none());
+            }
+            from = next;
+        }
+
+        let plain = json!({"blocks": blocks});
+        for doc in [plain, read] {
+            let bounded = read_content(doc.clone(), Some(&json!({"paragraphs": [5, 5]}))).unwrap_or_default();
+            assert_eq!(bounded["paragraphs"][0]["index"], 5);
+            assert!(bounded.get("more").is_none());
+            let open = read_content(doc, Some(&json!({"paragraphs": [5]}))).unwrap_or_default();
+            assert!(open["more"].as_str().is_some_and(|hint| hint.ends_with(", 201]} for the rest")));
         }
     }
 

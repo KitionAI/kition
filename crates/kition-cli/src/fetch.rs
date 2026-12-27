@@ -43,7 +43,7 @@ fn open(location: &str) -> Result<Box<dyn Read>, String> {
         })?;
         Ok(Box::new(response.into_body().into_reader()))
     } else {
-        let file = std::fs::File::open(location).map_err(|error| format!("cannot read {shown}: {error}"))?;
+        let file = kition_resources::open_plain(Path::new(location)).map_err(|error| format!("cannot read {shown}: {error}"))?;
         Ok(Box::new(file))
     }
 }

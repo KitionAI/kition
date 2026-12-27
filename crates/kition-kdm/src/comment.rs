@@ -517,6 +517,41 @@ mod tests {
         );
     }
 
+    /// While others edit, a comment that is taken away does not take a reply with it that was agreed first,
+    /// though it was the thread's last one when it was deleted. The thread itself, deleted, does.
+    #[test]
+    fn a_reply_agreed_before_the_last_comment_is_deleted_stays() {
+        for whole in [false, true] {
+            let mut line = KdmState::create(schema(), DocId::new(), ActorId::random()).unwrap();
+            let anchor = CommentAnchor::object(&ObjectId::from_string("root"));
+            let (thread, first) =
+                line.transact(&Origin::person("alice"), |tx| add_thread(tx, &anchor, &said("alice", "Why?", "2026-12-11T10:00:00Z"))).unwrap();
+            let [mut alice, mut bob] = [2, 3].map(|id| {
+                let mut editor = line.fork(ActorId::from_u64(id).unwrap()).unwrap();
+                editor.start_live(0).unwrap();
+                editor
+            });
+            let answer = bob.transact(&Origin::person("bob"), |tx| reply(tx, &thread, &said("bob", "Because.", "2026-12-11T10:01:00Z"))).unwrap();
+            alice
+                .transact(&Origin::person("alice"), |tx| if whole { delete_thread(tx, &thread) } else { delete_comment(tx, &thread, &first) })
+                .unwrap();
+            assert!(!alice.exists(&thread));
+            // The server has the reply first.
+            let bytes = bob.export_live().unwrap();
+            bob.accept_live(1, &bytes).unwrap();
+            alice.receive_live(1, &bytes).unwrap();
+            let bytes = alice.export_live().unwrap();
+            alice.accept_live(2, &bytes).unwrap();
+            bob.receive_live(2, &bytes).unwrap();
+            for editor in [&alice, &bob] {
+                let left: Vec<_> = threads(editor).unwrap().into_iter().map(|thread| thread.comments).collect();
+                let ids: Vec<Vec<&ObjectId>> = left.iter().map(|comments| comments.iter().map(|comment| &comment.id).collect()).collect();
+                assert_eq!(ids, if whole { vec![] } else { vec![vec![&answer]] });
+                assert!(!editor.exists(&first));
+            }
+        }
+    }
+
     fn said(author: &str, body: &str, created: &str) -> NewComment {
         NewComment { author: author.into(), name: Some(author.to_uppercase()), body: body.into(), created: Some(created.into()) }
     }

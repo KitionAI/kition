@@ -61,15 +61,44 @@ pub fn read_regular(path: &Path) -> std::io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// The plain file at `path`, open for reading; a link to one too, for a person may keep a settings file
+/// elsewhere. A folder or a pipe is an error, and a pipe holds up nobody, also one that takes the file's
+/// place as it is opened.
+pub fn open_plain(path: &Path) -> std::io::Result<File> {
+    let file = open_without_waiting(path, true)?;
+    if !file.metadata()?.is_file() {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "it is not a plain file"));
+    }
+    Ok(file)
+}
+
+/// The text of the small file [`open_plain`] opens at `path`; one over `limit` bytes is an error.
+pub fn read_plain(path: &Path, limit: u64) -> std::io::Result<String> {
+    let mut text = String::new();
+    if open_plain(path)?.take(limit + 1).read_to_string(&mut text)? as u64 > limit {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "it is too large"));
+    }
+    Ok(text)
+}
+
 /// Opens what `path` names now for reading, but no link: a pipe without waiting for its writer.
-#[cfg(unix)]
 fn open_at_once(path: &Path) -> std::io::Result<File> {
+    open_without_waiting(path, false)
+}
+
+#[cfg(unix)]
+fn open_without_waiting(path: &Path, links: bool) -> std::io::Result<File> {
     use rustix::fs::{Mode, OFlags};
-    let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK;
+    let follow = if links { OFlags::empty() } else { OFlags::NOFOLLOW };
+    let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NONBLOCK | follow;
     Ok(File::from(rustix::fs::open(path, flags, Mode::empty())?))
 }
 #[cfg(not(unix))]
-fn open_at_once(path: &Path) -> std::io::Result<File> {
+fn open_without_waiting(path: &Path, _links: bool) -> std::io::Result<File> {
+    // A folder does not open here. It is said as what it is, as on the other systems.
+    if std::fs::metadata(path)?.is_dir() {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "it is not a plain file"));
+    }
     File::open(path)
 }
 
@@ -132,5 +161,28 @@ mod tests {
         assert_eq!(read_regular(&file).unwrap(), b"whole");
         assert!(read_regular(&pipe).is_err() && read_regular(&link).is_err() && read_regular(dir.path()).is_err());
         assert_eq!(read_regular(&dir.path().join("none")).unwrap_err().kind(), std::io::ErrorKind::NotFound);
+    }
+
+    /// A small file that a program or a person keeps may be a link, and a pipe there is not waited for.
+    #[test]
+    fn a_plain_file_is_read_through_a_link_and_a_pipe_never() {
+        let dir = tempfile::tempdir().unwrap();
+        let [file, link, pipe] = ["file", "link", "pipe"].map(|name| dir.path().join(name));
+        std::fs::write(&file, "whole").unwrap();
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+        assert!(Command::new("mkfifo").arg(&pipe).status().unwrap().success());
+        let folder = dir.path().to_path_buf();
+        let (read, wait) = mpsc::channel();
+        std::thread::spawn(move || {
+            for path in [file, link, pipe, folder.clone(), folder.join("none")] {
+                let _ = read.send(read_plain(&path, 5).map_err(|error| error.kind()));
+            }
+            let _ = read.send(read_plain(&folder.join("file"), 4).map_err(|error| error.kind()));
+        });
+        let next = || wait.recv_timeout(Duration::from_secs(20)).expect("it waits for a writer");
+        let refused = Err(std::io::ErrorKind::InvalidData);
+        assert_eq!([next(), next()], [Ok("whole".to_owned()), Ok("whole".to_owned())]);
+        assert_eq!([next(), next(), next()], [refused.clone(), refused.clone(), Err(std::io::ErrorKind::NotFound)]);
+        assert_eq!(next(), refused, "too large");
     }
 }

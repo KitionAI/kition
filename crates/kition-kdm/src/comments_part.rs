@@ -103,10 +103,15 @@ pub struct KitionComments {
 
 impl KitionComments {
     /// A part of `role` for the file whose content hashes to `sha256`, from a `comment.list`
-    /// answer (`{ threads }`), checked as [`parse`] checks one.
+    /// answer (`{ threads }`), checked as [`parse`] checks one. Text a part does not hold is made
+    /// to fit first, for one refused thread would take all the others with it: a `quote` and a `label`
+    /// are given up to where they do not fit (a comment may be on a whole chapter), and so are a
+    /// comment's text, name and author over their limit; a control or bidirectional formatting
+    /// character of a comment becomes a space of no width, and one of a name is left out.
     pub fn from_list(role: CommentsRole, sha256: &str, list: &Value) -> Result<Self, String> {
         let threads = list.get("threads").cloned().ok_or("a comment.list answer has `threads`")?;
-        let threads: Vec<KitionCommentThread> = serde_json::from_value(threads).map_err(|error| format!("the threads do not read: {error}"))?;
+        let mut threads: Vec<KitionCommentThread> = serde_json::from_value(threads).map_err(|error| format!("the threads do not read: {error}"))?;
+        threads.iter_mut().for_each(fit);
         let part = Self { format: FORMAT.to_owned(), role, file: CommentsFile { sha256: sha256.to_owned() }, threads };
         check(&part)?;
         Ok(part)
@@ -128,18 +133,71 @@ pub fn parse(bytes: &[u8]) -> Result<KitionComments, String> {
     Ok(part)
 }
 
+/// `thread` with its text as a part holds it ([`KitionComments::from_list`]).
+fn fit(thread: &mut KitionCommentThread) {
+    if let Some(anchor) = thread.anchor.as_object_mut() {
+        for (key, allowed) in [("quote", in_body as fn(char) -> bool), ("label", in_line)] {
+            let Some(Value::String(text)) = anchor.get_mut(key) else { continue };
+            let refused = text.char_indices().find(|(_, c)| !allowed(*c)).map_or(text.len(), |(at, _)| at);
+            text.truncate(refused);
+            shorten(text, ANCHOR_TEXT_LIMIT, char::len_utf16);
+            if text.is_empty() {
+                anchor.remove(key);
+            }
+        }
+    }
+    for comment in &mut thread.comments {
+        comment.author.retain(in_line);
+        shorten(&mut comment.author, ID_LIMIT, char::len_utf16);
+        if let Some(name) = &mut comment.name {
+            name.retain(in_line);
+            shorten(name, NAME_LIMIT, |_| 1);
+        }
+        if is_body(&comment.body) && comment.body.chars().count() <= BODY_LIMIT {
+            continue;
+        }
+        // Each is one unit long, as the space is: the mentions stay where they are.
+        comment.body = comment.body.chars().take(BODY_LIMIT).map(|c| if in_body(c) { c } else { '\u{200b}' }).collect();
+        let KitionComment { body, mentions, .. } = comment;
+        mentions.retain(|mention| {
+            let mention = std::slice::from_ref(mention);
+            CommentMention::problem(body, mention).or_else(|| CommentMention::name_problem(body, mention)).is_none()
+        });
+    }
+}
+
+/// Cuts `text` after the last character that is within `limit`, each as long as `length` says.
+fn shorten(text: &mut String, limit: usize, length: fn(char) -> usize) {
+    let mut used = 0;
+    let over = text.char_indices().find(|(_, c)| {
+        used += length(*c);
+        used > limit
+    });
+    if let Some((at, _)) = over {
+        text.truncate(at);
+    }
+}
+
 fn utf16_len(text: &str) -> usize {
     text.encode_utf16().count()
 }
 
-/// No control or bidirectional formatting characters (UI-V3).
-fn is_line(text: &str) -> bool {
-    !text.chars().any(|c| c.is_control() || is_bidi(c))
+/// Not a control or bidirectional formatting character (UI-V3).
+fn in_line(c: char) -> bool {
+    !c.is_control() && !is_bidi(c)
 }
 
-/// Lines and tabs allowed, no other control or bidirectional formatting characters.
+/// Lines and tabs allowed, no other control or bidirectional formatting character.
+fn in_body(c: char) -> bool {
+    in_line(c) || matches!(c, '\n' | '\t' | '\r')
+}
+
+fn is_line(text: &str) -> bool {
+    text.chars().all(in_line)
+}
+
 fn is_body(text: &str) -> bool {
-    !text.chars().any(|c| (c.is_control() && c != '\n' && c != '\t' && c != '\r') || is_bidi(c))
+    text.chars().all(in_body)
 }
 
 fn is_bidi(c: char) -> bool {
@@ -290,6 +348,41 @@ mod tests {
         assert_eq!(read.threads[0].anchor["kitOwn"], json!(7));
         assert_eq!(read.threads[0].comments[0].mentions[0].person, "u_7");
         assert_eq!(serde_json::from_slice::<Value>(&read.to_json()).unwrap(), value);
+    }
+
+    /// A comment on a long passage, or with characters a part does not hold, is kept and takes no other
+    /// with it. The page makes its part the same way (`fitComments`, `index.test.ts` of the protocol).
+    #[test]
+    fn what_a_part_does_not_hold_is_made_to_fit() {
+        let list = |threads: Value| KitionComments::from_list(CommentsRole::Home, SHA, &json!({ "threads": threads })).unwrap().threads;
+        let anchor = |quote: &str, label: &str| {
+            let mut thread = thread();
+            thread["anchor"]["quote"] = json!(quote);
+            thread["anchor"]["label"] = json!(label);
+            list(json!([thread])).remove(0).anchor
+        };
+        let long = anchor(&"x".repeat(501), &"y".repeat(501));
+        assert_eq!((&long["quote"], &long["label"]), (&json!("x".repeat(500)), &json!("y".repeat(500))));
+        assert_eq!((&long["range"], &long["kitOwn"]), (&json!({ "start": 2, "end": 5 }), &json!(7)));
+        // No half of a character of two units.
+        assert_eq!(anchor(&format!("{}\u{1f600}", "x".repeat(499)), "a")["quote"], json!("x".repeat(499)));
+        let odd = anchor("one\ntwo\u{200e} three", "\u{202e}all");
+        assert_eq!((&odd["quote"], odd.get("label")), (&json!("one\ntwo"), None));
+
+        let mut said = thread();
+        said["comments"][0]["body"] = json!("@Bo \u{200f}right\u{b}");
+        said["comments"][0]["name"] = json!("Ada\u{202e} L");
+        let kept = list(json!([said])).remove(0).comments.remove(0);
+        assert_eq!((kept.body.as_str(), kept.name.as_deref(), kept.mentions.len()), ("@Bo \u{200b}right\u{200b}", Some("Ada L"), 1));
+        said["comments"][0]["body"] = json!(format!("{}@Bo", "z".repeat(BODY_LIMIT - 1)));
+        said["comments"][0]["mentions"][0]["start"] = json!(BODY_LIMIT - 1);
+        let kept = list(json!([said])).remove(0).comments.remove(0);
+        assert_eq!((kept.body.chars().count(), kept.mentions.len()), (BODY_LIMIT, 0), "one that is cut mentions nobody");
+
+        // What a kit gets wrong is still refused.
+        let mut misnamed = thread();
+        misnamed["comments"][0]["mentions"][0]["name"] = json!("Ada");
+        assert!(KitionComments::from_list(CommentsRole::Home, SHA, &json!({ "threads": [misnamed] })).is_err());
     }
 
     /// The whole part is refused for one bad thread, comment, anchor, mention, id or format.

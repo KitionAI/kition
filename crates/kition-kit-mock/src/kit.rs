@@ -183,12 +183,16 @@ fn unlocked(text: String, password: Option<&str>) -> Result<(String, Option<Stri
 /// `KITION_KIT_MOCK_TEMPLATES=1`: the kit serves `template.instantiate` (feature
 /// `template.instantiate`, `KitTemplates 1.0`) with code of its own, as a second kit side beside
 /// `kition-kit-server`'s. Its template format is `.mocktpl` (`mock.template`), written as the kit's
-/// own text format; a line `MACRO` cannot be kept and is reported as `macros_dropped`. With
-/// [`FILE_KDM_STATE`] a template's KDM state is forked (TI1).
+/// own text format; a line `MACRO` cannot be kept and is reported as `macros_dropped`. A `.mockview`
+/// file (`mock.view`) is written as it is. A target named as another of these formats than the one
+/// written is `template_unsupported`. With [`FILE_KDM_STATE`] a template's KDM state is forked (TI1).
 static TEMPLATES: LazyLock<bool> = LazyLock::new(|| std::env::var_os("KITION_KIT_MOCK_TEMPLATES").is_some_and(|value| value == "1"));
 
 /// The extension of the mock's template format.
 const TEMPLATE_EXTENSION: &str = "mocktpl";
+
+/// The extension of the format the mock only views, written as it is from a file of it.
+const VIEW_EXTENSION: &str = "mockview";
 
 /// Where a [`FILE_KDM_STATE`] file's KDM state starts.
 const KDM_STATE_MARK: &str = "\n%%kition-mock-kdm-state%%\n";
@@ -1856,9 +1860,19 @@ impl Kit {
         };
         let template = match name.rsplit_once('.').map(|(_, extension)| extension) {
             Some(extension) if extension == IDENTITY.1 => false,
+            Some(VIEW_EXTENSION) => false,
             Some(TEMPLATE_EXTENSION) => true,
             _ => return Err(RpcError::kit_detail(ErrorReason::TemplateUnsupported, format!("{name} is no mock document or template"))),
         };
+        let target = self.ask::<methods::FilesStat>(&FileRef { handle: params.target.clone() })?.name;
+        let written = if name.ends_with(&format!(".{VIEW_EXTENSION}")) { VIEW_EXTENSION } else { IDENTITY.1.as_str() };
+        if target
+            .rsplit_once('.')
+            .is_some_and(|(_, named)| named != written && [IDENTITY.1.as_str(), TEMPLATE_EXTENSION, VIEW_EXTENSION].contains(&named))
+        {
+            let detail = format!("{name} makes a .{written} document, which {target} is not named as");
+            return Err(RpcError::kit_detail(ErrorReason::TemplateUnsupported, detail));
+        }
         let text = String::from_utf8(bytes).map_err(|_| invalid("the template is not UTF-8 text".to_owned()))?;
         let (body, embedded) = split_file(text).map_err(|error| {
             invalid(error.data.as_ref().and_then(|data| data["detail"].as_str()).unwrap_or("the KDM state does not read").to_owned())
@@ -1877,7 +1891,6 @@ impl Kit {
             body
         };
         let document = joined_file(&body, forked.as_ref())?.into_bytes();
-        let target = self.ask::<methods::FilesStat>(&FileRef { handle: params.target.clone() })?.name;
         let keep = params.comments == Some(TemplateComments::Keep);
         let comments = kition_package::instance::carried_comments(package.as_ref().and_then(|package| package.comments.as_deref()), keep);
         let empty = kition_package::Objects::new();

@@ -876,9 +876,8 @@ fn holds_value(value: &Value) -> bool {
     }
 }
 
-/// A field's text: a string, or a marked text's runs (`[{ insert, attributes? }]`) joined.
-/// The most mark ranges an edit lists.
-const MARK_RANGES: usize = 50;
+/// The most mark ranges an edit lists ([`FieldEdit::marks`]).
+pub const MARK_RANGES: usize = 50;
 
 /// The ranges whose marks changed between two texts of the same characters, as rich text runs
 /// (`[{ insert, attributes? }]`): `[{ start, end, mark, before, after }]`, offsets in characters.
@@ -931,6 +930,7 @@ fn mark_changes(a: &Value, b: &Value) -> Option<Value> {
     (!ranges.is_empty()).then_some(Value::Array(ranges))
 }
 
+/// A field's text: a string, or a marked text's runs (`[{ insert, attributes? }]`) joined.
 fn text_of(value: &Value) -> Option<String> {
     match value {
         Value::String(text) => Some(text.clone()),

@@ -171,16 +171,17 @@ impl KitHome {
 
     fn create_once(base: &Path, own_base: bool) -> io::Result<Self> {
         make_private(base, true).or_else(|error| if base.is_dir() { Ok(()) } else { Err(error) })?;
-        // The real path, so what the kit is told is what it sees (`/var` is `/private/var` on macOS).
-        let base = &std::fs::canonicalize(base)?;
-        sweep(base);
         let name = format!("{PREFIX}{}", hex::encode(rand::random::<[u8; 8]>()));
-        let lock_path = base.join(format!("{name}.lock"));
         // The lock file is made and locked under a name the sweep passes over, and only then given
         // its own: a launch sweeping at the same moment never finds it unlocked, so it never takes
-        // it for a crashed host's (nor the folder made next for an orphan).
-        let pending = base.join(format!("{PENDING}{name}.lock"));
-        let lock = File::options().write(true).create_new(true).open(&pending)?;
+        // it for a crashed host's (nor the folder made next for an orphan). It is the first thing done in
+        // the base, which no other host removes from then on.
+        let pending = format!("{PENDING}{name}.lock");
+        let lock = File::options().write(true).create_new(true).open(base.join(&pending))?;
+        // The real path, so what the kit is told is what it sees (`/var` is `/private/var` on macOS).
+        let base = &std::fs::canonicalize(base)?;
+        let (pending, lock_path) = (base.join(pending), base.join(format!("{name}.lock")));
+        sweep(base);
         let locked = lock.try_lock().map_err(|error| io::Error::other(error.to_string())).and_then(|()| std::fs::rename(&pending, &lock_path));
         if let Err(error) = locked {
             let _ = std::fs::remove_file(&pending);

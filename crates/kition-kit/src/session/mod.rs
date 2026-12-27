@@ -19,10 +19,12 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 pub mod model;
+mod saved;
 mod state;
 mod text;
 mod web;
 
+pub use saved::SavedState;
 pub use state::{State, keep_comments, state, take_file, take_file_keeping_comments, write_state};
 pub use text::{DIFF_BUDGET, TextEdit, TextRun, diff_text, write_marks, write_rich_text, write_text};
 pub use web::KitSessionDocument;

@@ -22,6 +22,7 @@ fn grammar() -> Grammar {
         .silent("w:pPr w:rPr w:trPr w:tcPr w:sdtPr")
         .single("w:body w:pPr w:rPr w:trPr w:tcPr w:sectPr")
         .goes("w:sectPr")
+        .turns("w:pPr", "w:frame")
         .head("w:p", "w:pPr")
         .head("w:r", "w:rPr")
         .head("w:tc", "w:tcPr")
@@ -211,6 +212,96 @@ fn a_section_that_no_longer_ends_leaves_nothing() {
     let end = "<w:sectPr w:rsid=\"1\"><w:own/><w:type/></w:sectPr>";
     let base = "<w:p><w:pPr><w:sectPr><w:type/></w:sectPr></w:pPr><w:r><w:t>One</w:t></w:r></w:p>";
     assert_eq!(merged(&paragraph(end), base, "<w:p><w:r><w:t>One</w:t></w:r></w:p>"), paragraph(""));
+}
+
+/// A letter in a frame is a paragraph of its own whose properties are the frame's: a paragraph that
+/// is in none any more has nothing of them, and one that is put in one brings nothing along. A frame
+/// the kit does not read stays with what it is around.
+#[test]
+fn a_paragraph_out_of_its_frame_leaves_what_was_said_of_the_frame() {
+    let paragraph = |properties: &str, text: &str| format!("<w:p>{properties}<w:r><w:t>{text}</w:t></w:r></w:p>");
+    let (framed, high) = ("<w:pPr><w:frame/></w:pPr>", "<w:pPr><w:own/><w:frame/><w:jc w:val=\"left\"/></w:pPr>");
+    let next = "<w:pPr><w:own w:is=\"2\"/></w:pPr>";
+    let file = paragraph(high, "L") + &paragraph(next, "ong ago");
+    let base = paragraph(framed, "L") + &paragraph("", "ong ago");
+    for (now, is) in [("", ""), ("<w:pPr><w:jc w:val=\"right\"/></w:pPr>", "<w:pPr><w:jc w:val=\"right\"/></w:pPr>")] {
+        assert_eq!(merged(&file, &base, &(paragraph(now, "L") + &paragraph("", "ong ago"))), paragraph(is, "L") + &paragraph(next, "ong ago"));
+    }
+    let (file, base) = (paragraph(next, "Long ago"), paragraph("", "Long ago"));
+    let now = paragraph(framed, "L") + &paragraph("", "ong ago");
+    assert_eq!(merged(&file, &base, &now), paragraph(framed, "L") + &paragraph(next, "ong ago"));
+    let (file, base) = (paragraph(high, "Long ago"), paragraph("<w:pPr><w:jc w:val=\"left\"/></w:pPr>", "Long ago"));
+    assert_eq!(merged(&file, &base, &paragraph("", "Long since")), paragraph("<w:pPr><w:own/><w:frame/></w:pPr>", "Long since"));
+}
+
+/// Of two frames that the kit writes the same, the one that is left is that of the paragraph after it.
+#[test]
+fn a_frame_goes_with_the_paragraph_after_it() {
+    let paragraph = |properties: &str, text: &str| format!("<w:p>{properties}<w:r><w:t>{text}</w:t></w:r></w:p>");
+    let high = |own: &str| format!("<w:pPr><w:own w:is=\"{own}\"/><w:frame/></w:pPr>");
+    let (first, second) = (paragraph("", "ong ago"), paragraph("", "ater on"));
+    let file = [paragraph(&high("1"), "L"), first.clone(), paragraph(&high("2"), "L"), second.clone()];
+    let framed = paragraph("<w:pPr><w:frame/></w:pPr>", "L");
+    let base = [&*framed, &first, &framed, &second].concat();
+    assert_eq!(merged(&file.concat(), &base, &(framed.clone() + &second)), file[2..].concat());
+    assert_eq!(merged(&file.concat(), &base, &(framed + &first)), file[..2].concat());
+}
+
+/// A sign the kit reads as another is the file's in both pieces of a paragraph.
+#[test]
+fn a_sign_read_as_another_stays_in_a_piece() {
+    let tab = "<w:ptab w:to=\"center\"/>";
+    let run = |inside: &str| format!("<w:r>{inside}</w:r>");
+    let text = |text: &str| run(&format!("<w:t>{text}</w:t>"));
+    let file = format!("<w:p><w:pPr><w:own/></w:pPr>{}{}{}{}</w:p>", text("One"), run(tab), text("two three"), run("<w:tab/>"));
+    let base = format!("<w:p>{}{}{}{}</w:p>", text("One"), run("<w:tab/>"), text("two three"), run("<w:tab/>"));
+    let now = format!("<w:p>{}</w:p><w:p>{}{}</w:p><w:p>{}{}</w:p>", text("One"), run("<w:tab/>"), text("two"), text("three"), run("<w:tab/>"));
+    let out = merged(&file, &base, &now);
+    assert_eq!((out.matches(tab).count(), out.matches("<w:tab/>").count()), (1, 1), "{out}");
+    assert!(out.find("One") < out.find(tab) && out.find(tab) < out.find("two") && out.find("three") < out.find("<w:tab/>"), "{out}");
+}
+
+/// One that was made another sign in a piece is that, and one more like it is none of the file's: whichever
+/// of the pieces is the paragraph the file has.
+#[test]
+fn a_sign_read_as_another_is_in_one_piece_and_no_other_is_made_it() {
+    let tab = "<w:ptab w:to=\"center\"/>";
+    let run = |inside: &str| format!("<w:r>{inside}</w:r>");
+    let text = |text: &str| run(&format!("<w:t>{text}</w:t>"));
+    let paragraph = |inside: &[&str]| format!("<w:p>{}</w:p>", inside.concat());
+    let (long, short, plain) = (text("Long introduction"), text("tail"), run("<w:tab/>"));
+    for (first, second) in [(&long, &short), (&short, &long)] {
+        let file = format!("<w:p><w:pPr><w:own/></w:pPr>{first}{}{second}</w:p>", run(tab));
+        let base = paragraph(&[first, &plain, second]);
+        let other = run("<w:tab w:own=\"1\"/>");
+        for now in [paragraph(&[first]) + &paragraph(&[&other, second]), paragraph(&[first, &other]) + &paragraph(&[second])] {
+            let out = merged(&file, &base, &now);
+            assert_eq!((out.matches(tab).count(), out.matches("<w:tab w:own=\"1\"/>").count()), (0, 1), "{out}");
+        }
+        let out = merged(&file, &base, &(paragraph(&[first, &plain]) + &paragraph(&[&plain, second])));
+        assert_eq!((out.matches(tab).count(), out.matches("<w:tab/>").count()), (1, 1), "{out}");
+    }
+}
+
+/// A word in a frame of which the kit has only the first letter in one: what is left of the rest of it
+/// and of the paragraph after it has the properties of that paragraph.
+#[test]
+fn what_is_left_of_a_framed_word_is_in_no_frame() {
+    let paragraph = |properties: &str, text: &str| format!("<w:p>{properties}<w:r><w:t>{text}</w:t></w:r></w:p>");
+    let (framed, high) = ("<w:pPr><w:frame/></w:pPr>", "<w:pPr><w:own/><w:frame/></w:pPr>");
+    let next = "<w:pPr><w:own w:is=\"2\"/></w:pPr>";
+    let end = paragraph("", "End");
+    let file = [paragraph(high, "THE"), paragraph(next, "quick brown fox"), end.clone()].concat();
+    let base = [paragraph(framed, "T"), paragraph("", "HEquick brown fox"), end.clone()].concat();
+    assert_eq!(merged(&file, &base, &(paragraph("", "! brown fox") + &end)), paragraph(next, "! brown fox") + &end);
+    // Nothing but the letter, or it and a word: most like the one in the frame, and in none.
+    for left in ["T", "THE", "T fox"] {
+        assert_eq!(merged(&file, &base, &(paragraph("", left) + &end)), paragraph(next, left) + &end, "{left}");
+    }
+    // The letter alone changed.
+    let now = [paragraph(framed, "S"), paragraph("", "HEquick brown fox"), end.clone()].concat();
+    let out = merged(&file, &base, &now);
+    assert_eq!((out.matches("<w:frame/>").count(), out.matches(next).count()), (1, 1), "{out}");
 }
 
 /// The table and the text of a drawing with this in it, merged.

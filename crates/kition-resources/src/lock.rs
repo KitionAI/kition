@@ -9,6 +9,9 @@ use serde::{Deserialize, Serialize};
 /// The lock's name in a kit's package, beside `kit.json`.
 pub const FILE_NAME: &str = "resources.lock.json";
 
+/// The most that is read of a lock.
+const LONGEST: u64 = 16 * 1024 * 1024;
+
 /// The version of the lock's format this program reads.
 pub const FORMAT: u32 = 1;
 
@@ -79,7 +82,7 @@ impl Lock {
     /// The lock in a kit's package `folder`; `None` when the kit has none.
     pub fn beside(folder: &std::path::Path) -> Result<Option<Self>, String> {
         let path = folder.join(FILE_NAME);
-        match std::fs::read_to_string(&path) {
+        match crate::read_plain(&path, LONGEST) {
             Ok(text) => Self::parse(&text).map(Some),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(error) => Err(format!("cannot read {}: {error}", path.display())),

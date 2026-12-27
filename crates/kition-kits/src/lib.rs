@@ -40,6 +40,6 @@ pub fn end(runtime: tokio::runtime::Runtime) {
     runtime.shutdown_timeout(std::time::Duration::from_secs(1));
 }
 pub use manager::{
-    Caller, DocumentView, ExecuteView, ExpectedVersion, FileWrite, KitAgent, KitDefinition, KitError, KitExport, KitManager, KitSources,
+    Caller, DocumentView, ExecuteView, ExpectedVersion, FileWrite, FindProgram, KitAgent, KitDefinition, KitError, KitExport, KitManager, KitSources,
     PASSWORD_VARIABLE, PreviewRequest, SavedFile, TemplateRequest,
 };

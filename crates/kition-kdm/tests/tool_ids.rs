@@ -152,6 +152,39 @@ fn a_reply_shows_references_by_tool_id_and_leaves_member_names_and_words_alone()
     );
 }
 
+/// A comment's place names its page by id, and a kit may have chosen that id: an agent reads the tool id
+/// there as in the other members, and a page that is no object of the document stays as it is. It read
+/// the document's own id, which no command and no other answer calls the page by.
+#[test]
+fn a_reply_shows_the_page_of_a_comments_place_by_its_tool_id() {
+    let schema = json!({"kdm":1,"kit":"kit.slide","schemaVersion":1,"root":"Deck","types":{
+        "Deck":{"fields":{"slides":{"kind":"list","of":"Slide"}}},
+        "Slide":{"toolId":{"field":"key","prefix":"slide:"},"fields":{"key":{"kind":"integer","readOnly":true,"optional":true}}}
+    }});
+    let mut kdm_state = KdmState::create(Arc::new(Schema::parse(&schema.to_string()).unwrap()), DocId::new(), ActorId::from_u64(1).unwrap()).unwrap();
+    kdm_state
+        .transact(&Origin::system("open"), |tx| {
+            let deck = tx.create("Deck", Map::new())?;
+            let slide = tx.create_with_id("Slide", &kition_kdm::ObjectId::from_string("first"), json!({"key":7}).as_object().unwrap().clone())?;
+            tx.list_insert(&deck, "slides", 0, &slide)?;
+            Ok(())
+        })
+        .unwrap();
+    let reply = json!({ "threads": [
+        { "anchor": { "page": "first", "point": { "x": 1, "y": 2 }, "label": "first" } },
+        { "anchor": { "page": "index.html", "quote": "first" } },
+        { "anchor": { "page": 3 } },
+    ] });
+    assert_eq!(
+        ToolIds::show_reply(&kdm_state, &reply),
+        json!({ "threads": [
+            { "anchor": { "page": "slide:7", "point": { "x": 1, "y": 2 }, "label": "first" } },
+            { "anchor": { "page": "index.html", "quote": "first" } },
+            { "anchor": { "page": 3 } },
+        ] })
+    );
+}
+
 /// A UUID in hyphenated form is an id a host chose (content C12), not one the KDM minted: in a
 /// reply it is a reference only where a chosen id is one (as the value of a member that holds
 /// references); as a member name, or as a value elsewhere, it stays as the kit wrote it.

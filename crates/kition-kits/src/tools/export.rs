@@ -194,7 +194,7 @@ pub(super) async fn export(kits: &KitManager, kit: &'static KitDefinition, input
     let mut headless_document = None;
     // The draft exported, as every answer about a draft says it (KHP A12); none for the file.
     let mut state = None;
-    let (Exported { files, note }, live_editor, from_draft) = if reads_headless_draft(kits, kit, &path, draft, explicit).await {
+    let (Exported { files, note, warnings }, live_editor, from_draft) = if reads_headless_draft(kits, kit, &path, draft, explicit).await {
         let id = drafts::document(kits, kit, &path, false).await?;
         headless_document = Some(id.clone());
         state = Some(drafts::held_state(kits, &path, &id).await?);
@@ -257,6 +257,7 @@ pub(super) async fn export(kits: &KitManager, kit: &'static KitDefinition, input
                 None => None,
             };
             say_note(&mut summary, &mut answer, note.into_iter().chain(shown).collect());
+            say_warnings(&mut summary, &mut answer, warnings);
             return Ok(KitToolOutput::new(summary, answer));
         }
         Files::Pages(pages) => pages.into_iter().map(|(page, bytes)| (numbered(&to, page), Some(page), bytes)).collect(),
@@ -291,6 +292,7 @@ pub(super) async fn export(kits: &KitManager, kit: &'static KitDefinition, input
         names.join(", ")
     );
     say_note(&mut summary, &mut answer, note.into_iter().collect());
+    say_warnings(&mut summary, &mut answer, warnings);
     Ok(KitToolOutput::new(summary, answer))
 }
 
@@ -305,19 +307,70 @@ fn say_note(summary: &mut String, answer: &mut Value, notes: Vec<String>) {
     answer["note"] = json!(note);
 }
 
+/// The most warnings an export's answer lists, and the most characters of one.
+const WARNINGS: usize = 20;
+const WARNING_CHARS: usize = 300;
+
+/// Says what the files do not hold in an export's answer: in its text and as `warnings`, at most
+/// [`WARNINGS`] of them and how many more there are.
+fn say_warnings(summary: &mut String, answer: &mut Value, mut warnings: Vec<String>) {
+    if warnings.is_empty() {
+        return;
+    }
+    let more = warnings.len().saturating_sub(WARNINGS);
+    warnings.truncate(WARNINGS);
+    for warning in &mut warnings {
+        if let Some((end, _)) = warning.char_indices().nth(WARNING_CHARS) {
+            warning.truncate(end);
+            warning.push('…');
+        }
+    }
+    if more > 0 {
+        warnings.push(format!("and {more} more"));
+    }
+    let listed: Vec<&str> = warnings.iter().map(|warning| warning.trim_end_matches('.')).collect();
+    summary.push_str(&format!(" Warnings: {}.", listed.join("; ")));
+    answer["warnings"] = json!(warnings);
+}
+
 /// What an export answered: its files, and what the kit says about them (the answer's `note`, for
-/// example that the sheet the file holds is empty while another holds data).
+/// example that the sheet the file holds is empty while another holds data, and its `warnings`
+/// ([`warnings_of`]), for example an expression the format does not take).
 struct Exported {
     files: Files,
     note: Option<String>,
+    warnings: Vec<String>,
 }
 
 impl Exported {
-    /// `files` with the note of the kit's `answer`.
+    /// `files` with the note and the warnings of the kit's `answer`.
     fn with_note(files: Files, answer: Option<&Value>) -> Self {
-        let note = answer.and_then(|answer| answer["note"].as_str()).map(str::trim).filter(|note| !note.is_empty());
-        Self { files, note: note.map(str::to_owned) }
+        let said = |text: &Value| text.as_str().map(str::trim).filter(|text| !text.is_empty()).map(str::to_owned);
+        let note = answer.and_then(|answer| said(&answer["note"]));
+        Self { files, note, warnings: answer.map(warnings_of).unwrap_or_default() }
     }
+}
+
+/// The `warnings` of an export command's answer, what its file does not hold: the answer's own, then
+/// those of each of its `files` and `outputs`, after the file's name. Each once.
+fn warnings_of(answer: &Value) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut add = |of: &Value, name: Option<&str>| {
+        for warning in of["warnings"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::trim).filter(|text| !text.is_empty()) {
+            let warning = name.map_or_else(|| warning.to_owned(), |name| format!("{name}: {warning}"));
+            if seen.insert(warning.clone()) {
+                found.push(warning);
+            }
+        }
+    };
+    add(answer, None);
+    for (list, name) in [("files", "name"), ("outputs", "suggestedName")] {
+        for file in answer[list].as_array().into_iter().flatten() {
+            add(file, file[name].as_str());
+        }
+    }
+    found
 }
 
 /// The files of an export: one file, one picture per page, or several files.
@@ -467,14 +520,22 @@ async fn headless_inner(
         )
     })?;
     let mut pictures = Vec::with_capacity(pages.len());
+    let mut exported = Exported::with_note(Files::Pages(Vec::new()), answer);
     for page in pages {
         let mut one = params.clone();
         one.insert("pages".into(), json!(page.to_string()));
         let executed = kits.execute(Caller::User, kit_id, document_id, export.command, one).await?;
         let bytes = decode(export, executed.result.as_ref()).map_err(|error| error.context(&format!("page {page}: ")))?;
+        // What this picture does not hold, where the answer for all of them did not say it.
+        for warning in executed.result.as_ref().map(warnings_of).unwrap_or_default() {
+            if !exported.warnings.contains(&warning) {
+                exported.warnings.push(format!("page {page}: {warning}"));
+            }
+        }
         pictures.push((page, bytes));
     }
-    Ok(Exported::with_note(Files::Pages(pictures), answer))
+    exported.files = Files::Pages(pictures);
+    Ok(exported)
 }
 
 /// The pages of `pages` (`"1-3,5"`, a number, or a list of them), counted from 1, when they are as

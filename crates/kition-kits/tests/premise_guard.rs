@@ -3736,6 +3736,50 @@ async fn a_make_that_issues_ids_in_a_declared_per_writer_register_states_no_prem
     }
 }
 
+/// A make that states no premise runs after a step of the same run that edits its root (kition-scene's
+/// frame range, then its wind): the plan tells that edit again with the make's own changes, and it is
+/// not the make's. What the make itself writes is still refused, beside the earlier step's edit of the
+/// same object too: a new value, the value put back, and the order of the members an item holds, which
+/// have no ids of their own. The first step holds its premise: another writer's change of the setting
+/// is a conflict.
+#[tokio::test]
+async fn an_append_after_an_edit_of_the_same_object_runs_and_hides_no_change_of_its_own() {
+    let mut file = member_records();
+    file["setting"] = json!(250);
+    let env = "KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_MEMBERS=1 KITION_KIT_MOCK_ISSUED=declared";
+    let Some(f) = Fixture::new("gappended", env, &file.to_string()) else { return };
+    let set = |value: u32| json!({"command":"matrix.setting","params":{"value":value}});
+    let make = |params: Value| json!({"command":"matrix.make","params":params});
+    let basis = f.revision(ME).await;
+    f.ok(ME, "run", json!({ "basis": basis, "steps": [set(90), make(json!({}))] })).await;
+    let written: Value = serde_json::from_str(&f.read()).unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!((&written["setting"], written["items"].as_array().map(Vec::len)), (&json!(90), Some(3)), "{written}");
+
+    let rename = json!({"command":"matrix.write","params":{"item":"A","write":"name","value":"Mine"}});
+    for (steps, named) in [
+        ([set(120), make(json!({"setting":130}))], "matrix-root"),
+        ([set(120), make(json!({"setting":90}))], "matrix-root"),
+        ([rename, make(json!({"reorder":true}))], "A"),
+    ] {
+        let basis = f.revision(ME).await;
+        let before = f.read();
+        let refused = f.refused(ME, "run", json!({ "basis": basis, "steps": steps })).await;
+        assert_eq!(refused["error"]["code"], "failed", "{steps:?}: {refused}");
+        let message = refused["error"]["message"].as_str().unwrap_or_default();
+        assert!(message.contains("the kit states no premise for step 1 (`matrix.make`)") && message.contains(&format!("(`{named}`)")), "{message}");
+        assert_eq!(f.read(), before, "nothing ran");
+    }
+
+    let basis = f.revision(ME).await;
+    f.ok(OTHER, "run", json!({ "steps": [set(60)] })).await;
+    let before = f.read();
+    let refused = f.refused(ME, "run", json!({ "basis": basis, "steps": [set(90), make(json!({}))] })).await;
+    assert_conflict(&refused);
+    assert_eq!(conflict(&refused, "matrix-root")["reason"], "changed", "{refused}");
+    assert_eq!(f.read(), before, "nothing ran");
+    f.shutdown().await;
+}
+
 /// A type's agent names (KitObjectModel OM10; kition-board's `frame` for `position`, `size` and
 /// `rotation`, kition-cad's renamed members): an item's `data.x`, `data.y` and `extra` are one
 /// `frame` and its `name` is `label` to an agent. A query and `describe` read the agent names, a

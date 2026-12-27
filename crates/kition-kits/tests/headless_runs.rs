@@ -74,13 +74,18 @@ struct Fixture {
 impl Fixture {
     /// The kit `name` (the mock with `env`) on a workspace holding `files` (name, text).
     fn new(name: &str, env: &str, files: &[(&str, &str)]) -> Option<Self> {
+        Self::of(kit(name), name, env, files)
+    }
+
+    /// [`Fixture::new`] for `kit`, whose manifest the test wrote.
+    fn of(kit: &'static KitDefinition, name: &str, env: &str, files: &[(&str, &str)]) -> Option<Self> {
         let mock = mock_binary().expect("build kition-kit-mock first (cargo build -p kition-kit-mock)");
         let bin = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
         let workspace = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
         for (file, text) in files {
             std::fs::write(workspace.path().join(file), text).unwrap_or_else(|err| panic!("{err}"));
         }
-        let kits = KitManager::new(Some(workspace.path().to_path_buf()), vec![(kit(name), Some(as_kit(bin.path(), &mock, name, env)))]);
+        let kits = KitManager::new(Some(workspace.path().to_path_buf()), vec![(kit, Some(as_kit(bin.path(), &mock, name, env)))]);
         Some(Self { kits, workspace, _bin: bin })
     }
 
@@ -669,6 +674,59 @@ async fn create_takes_the_kind_its_manifest_names_and_a_template_to_start_from()
     let refused = f.refused("notpl_create", json!({ "path": "b.notpl", "from": "a.notpl" })).await;
     assert_eq!(refused["error"]["code"], "unsupported", "a kit that makes nothing from templates: {refused}");
     f.shutdown().await;
+}
+
+/// regressions/issue-template-target-extension
+///
+/// A source that makes another format than `path` names is refused in the call's own words: `path` as
+/// it was given, not the next free name the kit was to write, and what to give instead. Where no
+/// `path` would do, because the tool makes no file of that format, it says so.
+#[tokio::test]
+async fn create_says_which_path_or_template_makes_the_file_asked_for() {
+    let kit = |name: &str, creates: &[&str]| {
+        let creates: Vec<Value> = creates.iter().map(|extension| json!({ "id": format!("mock.{extension}"), "extension": extension })).collect();
+        let manifest = json!({
+            "khp": "1.0", "id": format!("kit.{name}"), "name": format!("Kition {name}"), "version": "0.0.0",
+            "formats": [
+                { "id": name, "extensions": [name], "role": "edit" },
+                { "id": "mock.template", "extensions": ["mocktpl"], "role": "view", "instantiatesAs": name },
+                { "id": "mock.view", "extensions": ["mockview"], "role": "view" }
+            ],
+            "creates": creates,
+            "agent": { "prefix": name, "tools": "document" },
+            "headless": { "executable": "kition-kit-mock", "protocol": "kition-kit/1" }
+        });
+        KitDefinition::from_manifest(&manifest).unwrap_or_else(|error| panic!("{error}"))
+    };
+    for (name, creates, said) in [
+        (
+            "onlydoc",
+            vec!["onlydoc"],
+            "`path` is \"out/letter.onlydoc\": a new document made from \"page.mockview\" is a .mockview file, which onlydoc_create does not make. For a .onlydoc file, give `from` one of these: .onlydoc, .mocktpl. Nothing was created.",
+        ),
+        (
+            "bothdoc",
+            vec!["bothdoc", "mockview"],
+            "`path` is \"out/letter.bothdoc\": a new document made from \"page.mockview\" is a .mockview file. Give a `path` that ends in .mockview. For a .bothdoc file, give `from` one of these: .bothdoc, .mocktpl. Nothing was created.",
+        ),
+    ] {
+        let files = [("page.mockview", "Words"), ("lease.mocktpl", "Terms"), ("notes.txt", "not the kit's")];
+        let Some(f) = Fixture::of(kit(name, &creates), name, "KITION_KIT_MOCK_TEMPLATES=1", &files) else { return };
+        let (create, path) = (format!("{name}_create"), format!("out/letter.{name}"));
+        f.ok(&create, json!({ "path": path, "from": "lease.mocktpl" })).await;
+        let refused = f.refused(&create, json!({ "path": path, "from": "page.mockview" })).await;
+        assert_eq!(refused["error"]["code"], "unsupported", "{refused}");
+        assert_eq!(refused["error"]["message"], said);
+        assert!(!f.file(&format!("out/letter 2.{name}")).exists(), "nothing was written");
+
+        let refused = f.refused(&create, json!({ "path": path, "from": "notes.txt" })).await;
+        let message = refused["error"]["message"].as_str().unwrap_or_default();
+        assert!(
+            message.starts_with("`from` is \"notes.txt\": ") && message.contains(&format!(".{name}, .mocktpl. Nothing was created.")),
+            "{message}"
+        );
+        f.shutdown().await;
+    }
 }
 
 /// regressions/issue-create-basis-others

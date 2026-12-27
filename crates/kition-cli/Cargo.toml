@@ -35,5 +35,5 @@ tar = { version = "0.4", default-features = false }
 ureq = { version = "3", default-features = false, features = ["platform-verifier", "rustls", "socks-proxy"] }
 
 [target.'cfg(unix)'.dependencies]
-rustix = "1"
+rustix = { version = "1", features = ["process"] }
 

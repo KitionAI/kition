@@ -910,8 +910,14 @@ impl From<KitToolError> for DraftError {
 }
 
 impl From<KitError> for DraftError {
+    /// A kit without its program has a code of its own: the person can get the program, and try again.
     fn from(error: KitError) -> Self {
-        KitToolError::from(error).into()
+        let missing = matches!(error, KitError::NotInstalled { .. });
+        let mut error = Self::from(KitToolError::from(error));
+        if missing {
+            error.code = "not_installed";
+        }
+        error
     }
 }
 
@@ -1157,6 +1163,7 @@ pub fn schema_of(described: &Value) -> Result<kition_kdm::Schema, String> {
 pub async fn compare(kits: &KitManager, path: &str, previews: bool) -> Result<Value, DraftError> {
     let (folder, meta) = stored(kits, path)?;
     let kit = kit_of(kits, path)?;
+    let _lent = kits.lend(kit);
     let stale = stale_of(kits, path, &folder, &meta)?;
     let version = content_version(kits, path, &folder, &meta);
     let mut opened = Vec::new();
@@ -1318,6 +1325,7 @@ async fn merge_inner(
     let (folder, meta) = stored(kits, path)?;
     check_reviewed(kits, path, &folder, &meta, version)?;
     let kit = kit_of(kits, path)?;
+    let _lent = kits.lend(kit);
     let Some(merging) = revision(kits, path, &folder, &meta) else {
         return Err(DraftError::new("failed", format!("the draft of `{path}` does not read now, so it was not merged")));
     };

@@ -163,9 +163,10 @@ fn minted(text: &str) -> bool {
     ObjectId::is_minted_form(text)
 }
 
-/// Whether a reply member named `name` holds object references ([`ToolIds::show_reply_json`]).
+/// Whether a reply member named `name` holds object references ([`ToolIds::show_reply_json`]): `page` is
+/// the one a comment's place names its page, slide, sheet or artboard in.
 fn holds_references(name: &str) -> bool {
-    matches!(name, "id" | "ids" | "object" | "objects" | "target" | "targets" | "selection" | "parent")
+    matches!(name, "id" | "ids" | "object" | "objects" | "target" | "targets" | "selection" | "parent" | "page")
         || name.ends_with("Id")
         || name.ends_with("Ids")
 }

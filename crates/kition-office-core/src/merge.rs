@@ -163,6 +163,8 @@ struct Says {
     last: bool,
     /// It says something by being there, and goes with all that is in it.
     goes: bool,
+    /// The child that makes what has these properties another thing.
+    turns: Option<&'static str>,
     /// Attributes whose values say nothing (a number that is only unlike the others).
     volatile: Vec<&'static str>,
     /// What tells it from others of its name: an attribute, of the element itself or of the first
@@ -216,6 +218,8 @@ pub struct Grammar {
     likes: bool,
     /// Some elements say a property themselves.
     itself: bool,
+    /// Some properties are of another thing where one of them is there.
+    turns: bool,
 }
 
 impl Grammar {
@@ -290,6 +294,13 @@ impl Grammar {
     /// has none, nothing of the file's stays.
     pub fn goes(self, names: &'static str) -> Self {
         self.each(names, |says| says.goes = true)
+    }
+    /// Properties of which `child` says what the thing is that has them: the frame a letter stands in,
+    /// by which its paragraph is no line of the text. Where the kit has it no longer, or for the first
+    /// time, they are properties of something else, and nothing the file says in them stays.
+    pub fn turns(mut self, names: &'static str, child: &'static str) -> Self {
+        self.turns = true;
+        self.each(names, |says| says.turns = Some(child))
     }
     /// Attributes of these whose values say nothing.
     pub fn volatile(self, names: &'static str, attributes: &'static str) -> Self {
@@ -1166,6 +1177,8 @@ struct Merge<'a> {
     needs: BTreeSet<&'a str>,
     /// How much may still be written again of what only the file knows.
     room: usize,
+    /// Where the file has the signs the kit reads as others that a paragraph has got already.
+    given: HashSet<usize>,
     odd: Option<Odd>,
     depth: usize,
 }
@@ -1205,8 +1218,8 @@ impl<'a> Merge<'a> {
         // Far below where the numbers end: some programs give them at random.
         let mark = numbers.into_iter().filter(|id| *id < 1 << 30).max().unwrap_or(0);
         let room = MAX_COPIES.0 + MAX_COPIES.1 * (file.text.len() + now.text.len());
-        let (new, needs) = (BTreeMap::new(), BTreeSet::new());
-        Ok(Merge { grammar, file, base, now, literal, spaces, gone, ids, used, ranges, marks, mark, new, needs, room, odd: None, depth: 0 })
+        let (new, needs, given) = (BTreeMap::new(), BTreeSet::new(), HashSet::new());
+        Ok(Merge { grammar, file, base, now, literal, spaces, gone, ids, used, ranges, marks, mark, new, needs, room, given, odd: None, depth: 0 })
     }
 
     /// The whole part.
@@ -1449,11 +1462,11 @@ impl<'a> Merge<'a> {
             Some(says) if file.name == base.name && base.name == now.name && self.depth < MAX_DEPTH && !self.renames(file, now) => says.kind,
             _ => Kind::Whole,
         };
-        if kind == Kind::Whole {
+        if kind == Kind::Whole || self.turned_into(base, now) {
             return self.take_all(now, out);
         }
         if self.grammar.itself && self.overruled(file, base, now) {
-            return self.derived(&[*file], base, now, false, out);
+            return self.derived(&[*file], &[*base], base, now, false, out);
         }
         let begins = out.len();
         out.push_str(&self.file.text[file.lead..file.start]);
@@ -1479,6 +1492,21 @@ impl<'a> Merge<'a> {
         self.end_tag(file, out);
     }
 
+    /// Whether `now` has the properties of another thing than `base` ([`Grammar::turns`]).
+    fn turned_into(&self, base: &Tag<'a>, now: &Tag<'a>) -> bool {
+        let Some(name) = self.grammar.of(now.name).and_then(|says| says.turns) else { return false };
+        let has = |side: &Side<'a>, tag: &Tag<'a>| side.children(tag).iter().any(|child| child.name == name);
+        has(&self.base, base) != has(&self.now, now)
+    }
+
+    /// Whether an element has the properties of such a thing: a letter's frame, which belongs to what
+    /// comes after it.
+    fn framed(&self, side: &Side<'a>, tag: &Tag<'a>) -> bool {
+        let head = self.grammar.of(tag.name).and_then(|says| says.head);
+        let Some((head, name)) = head.and_then(|head| Some((head, self.grammar.of(head)?.turns?))) else { return false };
+        side.children(tag).iter().any(|child| child.name == head && side.children(child).iter().any(|one| one.name == name))
+    }
+
     /// Whether something in this element of the file's says itself what a property of the element says,
     /// and that is another now.
     fn overruled(&self, file: &Tag<'a>, base: &Tag<'a>, now: &Tag<'a>) -> bool {
@@ -1491,9 +1519,9 @@ impl<'a> Merge<'a> {
 
     /// Whether what is `inside` a paragraph now has the words of `now`: all of them where the file and
     /// the kit's reading of it have the same, else no more or fewer than those two are apart by. A sign
-    /// that the kit wrote as another, and that is as it was, is the file's again. What has paragraphs in
-    /// it was looked at in each.
-    fn settled(&self, file: &Tag<'a>, base: &Tag<'a>, now: &Tag<'a>, inside: &mut String) -> bool {
+    /// that the kit wrote as another, and that is as it was, is the file's again, in one paragraph. What
+    /// has paragraphs in it was looked at in each.
+    fn settled(&mut self, file: &Tag<'a>, base: &Tag<'a>, now: &Tag<'a>, inside: &mut String) -> bool {
         /// The words, and where the signs among them begin. `None` where one of them is an end.
         fn words(side: &Side<'_>, from: usize, to: usize) -> Option<(Vec<u32>, HashMap<usize, usize>)> {
             let (mut words, mut signs, mut parted) = (Vec::new(), HashMap::new(), false);
@@ -1520,10 +1548,7 @@ impl<'a> Merge<'a> {
             let (apart, more) = (theirs.len() as isize - was.len() as isize, out.len() as isize - is.len() as isize);
             return theirs != was && (apart.min(0)..=apart.max(0)).contains(&more);
         }
-        let like = |text: &str, at: usize| {
-            let name = text[at + 1..].split(|c: char| c.is_ascii_whitespace() || matches!(c, '/' | '>')).next();
-            name.and_then(|name| self.grammar.of(name)).is_some_and(|says| says.like.is_some())
-        };
+        let like = |text: &str, at: usize| self.likes(text, at);
         if !self.grammar.likes || !there.values().any(|at| like(self.file.text, *at)) {
             return true;
         }
@@ -1558,25 +1583,28 @@ impl<'a> Merge<'a> {
             found
         };
         let mut back: Vec<(usize, &str)> = own.iter().filter(|(_, at)| !like(inside, **at)).filter_map(|(y, at)| Some((*at, sign(y)?))).collect();
-        // No more of them than the file has: one of those may be there already, beside one that is new.
-        let mut left: HashMap<&str, isize> = HashMap::new();
-        for at in there.values().filter(|at| like(self.file.text, **at)) {
-            *left.entry(whole(&self.file, *at, file)).or_default() += 1;
+        // No more of them than the file has, less those another paragraph got: one of those may be there
+        // already, beside one that is new.
+        let mut left: HashMap<&str, Vec<usize>> = HashMap::new();
+        for at in there.values().filter(|at| like(self.file.text, **at) && !self.given.contains(at)) {
+            left.entry(whole(&self.file, *at, file)).or_default().push(*at);
         }
+        let mut given = Vec::new();
+        let mut take = |sign: &str| left.get_mut(sign).and_then(Vec::pop).map(|at| given.push(at)).is_some();
         let here: &str = inside;
-        let kept = own.values().filter(|at| like(here, **at)).map(|at| &here[*at..end_of(here, *at, here.len())]);
-        kept.for_each(|sign| *left.entry(sign).or_default() -= 1);
+        let kept = own.iter().filter(|(_, at)| like(here, **at));
+        let gone = kept.filter(|(_, at)| !take(&here[**at..end_of(here, **at, here.len())]));
+        let gone: Vec<(usize, &str)> = gone.filter_map(|(y, at)| Some((*at, whole(&self.now, *after.get(y)?, now)))).collect();
         back.sort_unstable();
-        back.retain(|(_, sign)| {
-            let left = left.entry(*sign).or_default();
-            *left -= 1;
-            *left >= 0
-        });
+        back.retain(|(_, sign)| take(sign));
+        back.extend(gone);
+        back.sort_unstable();
         // From the last on, so that the places of the others hold.
         for (at, sign) in back.into_iter().rev() {
             let end = end_of(inside, at, inside.len());
             inside.replace_range(at..end, sign);
         }
+        self.given.extend(given);
         true
     }
 
@@ -1584,7 +1612,12 @@ impl<'a> Merge<'a> {
     /// where there are none.
     fn rest(&mut self, file: &Tag<'a>, base: &Tag<'a>, out: &mut String) {
         let now = Tag::none(file.name);
-        if !self.keeps_rest(file.name) || file.name != base.name || self.depth >= MAX_DEPTH || self.renames(file, &now) {
+        if !self.keeps_rest(file.name)
+            || self.turned_into(base, &now)
+            || file.name != base.name
+            || self.depth >= MAX_DEPTH
+            || self.renames(file, &now)
+        {
             return;
         }
         let (mut inside, mut tag) = (String::new(), String::new());
@@ -2176,23 +2209,116 @@ impl<'a> Merge<'a> {
     }
 
     /// An element of `now` that is a piece of what the file has as `theirs`, or was put together
-    /// from those: with the properties the file gives them that the kit does not know. `new`: it may be
-    /// none of theirs, and is none where the words are others.
-    fn derived(&mut self, theirs: &[Tag<'a>], base: &Tag<'a>, now: &Tag<'a>, new: bool, out: &mut String) {
-        let head = self.grammar.of(now.name).and_then(|says| says.head);
-        let of = |side: &Side<'a>, tag: &Tag<'a>| side.children(tag).into_iter().find(|child| Some(child.name) == head);
+    /// from those: with the properties the file gives them that the kit does not know. `was` is how the
+    /// kit read those, `base` that of them it is. `new`: it may be none of theirs, and is none where the
+    /// words are others.
+    fn derived(&mut self, theirs: &[Tag<'a>], was: &[Tag<'a>], base: &Tag<'a>, now: &Tag<'a>, new: bool, out: &mut String) {
         // The end of a paragraph is no word of a piece of it.
         let words = |side: &Side<'a>, tag: &Tag<'a>| side.letters(tag).into_iter().filter(|word| !new || *word < SIGN).collect::<Vec<_>>();
         let letters = words(&self.now, now);
         let holds = |a: &[u32], b: &[u32]| b.is_empty() || a.windows(b.len()).any(|there| there == b);
         // One with namespaces of its own keeps what is in it.
-        let mut from = theirs.iter().filter(|tag| tag.name == now.name && !Attributes(tag.attributes).any(|one| declares(one.name)));
-        let first = from.clone().next();
-        let near = from.find(|tag| {
+        let mut from: Vec<&Tag<'a>> =
+            theirs.iter().filter(|tag| tag.name == now.name && !Attributes(tag.attributes).any(|one| declares(one.name))).collect();
+        // Of several, one that is in a frame, or in none, as this is.
+        if self.grammar.turns && from.len() > 1 {
+            let framed = self.framed(&self.now, now);
+            if from.iter().any(|tag| self.framed(&self.file, tag) == framed) {
+                from.retain(|tag| self.framed(&self.file, tag) == framed);
+            }
+        }
+        let first = from.first().copied();
+        let near = from.into_iter().find(|tag| {
             let own = words(&self.file, tag);
             !own.is_empty() && (holds(&own, &letters) || holds(&letters, &own))
         });
-        let Some((source, own)) = near.or(first.filter(|_| !new)).and_then(|tag| Some((tag, of(&self.file, tag)?))) else {
+        let source = near.or(first.filter(|_| !new));
+        // What the kit read of the one in a frame says nothing of what the file has in the other.
+        let base = match source {
+            Some(source) if self.grammar.turns && self.framed(&self.base, base) != self.framed(&self.file, source) => {
+                was.iter().find(|tag| tag.name == base.name && self.framed(&self.base, tag) != self.framed(&self.base, base)).unwrap_or(base)
+            }
+            _ => base,
+        };
+        let begins = out.len();
+        self.piece(source.copied(), base, now, out);
+        if let Some(source) = source.filter(|_| self.odd.is_none() && self.grammar.likes) {
+            let piece = self.signed(source, was, out[begins..].to_owned());
+            out.truncate(begins);
+            out.push_str(&piece);
+        }
+    }
+
+    /// The text of a piece of the file's `source` with its own signs for those the kit reads as others,
+    /// where the piece is in it word by word and the sign is as the kit wrote it in `was`. Each of the
+    /// file's is in one piece: another like it is a new one.
+    fn signed(&mut self, source: &Tag<'a>, was: &[Tag<'a>], mut piece: String) -> String {
+        let read = |side: &Side<'_>, from: usize, to: usize| {
+            let (mut words, mut signs) = (Vec::new(), Vec::new());
+            side.each(from, to, &mut |word, among| match among {
+                Among::End => {}
+                among => {
+                    if let Among::Sign(at) = among {
+                        signs.push((words.len(), at));
+                    }
+                    words.push(word);
+                }
+            });
+            (words, signs)
+        };
+        let (theirs, there) = read(&self.file, source.start, source.end);
+        let like = |at: usize| self.likes(self.file.text, at);
+        if !there.iter().any(|(_, at)| like(*at)) {
+            return piece;
+        }
+        let (words, signs) = read(&Side { text: &piece, grammar: self.grammar, leads: None, seen: Rc::default() }, 0, piece.len());
+        if words.is_empty() || words.len() > theirs.len() {
+            return piece;
+        }
+        let places: Vec<usize> = theirs.windows(words.len()).enumerate().filter(|(_, own)| *own == words).map(|(at, _)| at).collect();
+        // How the kit wrote each of the file's.
+        let mut written: HashMap<usize, &str> = HashMap::new();
+        for base in was {
+            let (words, signs) = read(&self.base, base.start, base.end);
+            let [front, back] = both_ways(&words, &theirs);
+            for (word, _) in &there {
+                let own = front.get(word).filter(|own| Some(*own) == back.get(word));
+                if let Some((_, at)) = own.and_then(|own| signs.iter().find(|(word, _)| word == own)) {
+                    written.entry(*word).or_insert(&self.base.text[*at..end_of(self.base.text, *at, base.end)]);
+                }
+            }
+        }
+        let whole = |at: usize| &self.file.text[at..end_of(self.file.text, at, source.end)];
+        let mut given = Vec::new();
+        for (nth, at) in signs.into_iter().rev().filter(|(_, at)| !self.likes(&piece, *at)).collect::<Vec<_>>() {
+            let sign = at..end_of(&piece, at, piece.len());
+            let own = |place: &usize| {
+                let (word, at) = there.iter().find(|(word, _)| *word == place + nth)?;
+                (like(*at) && written.get(word) == Some(&&piece[sign.clone()])).then_some(*at)
+            };
+            let Some(own) = places.iter().map(own).collect::<Option<Vec<_>>>() else { continue };
+            // Where the words are there twice, both have to say the same.
+            let same = own.iter().all(|at| own.first().is_some_and(|first| whole(*at) == whole(*first)));
+            if let Some(at) = own.into_iter().filter(|_| same).find(|at| !self.given.contains(at) && !given.contains(at)) {
+                piece.replace_range(sign, whole(at));
+                given.push(at);
+            }
+        }
+        self.given.extend(given);
+        piece
+    }
+
+    /// Whether the sign at `at` is one the kit reads as another.
+    fn likes(&self, text: &str, at: usize) -> bool {
+        let name = text[at + 1..].split(|c: char| c.is_ascii_whitespace() || matches!(c, '/' | '>')).next();
+        name.and_then(|name| self.grammar.of(name)).is_some_and(|says| says.like.is_some())
+    }
+
+    /// The piece itself, with what the file's `source` says of it.
+    fn piece(&mut self, source: Option<Tag<'a>>, base: &Tag<'a>, now: &Tag<'a>, out: &mut String) {
+        let head = self.grammar.of(now.name).and_then(|says| says.head);
+        let of = |side: &Side<'a>, tag: &Tag<'a>| side.children(tag).into_iter().find(|child| Some(child.name) == head);
+        let Some((source, own)) = source.and_then(|tag| Some((tag, of(&self.file, &tag)?))) else {
             return self.take_all(now, out);
         };
         if own.attributes.is_empty() && self.file.children(&own).is_empty() {
@@ -2206,7 +2332,7 @@ impl<'a> Merge<'a> {
             }
         }
         // Its properties are the first of what is in it, or the last.
-        let leads = self.file.children(source).first().is_some_and(|child| child.start == own.start);
+        let leads = self.file.children(&source).first().is_some_and(|child| child.start == own.start);
         let (was, is) = (of(&self.base, base), of(&self.now, now));
         let mut merged = String::new();
         if was.is_none() && is.is_none() {
@@ -2264,9 +2390,25 @@ impl<'a> Merge<'a> {
             out.from[y] = Some(x);
             out.same[x] = was[x] == is[y];
         }
+        self.reframe(lists, &mut out);
         out.moved = was.into_iter().enumerate().filter(|(x, _)| out.to[*x].is_none()).map(|(x, said)| (said, x)).collect();
         out.is = is;
         out
+    }
+
+    /// Of two frames written the same, the one in `now` is that before the element it stands before.
+    fn reframe(&self, lists: &Lists<'a>, fate: &mut Fate) {
+        if !self.grammar.turns {
+            return;
+        }
+        for y in 1..fate.from.len() {
+            let (Some(own), Some(x)) = (fate.from[y - 1], fate.from[y].and_then(|x| x.checked_sub(1))) else { continue };
+            let alike = |one: usize, other: usize| self.base.said(&lists.base[one]) == self.base.said(&lists.base[other]);
+            if own != x && fate.to[x].is_none() && self.framed(&self.base, &lists.base[x]) && alike(own, x) {
+                (fate.to[own], fate.to[x], fate.from[y - 1]) = (None, Some(y - 1), Some(x));
+                (fate.same[x], fate.same[own]) = (fate.same[own], false);
+            }
+        }
     }
 
     /// Children that follow one another.
@@ -2326,7 +2468,7 @@ impl<'a> Merge<'a> {
                     let beside = [y.checked_sub(1), Some(y + 1)].into_iter().flatten().filter_map(|y| fate.from.get(y).copied().flatten());
                     let near = beside.filter(|x| !fate.same[*x] && !joined(*x) && was[*x].name == tag.name).find_map(|x| Some((x, of[x]?)));
                     match near {
-                        Some((x, chunk)) => self.derived(&theirs[chunk.file.clone()], &was[x], tag, true, out),
+                        Some((x, chunk)) => self.derived(&theirs[chunk.file.clone()], &was[chunk.base.clone()], &was[x], tag, true, out),
                         None => self.take_all(tag, out),
                     }
                 }
@@ -2354,7 +2496,7 @@ impl<'a> Merge<'a> {
                     } else if let Some(i) = one(x) {
                         self.element(&theirs[i], &was[x], tag, out);
                     } else {
-                        self.derived(&theirs[chunk.file.clone()], &was[x], tag, false, out);
+                        self.derived(&theirs[chunk.file.clone()], &was[chunk.base.clone()], &was[x], tag, false, out);
                     }
                 }
             }

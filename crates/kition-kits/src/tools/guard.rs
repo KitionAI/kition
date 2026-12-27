@@ -1372,6 +1372,45 @@ impl Described {
                 .is_some_and(|edit| edit["before"].is_null() && !edit["after"].is_null())
     }
 
+    /// Whether `edit` of `path` from an object of `ty` says the new value whole, so that an equal edit
+    /// is of the same value. An [`abridged`] value does not, and the characters of a text that takes
+    /// marks do not say its marks: only the edit of a text whose characters stayed does (`marks`, fewer
+    /// than the most it lists).
+    fn told_whole(&self, ty: &str, path: &str, edit: &Value) -> bool {
+        let Some(after) = edit.get("after") else { return false };
+        match edit.get("marks").and_then(Value::as_array) {
+            Some(marks) => marks.len() < kition_kdm::diff::MARK_RANGES && !marks.iter().any(abridged),
+            None => !abridged(after) && !self.may_leave_out_marks(ty, path, after),
+        }
+    }
+
+    /// Whether `value`, shown for `path` from an object of `ty`, may be or hold the plain text of a field
+    /// that takes marks. A path the schema does not describe may.
+    fn may_leave_out_marks(&self, ty: &str, path: &str, value: &Value) -> bool {
+        let takes = |def: &Value| def["marks"].as_array().is_some_and(|marks| !marks.is_empty());
+        let mut ty = ty.to_owned();
+        let mut segments = path.split('.');
+        while let Some(segment) = segments.next() {
+            if segment.parse::<usize>().is_ok() {
+                continue;
+            }
+            let Some(def) = self.field(&ty, segment) else { return true };
+            let owning_map = def["kind"] == "map" && def["owns"] == true;
+            match (def["kind"].as_str().unwrap_or_default(), def["of"].as_str()) {
+                ("ref" | "list" | "tree", Some(of)) => ty = of.to_owned(),
+                ("ref" | "list" | "tree", None) => return true,
+                ("map", Some(of)) if owning_map => {
+                    ty = of.to_owned();
+                    segments.next();
+                }
+                _ => return owning_map || takes(def),
+            }
+        }
+        // The path ends at an object: a reference names it, else `value` is what it holds.
+        value.is_object()
+            && self.0.as_ref().and_then(|described| described["types"][&ty]["fields"].as_object()).is_none_or(|fields| fields.values().any(takes))
+    }
+
     /// Whether a step that names no object, acting on its part (of `ty`), holds the part's field
     /// `path`: a stored field of its own, not a position field, not a list, tree or owning map of
     /// objects (their objects are held on their own), and not a derived value (`~hiddenCount`),
@@ -3628,27 +3667,91 @@ async fn holds_nothing(kits: &KitManager, view: Reader<'_>, premises: &Premises,
     true
 }
 
-/// The objects that existed before a step and that it changed (its plan's change set `after`,
-/// beside the earlier steps' `before`): deleted, moved, or changed in a field that is no list of
-/// objects (a list's change is told by its objects). Objects the run created are left out.
+/// Whether `value`, as a change set shows it, or a value inside it says less than the document holds: an
+/// excerpt of a long text, a blob's size, or only the type of an object no tool id names. Equal ones
+/// may stand for different values.
+fn abridged(value: &Value) -> bool {
+    match value {
+        Value::Array(items) => items.iter().any(abridged),
+        Value::Object(members) => {
+            let only = |key: &str| members.len() == 1 && members.contains_key(key);
+            only("size") || only("unnamed") || (members.contains_key("excerpt") && members.contains_key("length")) || members.values().any(abridged)
+        }
+        _ => false,
+    }
+}
+
+/// The edits of an existing object's content in a plan's change set, by field; `None` where they do not
+/// say the whole content, so equal ones do not establish that it stayed the same. An object put in a list
+/// or an owning map is no edit of its holder, and issuing an identity touches no content; an object that
+/// was there before and is told as an edit from its place (it has no tool id of its own) is one.
+fn content_edits<'a>(described: &Described, item: &'a Value) -> Option<BTreeMap<&'a str, Vec<&'a Value>>> {
+    let ty = item["type"].as_str().unwrap_or_default();
+    let mut told: BTreeMap<&str, Vec<&Value>> = BTreeMap::new();
+    for edit in item["edits"].as_array().into_iter().flatten() {
+        told.entry(edit["field"].as_str()?).or_default().push(edit);
+    }
+    let mut content = BTreeMap::new();
+    for field in item["fields"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+        if described.writers_own_entry(ty, field) || described.issued_identity(ty, field, item) {
+            continue;
+        }
+        let mut edits = told.remove(field).unwrap_or_default();
+        if described.holds_objects(ty, field) {
+            edits.retain(|edit| !edit["before"].is_null());
+            if !edits.is_empty() {
+                content.insert(field, edits);
+            }
+            continue;
+        }
+        let [edit] = edits.as_slice() else { return None };
+        if edit.get("before").is_none() || !described.told_whole(ty, field, edit) {
+            return None;
+        }
+        content.insert(field, edits);
+    }
+    Some(content)
+}
+
+/// The existing objects whose content or place a step changed: `before` and `after` are the plan's change
+/// sets before and after it, each of everything since the start of the run, by object. Both are
+/// compared, since putting a value or an object back takes its change out of the second.
 fn unheld_changes(described: &Described, before: &Value, after: &Value) -> Vec<String> {
     let created: BTreeSet<&str> = after["created"].as_array().into_iter().flatten().filter_map(|item| item["id"].as_str()).collect();
     let mut touched = BTreeSet::new();
-    for list in ["changed", "moved", "deleted"] {
+    let mut changed = BTreeMap::new();
+    for (side, plan) in [before, after].into_iter().enumerate() {
+        for item in plan["changed"].as_array().into_iter().flatten() {
+            let Some(id) = item["id"].as_str().filter(|id| !created.contains(id)) else { continue };
+            let ty = item["type"].as_str().unwrap_or_default();
+            let slot = &mut changed.entry((id, ty)).or_insert([&Value::Null; 2])[side];
+            if !slot.is_null() {
+                touched.insert(id.to_owned());
+            }
+            *slot = item;
+        }
+    }
+    for ((id, _), [old, new]) in changed {
+        if old == new {
+            continue;
+        }
+        let same = content_edits(described, old).is_some_and(|edits| content_edits(described, new) == Some(edits));
+        if !same {
+            touched.insert(id.to_owned());
+        }
+    }
+    for list in ["moved", "deleted"] {
         for item in after[list].as_array().into_iter().flatten() {
             let Some(id) = item["id"].as_str().filter(|id| !created.contains(id)) else { continue };
             if before[list].as_array().is_some_and(|earlier| earlier.contains(item)) {
                 continue;
             }
-            if list == "changed" {
-                let ty = item["type"].as_str().unwrap_or_default();
-                let content = item["fields"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|field| {
-                    !described.holds_objects(ty, field) && !described.writers_own_entry(ty, field) && !described.issued_identity(ty, field, item)
-                });
-                if !content {
-                    continue;
-                }
-            }
+            touched.insert(id.to_owned());
+        }
+    }
+    let told = |plan: &Value, list: &str, id: &str| plan[list].as_array().is_some_and(|items| items.iter().any(|item| item["id"] == id));
+    for id in before["moved"].as_array().into_iter().flatten().filter_map(|item| item["id"].as_str()) {
+        if !["moved", "deleted"].into_iter().any(|list| told(after, list, id)) {
             touched.insert(id.to_owned());
         }
     }
@@ -5946,6 +6049,126 @@ mod tests {
         assert_eq!(renamed_inside(&value, &names), json!({ "field:0a1b": 2, "row:field:0a1b": 3 }));
     }
     use super::*;
+
+    #[test]
+    fn an_append_after_a_root_edit_only_accounts_for_the_new_step() {
+        let schema = Described(Some(json!({"types": {"Scene": {"fields": {
+            "objects": {"kind": "list"}, "keys": {"kind": "map", "perWriter": true}, "physics": {"kind": "json"}
+        }}}})));
+        let range = json!({"field": "physics.frameEnd", "before": 250, "after": 90});
+        let before = json!({"changed": [{
+            "id": "scene", "type": "Scene", "fields": ["physics.frameEnd"], "edits": [range]
+        }]});
+        // The plan reports changes since the start of the batch, grouped by object.
+        let append = |edits: Value| {
+            json!({"created": [{"id": "wind"}], "changed": [{
+                "id": "scene", "type": "Scene", "fields": ["keys.42", "objects", "physics.frameEnd"], "edits": edits
+            }]})
+        };
+        let key = json!({"field": "keys.42", "before": null, "after": 1});
+        let after = append(json!([key, range]));
+        assert!(unheld_changes(&schema, &before, &after).is_empty(), "the range belongs to the earlier step");
+
+        let rewritten = json!({"field": "physics.frameEnd", "before": 250, "after": 120});
+        for changes in [append(json!([key, rewritten])), append(json!([key])), append(json!([key, range, rewritten]))] {
+            assert_eq!(unheld_changes(&schema, &before, &changes), ["scene"]);
+        }
+        assert_eq!(unheld_changes(&schema, &Value::Null, &after), ["scene"]);
+
+        // A second row for the same object must not hide the first row's content.
+        let list = json!({"id": "scene", "type": "Scene", "fields": ["objects"]});
+        let repeated = json!({"changed": [before["changed"][0], list]});
+        assert_eq!(unheld_changes(&schema, &Value::Null, &repeated), ["scene"]);
+
+        // Restoring a value removes it from the cumulative change set.
+        let mut two = before.clone();
+        let steps = json!({"field": "physics.iterations", "before": 10, "after": 5});
+        two["changed"][0]["fields"] = json!(["physics.frameEnd", "physics.iterations"]);
+        two["changed"][0]["edits"] = json!([range, steps]);
+        assert_eq!(unheld_changes(&schema, &two, &after), ["scene"]);
+        assert_eq!(unheld_changes(&schema, &before, &json!({"changed": []})), ["scene"]);
+
+        // A size or excerpt alone cannot establish that content stayed the same.
+        for summary in [json!({"size": 12}), json!({"excerpt": "abc", "length": 500})] {
+            let mut partial = before.clone();
+            partial["changed"][0]["edits"][0]["after"] = summary;
+            let appended = append(json!([key, partial["changed"][0]["edits"][0]]));
+            assert_eq!(unheld_changes(&schema, &partial, &appended), ["scene"]);
+        }
+    }
+
+    /// The plan after an append tells the earlier steps' edits again. They are the earlier steps' only
+    /// where an equal edit says an equal value; where it may not (a reference no tool id names, a text
+    /// without its marks), and where a paragraph went to another place, the append is refused.
+    #[test]
+    fn an_edit_that_does_not_say_the_whole_value_is_no_proof_that_an_append_left_it() {
+        let schema = Described(Some(json!({"types": {
+            "Shape": {"fields": {
+                "name": {"kind": "string"}, "plain": {"kind": "text"}, "title": {"kind": "text", "marks": ["bold"]},
+                "media": {"kind": "ref", "of": "Media"}, "data": {"kind": "json"},
+                "body": {"kind": "ref", "of": "Body", "owns": true}, "children": {"kind": "list", "of": "Shape"}
+            }},
+            "Body": {"fields": {"paragraphs": {"kind": "list", "of": "Paragraph"}}},
+            "Paragraph": {"fields": {"text": {"kind": "text", "marks": ["bold"]}, "level": {"kind": "number"}}},
+            "Media": {"fields": {"name": {"kind": "string"}}}
+        }})));
+        let edit = |field: &str, before: Value, after: Value| json!({"field": field, "before": before, "after": after});
+        let marked = |after: Value| {
+            json!({"field": "title", "before": "Title", "after": "Title",
+                "marks": [{"start": 0, "end": 5, "mark": "bold", "before": null, "after": after}]})
+        };
+        let plan = |edits: &[Value], appended: bool| {
+            let mut fields: Vec<&str> = edits.iter().filter_map(|edit| edit["field"].as_str()).collect();
+            if appended {
+                fields.push("children");
+            }
+            fields.sort_unstable();
+            fields.dedup();
+            let created = if appended { json!([{"id": "shape:2", "type": "Shape"}]) } else { json!([]) };
+            json!({"created": created, "changed": [{"id": "shape:1", "type": "Shape", "fields": fields, "edits": edits}], "moved": [], "deleted": []})
+        };
+        let name = edit("name", json!("Box"), json!("Card"));
+        let order = |from: &str, to: &str| edit("body.paragraphs", json!(from), json!(to));
+        let swapped = order("body.paragraphs.1", "body.paragraphs.0");
+        for (case, earlier, later, held) in [
+            ("a name", vec![name.clone()], vec![name.clone()], true),
+            ("a text without marks", vec![edit("plain", json!("a"), json!("b"))], vec![edit("plain", json!("a"), json!("b"))], true),
+            ("a level", vec![edit("body.paragraphs.0.level", json!(0), json!(1))], vec![edit("body.paragraphs.0.level", json!(0), json!(1))], true),
+            ("the marks of a text", vec![marked(json!(true))], vec![marked(json!(true))], true),
+            ("other marks of a text", vec![marked(json!(true))], vec![marked(json!(false))], false),
+            ("a text that takes marks", vec![edit("title", json!("a"), json!("b"))], vec![edit("title", json!("a"), json!("b"))], false),
+            ("an order", vec![swapped.clone()], vec![swapped.clone()], true),
+            ("an order after a name", vec![name.clone()], vec![swapped.clone(), name.clone()], false),
+            ("another order", vec![swapped.clone()], vec![order("body.paragraphs.2", "body.paragraphs.0")], false),
+            ("an order put back", vec![swapped.clone(), name.clone()], vec![name.clone()], false),
+            (
+                "a medium",
+                vec![edit("media", json!({"unnamed": "Media"}), json!({"unnamed": "Media"}))],
+                vec![edit("media", json!({"unnamed": "Media"}), json!({"unnamed": "Media"}))],
+                false,
+            ),
+            (
+                "a medium inside a value",
+                vec![edit("data.fill", Value::Null, json!({"image": {"unnamed": "Media"}}))],
+                vec![edit("data.fill", Value::Null, json!({"image": {"unnamed": "Media"}}))],
+                false,
+            ),
+            (
+                "a new paragraph",
+                vec![edit("body.paragraphs.2", Value::Null, json!({"text": "New"}))],
+                vec![edit("body.paragraphs.2", Value::Null, json!({"text": "New"}))],
+                false,
+            ),
+        ] {
+            let touched = unheld_changes(&schema, &plan(&earlier, false), &plan(&later, true));
+            assert_eq!(touched.is_empty(), held, "{case}: {touched:?}");
+        }
+
+        // An object with an id of its own is told as moved; one put back is told no more.
+        let moved = json!({"moved": [{"id": "shape:3", "type": "Shape", "from": {"parent": "slide:1", "field": "shapes", "index": 1}, "to": {"parent": "slide:1", "field": "shapes", "index": 0}}]});
+        assert!(unheld_changes(&schema, &moved, &moved).is_empty());
+        assert_eq!(unheld_changes(&schema, &moved, &json!({"moved": []})), ["shape:3"]);
+    }
 
     /// A string inside a `json` or `map` value is asked of the kit (its id may be minted again on
     /// every read) only in a form the object model mints: the compact form of a UUID v7 or v8. A

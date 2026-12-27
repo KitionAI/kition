@@ -630,6 +630,10 @@ pub(crate) struct Inner {
     editors: AtomicBool,
     /// The host's tool that opens a workspace file in its editor ([`KitManager::with_opener`]).
     opener: std::sync::OnceLock<String>,
+    /// Finds the program that a review of a draft runs ([`KitManager::with_review_programs`]).
+    review_programs: std::sync::OnceLock<FindProgram>,
+    /// The programs of the reviews that run now, and how many of them there are, by kit id.
+    lent: Mutex<HashMap<&'static str, (PathBuf, usize)>>,
     /// Whether kits run under the platform's sandbox (`kition_kit_host::sandbox`, host H14):
     /// `kition-kits-mcp --sandbox` and `kition-kits serve --sandbox` turn it on.
     sandbox: AtomicBool,
@@ -700,6 +704,27 @@ pub struct KitManager {
     pub(crate) inner: Arc<Inner>,
 }
 
+/// Finds the program of the kit with this id on the person's computer.
+pub type FindProgram = Arc<dyn Fn(&str) -> Option<PathBuf> + Send + Sync>;
+
+/// A kit's program for one review of a draft: the kit starts while this is held.
+pub(crate) struct Lent {
+    kits: KitManager,
+    kit: &'static str,
+}
+
+impl Drop for Lent {
+    fn drop(&mut self) {
+        let mut lent = self.kits.inner.lent.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, reviews)) = lent.get_mut(self.kit) {
+            *reviews -= 1;
+            if *reviews == 0 {
+                lent.remove(self.kit);
+            }
+        }
+    }
+}
+
 impl KitManager {
     /// The kits `sources` declare, for `workspace` (`definitions.rs`).
     pub fn discover(workspace: Option<PathBuf>, sources: &KitSources) -> Self {
@@ -738,6 +763,8 @@ impl KitManager {
                 headless_drafts: AtomicBool::new(false),
                 editors: AtomicBool::new(false),
                 opener: std::sync::OnceLock::new(),
+                review_programs: std::sync::OnceLock::new(),
+                lent: Mutex::default(),
                 sandbox: AtomicBool::new(false),
                 fonts: Mutex::new(None),
                 resources: Mutex::new(None),
@@ -801,6 +828,29 @@ impl KitManager {
     /// The host's tool that opens a file in its editor ([`KitManager::with_opener`]).
     pub fn opener(&self) -> Option<&str> {
         self.inner.opener.get().map(String::as_str)
+    }
+
+    /// Names where the program of a kit is that has none here, for a host that shows kits in editors and
+    /// brings no program (Kition Desktop). The kit makes both sides of a draft's comparison, so a review
+    /// ([`crate::drafts::compare`], [`crate::drafts::merge`]) runs the program that `find` names. Nothing else does:
+    /// the agent's tools go by [`KitManager::has_executable`] and the open editors. Set once.
+    #[must_use]
+    pub fn with_review_programs(self, find: FindProgram) -> Self {
+        let _ = self.inner.review_programs.set(find);
+        self
+    }
+
+    /// The program of `kit` for a review that starts now, when the kit has none here and the host finds one.
+    pub(crate) fn lend(&self, kit: &'static KitDefinition) -> Option<Lent> {
+        if self.has_executable(kit.id) {
+            return None;
+        }
+        let program = self.inner.review_programs.get()?(kit.id)?;
+        let mut lent = self.inner.lent.lock().unwrap_or_else(PoisonError::into_inner);
+        let (path, reviews) = lent.entry(kit.id).or_insert_with(|| (program.clone(), 0));
+        *path = program;
+        *reviews += 1;
+        Some(Lent { kits: self.clone(), kit: kit.id })
     }
 
     /// Whether the headless executable of the kit `kit_id` is here (its [`KitStatus::installed`]).
@@ -1335,6 +1385,7 @@ impl KitManager {
             .into_iter()
             .find(|(known, _)| known.id == kit.id)
             .and_then(|(_, binary)| binary)
+            .or_else(|| self.inner.lent.lock().unwrap_or_else(PoisonError::into_inner).get(kit.id).map(|(path, _)| path.clone()))
             .filter(|path| path.is_file())
             .ok_or(KitError::NotInstalled { name: kit.name })?;
         let binary = binary.as_path();

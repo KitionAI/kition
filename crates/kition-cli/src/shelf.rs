@@ -185,6 +185,7 @@ impl Shelf {
     /// Removes the shared files neither the host nor an installed kit lists; answers how many and
     /// their bytes. A lock that cannot be read may list any of them: nothing is removed then.
     pub fn clean(&self) -> Result<(usize, u64), String> {
+        let _alone = self.0.store.home().clean_resources()?;
         let (locks, unreadable) = self.locks();
         match unreadable {
             Some(why) => Err(why),
@@ -223,10 +224,13 @@ impl Shelf {
             return Ok(false);
         }
         let shelf = self.clone();
-        std::thread::spawn(move || {
+        let begun = std::thread::Builder::new().spawn(move || {
             let done = shelf.0.in_turn(|| shelf.fetch(&kit));
-            shelf.0.downloads.finish(&kit.name, done);
+            shelf.0.downloads.finish(&kit.name, done.unwrap_or_else(|| Err("it stopped by a mistake of Kition's own: try again".to_owned())));
         });
+        if let Err(error) = begun {
+            self.0.downloads.finish(name, Err(format!("it cannot begin: {error}")));
+        }
         Ok(true)
     }
 
@@ -244,18 +248,19 @@ impl Shelf {
         Ok(())
     }
 
-    /// Removes the program of `name`, every version of it; `false` when there is none. The host's
-    /// editor and the files the kits share stay.
+    /// Removes the program of `name`: every version of it, the editor that `kition gateway` got for its
+    /// pages, which comes again when one is opened, and which version was pinned; `false` when there is
+    /// none of it. The host's editor and the files the kits share stay.
     pub fn remove(&self, name: &str) -> Result<bool, String> {
         self.0.host_kit(name)?;
         if matches!(self.0.downloads.get(name), Some(Download::Running { .. })) {
             return Err(format!("{name} is being downloaded"));
         }
         self.0.downloads.finish(name, Ok(()));
-        if self.0.store.kit(name).is_none() {
+        if !self.0.store.home().kits().join(name).is_dir() {
             return Ok(false);
         }
-        self.0.store.remove(name).map(|_| true)
+        self.0.store.hold(name, &mut || {})?.clear().map(|_| true)
     }
 }
 
@@ -281,15 +286,16 @@ impl Inner {
         kit.programs.get(&crate::home::platform()).filter(|_| kit.protocol == crate::protocol())
     }
 
-    /// Runs `work` once fewer than [`AT_ONCE`] others run.
-    fn in_turn<T>(&self, work: impl FnOnce() -> T) -> T {
+    /// Runs `work` once fewer than [`AT_ONCE`] others run; `None` when it panics, which must not leave the
+    /// kit downloading for ever, nor the others waiting.
+    fn in_turn<T>(&self, work: impl FnOnce() -> T) -> Option<T> {
         let mut running = held(&self.running);
         while *running >= AT_ONCE {
             running = self.ended.wait(running).unwrap_or_else(PoisonError::into_inner);
         }
         *running += 1;
         drop(running);
-        let done = work();
+        let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).ok();
         *held(&self.running) -= 1;
         self.ended.notify_one();
         done

@@ -9,7 +9,7 @@
 //!
 //! Cases: `sdk.agent.export-outputs/headless`, `sdk.agent.export-outputs/open-editor`,
 //! `regressions/issue-export-answer-says-more`, `regressions/issue-export-times-in-seconds`,
-//! `regressions/issue-large-movie-in-one-message`.
+//! `regressions/issue-large-movie-in-one-message`, `regressions/issue-export-warnings-dropped`.
 //!
 //! The mock kit executable is built with the workspace (`cargo build -p kition-kit-mock`); the
 //! headless tests fail without it, so none passes without running.
@@ -147,6 +147,24 @@ async fn headless_a_picture_per_page_keeps_its_name_with_and_without_the_feature
         assert_eq!(paths(&answer), ["out/song-1.png", "out/song-2.png"], "{outputs}");
         assert_eq!((&answer["files"][0]["page"], &answer["files"][1]["page"]), (&json!(1), &json!(2)), "{outputs}");
         assert_eq!((f.read("out/song-1.png"), f.read("out/song-2.png")), (b"page 1".to_vec(), b"page 2".to_vec()), "{outputs}");
+        f.kits.shutdown().await;
+    }
+}
+
+/// What each picture does not hold reaches the agent, whether the kit hands its pictures over or is
+/// asked for each page on its own: there every page's answer says it, and none was kept but the first.
+/// What the answer for all pages said is not said again for one.
+#[tokio::test]
+async fn headless_a_picture_per_page_keeps_what_each_one_lost() {
+    for (name, outputs, lost) in [
+        ("expwarnpages", "1", json!(["font replaced"])),
+        ("expwarnunlisted", "unlisted", json!(["font replaced", "page 1: picture left out", "page 2: picture left out"])),
+    ] {
+        let f = Fixture::new(name, outputs);
+        let options = json!({ "pages": "1-2", "warnings": ["font replaced"], "lost": true });
+        let answer = f.export("out/song.png", options).await.unwrap_or_else(|error| panic!("{outputs}: {error}"));
+        assert_eq!(paths(&answer), ["out/song-1.png", "out/song-2.png"], "{outputs}");
+        assert_eq!(answer["warnings"], lost, "{outputs}: {answer}");
         f.kits.shutdown().await;
     }
 }

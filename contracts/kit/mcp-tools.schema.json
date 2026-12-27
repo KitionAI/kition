@@ -1708,6 +1708,13 @@
           "note": {
             "description": "What to know about the file: the page of several it shows, or that the part it holds is empty.",
             "type": "string"
+          },
+          "warnings": {
+            "description": "What the file does not hold, as the kit says it: the first 20, then how many more there are.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [

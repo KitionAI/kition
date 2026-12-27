@@ -11,7 +11,9 @@
 //! - `timed`: as `1`, and the kit lists `file.export` with times in ticks (`time`, `timeSpan`); the
 //!   answer's `note` says the ones it was given.
 //!
-//! The parameter `note` comes back in the answer, as a kit says something about the file it made.
+//! The parameter `note` comes back in the answer, as a kit says something about the file it made, and
+//! so does `warnings`; one page of a kit that is asked for each on its own (`unlisted`) warns of itself
+//! where `lost` is true.
 
 use std::sync::LazyLock;
 
@@ -59,6 +61,15 @@ pub fn export(outputs: &mut Outputs, params: &Map<String, Value>) -> Value {
     let mut said = files(outputs, params);
     if let Some(note) = params.get("note") {
         said["note"] = note.clone();
+    }
+    if let Some(warnings) = params.get("warnings") {
+        said["warnings"] = warnings.clone();
+    }
+    if params.get("lost") == Some(&json!(true))
+        && said["data"].is_string()
+        && let Some(warnings) = said["warnings"].as_array_mut()
+    {
+        warnings.push(json!("picture left out"));
     }
     if timed() {
         let given = |name: &str| in_name_order(params.get(name).unwrap_or(&Value::Null));

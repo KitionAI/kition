@@ -484,7 +484,8 @@ pub fn output_schema(action: Action) -> Value {
                 },
                 "format": { "type": "string" },
                 "bytes": { "type": "integer", "minimum": 0 },
-                "note": { "type": "string", "description": "What to know about the file: the page of several it shows, or that the part it holds is empty." }
+                "note": { "type": "string", "description": "What to know about the file: the page of several it shows, or that the part it holds is empty." },
+                "warnings": { "type": "array", "items": { "type": "string" }, "description": "What the file does not hold, as the kit says it: the first 20, then how many more there are." }
             }),
             &["files"],
         ),

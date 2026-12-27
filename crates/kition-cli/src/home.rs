@@ -17,11 +17,12 @@
 //!   cache/                    the last kit index read from each address
 //!   locks/<kit>.lock          held by the program that changes which version of a kit is in use
 //!   locks/<kit>-<version>.use held by each running program that uses that version (`store.rs`)
+//!   locks/resources.use       held by a program that brings files for a kit it is about to add
+//!   locks/app-<app>.lock      held by the program that changes what is registered with an app
 //!   tmp/                      downloads and unpacking in progress; never read as kits
 //! ```
 
 use std::fs::{File, OpenOptions, TryLockError};
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Once;
 use std::time::{Duration, Instant};
@@ -139,10 +140,44 @@ impl Home {
         self.root.join("cache")
     }
 
-    /// `locks/`: one file a kit, locked while a program changes its version in use (`Store::hold`), and
-    /// one a version, locked while a program uses it (`Store::keep`). Nobody deletes them.
+    /// `locks/`: one file a kit, locked while a program changes its version in use (`Store::hold`), one a
+    /// version, locked while a program uses it (`Store::keep`), one for the files the kits share
+    /// ([`Home::share_resources`]), and one an app that kits are registered with ([`Home::turn_at`]).
+    /// Nobody deletes them.
     pub fn locks(&self) -> PathBuf {
         self.root.join("locks")
+    }
+
+    fn resources_lock(&self) -> PathBuf {
+        self.locks().join("resources.use")
+    }
+
+    /// Held by a program that puts files in `resources/` for a kit that is not in the store yet: nobody
+    /// takes them for files that no kit lists meanwhile. One that removes those is waited for, and an error
+    /// when it goes on; `None` on a disk without locks. Whoever holds this waits for nothing else that a
+    /// kition holds: no file is removed meanwhile.
+    pub fn share_resources(&self) -> Result<Option<File>, String> {
+        let _ = std::fs::create_dir_all(self.locks());
+        match hold_for(&self.resources_lock(), CLEANING) {
+            Ok(file) => Ok(Some(file)),
+            Err(NotHeld::NotPossible(_)) => Ok(None),
+            Err(NotHeld::Taken) => Err("another kition is removing the files no kit lists: try again in a moment".to_owned()),
+        }
+    }
+
+    /// Held by the program that removes the files no kit lists; an error while another one brings some.
+    /// The kits' lists are read once it is held.
+    pub fn clean_resources(&self) -> Result<Option<File>, String> {
+        in_turn(&self.resources_lock(), CLEANING, &mut || {})
+            .map_err(|_| "another kition is bringing files for a kit: try again in a moment".to_owned())
+    }
+
+    /// The turn of this program at what `name` keeps (an app's list of servers), until the answer is
+    /// dropped: of two that read it, change it and write it back, the second reads what the first wrote.
+    /// `waiting` is called when another program has it, before this one waits.
+    pub fn turn_at(&self, name: &str, limit: Duration, waiting: &mut dyn FnMut()) -> Result<Option<File>, String> {
+        in_turn(&self.locks().join(format!("app-{name}.lock")), limit, waiting)
+            .map_err(|_| "another kition is changing the same registrations and is not done: try again in a moment".to_owned())
     }
 
     /// `data/`: what a gateway keeps for a person beside a workspace, never in it (view state),
@@ -161,19 +196,10 @@ impl Home {
 /// The most that [`read_small`] reads.
 const SMALL: u64 = 16 * 1024 * 1024;
 
-/// The text of a small file that a program keeps, in the home or elsewhere: `current`, a `kit.json`. What
-/// is no plain file is refused before it is opened, for a pipe in its place would be waited for without
-/// an end.
+/// The text of a small file that a program keeps, in the home or elsewhere: `current`, a `kit.json`. A pipe
+/// in its place is refused, and never waited for.
 pub fn read_small(path: &Path) -> std::io::Result<String> {
-    let refused = |why: &str| Err(std::io::Error::new(std::io::ErrorKind::InvalidData, why));
-    if !std::fs::metadata(path)?.is_file() {
-        return refused("it is not a plain file");
-    }
-    let mut text = String::new();
-    if File::open(path)?.take(SMALL + 1).read_to_string(&mut text)? as u64 > SMALL {
-        return refused("it is too large");
-    }
-    Ok(text)
+    kition_resources::read_plain(path, SMALL)
 }
 
 /// Why a file that stands for a version (`<version>.use`) is not held.
@@ -188,25 +214,56 @@ pub(crate) enum NotHeld {
 /// How long a program that deletes a version is waited for. It takes a moment.
 const DELETING: Duration = Duration::from_secs(3);
 
+/// How long one that removes the files no kit lists, or brings some, is waited for.
+const CLEANING: Duration = Duration::from_secs(10);
+
 /// The file at `path`, made when it is not there. Nobody deletes such a file: a program that waits for
 /// it, or has it, would then hold another than the next program asks for.
 fn lock_file(path: &Path) -> Result<File, NotHeld> {
     let made = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path);
     // One that another account made can be read, which is enough to lock it.
-    made.or_else(|error| File::open(path).map_err(|_| NotHeld::NotPossible(error)))
+    made.or_else(|error| kition_resources::open_plain(path).map_err(|_| NotHeld::NotPossible(error)))
 }
 
 /// Holds the file at `path`, shared with other programs, until the answer is dropped. A program that has
 /// it alone is waited for: what the file stands for may be gone then, which is the caller's to see.
 /// [`NotHeld::Taken`] when that program does not let go.
 pub(crate) fn hold(path: &Path) -> Result<File, NotHeld> {
+    hold_for(path, DELETING)
+}
+
+/// [`hold`], waiting `limit` at most.
+fn hold_for(path: &Path, limit: Duration) -> Result<File, NotHeld> {
     let (file, start) = (lock_file(path)?, Instant::now());
     loop {
         match file.try_lock_shared() {
             Ok(()) => return Ok(file),
             Err(TryLockError::Error(error)) => return Err(NotHeld::NotPossible(error)),
-            Err(TryLockError::WouldBlock) if start.elapsed() > DELETING => return Err(NotHeld::Taken),
+            Err(TryLockError::WouldBlock) if start.elapsed() > limit => return Err(NotHeld::Taken),
             Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(20)),
+        }
+    }
+}
+
+/// Has the file at `path` alone until the answer is dropped, waiting `limit` at most for the programs that
+/// have it: they do one after another what must not be done at once. `None` when the disk has no locks.
+/// `waiting` is called once, before it waits.
+pub(crate) fn in_turn(path: &Path, limit: Duration, waiting: &mut dyn FnMut()) -> Result<Option<File>, NotHeld> {
+    if let Some(folder) = path.parent() {
+        let _ = std::fs::create_dir_all(folder);
+    }
+    let (start, mut waits) = (Instant::now(), false);
+    loop {
+        match hold_alone(path) {
+            Ok(file) => return Ok(Some(file)),
+            Err(NotHeld::NotPossible(_)) => return Ok(None),
+            Err(NotHeld::Taken) if start.elapsed() > limit => return Err(NotHeld::Taken),
+            Err(NotHeld::Taken) => {
+                if !std::mem::replace(&mut waits, true) {
+                    waiting();
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
         }
     }
 }
