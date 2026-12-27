@@ -343,7 +343,7 @@ describe('AgentChatPanel shell approval', () => {
     const buttons = Array.from(card?.querySelectorAll('button') || [])
     expect(buttons.map((button) => button.textContent)).toEqual([
       'Allow once',
-      'Always allow "git"',
+      'Always allow "git", also with more arguments',
       'Deny',
     ])
 
