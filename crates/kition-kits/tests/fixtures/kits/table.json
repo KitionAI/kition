@@ -337,14 +337,7 @@
       "file.import#title": "file.import {path}, then table.set {id, title}",
       "attachment.add#tableId": "attachment.add {table, name, mimeType, data}",
       "dashboard.set#dashboardId": "dashboard.set {id, …}; dashboard.add {title, …} makes a new one",
-      "dashboard.delete#dashboardId": "dashboard.delete {id}",
-      "comment.list": "nothing yet: a table's comments are its people's, in the editor's comments panel",
-      "comment.add": "nothing yet: a table's comments are its people's, in the editor's comments panel",
-      "comment.reply": "nothing yet: a table's comments are its people's, in the editor's comments panel",
-      "comment.edit": "nothing yet: a table's comments are its people's, in the editor's comments panel",
-      "comment.resolve": "nothing yet: a table's comments are its people's, in the editor's comments panel",
-      "comment.move": "nothing yet: a table's comments are its people's, in the editor's comments panel",
-      "comment.delete": "nothing yet: a table's comments are its people's, in the editor's comments panel"
+      "dashboard.delete#dashboardId": "dashboard.delete {id}"
     },
     "values": {
       "kdm.Color": [

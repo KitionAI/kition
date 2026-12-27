@@ -387,8 +387,6 @@
       "compositor.setImage": "nothing yet: not part of an agent's set in this round (an image a modifier reads; material.setTexture {id, slot, path} loads an image for a material)",
       "compositor.pickMatte": "nothing yet: not part of an agent's set in this round (compositing)",
       "compositor.preview": "nothing yet: not part of an agent's set in this round (compositing)",
-      "comment.move": "comment.resolve {id} on the thread, then comment.add {anchor, body} at the new place",
-      "comment.delete": "comment.resolve {id}: a thread you have dealt with is resolved, not deleted",
       "object.addPlane": "mesh.add {shape: \"cube\", size, location, material} (light.add, camera.add, empty.add, curve.add, text.add, lattice.add for the other kinds)",
       "object.addBackdrop": "mesh.add {shape: \"cube\", size, location, material} (light.add, camera.add, empty.add, curve.add, text.add, lattice.add for the other kinds)",
       "object.addCube": "mesh.add {shape: \"cube\", size, location, material} (light.add, camera.add, empty.add, curve.add, text.add, lattice.add for the other kinds)",

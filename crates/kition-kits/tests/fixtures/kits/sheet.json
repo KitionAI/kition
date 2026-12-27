@@ -14,7 +14,7 @@
     "class": "SheetDocument",
     "contract": 2,
     "crate": "kition-sheet-kit",
-    "editorState": ["/sheet", "/used", "/active", "/selection", "/stats", "/lines", "/content", "/editing", "/editText", "/editCaret", "/editAnchor", "/pointing", "/gridlines", "/gridColor", "/headings", "/freeze", "/freezeShift", "/freezePreview", "/activeRect", "/zoom", "/zoomAsked", "/editCell", "/formulaHint", "/formulaText", "/formulaReferences", "/table", "/shape", "/shapes", "/chart", "/shapeEditing", "/escape", "/formatPainter", "/drawTool", "/copied", "/preedit", "/caretRect", "/caretColor", "/formulaError", "/style", "/tableInfo", "/dialog", "/validation", "/defaultSize", "/notice", "/checkbox"]
+    "editorState": ["/sheet", "/used", "/active", "/selection", "/stats", "/lines", "/content", "/editing", "/editText", "/editCaret", "/editAnchor", "/pointing", "/gridlines", "/gridColor", "/headings", "/freeze", "/freezeShift", "/freezePreview", "/activeRect", "/zoom", "/zoomAsked", "/editCell", "/formulaHint", "/formulaText", "/formulaReferences", "/table", "/shape", "/shapes", "/chart", "/shapeEditing", "/escape", "/formatPainter", "/drawTool", "/copied", "/preedit", "/caretRect", "/caretColor", "/formulaError", "/style", "/tableInfo", "/dialog", "/validation", "/defaultSize", "/notice", "/checkbox", "/formulaBar", "/focusCell", "/focusColor", "/notesShown", "/commentsKey"]
   },
   "resources": {
     "kit": [
@@ -144,6 +144,11 @@
       "command": "file.export"
     },
     {
+      "extension": "xlsx",
+      "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "command": "file.export"
+    },
+    {
       "extension": "xltx",
       "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.template",
       "command": "file.export"
@@ -194,6 +199,9 @@
     "partIds": "sheet",
     "values": { "kdm.Color": ["rgb", "theme"], "office.TextBody": ["object"] },
     "editorOnly": {
+      "file.saveCopy": "sheet_create {path, from}: a new file made of this one (sheet_run saves the open one after each call)",
+      "file.print": "the sheet_export tool with format pdf",
+      "file.saveBytes": "nothing: sheet_run saves the file; the sheet_export tool writes the other formats",
       "format.set#edges": "give the borders in `style.borders` ({top, bottom, left, right}, each {style, color})",
       "format.set#merge": "merge with cell.merge {range} and unmerge with cell.unmerge {range}",
       "data.filterBy#values": "give `criterion: {kind: \"values\", values, blanks}`",
@@ -203,6 +211,15 @@
       "data.filterBy#aboveAverage": "give `criterion: {kind: \"average\", above}`",
       "pivot.recommended#apply": "make the pivot table with pivot.insert {source, destination, rows, values}",
       "link.insert#remove": "remove links with edit.clearHyperlinks {range}",
+      "comment.add#cell": "name the place in `anchor`: {label: \"Sheet1!B4\"}",
+      "comment.add#range": "name the place in `anchor`: {label: \"Sheet1!B4\"}",
+      "comment.add#sheet": "name the place in `anchor`: {label: \"Sheet1!B4\"}",
+      "comment.reply#cell": "give the thread's `id`, `thread:…`, as comment.list gives it",
+      "comment.resolve#cell": "give the thread's `id`, `thread:…`, as comment.list gives it",
+      "comment.move#cell": "give the thread's `id`, `thread:…`, as comment.list gives it",
+      "comment.delete#cell": "give the `id` of the comment, `comment:…`, or of its whole thread, `thread:…`, as comment.list gives them",
+      "comment.delete#range": "give the `id` of the comment, `comment:…`, or of its whole thread, `thread:…`, as comment.list gives them",
+      "comment.delete#comment": "give the `id` of the comment, `comment:…`, or of its whole thread, `thread:…`, as comment.list gives them",
       "comment.edit#cell": "give the comment's own `id`, `comment:…`, as comment.list gives it",
       "comment.edit#comment": "give the comment's own `id`, `comment:…`, as comment.list gives it",
       "format.bold": "format.set {range, style: {font: {bold: true}}}",
@@ -330,7 +347,7 @@
       "formula.moreFunctions": "formula.functions {category}",
       "formula.recentlyUsed": "sheet.read {formulas: true} (the functions the formulas use)",
       "formula.errorChecking": "the sheet_check tool",
-      "comment.addNote": "comment.add {cell, body}",
+      "comment.addNote": "comment.add {anchor: {label: \"Sheet1!B4\"}, body}",
       "select.set": "the command's `range` (or the step's `on`)",
       "select.move": "the command's `range`",
       "select.next": "the command's `range`",

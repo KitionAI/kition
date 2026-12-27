@@ -1049,9 +1049,7 @@
       "project.searchBins": "nothing: the Project panel's bins, views and items are the person's; film_inspect lists the items, file.import {path} brings media in",
       "project.editSearchBin": "nothing: the Project panel's bins, views and items are the person's; film_inspect lists the items, file.import {path} brings media in",
       "project.deleteSearchBin": "nothing: the Project panel's bins, views and items are the person's; film_inspect lists the items, file.import {path} brings media in",
-      "help.systemReport": "film_inspect (the project as items and sequences, in the agent's words) or film_query",
-      "comment.move": "comment.resolve {id} on the thread, then comment.add {anchor, body} at the new place",
-      "comment.delete": "comment.resolve {id}: a thread dealt with is resolved, not deleted"
+      "help.systemReport": "film_inspect (the project as items and sequences, in the agent's words) or film_query"
     },
     "describe": {
       "noun": "video project",
@@ -1097,7 +1095,8 @@
     "leases": ["page", "object", "thread:{objectId}"],
     "serverValidation": false,
     "comments": {
-      "commands": ["comment.add", "comment.reply", "comment.edit", "comment.resolve", "comment.move", "comment.delete"]
+      "commands": ["comment.add", "comment.reply", "comment.edit", "comment.resolve", "comment.move", "comment.delete"],
+      "shared": true
     }
   },
   "objectModel": {

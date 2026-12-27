@@ -282,11 +282,10 @@
       "command.list": "photo_inspect (photo_query for stored values): an agent reads the image there",
       "comment.add#coalesce": "the command without it: each agent call is its own undo step",
       "comment.add#color": "the command without it: a thread's colour is the person's",
-      "comment.delete": "comment.resolve {id: \"thread:…\"}: an agent resolves a thread it has dealt with; deleting threads and comments is the person's",
+      "comment.delete#coalesce": "the command without it: each agent call is its own undo step",
       "comment.edit#coalesce": "the command without it: each agent call is its own undo step",
-      "comment.edit#comment": "`id`, the comment's own, \"comment:…\", as comment.list reads it",
       "comment.list#coalesce": "the command without it: each agent call is its own undo step",
-      "comment.move": "comment.resolve {id} on the thread, then comment.add {anchor, body} at the new place",
+      "comment.move#coalesce": "the command without it: each agent call is its own undo step",
       "comment.reply#coalesce": "the command without it: each agent call is its own undo step",
       "comment.resolve#coalesce": "the command without it: each agent call is its own undo step",
       "count.*": "edit.fill {id, region?, fill: {color}} for one colour in an area: strokes and retouching are the person's",
@@ -647,7 +646,8 @@
     ],
     "serverValidation": false,
     "comments": {
-      "commands": ["comment.add", "comment.reply", "comment.edit", "comment.resolve", "comment.move", "comment.delete"]
+      "commands": ["comment.add", "comment.reply", "comment.edit", "comment.resolve", "comment.move", "comment.delete"],
+      "shared": true
     }
   },
   "model": {

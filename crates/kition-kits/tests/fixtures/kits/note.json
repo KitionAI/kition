@@ -77,8 +77,6 @@
     "editorOnly": {
       "file.print": "the note_export tool {path, to, format: \"pdf\"}",
       "link.retarget": "link.update {id, destination} for each link (note_inspect lists the links' ids)",
-      "comment.move": "comment.resolve {id} on the thread, then comment.add {anchor: {range: {start, end}}, body} at the new place",
-      "comment.delete": "comment.resolve {id}: a thread you have dealt with is resolved, not deleted",
       "comment.goto": "comment.list",
       "comment.next": "comment.list",
       "comment.previous": "comment.list",
@@ -196,6 +194,7 @@
       "table.add#heading": "id: the section's id with position ({\"id\": \"section:3\", \"position\": \"end\"}), or neither for the end of the note",
       "link.update#line": "id: the link's id as note_inspect and link.list list it ({\"id\": \"link:4\"})",
       "link.update#index": "id: the link's id as note_inspect and link.list list it ({\"id\": \"link:4\"})",
+      "property.set#new": "property.set {key, value} sets the value whether or not the note has the property; property.list lists the ones it has",
       "property.delete#occurrence": "property.delete {key}: a key written twice is a note_check error; fix the duplicate with text.replace first",
       "block.setId#line": "block.setId {blockId, to} renames an id; a block without one gets it by text.replace, writing \" ^name\" at the end of its last line",
       "block.setId#occurrence": "block.setId {blockId, to}: a block id written twice is a note_check error; fix the duplicate with text.replace first"

@@ -24,7 +24,7 @@
     "class": "VectorDocument",
     "contract": 2,
     "crate": "kition-vector-kit",
-    "editorState": ["/currentLayer", "/layerRows", "/isolation", "/selection", "/selectionFrame", "/targetObject", "/tool", "/toolKeys", "/paint", "/typing", "/view"]
+    "editorState": ["/currentLayer", "/layerRows", "/isolation", "/selection", "/selectionFrame", "/targetObject", "/tool", "/toolKeys", "/paint", "/typing", "/view", "/canAutosave", "/ownFormat", "/editingDataUnused", "/imagesMissing"]
   },
   "resources": {
     "kit": ["fonts/source-sans-3", "fonts/source-serif-4", "fonts/inter-static", "fonts/jetbrains-mono-static", "fonts/droid-sans-fallback", "fonts/nanum-gothic"],
@@ -297,16 +297,9 @@
       "colorTheme.list": "nothing: a person's setup; an agent's commands use fixed defaults, whatever the preferences",
       "colorTheme.save": "nothing: a person's setup; an agent's commands use fixed defaults, whatever the preferences",
       "command.batch": "vector_run steps, with `as` to name a new object a later step uses",
-      "comment.add": "nothing: comments are a person's, written in the editor",
-      "comment.delete": "nothing: comments are a person's, written in the editor",
-      "comment.edit": "nothing: comments are a person's, written in the editor",
-      "comment.goto": "nothing: comments are a person's, written in the editor",
-      "comment.list": "nothing: comments are a person's, written in the editor",
-      "comment.move": "nothing: comments are a person's, written in the editor",
-      "comment.next": "nothing: comments are a person's, written in the editor",
-      "comment.previous": "nothing: comments are a person's, written in the editor",
-      "comment.reply": "nothing: comments are a person's, written in the editor",
-      "comment.resolve": "nothing: comments are a person's, written in the editor",
+      "comment.goto": "comment.list {}: it reads every thread with its place; showing one is the person's editor's",
+      "comment.next": "comment.list {}: it reads every thread with its place; showing one is the person's editor's",
+      "comment.previous": "comment.list {}: it reads every thread with its place; showing one is the person's editor's",
       "css.export": "vector_export {path, format}",
       "css.generate": "nothing: a tool of the person's editor; vector_commands lists what an agent runs",
       "css.selection": "nothing: a tool of the person's editor; vector_commands lists what an agent runs",

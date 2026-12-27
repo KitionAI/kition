@@ -727,7 +727,8 @@
         "comment.resolve",
         "comment.move",
         "comment.delete"
-      ]
+      ],
+      "shared": true
     }
   },
   "objectModel": {

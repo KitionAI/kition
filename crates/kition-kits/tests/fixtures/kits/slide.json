@@ -102,6 +102,10 @@
     {
       "extension": "mp4",
       "mime": "video/mp4"
+    },
+    {
+      "extension": "pptx",
+      "mime": "application/vnd.openxmlformats-officedocument.presentationml.presentation"
     }
   ],
   "capabilities": [
@@ -188,6 +192,7 @@
       "kdm.Color": ["rgb", "theme"]
     },
     "editorOnly": {
+      "file.saveCopy": "slide_create {path, from}: a new file made of this one (slide_run saves the open one after each call)",
       "shape.insert": "drawing.insert {kind: \"shape\", geometry: {preset}, frame, fill, stroke, text}",
       "textBox.insert": "drawing.insert {kind: \"textBox\", frame, text}",
       "chart.insert": "drawing.insert {kind: \"chart\", frame, chart}",
@@ -290,6 +295,7 @@
       "format.bullets": "drawing.text {ids, text} with `paragraphs[].bullet`, `bulletColor` and `bulletSize`, the text as drawing.describe reads it",
       "accessibility.check": "the slide_check tool (slide.missing-alt-text, slide.low-contrast)",
       "comment.anchor": "comment.add {body, anchor: {ids, point}}",
+      "comment.delete#all": "comment.delete {id} for each comment or thread that is to go",
       "comment.goto": "comment.list (every thread with its id and anchor)",
       "comment.next": "comment.list (every thread with its id and anchor)",
       "comment.previous": "comment.list (every thread with its id and anchor)",
@@ -302,7 +308,7 @@
       "field.insertDateTime": "slide.headerFooter {date: true, dateText?}",
       "file.new": "the slide_create tool",
       "file.openBytes": "the slide_inspect tool on a file in the workspace",
-      "file.saveBytes": "nothing: slide_run saves the file; the slide_export tool writes MP4, PDF, PNG, JPEG or text",
+      "file.saveBytes": "nothing: slide_run saves the file; the slide_export tool writes MP4, PDF, PNG, JPEG, text or .pptx",
       "file.print": "the slide_export tool with format pdf",
       "file.recovery.save": "nothing: slide_run saves the file after each call",
       "file.recovery.list": "nothing: slide_run saves the file after each call",
@@ -393,7 +399,8 @@
         "comment.resolve",
         "comment.delete",
         "comment.move"
-      ]
+      ],
+      "shared": true
     }
   },
   "objectModel": {

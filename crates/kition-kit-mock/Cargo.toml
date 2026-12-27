@@ -2,7 +2,7 @@
 [package]
 name = "kition-kit-mock"
 description = "A minimal headless kit for plain-text documents, used to test Kit Process Protocol hosts and the conformance suite."
-version = "0.2.2026122615"
+version = "0.2.2026122801"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

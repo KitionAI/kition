@@ -167,8 +167,6 @@
       "color.convert": "nothing: a feature of the person's editor; layout_commands lists what an agent runs",
       "color.loadProfile": "layout_create, layout_run and layout_export: the host opens, saves and exports documents",
       "color.settings": "nothing: a feature of the person's editor; layout_commands lists what an agent runs",
-      "comment.delete": "comment.resolve {id}: a thread you have dealt with is resolved, not deleted",
-      "comment.move": "comment.resolve {id} on the thread, then comment.add {anchor, body} at the new place",
       "condition.apply": "nothing: a feature of the person's editor; layout_commands lists what an agent runs",
       "condition.delete": "nothing: a feature of the person's editor; layout_commands lists what an agent runs",
       "condition.list": "layout_inspect, layout_query or layout_check: the tools read the layout",
@@ -539,11 +537,6 @@
       "xref.insert": "nothing: a feature of the person's editor; layout_commands lists what an agent runs",
       "xref.list": "layout_inspect, layout_query or layout_check: the tools read the layout",
       "xref.setFormat": "nothing: a feature of the person's editor; layout_commands lists what an agent runs",
-      "comment.add#author": "comment.add without it: a comment is written as its caller",
-      "comment.add#created": "comment.add without it: a comment is dated when it is written",
-      "comment.reply#author": "comment.reply without it: a comment is written as its caller",
-      "comment.reply#created": "comment.reply without it: a comment is dated when it is written",
-      "comment.edit#author": "comment.edit without it: an agent changes only its own comments",
       "edit.undo#scope": "edit.undo {} without it: an agent undoes its own last step",
       "edit.redo#scope": "edit.redo {} without it: an agent redoes its own last undone step"
     },
@@ -597,7 +590,8 @@
     "leases": ["page", "object"],
     "serverValidation": false,
     "comments": {
-      "commands": ["comment.add", "comment.reply", "comment.edit", "comment.resolve", "comment.move", "comment.delete"]
+      "commands": ["comment.add", "comment.reply", "comment.edit", "comment.resolve", "comment.move", "comment.delete"],
+      "shared": true
     }
   },
   "objectModel": {

@@ -84,6 +84,26 @@
       "returns": "boolean",
       "description": "Gives the preview an asset's bytes read from the host's asset store; not an edit, never saved; refuses bytes that do not hash to the reference."
     },
+    "movieMissing": {
+      "params": [
+        "options: string"
+      ],
+      "returns": "string[]",
+      "description": "The files a movie with these options (JSON: duration, fps) asks for while it runs and does not have: a file of the page's folder by its path under /cases/, an asset by its reference, any other by its address."
+    },
+    "setMovieFile": {
+      "params": [
+        "name: string",
+        "bytes: Uint8Array"
+      ],
+      "returns": "void",
+      "description": "Gives a movie a file it asked for (movieMissing); the preview goes on without it."
+    },
+    "forgetMovieFiles": {
+      "params": [],
+      "returns": "void",
+      "description": "Lets go of the files given for a movie, once it is made."
+    },
     "setViewport": {
       "params": [
         "width: u32",
@@ -97,6 +117,11 @@
       "params": [],
       "returns": "Uint8Array",
       "description": "Return a PNG snapshot without writing a file."
+    },
+    "moviePictures": {
+      "params": [],
+      "returns": "u32",
+      "description": "The most pictures (duration times frame rate) an MP4 of the page may have, by the page's size."
     }
   },
   "ui": {
@@ -134,8 +159,6 @@
       "file.setSource#base": "`basis` on html_run instead, the `revision` of your last read: a write over a change you have not read is refused; read again",
       "edit.undo#scope": "edit.undo {} without it: an agent undoes its own last step",
       "edit.redo#scope": "edit.redo {} without it: an agent redoes its own last undone step",
-      "comment.move": "comment.resolve {id} on the thread, then comment.add {anchor: {page: \"page\", point: {x, y}}, body} at the new place",
-      "comment.delete": "comment.resolve {id}: a thread you have dealt with is resolved, not deleted",
       "comment.add#author": "comment.add {anchor, body} without it: a comment is written as its caller",
       "comment.add#created": "comment.add {anchor, body} without it: a comment is dated when it is written",
       "comment.reply#author": "comment.reply {id, body} without it: a reply is written as its caller",

@@ -92,6 +92,11 @@
       "extension": "png",
       "mime": "image/png",
       "command": "file.export"
+    },
+    {
+      "extension": "docx",
+      "mime": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "command": "file.export"
     }
   ],
   "capabilities": [
@@ -149,6 +154,19 @@
     "render": "file.render",
     "layout": true,
     "editorOnly": {
+      "file.saveCopy": "doc_create {\"path\", \"from\"}: a new file made of this one (doc_run saves the open one after each call)",
+      "file.print": "doc_export with format pdf",
+      "file.open": "doc_inspect {\"path\"}: every doc tool names the document it works on",
+      "file.save": "doc_run, which saves the document after its steps",
+      "file.saveAs": "doc_create {\"path\", \"from\"}: a new file made of this one (doc_export writes the other formats)",
+      "file.compare": "change.track {\"value\": true}, then the edits, which are kept as tracked changes",
+      "file.combine": "change.track {\"value\": true}, then the edits, which are kept as tracked changes",
+      "text.insertFromFile": "doc_inspect {\"path\"} of that file, then paragraph.insert {\"after\": \"para:…\", \"text\"}",
+      "object.insert": "doc_inspect {\"path\"} of that file, then paragraph.insert {\"after\": \"para:…\", \"text\"}",
+      "image.change": "drawing.insert {\"kind\": \"picture\", \"picture\": {\"path\", \"description\"}, \"frame\"} with the frame of the old picture, then drawing.delete {\"ids\"} of that one",
+      "mailMerge.recipients": "doc_create {\"path\", \"from\"} for each recipient, then their words in place of the fields: the list of recipients is the person's",
+      "mailMerge.editRecipients": "doc_create {\"path\", \"from\"} for each recipient, then their words in place of the fields: the list of recipients is the person's",
+      "mailMerge.finish": "doc_create {\"path\", \"from\"} for each recipient, then their words in place of the fields: the list of recipients is the person's",
       "arrange.bounds": "drawing.transform {\"ids\", \"frame\": {\"x\", \"y\", \"width\", \"height\"}} (a frame in part keeps what it leaves out)",
       "image.size": "drawing.transform {\"ids\", \"frame\": {\"width\", \"height\"}} (a frame in part keeps x and y)",
       "drawing.describe#id": "drawing.describe {\"ids\": [\"shape:5\"]} (the objects as a list of the ids drawing.describe answers)",
@@ -163,7 +181,6 @@
       "arrange.rotation#id": "arrange.rotation {\"ids\": [\"shape:5\"]} (the objects as a list of the ids drawing.describe answers)",
       "arrange.wrap#id": "arrange.wrap {\"ids\": [\"shape:5\"]} (the objects as a list of the ids drawing.describe answers)",
       "image.border#id": "image.border {\"ids\": [\"shape:5\"]} (the objects as a list of the ids drawing.describe answers)",
-      "image.change#id": "image.change {\"ids\": [\"shape:5\"]} (the objects as a list of the ids drawing.describe answers)",
       "image.color#id": "image.color {\"ids\": [\"shape:5\"]} (the objects as a list of the ids drawing.describe answers)",
       "image.compress#id": "image.compress {\"ids\": [\"shape:5\"]} (the objects as a list of the ids drawing.describe answers)",
       "image.corrections#id": "image.corrections {\"ids\": [\"shape:5\"]} (the objects as a list of the ids drawing.describe answers)",
@@ -312,9 +329,9 @@
       "select.extend": "select.range {\"anchor\": {\"para\", \"off\"}, \"focus\": {\"para\", \"off\"}}",
       "select.similar": "select.range {\"anchor\": {\"para\", \"off\"}, \"focus\": {\"para\", \"off\"}}",
       "edit.selectAll": "select.range from the first paragraph's start to the last one's end, or a step's \"on\" with the paragraph ids doc_inspect lists",
-      "table.selectTable": "select.range into one of the table's cells (doc_inspect lists their ids in details.blocks[].cells)",
-      "table.selectRow": "select.range into the row's cell (doc_inspect lists the cells' ids in details.blocks[].cells)",
-      "table.selectCell": "select.range into the cell (doc_inspect lists the cells' ids in details.blocks[].cells)",
+      "table.selectTable": "select.range into one of the table's cells (doc_inspect lists their ids in content.paragraphs[].rows[].cells)",
+      "table.selectRow": "select.range into the row's cell (doc_inspect lists the cells' ids in content.paragraphs[].rows[].cells)",
+      "table.selectCell": "select.range into the cell (doc_inspect lists the cells' ids in content.paragraphs[].rows[].cells)",
       "text.backspace": "text.delete after a select.range step over the characters",
       "text.deleteWordBack": "text.delete after a select.range step over the characters",
       "text.deleteWordForward": "text.delete after a select.range step over the characters",
@@ -426,7 +443,8 @@
         "comment.resolve",
         "comment.delete",
         "comment.move"
-      ]
+      ],
+      "shared": true
     }
   },
   "objectModel": {

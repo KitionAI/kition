@@ -2,7 +2,7 @@
 [package]
 name = "kition-office-core"
 description = "What Kition's Office kits (doc, sheet, slide) share: drawing objects (frames, preset geometry, the KitDrawing object model and commands, hit testing, gestures, display lists), charts, ink and text warps"
-version = "0.2.2026122615"
+version = "0.2.2026122801"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

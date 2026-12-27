@@ -62,7 +62,7 @@ const checkout = process.env.KITION_SDK || path.join(repo, '..', 'kition-sdk')
 // person's own by that name; OwnComments), phases 6 and 7 (links name their target by fileId; one
 // comment permission rule by role) and phases 3 to 5A (KDM state names, the document store, the
 // comments part).
-const revision = 'b88b81318e17e24d675fbe543085e7caebaaa1ae'
+const revision = '3cf6bf6c9d57f91d5e72bd94ab182228fd430903'
 // What Kition carries on top of `revision`: patches in scripts/kit-host-backports/, made on
 // `revision`'s sources and applied in this order before anything is copied. One whose name starts with
 // a kition-sdk commit is that commit, and goes when Kition copies a revision that has it.

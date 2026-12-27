@@ -173,8 +173,6 @@
       "circle.addTwoPoints": "circle.add {center, radius}: compute the centre and radius first",
       "command.list": "cad_run steps with command ids; cad_commands finds them",
       "command.runLine": "cad_run steps with command ids; cad_commands finds them",
-      "comment.delete": "comment.resolve {id}: an agent resolves a thread rather than moving or deleting it",
-      "comment.move": "comment.resolve {id}: an agent resolves a thread rather than moving or deleting it",
       "constraint.addDimensional": "nothing: parametric constraints are the person's; object.set {ids, …} writes the geometry itself",
       "constraint.addGeometric": "nothing: parametric constraints are the person's; object.set {ids, …} writes the geometry itself",
       "constraint.auto": "nothing: parametric constraints are the person's; object.set {ids, …} writes the geometry itself",

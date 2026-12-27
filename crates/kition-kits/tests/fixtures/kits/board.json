@@ -16,7 +16,7 @@
     "editorState": ["/page", "/area"]
   },
   "resources": {
-    "kit": ["fonts/inter", "fonts/droid-sans-fallback", "fonts/nanum-gothic"]
+    "kit": ["fonts/inter", "fonts/droid-sans-fallback", "fonts/nanum-gothic", "fonts/lora", "fonts/jetbrains-mono"]
   },
   "formats": [
     {
@@ -85,9 +85,7 @@
       "page.activate": "nothing: name the page in each command's own `page` (`page:…`)",
       "page.add#activate": "page.add {name?, before?}, then name the new page in each command's own `page`",
       "page.move#placement": "page.move {page, before?}: before the page `before` names, last without it",
-      "file.print": "board_export {path, format: \"pdf\"}",
-      "comment.move": "comment.resolve {id}, then comment.add {anchor, body} at the new place",
-      "comment.delete": "comment.resolve {id}: a thread that is dealt with is resolved, not deleted"
+      "file.print": "board_export {path, format: \"pdf\"}"
     },
     "describe": {
       "noun": "board",
@@ -118,7 +116,7 @@
     "elementSvg": {
       "params": ["request: string"],
       "returns": "string",
-      "description": "Fragments by appearance revision: { ids, lod?, known? } -> { fragments: [{ id, rev, svg, box, frame, size?, slot? }], unchanged, missing, fontEpoch } (design note 4.2)"
+      "description": "Fragments by appearance revision: { ids, lod?, known? } -> { fragments: [{ id, rev, svg, box, frame, size?, slot?, text?, letters? }], unchanged, missing, fontEpoch } (design note 4.2)"
     },
     "textMetrics": {
       "params": ["request: string"],
@@ -129,6 +127,16 @@
       "params": [],
       "returns": "string",
       "description": "The asset references (kition-asset:<sha256>) of the shown pictures whose bytes the engine was not given, as a JSON list"
+    },
+    "drawnBy": {
+      "params": ["command: string", "params: string"],
+      "returns": "string",
+      "description": "What file.export, file.print or file.render draws with these parameters (JSON), before the editor waits for the pictures: { pages: the ids of the pages they name, or null, pictures: the references of the pictures drawn whose bytes the engine was not given }"
+    },
+    "pageRange": {
+      "params": ["ids: string[]"],
+      "returns": "string",
+      "description": "The pages with these ids as a `pages` parameter writes them now (\"1,3\")"
     },
     "addPicture": {
       "params": ["reference: string", "bytes: Uint8Array"],
