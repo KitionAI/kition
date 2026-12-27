@@ -863,7 +863,7 @@ fn step(shared: &mut Shared, told: &mut Told, made: &mut u64, clock: &mut i64, c
 
 /// One run. Whether chats parted in it, and whether one was deleted while its sibling was kept.
 fn run(names: &[&str], seed: u64) -> (bool, bool) {
-    let cuts = seed % 3 > 0;
+    let cuts = !seed.is_multiple_of(3);
     let mut shared = Shared::new(names);
     shared.random = Random(seed);
     let (mut told, mut made, mut clock) = (Told::default(), 1, 100);
