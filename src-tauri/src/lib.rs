@@ -312,11 +312,16 @@ fn on_exit_requested(app: &AppHandle, code: Option<i32>, api: &tauri::ExitReques
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let desktop = app.state::<Desktop>();
+        if !desktop.supervisor.saves_end().await {
+            stay_for_a_save(&app);
+            return;
+        }
         desktop.stop_watcher();
-        desktop.store_locks.release();
         #[cfg(target_os = "macos")]
         window_menu::leave(&app);
         desktop.supervisor.stop().await;
+        // Another Kition writes the documents' data only once this one no longer does.
+        desktop.store_locks.release();
         // A star prompt answer the Help menu is still storing (it may wait for another
         // process's lock) is stored before the app quits.
         STAR_ANSWERS.finish().await;
@@ -326,6 +331,22 @@ fn on_exit_requested(app: &AppHandle, code: Option<i32>, api: &tauri::ExitReques
             app.exit(code.unwrap_or(0));
         }
     });
+}
+
+/// A file is still being written after all the time Kition gives it: Kition stays open, and its
+/// page says why.
+fn stay_for_a_save(app: &AppHandle) {
+    tracing::warn!("Kition stays open: a file is still being saved");
+    quit::QUIT.stays(app);
+    if app.get_webview_window(MAIN_WINDOW).is_some() {
+        menu::emit_renderer_action(app, menu::STILL_SAVING);
+    } else {
+        menu::wait_for_window(menu::STILL_SAVING);
+    }
+    let app = app.clone();
+    let _ = app
+        .clone()
+        .run_on_main_thread(move || window::show_main(&app));
 }
 
 /// Points every HTTP client in the process at the user's proxy. This runs

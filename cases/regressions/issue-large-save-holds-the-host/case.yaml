@@ -4,7 +4,8 @@ feature: kition.kits.file-originals
 intent: >-
   A save copies, writes, flushes and hashes a whole file on a thread of its own: Kition goes on
   answering other requests while a large document or a slow disk takes its time, and the save is
-  answered only when the file is on the disk.
+  answered only when the file is on the disk. A save whose request is gone goes on, and Kition
+  quits only once it has ended: past ten seconds it stays open and says why.
 layer: gate
 dimension: data-safety
 source:
@@ -14,8 +15,14 @@ source:
 input: []
 steps:
   - cargo-test: { package: kition-kits-http, test: kits, filter: a_save_that_waits_for_the_disk_holds_up_no_other_request }
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/app/ShellHelpMenu.spec.ts]
 expected:
   - actual: out:cargo-test
     compare: exit
     value: 0
+  - actual: out:exec
+    compare: exit
+    value: 0
 since: "2026-12-26"
+timeout_s: 900

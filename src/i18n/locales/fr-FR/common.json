@@ -136,6 +136,7 @@
   },
   "shell": {
     "openSidebar": "Ouvrir la barre latérale",
-    "closeSidebar": "Fermer la barre latérale"
+    "closeSidebar": "Fermer la barre latérale",
+    "stillSaving": "Kition reste ouvert : un fichier est encore en cours d’enregistrement. Quittez à nouveau dans un instant."
   }
 }

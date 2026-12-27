@@ -49,7 +49,7 @@ vi.mock('@/features/workspace/components/WorkspaceScreen', () => ({ WorkspaceScr
 vi.mock('@/features/workspace/components/WorkspaceLauncherScreen', () => ({ WorkspaceLauncherScreen: mocks.WorkspaceLauncherScreen }))
 vi.mock('@/features/workspace/components/WorkspaceOpenModeDialog', () => ({ WorkspaceOpenModeDialog: mocks.WorkspaceOpenModeDialog }))
 
-import { setDesktopLeaveGuard } from '@/services/desktopLeave'
+import { leaveDesktop, setDesktopLeaveGuard } from '@/services/desktopLeave'
 
 let AppShell: typeof import('./Shell').AppShell
 
@@ -132,6 +132,15 @@ describe('the Help menu in the window', () => {
     await settle()
     expect(UpdatesCheck).toHaveBeenCalledOnce()
     expect(lastProps<{ initialSection: string }>(mocks.DesktopSettingsPage)?.initialSection).toBe('updates')
+  })
+
+  it('says why Kition does not quit while a file is still being saved, and is in use again', async () => {
+    await leaveDesktop('quit', () => undefined)
+    expect(document.body.hasAttribute('inert')).toBe(true)
+    await act(async () => menu({ action: 'quit.stillSaving' }))
+    await settle()
+    expect(document.body.hasAttribute('inert')).toBe(false)
+    expect(document.body.textContent).toContain('a file is still being saved')
   })
 
   it("gives the command palette the checklist and New workspace, which opens the workspace launcher", async () => {

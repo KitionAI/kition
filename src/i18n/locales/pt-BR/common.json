@@ -136,6 +136,7 @@
   },
   "shell": {
     "openSidebar": "Abrir a barra lateral",
-    "closeSidebar": "Fechar a barra lateral"
+    "closeSidebar": "Fechar a barra lateral",
+    "stillSaving": "O Kition continua aberto: um arquivo ainda está sendo salvo. Saia de novo em instantes."
   }
 }

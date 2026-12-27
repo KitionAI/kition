@@ -136,6 +136,7 @@
   },
   "shell": {
     "openSidebar": "Abrir la barra lateral",
-    "closeSidebar": "Cerrar la barra lateral"
+    "closeSidebar": "Cerrar la barra lateral",
+    "stillSaving": "Kition sigue abierto: todavía se está guardando un archivo. Vuelve a salir en un momento."
   }
 }

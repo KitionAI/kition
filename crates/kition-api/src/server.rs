@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use kition_core::config::AppConfig;
+use kition_kits_http::saves_end;
 use kition_workspacestorage::{StateMirror, last_look};
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
@@ -44,8 +45,13 @@ async fn leave(chats: Option<StateMirror>) {
 /// such as the kit bridge never end on their own, so draining is bounded.
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
 
+/// How long a file that is being saved keeps the runtime when it stops: its request may be gone, and
+/// what it writes must not be.
+const SAVE_GRACE: Duration = Duration::from_secs(10);
+
 /// Serves `router` until `signal` resolves, then drains for at most
-/// [`SHUTDOWN_GRACE`]. Connections still open after that are left to the
+/// [`SHUTDOWN_GRACE`], and waits for the saves under way for at most
+/// [`SAVE_GRACE`]. Connections still open after that are left to the
 /// tokio runtime, which cancels them when it shuts down.
 async fn serve(
     listener: TcpListener,
@@ -63,13 +69,17 @@ async fn serve(
             Err(_) => std::future::pending().await,
         }
     };
-    tokio::select! {
+    let served = tokio::select! {
         served = server.into_future() => served,
         () = deadline => {
             tracing::warn!("stopped with requests still open after the shutdown grace period");
             Ok(())
         }
+    };
+    if !saves_end(SAVE_GRACE).await {
+        tracing::error!("stopped while a file was being saved: it may keep its earlier content");
     }
+    served
 }
 
 async fn prepare(config: AppConfig) -> Result<(axum::Router, TcpListener, Option<StateMirror>)> {

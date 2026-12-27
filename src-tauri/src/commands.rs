@@ -18,7 +18,7 @@ use crate::external::normalize_external_url;
 use crate::images::image_bytes;
 use crate::proxy::ProxyManager;
 use crate::request::Request;
-use crate::supervisor::portal_base_url;
+use crate::supervisor::{STILL_SAVING, portal_base_url};
 use crate::updates::UpdateManager;
 use crate::workspace::{assets, docstore, files, package, viewstate};
 use crate::{desktop_state, feedback, pdf, window, workspace_window};
@@ -864,6 +864,9 @@ pub async fn updates_install(
     state: State<'_, Desktop>,
     updates: State<'_, UpdateManager>,
 ) -> CommandResult<()> {
+    if !state.supervisor.saves_end().await {
+        return Err(STILL_SAVING.into());
+    }
     state.supervisor.stop().await;
     if let Err(error) = updates.install().await {
         // The app stays: bring its runtime back, so the window keeps working and Retry can install.
@@ -940,7 +943,10 @@ pub async fn proxy_test(state: State<'_, Desktop>, payload: Option<Value>) -> Co
 }
 
 #[tauri::command]
-pub async fn proxy_restart_backend(app: AppHandle) -> CommandResult {
+pub async fn proxy_restart_backend(app: AppHandle, state: State<'_, Desktop>) -> CommandResult {
+    if !state.supervisor.saves_end().await {
+        return Err(STILL_SAVING.into());
+    }
     // Proxy variables are read once at launch, so the whole app restarts.
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(std::time::Duration::from_millis(300)).await;

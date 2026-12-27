@@ -10,9 +10,10 @@ use http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use kition_http::AuthConfig;
 use kition_kits::{Caller, KitAgent, KitDefinition, KitManager};
-use kition_kits_http::{KitsState, router};
+use kition_kits_http::{KitsState, router, saves_end};
 use kition_store::Db;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use tower::ServiceExt;
 
 #[rustfmt::skip] // synced from kition-sdk, in its format
@@ -503,6 +504,7 @@ async fn an_in_page_save_writes_only_the_document_it_names() {
 }
 
 /// This runtime has one thread: it goes on while a save waits, and the save answers when it is done.
+/// A save whose request is gone goes on as well, and `saves_end` waits for it.
 #[tokio::test]
 async fn a_save_that_waits_for_the_disk_holds_up_no_other_request() {
     const NOTE: &str = "art/note.mocktext";
@@ -540,22 +542,47 @@ async fn a_save_that_waits_for_the_disk_holds_up_no_other_request() {
         .find(|path| path.join("originals.json").is_file())
         .unwrap_or_else(|| panic!("the first save recorded nothing"));
     let lock = std::path::PathBuf::from(format!("{}.originals.lock", originals.display()));
-    for (uri, bytes) in [(granted, "second"), (save, "third")] {
-        let held = std::fs::File::create(&lock).unwrap_or_else(|err| panic!("{err}"));
-        held.lock().unwrap_or_else(|err| panic!("{err}"));
+    let read = || std::fs::read_to_string(dir.path().join(NOTE)).unwrap_or_default();
+    let long = std::time::Duration::from_secs(10);
+    for (uri, bytes, abandoned) in [
+        (granted, "second", false),
+        (save.clone(), "third", false),
+        (save, "fourth", true),
+    ] {
+        std::fs::write(&lock, "").unwrap_or_else(|err| panic!("{err}"));
         let saving = tokio::spawn({
             let app = app.clone();
             let uri = uri.clone();
             async move { put_file(&app, &uri, bytes).await }
         });
-        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        // The new bytes are in place: the save is at its last step, which waits.
+        let written = async {
+            while read() != bytes {
+                tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            }
+        };
+        assert!(tokio::time::timeout(long, written).await.is_ok(), "{uri}");
+        let (status, _) = call(&app, "GET", "/kits", None).await;
+        assert_eq!(status, StatusCode::OK, "answered while the save waits");
         assert!(!saving.is_finished(), "{uri} was answered before its end");
-        drop(held);
-        std::fs::remove_file(&lock).unwrap_or_else(|err| panic!("{err}"));
-        let status = saving.await.unwrap_or_else(|err| panic!("{err}"));
-        assert_eq!(status, StatusCode::OK, "{uri}");
-        let saved = std::fs::read_to_string(dir.path().join(NOTE)).unwrap_or_default();
-        assert_eq!(saved, bytes);
+        if abandoned {
+            saving.abort();
+            assert!(saving.await.is_err_and(|error| error.is_cancelled()));
+            assert!(!saves_end(std::time::Duration::ZERO).await, "it goes on");
+            std::fs::remove_file(&lock).unwrap_or_else(|err| panic!("{err}"));
+        } else {
+            std::fs::remove_file(&lock).unwrap_or_else(|err| panic!("{err}"));
+            let status = tokio::time::timeout(long, saving).await;
+            assert!(matches!(status, Ok(Ok(StatusCode::OK))), "{uri}");
+        }
+        assert!(saves_end(long).await);
+        let list = std::fs::read_to_string(originals.join("originals.json")).unwrap_or_default();
+        let sha256: String = Sha256::digest(bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        assert!(list.contains(&sha256), "the last step was done: {list}");
+        assert_eq!(read(), bytes);
     }
 }
 

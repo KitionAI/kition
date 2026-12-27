@@ -136,6 +136,7 @@
   },
   "shell": {
     "openSidebar": "Open sidebar",
-    "closeSidebar": "Close sidebar"
+    "closeSidebar": "Close sidebar",
+    "stillSaving": "Kition stays open: a file is still being saved. Quit again in a moment."
   }
 }

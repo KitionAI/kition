@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { MenuIcon as Menu, XIcon as X } from '@kition/tessera/icons/react'
 import { cn } from '@/lib/cn'
+import { notify } from '@/lib/notify'
 import { ConfirmProvider, toast, Toaster, useMediaQuery } from '@kition/tessera/ui'
 import { ConsoleCreditsExhaustedBanner } from '@/app/ConsoleCreditsExhaustedBanner'
 import { leaveSettings, setSettingsOpener, type SettingsTarget } from '@/features/settings/openSettings'
@@ -17,7 +18,7 @@ import { getWorkspaceDisplayName } from '@/features/workspace/lib/workspacePersi
 import { isWebPreviewMode } from '@/lib/runtimeMode'
 import { handleDesktopChromeDoubleClick } from '@/lib/windowChrome'
 import { reloadWindow, toggleWindowFullscreen } from '@/lib/windowActions'
-import { mayLeaveDesktop } from '@/services/desktopLeave'
+import { mayLeaveDesktop, stayInDesktop } from '@/services/desktopLeave'
 import {
   getDesktopBackendStatus,
   getDesktopInfo,
@@ -430,8 +431,11 @@ export function AppShell() {
   // The macOS app menu's Settings… (⌘,), and the Help menu.
   useEffect(() => registerDesktopMenuHandler(({ action }) => {
     if (action === 'settings.open') openSettings({ page: 'general' })
-    else if (action) runHelpMenuRow(action)
-  }), [openSettings, runHelpMenuRow])
+    else if (action === 'quit.stillSaving') {
+      stayInDesktop()
+      notify.error(t('shell.stillSaving'))
+    } else if (action) runHelpMenuRow(action)
+  }), [openSettings, runHelpMenuRow, t])
   // The command palette opens Settings over a Settings page as Back leaves it.
   const openSettingsFromPalette = useCallback((target: SettingsTarget) => leaveSettings(() => openSettings(target)), [openSettings])
   const checklist = useChecklistHelpMenu()

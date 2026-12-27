@@ -136,6 +136,7 @@
   },
   "shell": {
     "openSidebar": "打开侧边栏",
-    "closeSidebar": "关闭侧边栏"
+    "closeSidebar": "关闭侧边栏",
+    "stillSaving": "Kition 没有退出：有文件还在保存。请稍后再退出。"
   }
 }

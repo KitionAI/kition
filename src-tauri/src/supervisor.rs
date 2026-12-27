@@ -4,6 +4,7 @@
 
 use std::path::Path;
 use std::sync::{Mutex, PoisonError, RwLock};
+use std::time::Duration;
 
 use kition_api::RunningServer;
 use kition_core::config::AppConfig;
@@ -12,6 +13,11 @@ use serde_json::{Value, json};
 use crate::env::{DesktopEnv, env_value};
 
 const PUBLIC_PORTAL_BASE_URL: &str = "https://kition.ai";
+
+/// How long Kition waits for a file that is being saved before it says that it cannot quit yet.
+const SAVES_END_WITHIN: Duration = Duration::from_secs(10);
+/// Why an update or the proxy does not restart Kition now.
+pub const STILL_SAVING: &str = "a file is still being saved; try again in a moment";
 
 /// The portal the runtime and feedback form talk to.
 pub fn portal_base_url() -> String {
@@ -184,6 +190,13 @@ impl Supervisor {
         }
         drop(server);
         Ok(self.status())
+    }
+
+    /// Waits until the runtime writes no file, for at most [`SAVES_END_WITHIN`]; whether it came to
+    /// that. A write goes on when the page that asked for it is gone.
+    pub async fn saves_end(&self) -> bool {
+        let stopped = self.server.lock().await.is_none();
+        stopped || kition_api::saves_end(SAVES_END_WITHIN).await
     }
 
     pub async fn stop(&self) {

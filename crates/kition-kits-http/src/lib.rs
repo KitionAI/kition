@@ -5,6 +5,9 @@
 
 mod fonts;
 
+use std::sync::LazyLock;
+use std::time::Duration;
+
 use axum::Router;
 use axum::extract::{FromRef, Path, Query, State};
 use axum::response::{IntoResponse, Response};
@@ -15,6 +18,7 @@ use kition_http::{AuthConfig, CurrentUser, JsonBody, ok};
 use kition_kit_process_protocol::ErrorReason;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
+use tokio::sync::watch;
 
 use kition_kits::{Caller, ExpectedVersion, FileWrite, KitError, KitManager};
 
@@ -453,13 +457,44 @@ fn served_time(file: &std::fs::Metadata) -> String {
         .unwrap_or_default()
 }
 
+/// How many files the runtimes of this process are saving.
+static SAVES: LazyLock<watch::Sender<usize>> = LazyLock::new(|| watch::Sender::new(0));
+
+/// A save under way, until it is dropped.
+struct Saving;
+
+impl Saving {
+    fn begins() -> Self {
+        SAVES.send_modify(|saves| *saves += 1);
+        Self
+    }
+}
+
+impl Drop for Saving {
+    fn drop(&mut self) {
+        SAVES.send_modify(|saves| *saves -= 1);
+    }
+}
+
+/// Waits until no file is being saved, for at most `limit`; whether it came to that. A save goes on
+/// when its request is gone, so who ends the process asks this first.
+pub async fn saves_end(limit: Duration) -> bool {
+    let mut saves = SAVES.subscribe();
+    let ended = saves.wait_for(|saves| *saves == 0);
+    matches!(tokio::time::timeout(limit, ended).await, Ok(Ok(_)))
+}
+
 /// Runs a save on a thread that may wait for the disk: a save copies, writes, flushes and hashes a
 /// whole file, and the runtime's threads answer the other requests meanwhile. The answer is given
 /// when the file is on the disk, as `save` says it.
 async fn on_disk<T: Send + 'static>(save: impl FnOnce() -> T + Send + 'static) -> AppResult<T> {
-    tokio::task::spawn_blocking(save)
-        .await
-        .map_err(|error| AppError::internal(format!("the file could not be saved: {error}")))
+    let saving = Saving::begins();
+    tokio::task::spawn_blocking(move || {
+        let _saving = saving;
+        save()
+    })
+    .await
+    .map_err(|error| AppError::internal(format!("the file could not be saved: {error}")))
 }
 
 async fn write_file(

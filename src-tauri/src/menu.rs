@@ -19,6 +19,8 @@ const WINDOW_ACTION_PREFIX: &str = "window:";
 /// so they go to the renderer, which asks first and then quits or reloads through
 /// `window_action` (`src/services/desktopLeave.ts`).
 pub const QUIT: &str = "quit";
+/// Tells the page that Kition does not quit, as a file is still being saved (no row of the menu).
+pub const STILL_SAVING: &str = "quit.stillSaving";
 const RELOAD_WINDOW: &str = "reload-window";
 /// Kition's community in the Help menu: each row's id, its label, and the key of its address in
 /// `src/features/community/community-links.json`, the one place the addresses live (the window's
