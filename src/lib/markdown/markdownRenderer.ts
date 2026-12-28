@@ -147,14 +147,15 @@ export function markdownToHtml(markdown: string): string {
 
 const workspacePathExtensionPattern = /\.(?:md|markdown|kitable|txt|html|htm|json|csv|tsv|docx|xlsx|xls|pptx|ppt|pdf|png|jpe?g|gif|webp|svg|mp4|mov|webm|mp3|wav|m4a)$/i
 
+/** Whether `path` (with `/`) reads as a document of the workspace: a relative path with an extension Kition opens. */
+export function isWorkspaceDocumentPath(path: string, isDocumentPath?: (path: string) => boolean) {
+  if (!path || path.startsWith('/') || path.includes('://') || /^[a-z]:\//i.test(path)) return false
+  return workspacePathExtensionPattern.test(path) || Boolean(isDocumentPath?.(path))
+}
+
 function isLikelyWorkspacePath(value: string, isDocumentPath?: (path: string) => boolean) {
   const normalized = String(value || '').trim().replace(/\\/g, '/')
-  if (!normalized) return false
-  if (normalized.includes('://')) return false
-  if (normalized.startsWith('/')) return false
-  if (/^[a-z]:\//i.test(normalized)) return false
-  if (/[<>"']/.test(normalized)) return false
-  return workspacePathExtensionPattern.test(normalized) || Boolean(isDocumentPath?.(normalized))
+  return !/[<>"']/.test(normalized) && isWorkspaceDocumentPath(normalized, isDocumentPath)
 }
 
 function escapeHtmlAttribute(value: string) {

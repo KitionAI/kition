@@ -162,6 +162,42 @@ describe('AI Chat Markdown', () => {
     expect(image.getAttribute('loading')).toBe('lazy')
   })
 
+  it('turns a link to a workspace document into a chip that opens it, at the place the link names', async () => {
+    const onOpenPath = vi.fn()
+    await render({
+      content: 'See [the plan](Docs/Plan.md), [`Docs/Notes.md`](Docs/Notes.md) and [the site](https://kition.ai/a.pdf).',
+      onOpenPath,
+    })
+    const chips = [...container.querySelectorAll<HTMLButtonElement>('button.agent-inline-path')]
+    expect(chips.map((chip) => chip.textContent)).toEqual(['the plan', 'Notes.md'])
+    expect(chips[0].getAttribute('title')).toBe('Docs/Plan.md')
+    expect(chips[0].getAttribute('aria-label')).toBe('the plan, Docs/Plan.md')
+    await act(async () => chips[0].click())
+    expect(onOpenPath).toHaveBeenCalledExactlyOnceWith('Docs/Plan.md')
+    expect([...container.querySelectorAll('a')].map((link) => link.getAttribute('href'))).toEqual(['https://kition.ai/a.pdf'])
+  })
+
+  it('never loads another page of the window from a link in a message', async () => {
+    const kept: Record<string, boolean> = {}
+    const listen = (event: MouseEvent) => {
+      kept[(event.target as Element).textContent || ''] = event.defaultPrevented
+      event.preventDefault()
+    }
+    document.addEventListener('click', listen)
+    const content = '[Plan](Docs/Plan.md) [Code](src/main.rs) [Root](/Docs/Plan.md) [Site](https://kition.ai)'
+    await render({ content, streaming: true })
+    await act(async () => container.querySelectorAll('a').forEach((link) => link.click()))
+    expect(kept).toEqual({ Plan: true, Code: true, Root: true, Site: false })
+
+    await render({ content, onOpenPath: vi.fn() })
+    expect(container.querySelector('button.agent-inline-path')?.textContent).toBe('Plan')
+    const links = [...container.querySelectorAll('a')]
+    expect(links.map((link) => link.textContent)).toEqual(['Code', 'Root', 'Site'])
+    await act(async () => links.forEach((link) => link.click()))
+    expect(kept).toEqual({ Plan: true, Code: true, Root: true, Site: false })
+    document.removeEventListener('click', listen)
+  })
+
   it('loads nothing from the network by itself, and an image once the person asks', async () => {
     const address = 'https://example.test/p?d=secret'
     await render({ content: [

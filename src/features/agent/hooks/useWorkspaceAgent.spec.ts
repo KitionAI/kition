@@ -765,6 +765,8 @@ describe('useWorkspaceAgent hosted console restore', () => {
     expect(mocks.streamAgentMessage.mock.calls[0][0].promptContext).toContain(
       'Change it only with note_run',
     )
+    // The agent is told how its reply names an object, for the chip that goes there.
+    expect(mocks.streamAgentMessage.mock.calls[0][0].promptContext).toContain('`[name](<path#objectId=ID>)`')
 
     await act(async () => {
       root?.unmount()

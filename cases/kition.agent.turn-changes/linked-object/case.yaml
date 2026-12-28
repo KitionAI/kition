@@ -1,0 +1,29 @@
+format: 1
+id: kition.agent.turn-changes/linked-object
+feature: kition.agent.turn-changes
+intent: >-
+  A reply names an object of a document as a Markdown link to the document's workspace path and the
+  place in it, written after `#` with the members of a KitLinks view (`Decks/Launch.kslide#objectId=…`,
+  `#slide=3`, `#sheet=Budget&cell=B4`). It is a document chip with the kit's icon and the link's text;
+  a click opens the document there, whether or not the turn changed it. A link to the document alone
+  is a chip that opens it. A place that is not understood is left out and the document still opens; an
+  address with a scheme, an absolute path or a path that leaves the workspace is never a chip. The
+  agent is told the form: the built-in one with the turn's documents, one on this computer with the
+  chat's instructions.
+layer: gate
+dimension: ai
+source:
+  kind: issue
+  from: https://github.com/KitionAI/kition/issues/82
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-agent, filter: the_instructions_name_each_kit_and_forbid_raw_edits }
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/agent/lib/agentDocumentReference.spec.ts, src/features/agent/components/InteractiveAgentMarkdown.spec.tsx, src/features/agent/components/AgentTurnChanges.spec.tsx, src/features/agent/hooks/useWorkspaceAgent.spec.ts]
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-27"
+timeout_s: 900

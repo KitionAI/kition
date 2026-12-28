@@ -119,6 +119,12 @@ pub fn instructions(kits: &[KitFiles], channel: Channel) -> String {
         lines.push(
             "Use these tools for these documents, not your own document, presentation, spreadsheet or PDF skills, scripts or apps. Never unzip, parse, patch or overwrite these files with shell commands, scripts or file edits, even to read them: their contents are only right through the kit's tools. Kition rejects edits to them that do not go through those tools, and the open editor would overwrite such an edit or lose its own changes.".to_owned(),
         );
+        // Only a chat shows a reply's links as documents the person clicks.
+        if channel == Channel::Chat {
+            lines.push(
+                "When your reply names a document, or a place in it, write a Markdown link the person can click to go there: `[name](<path>)`, with its path in the workspace between the angle brackets; a slide, a page or a cell as `[name](<path#slide=3>)`, `[name](<path#page=2>)`, `[name](<path#sheet=Budget&cell=B4>)`; one object as `[name](<path#objectId=ID>)`, with the id a tool result gave you. Never make up an id.".to_owned(),
+            );
+        }
     }
     lines.push(match channel {
         Channel::Chat => "Each message from the person starts with a `<kition-context>` block naming the document they have open and the ones they mention. \"This document\" means the open one; do not ask which.".to_owned(),
@@ -194,9 +200,11 @@ mod tests {
         assert!(text.contains("`new_document`"), "{text}");
         assert!(text.contains("do not pass `draft: true`"), "{text}");
         assert!(text.contains("<kition-context>"), "{text}");
+        assert!(text.contains("`[name](<path#objectId=ID>)`"), "{text}");
         let terminal = instructions(&sample_kits(), Channel::Terminal);
         assert!(terminal.contains("open_document"), "{terminal}");
         assert!(!terminal.contains("<kition-context>"), "{terminal}");
+        assert!(!terminal.contains("objectId"), "{terminal}");
     }
 
     #[test]

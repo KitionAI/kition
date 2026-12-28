@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-reply-link-loads-window
+feature: kition.agent.turn-changes
+intent: >-
+  A click on a link in a reply whose address has no scheme (`Docs/Plan.md`, `src/main.rs`,
+  `/Docs/Plan.md`) never loads that address in Kition's own window, which reloaded the whole app; this
+  holds while the reply is still being written too. A link to a site still opens in the browser.
+layer: gate
+dimension: ai
+source:
+  kind: issue
+  from: https://github.com/KitionAI/kition/issues/82
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/agent/components/InteractiveAgentMarkdown.spec.tsx]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [headless]
+since: "2026-12-27"

@@ -393,7 +393,10 @@ build menu tabs).
   `https:`, `http:`, or `mailto:` address in the system's browser after the
   person confirmed it in a dialog that names the site, with its ASCII form
   for a non-ASCII host name (`KitOpenUrlDialog.tsx`, OP8). Neither is
-  offered to a preview. Save as the kit's own format (Save as Kition Document
+  offered to a preview. A reply in AI Chat names a document, or a place in
+  it, with a Markdown link to its workspace path and the view's members after `#` (`Decks/Launch.kslide#objectId=…`, `#slide=3`,
+  `#sheet=Budget&cell=B4`; `agentDocumentReference.ts`), shown as a chip that
+  opens the document there. Save as the kit's own format (Save as Kition Document
   with a `.docx` open): the kit writes the new file beside its document with
   `host.exportFile`, then sends `host/open` for the path it got (`link.path`,
   from the root with a leading `/`, placement `tab`); when that file is one

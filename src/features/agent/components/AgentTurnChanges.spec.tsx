@@ -169,4 +169,24 @@ describe('the changes card of a turn', () => {
     expect(onLocatePath).toHaveBeenCalledWith(PATH)
     expect(onOpenPath).not.toHaveBeenCalled()
   })
+
+  it('shows an object the reply links to as a chip named by the link that locates that object', async () => {
+    const reply = `I moved [the photo](<${PATH}#objectId=photo&page=2>) next to the title.`
+    const { onLocatePath, onOpenPath } = await mount({ view: viewOf(liveRun, reply) })
+    const chip = container.querySelector<HTMLButtonElement>('.agent-message.is-assistant .agent-inline-path')!
+    expect(chip.textContent).toBe('the photo')
+    expect(chip.getAttribute('title')).toBe(PATH)
+    expect(chip.querySelector('img.agent-inline-path-icon')?.getAttribute('src')).toContain('kit-icons/ink-small.svg')
+    await act(async () => chip.click())
+    expect(kits.revealInKit).toHaveBeenCalledExactlyOnceWith(PATH, { objectId: 'photo', page: 2 })
+    expect(onLocatePath).toHaveBeenCalledExactlyOnceWith(PATH)
+    expect(onOpenPath).not.toHaveBeenCalled()
+  })
+
+  it('opens a linked object of a document this turn did not change', async () => {
+    const { onLocatePath } = await mount({ view: viewOf([], 'It is on [slide 3](Decks/Other.kink#slide=3).') })
+    await act(async () => container.querySelector<HTMLButtonElement>('.agent-inline-path')!.click())
+    expect(kits.revealInKit).toHaveBeenCalledExactlyOnceWith('Decks/Other.kink', { slide: 3 })
+    expect(onLocatePath).toHaveBeenCalledExactlyOnceWith('Decks/Other.kink')
+  })
 })

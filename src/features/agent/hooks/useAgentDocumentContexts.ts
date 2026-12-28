@@ -23,6 +23,7 @@ import {
   type AgentDocumentContext,
 } from '@/features/agent/lib/agentDocumentContexts'
 import { buildAgentDocumentEditingPromptContext } from '@/features/agent/lib/agentDocumentEditing'
+import { AGENT_DOCUMENT_REFERENCE_HINT } from '@/features/agent/lib/agentDocumentReference'
 import { withoutSession } from '@/features/agent/lib/agentSessionRecords'
 import { inferWorkspaceItemFormat } from '@/services/workspaceFormats'
 import {
@@ -111,6 +112,7 @@ function agentTurnDocuments(
       activeDocumentPath,
       activeDocumentFormat,
     }),
+    activeDocumentPath || mentionResolution.resolved.length ? AGENT_DOCUMENT_REFERENCE_HINT : '',
   ].filter(Boolean).join('\n\n')
   const attachmentPaths = Array.from(new Set([
     ...(isBinaryAttachmentMention(activeDocumentFormat, activeDocumentPath)

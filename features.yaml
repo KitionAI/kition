@@ -1492,6 +1492,7 @@ features:
     paths:
       - src/features/agent/lib/agentTurnChanges.ts
       - src/features/agent/lib/agentTurnUndo.ts
+      - src/features/agent/lib/agentDocumentReference.ts
       - src/features/agent/components/AgentTurnChanges.tsx
       - src/features/agent/components/AgentConversation.tsx
       - src/features/agent/components/InteractiveAgentMarkdown.tsx
@@ -1501,9 +1502,11 @@ features:
       - src/features/kits/kition/agentDrafts.ts
       - src/features/kits/kition/kitBridge.ts
       - src/features/kits/kition/kitCheckpoints.ts
-    gap: "Receipts carry no sentence of their own yet, so the line names the commands that ran. Compare and Undo work on documents open in a kit editor whose kit keeps a replica; an edit the agent made with the document closed (headless) records no checkpoint, so Locate opens it and Undo says no version was kept. Undo in Live mode puts the turn back only while the document is as the turn left it."
+    gap: "Receipts carry no sentence of their own yet, so the line names the commands that ran. Compare and Undo work on documents open in a kit editor whose kit keeps a replica; an edit the agent made with the document closed (headless) records no checkpoint, so Locate opens it and Undo says no version was kept. Undo in Live mode puts the turn back only while the document is as the turn left it. The built-in agent is told how to link an object only when a document goes with the turn."
     cases:
       - kition.agent.turn-changes/locate-compare-undo
+      - kition.agent.turn-changes/linked-object
+      - regressions/issue-reply-link-loads-window
     since: "2026-12-18"
   - id: kition.agent.turn-errors
     title: AI Chat shows a failed turn's error inside the turn with Retry, Continue after an interrupt, retries as a countdown, and a visible credits state

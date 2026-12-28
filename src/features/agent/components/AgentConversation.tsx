@@ -3,7 +3,9 @@ import { getCurrentLocale } from '@/i18n'
 import { ChevronRightIcon as ChevronRight, FileTextIcon as FileText } from '@kition/tessera/icons/react'
 import { createContext, Fragment, useContext, useState, type ReactNode } from 'react'
 import { Divider } from '@kition/tessera/ui'
+import type { KitView } from '@kition/sdk/protocol'
 import type { AgentShellApprovalDecision, AgentShellApprovalRequest } from '@/api/agent'
+import { revealInKit } from '@/features/kits/public'
 import { InteractiveAgentMarkdown } from './InteractiveAgentMarkdown'
 import { PlanCard } from './PlanCard'
 import { AgentTurnLog, AgentWorkingLine } from './AgentTurnLog'
@@ -180,10 +182,13 @@ export function AgentConversation({
         const turnBusy = isActiveTurn && busy && !turn.end && !pendingUserText
         const live = isActiveTurn && view.live?.turn === turn.turn ? view.live : null
         const changes = agentTurnChanges(turn)
-        // A document the reply names opens where this turn changed it.
-        const openFromReply = (path: string) => {
+        // A document the reply names opens at the place its link names, or where this turn changed it.
+        const openFromReply = (path: string, view?: KitView) => {
           const changed = changes.find((each) => each.path === path)
-          if (changed) locateAgentChanges(changed, onLocatePath)
+          if (view) {
+            revealInKit(path, view)
+            onLocatePath(path)
+          } else if (changed) locateAgentChanges(changed, onLocatePath)
           else onOpenPath(path)
         }
         const fromUser = turn.source === 'user' && Boolean(turn.userText)
@@ -450,7 +455,7 @@ function AgentReplyContent({
 }: {
   content: string
   unseenFrom: number | null
-  onOpenPath?: (path: string) => void
+  onOpenPath?: (path: string, view?: KitView) => void
   streaming?: boolean
 }) {
   return (
@@ -474,7 +479,7 @@ function AgentMessageBubble({
 }: {
   role: 'user' | 'assistant'
   content: string
-  onOpenPath?: (path: string) => void
+  onOpenPath?: (path: string, view?: KitView) => void
   /** The message's actions; always shown on the latest turn, on hover or focus on older ones. */
   actions?: ReactNode
   latest?: boolean
