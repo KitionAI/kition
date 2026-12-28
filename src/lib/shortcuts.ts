@@ -38,8 +38,13 @@ const KEYS_BY_CODE: Readonly<Record<string, string>> = {
   Backslash: '\\', Minus: '-', Equal: '=', Backquote: '`', Space: 'space',
 }
 
-/** The key of `event` as a combo names it, lower-case: from the key's place, so Shift+/ is `/`, not `?`. */
+/**
+ * The key of `event` as a combo names it, lower-case. A Latin letter is the one the key types: Z is Z on a French
+ * keyboard, where it is at the place of W. Any other key is named by its place, so Shift+/ is `/`, not `?`, and
+ * letters of another script, or those Option changes, are the ones a US keyboard has there.
+ */
 function eventKey(event: ShortcutEvent): string {
+  if (/^[a-z]$/i.test(event.key)) return event.key.toLowerCase()
   const code = event.code ?? ''
   if (/^Key[A-Z]$/.test(code)) return code.slice(3).toLowerCase()
   if (/^Digit\d$/.test(code)) return code.slice(5)

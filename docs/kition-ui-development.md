@@ -129,7 +129,9 @@ it is released, build it in a `kition-tessera` checkout beside this one and link
 - The macOS menu bar: `src-tauri/src/menu.rs` builds it with English labels, and the renderer names
   every row in the interface language through `set_menu_labels`
   (`src/services/desktopClient/nativeMenu.ts`), once the language is loaded and each time it
-  changes. A new row gets its id in both files and a label in all six locales.
+  changes. A new row gets its id in both files and a label in all six locales. Undo, Redo and
+  Select All are not macOS's own rows, which would act on a kit's hidden text field: the page
+  presses their keys in the kit that has the keyboard (`src/lib/editMenu.ts`).
 
 ## Size And Split Rules
 

@@ -8,6 +8,7 @@ import type { AgentAnalysisDirectoryRequest, DesktopFileOpen } from './bridge'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import { runEditStep } from '@/lib/editMenu'
 import { leaveDesktop, stayInDesktop } from '@/services/desktopLeave'
 import { nativeMenuLabels } from './nativeMenu'
 
@@ -259,6 +260,7 @@ function installLeaveGuard(bridge: ReturnType<typeof createTauriBridge>) {
     .catch(failed('watch the window closing'))
   const quit = answersQuit(bridge)
   bridge.EventsOn(bridge.menuEvent, (payload: { action?: string; question?: number } | null) => {
+    if (runEditStep(payload?.action)) return
     if (payload?.action === 'file.saveAs') window.dispatchEvent(new Event('kition:workspace:save-as'))
     else if (payload?.action === 'quit') void quit(payload.question)
     else if (payload?.action === 'reload-window') void leaveDesktop('reload', () => bridge.WindowAction('reload')).catch(failed('reload the window'))

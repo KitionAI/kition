@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-shortcut-letters-by-layout
+feature: kition.settings.shortcuts
+intent: >-
+  A shortcut's letter was read from the key's place, so on a French keyboard Cmd+Z was also Cmd+W, and
+  recording Cmd+Z in Settings stored Cmd+W. A Latin letter a key types now decides; the place still
+  names a key that types a sign, a digit's other character, a letter of another script or what an
+  input method or Option makes of it.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: https://github.com/KitionAI/kition-note/issues/7
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/lib/shortcuts.spec.ts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-28"
+tags: [headless]
