@@ -1,0 +1,398 @@
+diff --git a/crates/kition-kits/src/mcp.rs b/crates/kition-kits/src/mcp.rs
+index 18ef69be..5c3f1599 100644
+--- a/crates/kition-kits/src/mcp.rs
++++ b/crates/kition-kits/src/mcp.rs
+@@ -554,22 +554,16 @@ async fn handle_inner(kits: &KitManager, session: &Session, message: &Value, opt
+ /// Installs the kit of the file a unified tool call (`kit_<action>`) names, when the manager has
+ /// a kit supply and no installed kit opens the file's extension; then tells the client that the
+ /// tool list changed. A call on a kit that is installed, or without a supply, goes on untouched.
+-/// A kit that cannot be installed is the call's answer, saying why and what to do.
++/// A kit that cannot be installed is the call's answer, saying why and what to do. A `path` that
++/// picks no kit goes on too: the call refuses it.
+ async fn install_on_demand(kits: &KitManager, session: &Session, name: &str, arguments: &Value) -> Result<(), tools::KitToolError> {
+     use tools::{ErrorCode, KitToolError};
+     let Some(supply) = kits.supply().cloned() else { return Ok(()) };
+     if !name.starts_with("kit_") {
+         return Ok(());
+     }
+-    let Some(path) = arguments.get("path").and_then(Value::as_str) else { return Ok(()) };
+-    let Some(extension) =
+-        path.trim().rsplit_once('.').map(|(_, extension)| extension.to_ascii_lowercase()).filter(|extension| !extension.contains('/'))
+-    else {
+-        return Err(KitToolError::new(
+-            ErrorCode::InvalidParams,
+-            format!("`{path}` has no file extension, so no kit can be chosen for it: name a file with its extension"),
+-        ));
+-    };
++    let Some(path) = arguments.get("path").and_then(Value::as_str).map(str::trim) else { return Ok(()) };
++    let Some(extension) = tools::extension_of(path) else { return Ok(()) };
+     let installed =
+         |kits: &KitManager| kits.kit_for_path(path).is_some_and(|kit| kits.statuses().iter().any(|status| status.id == kit.id && status.installed));
+     if installed(kits) {
+diff --git a/crates/kition-kits/src/tools.rs b/crates/kition-kits/src/tools.rs
+index 143f482f..5cf48020 100644
+--- a/crates/kition-kits/src/tools.rs
++++ b/crates/kition-kits/src/tools.rs
+@@ -264,12 +264,67 @@ pub fn unified() -> bool {
+ fn unified_route(name: &str, input: &Value) -> Option<(&'static KitDefinition, Action)> {
+     let suffix = name.strip_prefix("kit_")?;
+     let action = Action::ALL.into_iter().find(|action| action.suffix() == suffix)?;
+-    let path = input.get("path")?.as_str()?;
+-    let extension = path.trim().rsplit_once('.')?.1.to_ascii_lowercase();
++    let extension = extension_of(input.get("path")?.as_str()?)?;
+     let kit = known().into_iter().find(|kit| kit.extensions.contains(&extension.as_str()))?;
+     Some((kit, action))
+ }
+ 
++/// The extension of the file `path` names, lowercase and without the dot: what picks the kit of a
++/// unified call.
++pub(crate) fn extension_of(path: &str) -> Option<String> {
++    let (_, extension) = path.trim().rsplit_once('.')?;
++    (!extension.is_empty() && !extension.contains(['/', '\\'])).then(|| extension.to_ascii_lowercase())
++}
++
++/// The kit and action the call of `name` with `input` runs: a kit's own tool by its name, a unified
++/// one by the extension of its `path`. `None` only when `name` is no kit tool: a unified tool whose
++/// `path` picks no kit is refused for its `path` (KHP A18, A48), never answered as a tool there is not.
++fn route(kits: &KitManager, name: &str, input: &Value) -> Option<Result<(&'static KitDefinition, Action), KitToolError>> {
++    if let Some(found) = parse(name).or_else(|| unified_route(name, input)) {
++        return Some(Ok(found));
++    }
++    let action = parse_unified(name)?;
++    Some(Err(refuse_unrouted(kits, name, action, input)))
++}
++
++/// Why the unified tool `name` finds no kit for `input`: an argument no kit's tool takes beside no
++/// `path`, a `path` that is missing or no string, one without an extension, or one whose extension
++/// no kit of this server opens. Says what `path` is, and the files the server's kits open.
++fn refuse_unrouted(kits: &KitManager, name: &str, action: Action, input: &Value) -> KitToolError {
++    let editors = kits.editors();
++    let installed: Vec<&str> = kits.statuses().into_iter().filter(|kit| kit.installed).map(|kit| kit.id).collect();
++    let mut on: Vec<&'static KitDefinition> = kits.definitions().filter(|kit| editors || installed.contains(&kit.id)).collect();
++    let waiting = kits.supply().map(|supply| supply.available()).unwrap_or_default();
++    on.extend(waiting.into_iter().filter(|kit| !installed.contains(&kit.id)));
++    // A misspelt `path` is named as such, when no kit's tool takes that argument.
++    if input.get("path").is_none_or(Value::is_null) {
++        let mut refusals = on.iter().copied().map(|kit| refuse_unknown_arguments(kit, name, action, input));
++        if let Some(Err(refused)) = refusals.next()
++            && refusals.all(|refusal| refusal.is_err())
++        {
++            return refused;
++        }
++    }
++    let extension = on.iter().find_map(|kit| kit.extensions.first()).copied();
++    let path = match given_path(input, extension) {
++        Ok(path) => path,
++        Err(refused) => return refused,
++    };
++    let opens = if on.is_empty() {
++        "No kit is installed".to_owned()
++    } else {
++        format!("The kits here open {}", on.iter().map(|kit| format!("{} ({})", kit.agent.formats, kit.name)).collect::<Vec<_>>().join("; "))
++    };
++    let extension = extension_of(path);
++    let path = found::short(path, 200);
++    KitToolError::invalid(match extension {
++        None => {
++            format!("`{path}` has no file extension, so no kit can be chosen for it: name the file with its extension. {opens}. Nothing was run.")
++        }
++        Some(extension) => format!("no kit here opens .{extension} files (`{path}`). {opens}. Nothing was run."),
++    })
++}
++
+ /// The unified tool set: one kit's tools, worded for all the installed kits.
+ fn unified_specs(on: &[&'static KitDefinition]) -> Vec<KitToolSpec> {
+     let first = on[0];
+@@ -963,12 +1018,24 @@ fn text_field(input: &Value, key: &str) -> String {
+     input.get(key).and_then(Value::as_str).map(str::trim).unwrap_or_default().to_owned()
+ }
+ 
++/// The call's `path`, without the white space around it. Refused when it is missing or no string,
++/// saying what it is, with a file of `extension` as the example.
++fn given_path<'a>(input: &'a Value, extension: Option<&str>) -> Result<&'a str, KitToolError> {
++    let example = extension.map(|extension| format!(", for example {{\"path\": \"report.{extension}\"}}")).unwrap_or_default();
++    let form = format!("the file's path from the workspace folder, with its extension{example}");
++    match input.get("path") {
++        Some(Value::String(path)) if !path.trim().is_empty() => Ok(path.trim()),
++        None | Some(Value::Null | Value::String(_)) => Err(KitToolError::invalid(format!("missing `path`: {form}. Nothing was run."))),
++        Some(other) => {
++            let other = found::short(&other.to_string(), 80);
++            Err(KitToolError::invalid(format!("`path` is a string, not {other}: {form}. Nothing was run.")))
++        }
++    }
++}
++
+ /// The path from the input, which must be a file of `kit`.
+ pub fn kit_path(input: &Value, kit: &KitDefinition) -> Result<String, KitToolError> {
+-    let path = text_field(input, "path");
+-    if path.is_empty() {
+-        return Err(KitToolError::invalid("missing `path`"));
+-    }
++    let path = given_path(input, kit.extensions.first().copied())?.to_owned();
+     let extension = path.rsplit_once('.').map(|(_, extension)| extension.to_ascii_lowercase()).unwrap_or_default();
+     if kit.extensions.contains(&extension.as_str()) {
+         return Ok(path);
+@@ -2277,7 +2344,10 @@ type Timed = std::sync::Arc<std::collections::HashMap<String, (Value, Option<Val
+ /// the ticks of the steps' answers, of the objects read and changed, and of diagnostics' targets
+ /// become seconds after.
+ async fn call_timed(kits: &KitManager, name: &str, input: &Value, options: CallOptions, agent: &str, environment: bool) -> Option<KitToolResult> {
+-    let (kit, action) = parse(name).or_else(|| unified_route(name, input))?;
++    let (kit, action) = match route(kits, name, input)? {
++        Ok(routed) => routed,
++        Err(refused) => return Some(Err(refused)),
++    };
+     if let Err(refused) = refuse_unknown_arguments(kit, name, action, input).and_then(|()| refuse_malformed_arguments(kit, action, input)) {
+         return Some(Err(refused));
+     }
+@@ -2311,7 +2381,7 @@ async fn call_timed(kits: &KitManager, name: &str, input: &Value, options: CallO
+     if let Err(refused) = timed_view_input(kit, &commands, action, &mut input).and_then(|()| timed_export_input(kit, &commands, action, &mut input)) {
+         return Some(Err(refused));
+     }
+-    let answer = match call_checked(kits, name, &input, options, agent, environment).await? {
++    let answer = match call_checked(kits, (kit, action), &input, options, agent, environment).await? {
+         Err(failure) if action == Action::Run => Err(also_wrong(kits, kit, &input, options, failure).await),
+         answer => answer,
+     };
+@@ -2477,12 +2547,19 @@ const CHECKS: usize = 3;
+ 
+ /// The call, checked and run on one state of its document: when someone else changes the document between
+ /// the check and the run, nothing was run, and the call starts again on the document as it is then.
+-async fn call_checked(kits: &KitManager, name: &str, input: &Value, options: CallOptions, agent: &str, environment: bool) -> Option<KitToolResult> {
++async fn call_checked(
++    kits: &KitManager,
++    routed: (&'static KitDefinition, Action),
++    input: &Value,
++    options: CallOptions,
++    agent: &str,
++    environment: bool,
++) -> Option<KitToolResult> {
+     let mut checks = 0;
+     loop {
+         checks += 1;
+         let overtaken = Overtaken::default();
+-        let answer = Box::pin(call_as_inner(kits, name, input, options, agent, environment, &overtaken)).await;
++        let answer = Box::pin(call_as_inner(kits, routed, input, options, agent, environment, &overtaken)).await;
+         if checks == CHECKS || !overtaken.is_set() {
+             return answer;
+         }
+@@ -2491,14 +2568,13 @@ async fn call_checked(kits: &KitManager, name: &str, input: &Value, options: Cal
+ 
+ async fn call_as_inner(
+     kits: &KitManager,
+-    name: &str,
++    (kit, action): (&'static KitDefinition, Action),
+     input: &Value,
+     options: CallOptions,
+     agent: &str,
+     environment: bool,
+     overtaken: &Overtaken,
+ ) -> Option<KitToolResult> {
+-    let (kit, action) = parse(name).or_else(|| unified_route(name, input))?;
+     if let Err(refused) = refuse_editor_only(kit, action, input) {
+         // An earlier step's own refusal comes first (C7).
+         let earlier = match (action, refused.index) {
+diff --git a/crates/kition-kits/tests/offered_tools.rs b/crates/kition-kits/tests/offered_tools.rs
+new file mode 100644
+index 00000000..a835a45b
+--- /dev/null
++++ b/crates/kition-kits/tests/offered_tools.rs
+@@ -0,0 +1,199 @@
++//! A tool the MCP server lists is never answered as an unknown one, whatever its arguments: a call that
++//! breaks them answers a tool error with a published code, saying what is wrong. The tools are read
++//! from `tools/list`, so one that is added is tested too.
++//!
++//! Its own test binary: the unified tool set is a switch for the whole process, so one test turns it.
++//!
++//! Case: `regressions/issue-62`.
++#![cfg(unix)]
++
++use std::os::unix::fs::PermissionsExt;
++use std::sync::Arc;
++use std::sync::atomic::{AtomicUsize, Ordering};
++
++use kition_kits::definitions::Found;
++use kition_kits::supply::{KitSupply, SupplyError};
++use kition_kits::{KitDefinition, KitManager, mcp, tools};
++use serde_json::{Map, Value, json};
++
++#[path = "support/binary.rs"]
++mod binary;
++
++/// `kit.<name>`, which opens `.<name>` files and offers every kit tool.
++fn definition(name: &str) -> &'static KitDefinition {
++    let manifest = json!({
++        "khp": "1.0", "id": format!("kit.{name}"), "name": format!("Kition {name}"), "version": "0.0.0",
++        "formats": [{ "id": name, "extensions": [name], "role": "edit" }],
++        "creates": [{ "id": "mock.text", "extension": name }],
++        "exports": [{ "extension": "txt" }],
++        "agent": { "prefix": name, "tools": "document", "objectModel": true, "batch": true, "drafts": true, "export": { "command": "file.export", "data": "data" } },
++        "headless": { "executable": "kition-kit-mock", "protocol": "kition-kit/1" }
++    });
++    KitDefinition::from_manifest(&manifest).unwrap_or_else(|error| panic!("{error}"))
++}
++
++/// The mock kit as `kit.<name>`, on a workspace with `a.<name>`.
++fn mock(name: &str) -> (KitManager, tempfile::TempDir) {
++    let kit = definition(name);
++    let mock = binary::mock_binary().expect("build kition-kit-mock first (cargo build -p kition-kit-mock)");
++    let dir = tempfile::tempdir().unwrap();
++    let script = dir.path().join("kition-mock.sh");
++    std::fs::write(&script, format!("#!/bin/sh\nKITION_KIT_MOCK_AS=kit.{name}:{name} exec '{}' \"$@\"\n", mock.display())).unwrap();
++    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
++    std::fs::write(dir.path().join(format!("a.{name}")), "hello").unwrap();
++    (KitManager::new(Some(dir.path().to_path_buf()), vec![(kit, Some(script))]), dir)
++}
++
++/// Offers the kit `waiting`, installs nothing, and counts how often it is asked to.
++struct Asked {
++    waiting: &'static KitDefinition,
++    times: AtomicUsize,
++}
++
++impl KitSupply for Asked {
++    fn available(&self) -> Vec<&'static KitDefinition> {
++        vec![self.waiting]
++    }
++
++    fn install(&self, extension: &str) -> Result<Found, SupplyError> {
++        self.times.fetch_add(1, Ordering::Relaxed);
++        Err(SupplyError::new("off", format!("this test installs no .{extension} kit")))
++    }
++}
++
++/// Each request is on a connection of its own: the tests run at the same time, and one connection refuses
++/// a request id that is in flight.
++async fn request(kits: &KitManager, method: &str, params: Value) -> Value {
++    let message = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
++    let connection = mcp::Session::single_message();
++    mcp::handle_in(kits, &connection, &message, tools::CallOptions::default()).await.unwrap_or_else(|| panic!("{method} is answered"))
++}
++
++async fn listed(kits: &KitManager) -> Vec<Value> {
++    let answer = request(kits, "tools/list", json!({})).await;
++    answer["result"]["tools"].as_array().cloned().unwrap_or_else(|| panic!("no list of tools: {answer}"))
++}
++
++/// The error a call of the listed `tool` is refused with: a tool error with a published code and a message.
++async fn refused(kits: &KitManager, tool: &str, arguments: Value) -> (String, String) {
++    let answer = request(kits, "tools/call", json!({ "name": tool, "arguments": arguments })).await;
++    assert!(answer.get("error").is_none(), "{tool} {arguments} is no tool error: {answer}");
++    assert_eq!(answer["result"]["isError"], true, "{tool} {arguments}: {answer}");
++    let error = &answer["result"]["structuredContent"]["error"];
++    let code = error["code"].as_str().unwrap_or_default().to_owned();
++    assert!(tools::ErrorCode::ALL.iter().any(|known| known.as_str() == code), "{tool} {arguments}: {error}");
++    let message = error["message"].as_str().unwrap_or_default().to_owned();
++    assert!(!message.is_empty(), "{tool} {arguments}: {error}");
++    (code, message)
++}
++
++/// A value each required argument takes. A tool that requires another one needs its value here.
++fn taken(argument: &str, name: &str) -> Value {
++    match argument {
++        "path" => json!(format!("a.{name}")),
++        "steps" => json!([{ "command": "text.append", "params": { "text": " world" } }]),
++        "ops" => json!([]),
++        "to" => json!("b.txt"),
++        other => panic!("say which value the required argument `{other}` takes"),
++    }
++}
++
++/// Every listed tool, without each argument it requires and with a value of another type for it.
++async fn refuses_what_its_schema_refuses(kits: &KitManager, name: &str) {
++    let listed = listed(kits).await;
++    assert!(listed.len() >= 9, "{listed:?}");
++    for tool in &listed {
++        let called = tool["name"].as_str().unwrap_or_default();
++        let required: Vec<&str> = tool["inputSchema"]["required"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
++        assert!(required.contains(&"path"), "{called}");
++        let full: Map<String, Value> = required.iter().map(|argument| ((*argument).to_owned(), taken(argument, name))).collect();
++        for argument in &required {
++            let mut without = full.clone();
++            without.remove(*argument);
++            let mut mistyped = full.clone();
++            mistyped.insert((*argument).to_owned(), json!(42));
++            for arguments in [without, mistyped] {
++                let (code, message) = refused(kits, called, Value::Object(arguments)).await;
++                if *argument == "path" {
++                    assert_eq!(code, "invalid-params", "{called}: {message}");
++                    assert!(message.contains("`path`"), "{called}: {message}");
++                }
++            }
++        }
++        let (code, message) = refused(kits, called, json!({})).await;
++        assert_eq!(code, "invalid-params", "{called}: {message}");
++        assert!(message.starts_with("missing `path`") && message.contains(&format!("report.{name}")), "{called}: {message}");
++    }
++}
++
++#[tokio::test]
++async fn a_listed_tool_is_never_an_unknown_one() {
++    let name = "oftool";
++    let (kits, dir) = mock(name);
++    for unified in [false, true] {
++        tools::set_unified(unified);
++        refuses_what_its_schema_refuses(&kits, name).await;
++
++        // Schema-valid paths that pick no kit: the refusal names the file and what the kit opens.
++        for tool in listed(&kits).await {
++            let tool = tool["name"].as_str().unwrap_or_default();
++            for path in ["report", "sub.dir/report", "report.zzzzzz"] {
++                let mut arguments = json!({ "path": path });
++                if tool.ends_with("_run") {
++                    arguments["steps"] = taken("steps", name);
++                } else if tool.ends_with("_export") {
++                    arguments["to"] = taken("to", name);
++                }
++                let (code, message) = refused(&kits, tool, arguments).await;
++                assert_eq!(code, "invalid-params", "{tool} {path}: {message}");
++                assert!(message.contains(&format!("`{path}`")) && message.contains(&format!(".{name}")), "{tool} {path}: {message}");
++            }
++        }
++
++        // A name the server does not list is an unknown tool, as before.
++        let answer = request(&kits, "tools/call", json!({ "name": "kit_no_such_operation", "arguments": { "path": format!("a.{name}") } })).await;
++        assert_eq!(answer["error"]["code"], -32602, "{answer}");
++        assert!(answer["error"]["message"].as_str().unwrap_or_default().contains("unknown tool"), "{answer}");
++    }
++
++    // The unified tools say which argument is misspelt, what a `path` is and why one picks no kit.
++    let (_, message) = refused(&kits, "kit_inspect", json!({ "file": format!("a.{name}") })).await;
++    assert!(message.starts_with("`kit_inspect` has no parameter `file`") && message.contains("`path`"), "{message}");
++    let (_, message) = refused(&kits, "kit_inspect", json!({ "path": 42 })).await;
++    assert!(message.starts_with("`path` is a string, not 42"), "{message}");
++    let (_, message) = refused(&kits, "kit_inspect", json!({ "path": "report" })).await;
++    assert!(message.starts_with("`report` has no file extension"), "{message}");
++    let (_, message) = refused(&kits, "kit_inspect", json!({ "path": "report.zzzzzz" })).await;
++    assert!(message.starts_with("no kit here opens .zzzzzz files"), "{message}");
++    // One that picks a kit reaches it: a file that is not there is the call's failure.
++    refused(&kits, "kit_inspect", json!({ "path": format!("missing.{name}") })).await;
++
++    assert_eq!(std::fs::read_to_string(dir.path().join(format!("a.{name}"))).unwrap(), "hello", "nothing was run");
++    tools::set_unified(false);
++    kits.shutdown().await;
++}
++
++/// With a kit to install on first use, only a file of that kit asks for an install: a path that picks no
++/// kit does not, and white space around a path does not make its installed kit a missing one.
++#[tokio::test]
++async fn only_a_file_of_a_missing_kit_asks_the_supply() {
++    let name = "ofsupply";
++    let (kits, _dir) = mock(name);
++    let asked = Arc::new(Asked { waiting: definition("ofwaiting"), times: AtomicUsize::new(0) });
++    let supply: Arc<dyn KitSupply> = asked.clone();
++    let kits = kits.with_supply(supply);
++
++    let spaced = json!({ "name": "kit_inspect", "arguments": { "path": format!(" a.{name} ") } });
++    let read = request(&kits, "tools/call", spaced).await;
++    assert_eq!(read["result"]["isError"], false, "{read}");
++    for arguments in [json!({}), json!({ "path": 42 }), json!({ "path": "report" })] {
++        let (code, message) = refused(&kits, "kit_inspect", arguments).await;
++        assert_eq!(code, "invalid-params", "{message}");
++    }
++    assert_eq!(asked.times.load(Ordering::Relaxed), 0);
++
++    let (code, message) = refused(&kits, "kit_inspect", json!({ "path": "a.ofwaiting" })).await;
++    assert_eq!((code.as_str(), message.as_str()), ("not-allowed", "this test installs no .ofwaiting kit"));
++    assert_eq!(asked.times.load(Ordering::Relaxed), 1);
++    kits.shutdown().await;
++}

@@ -53,26 +53,32 @@ fn server_version(kits: &KitManager) -> String {
 /// tools work. Drafts are named only for the kits that keep them (`agent.drafts`, KHP spec/agent.md section 8).
 #[cfg(test)]
 fn instructions(kits: &KitManager) -> String {
-    instructions_with(kits, false)
+    instructions_with(kits, false, false)
 }
 
 /// [`instructions`] of a server in draft mode or not (`--drafts`): in draft mode, the kits that keep
 /// no drafts are named, since their edits are refused unless a call says `draft: false` (KHP A12).
-fn instructions_with(kits: &KitManager, draft_mode: bool) -> String {
+/// With the unified tools (`--unified`), the tools are named `kit_<action>` and a kit by its name:
+/// the server has no `<prefix>_<action>` tool to call.
+fn instructions_with(kits: &KitManager, draft_mode: bool, unified: bool) -> String {
+    let tool = if unified { "kit" } else { "<kit>" };
+    let named = |kit: &KitDefinition| if unified { kit.name.to_owned() } else { format!("`{}_*`", kit.agent.prefix) };
     let installed: Vec<&str> = kits.statuses().into_iter().filter(|status| status.installed).map(|status| status.id).collect();
     let served: Vec<_> = kits.definitions().filter(|kit| installed.contains(&kit.id)).collect();
-    let nouns: Vec<String> = served.iter().map(|kit| format!("{} ({}, `{}_*`)", kit.agent.noun, kit.agent.formats, kit.agent.prefix)).collect();
+    let nouns: Vec<String> = served.iter().map(|kit| format!("{} ({}, {})", kit.agent.noun, kit.agent.formats, named(kit))).collect();
     let edits = if nouns.is_empty() { "no kit is installed".to_owned() } else { nouns.join("; ") };
-    let drafting: Vec<String> = served.iter().filter(|kit| kit.agent.drafts).map(|kit| format!("`{}_*`", kit.agent.prefix)).collect();
-    const DRAFTS: &str = "`draft: true` (the default when the server runs with `--drafts`), edits go to your draft of the file and leave the file alone; call `<kit>_draft_ready` when it is done: the person reviews, merges, or discards it, never you.";
+    let drafting: Vec<String> = served.iter().filter(|kit| kit.agent.drafts).map(|kit| named(kit)).collect();
+    let how = format!(
+        "`draft: true` (the default when the server runs with `--drafts`), edits go to your draft of the file and leave the file alone; call `{tool}_draft_ready` when it is done: the person reviews, merges, or discards it, never you."
+    );
     let mut drafts = if drafting.is_empty() {
         String::new()
     } else if drafting.len() == served.len() {
-        format!(" With {DRAFTS}")
+        format!(" With {how}")
     } else {
-        format!(" Kits with drafts ({}): with {DRAFTS}", drafting.join(", "))
+        format!(" Kits with drafts ({}): with {how}", drafting.join(", "))
     };
-    let direct: Vec<String> = served.iter().filter(|kit| !kit.agent.drafts).map(|kit| format!("`{}_*`", kit.agent.prefix)).collect();
+    let direct: Vec<String> = served.iter().filter(|kit| !kit.agent.drafts).map(|kit| named(kit)).collect();
     if draft_mode && !direct.is_empty() {
         drafts.push_str(&format!(
             " This server makes the agent's edits drafts, and {} keep no drafts: their edits are refused (`unsupported`) unless a call says `draft: false`, which edits the file itself; do that only when the person wants it.",
@@ -89,7 +95,8 @@ fn instructions_with(kits: &KitManager, draft_mode: bool) -> String {
             .collect();
         if !waiting.is_empty() && supply.installs() {
             later = format!(
-                " Kits installed when you first use a file of theirs (through `kit_inspect`), after which their own tools appear: {}.",
+                " Kits installed when you first use a file of theirs{}: {}.",
+                if unified { "" } else { " (through `kit_inspect`), after which their own tools appear" },
                 waiting.join("; ")
             );
         } else if !waiting.is_empty() {
@@ -98,17 +105,25 @@ fn instructions_with(kits: &KitManager, draft_mode: bool) -> String {
             later = format!(" Kits that are not installed cannot be installed now: {reason}");
         }
     }
-    let starts = kit_starts(&served, tools::unified());
+    let starts = kit_starts(&served, unified);
     // `<kit>_batch` is named only where a kit offers it (`agent.batch`): an agent edits through commands.
     let batching: Vec<String> = served.iter().filter(|kit| kit.agent.batch).map(|kit| format!("`{}_batch`", kit.agent.prefix)).collect();
-    let batch = if batching.is_empty() { String::new() } else { format!(", and {} edits them in one model/batch", batching.join(", ")) };
+    let batch = if batching.is_empty() {
+        String::new()
+    } else if unified {
+        let kits: Vec<&str> = served.iter().filter(|kit| kit.agent.batch).map(|kit| kit.name).collect();
+        format!(", and `kit_batch` edits them in one model/batch ({})", kits.join(", "))
+    } else {
+        format!(", and {} edits them in one model/batch", batching.join(", "))
+    };
     let guides = if starts.is_empty() {
         ""
     } else {
         " How to start with a kit that ships a guide is below, under the kit's name; read it before you plan, and its full guide is the resource `khp://kits/<id>/agent/guide.md`."
     };
+    let routed = if unified { " Each `kit_<action>` tool serves every kit: the extension of `path` picks the kit." } else { "" };
     format!(
-        "Kition kits edit workspace files that are not text: {edits}.{later} Inspect existing files with `<kit>_inspect`. For a new file, call `<kit>_create` and pass the `revision` it answers as `basis` to `<kit>_run`.{guides} Look up unfamiliar commands with `<kit>_commands`. Kits with an object model also offer `<kit>_query` (read objects by id or by following fields from the root){batch}, and their objects as `kit://` resources. After editing, call `<kit>_check` to list what the kit finds wrong with the file (each diagnostic has a stable `code`, a `severity`, a `target`, and maybe a `fix` command) and fix the errors. Failed calls answer `error.code` (for example `not-found`, `read-only`, `unknown-command`) and `error.index`. Answers on a file carry `revision`: pass the latest one as `basis` on your next call on it, and the answer lists what others changed since (`others`); a write refused with `conflict` ran nothing because others, or an earlier call on this connection after that revision, deleted, moved or changed what it acts on: look at `others` and `conflicts`, then decide again. Agents that edit one file at the same time: give each its own sheet, slide or page, and name objects by id.{drafts} A file open in Kition is edited live in its editor.{starts}"
+        "Kition kits edit workspace files that are not text: {edits}.{later}{routed} Inspect existing files with `{tool}_inspect`. For a new file, call `{tool}_create` and pass the `revision` it answers as `basis` to `{tool}_run`.{guides} Look up unfamiliar commands with `{tool}_commands`. Kits with an object model also offer `{tool}_query` (read objects by id or by following fields from the root){batch}, and their objects as `kit://` resources. After editing, call `{tool}_check` to list what the kit finds wrong with the file (each diagnostic has a stable `code`, a `severity`, a `target`, and maybe a `fix` command) and fix the errors. Failed calls answer `error.code` (for example `not-found`, `read-only`, `unknown-command`) and `error.index`. Answers on a file carry `revision`: pass the latest one as `basis` on your next call on it, and the answer lists what others changed since (`others`); a write refused with `conflict` ran nothing because others, or an earlier call on this connection after that revision, deleted, moved or changed what it acts on: look at `others` and `conflicts`, then decide again. Agents that edit one file at the same time: give each its own sheet, slide or page, and name objects by id.{drafts} A file open in Kition is edited live in its editor.{starts}"
     )
 }
 
@@ -512,7 +527,7 @@ async fn handle_inner(kits: &KitManager, session: &Session, message: &Value, opt
                         "resources": { "subscribe": false, "listChanged": false },
                     },
                     "serverInfo": { "name": "kition-kits", "title": "Kition kits", "version": server_version(kits) },
-                    "instructions": instructions_with(kits, options.draft),
+                    "instructions": instructions_with(kits, options.draft, tools::unified()),
                 }),
             )
         }
@@ -555,22 +570,16 @@ async fn handle_inner(kits: &KitManager, session: &Session, message: &Value, opt
 /// Installs the kit of the file a unified tool call (`kit_<action>`) names, when the manager has
 /// a kit supply and no installed kit opens the file's extension; then tells the client that the
 /// tool list changed. A call on a kit that is installed, or without a supply, goes on untouched.
-/// A kit that cannot be installed is the call's answer, saying why and what to do.
+/// A kit that cannot be installed is the call's answer, saying why and what to do. A `path` that
+/// picks no kit goes on too: the call refuses it.
 async fn install_on_demand(kits: &KitManager, session: &Session, name: &str, arguments: &Value) -> Result<(), tools::KitToolError> {
     use tools::{ErrorCode, KitToolError};
     let Some(supply) = kits.supply().cloned() else { return Ok(()) };
     if !name.starts_with("kit_") {
         return Ok(());
     }
-    let Some(path) = arguments.get("path").and_then(Value::as_str) else { return Ok(()) };
-    let Some(extension) =
-        path.trim().rsplit_once('.').map(|(_, extension)| extension.to_ascii_lowercase()).filter(|extension| !extension.contains('/'))
-    else {
-        return Err(KitToolError::new(
-            ErrorCode::InvalidParams,
-            format!("`{path}` has no file extension, so no kit can be chosen for it: name a file with its extension"),
-        ));
-    };
+    let Some(path) = arguments.get("path").and_then(Value::as_str).map(str::trim) else { return Ok(()) };
+    let Some(extension) = tools::extension_of(path) else { return Ok(()) };
     let installed =
         |kits: &KitManager| kits.kit_for_path(path).is_some_and(|kit| kits.statuses().iter().any(|status| status.id == kit.id && status.installed));
     if installed(kits) {
@@ -910,6 +919,28 @@ mod tests {
         assert!(some.contains("Kits with drafts (`sheet_*`): with `draft: true`"), "{some}");
         let design_too = serving(&[design, sheet]);
         assert!(design_too.contains("With `draft: true`") && design_too.contains("`<kit>_draft_ready`"), "{design_too}");
+    }
+
+    /// With the unified tools (`--unified`) only `kit_<action>` is there to call, so the
+    /// instructions name no other: they told the agent to call `<kit>_inspect` and listed `sheet_*`.
+    #[test]
+    fn unified_texts_of_the_instructions_name_only_the_unified_tools() {
+        let binary = tempfile::NamedTempFile::new().unwrap_or_else(|err| panic!("{err}"));
+        let kits = crate::definitions::fixture_kits();
+        let serving = |unified: bool| {
+            let served = kits.iter().map(|kit| (*kit, Some(binary.path().to_path_buf()))).collect();
+            instructions_with(&KitManager::new(None, served), true, unified)
+        };
+        let (own, unified) = (serving(false), serving(true));
+        for tool in ["inspect", "create", "run", "commands", "query", "check", "draft_ready"] {
+            assert!(own.contains(&format!("`<kit>_{tool}`")) && unified.contains(&format!("`kit_{tool}`")), "{tool}: {unified}");
+        }
+        assert!(!unified.contains("<kit>_"), "{unified}");
+        for kit in &kits {
+            assert!(unified.contains(kit.agent.formats), "{}: {unified}", kit.name);
+            assert!(own.contains(&format!("`{}_*`", kit.agent.prefix)), "{}: {own}", kit.name);
+            assert!(!unified.contains(&format!("`{}_", kit.agent.prefix)), "{}: {unified}", kit.name);
+        }
     }
 
     /// A kit whose guide has no start section, or one above [`START_LIMIT`] characters, is named

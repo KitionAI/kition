@@ -366,7 +366,7 @@ fn string_list(description: &str, values: &[String]) -> Value {
 }
 
 /// `<prefix>_query`, with argument enums from the kit's schema when it is known.
-pub fn query_spec(kit: &'static KitDefinition, described: Option<&Value>) -> KitToolSpec {
+pub fn query_spec(kit: &KitDefinition, described: Option<&Value>) -> KitToolSpec {
     let (name, noun) = (kit.name, kit.agent.noun);
     let (_, fields) = described.map(names).unwrap_or_default();
     let listing = described.map(|described| type_listing(described, Some(DESCRIPTION_TYPES))).unwrap_or_default();
@@ -400,7 +400,7 @@ pub fn query_spec(kit: &'static KitDefinition, described: Option<&Value>) -> Kit
 }
 
 /// `<prefix>_batch`, with argument enums from the kit's schema when it is known.
-pub fn batch_spec(kit: &'static KitDefinition, described: Option<&Value>) -> KitToolSpec {
+pub fn batch_spec(kit: &KitDefinition, described: Option<&Value>) -> KitToolSpec {
     let (name, noun) = (kit.name, kit.agent.noun);
     let (types, fields) = described.map(names).unwrap_or_default();
     let mut type_property = json!({ "type": "string", "description": "`create`: the new object's type." });
