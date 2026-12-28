@@ -138,11 +138,13 @@ describe('useKitAppShortcuts', () => {
 
   it('waits for a kit still opening its document to say whether the key is its own', async () => {
     const outlines = [{ id: 'type.createOutlines', shortcut: 'Cmd+Shift+O', enabled: false }]
-    const commands = vi.fn(async () => outlines).mockRejectedValueOnce(new Error('the document is still opening'))
+    const commands = vi.fn<NonNullable<Kit>['ai']['commands']>(async () => outlines).mockRejectedValueOnce(new Error('the document is still opening'))
     const { show, got, press } = await openFrame(null)
     press()
     await show({ ai: { commands } })
     await vi.waitFor(() => expect(commands).toHaveBeenCalledTimes(2), { timeout: 3_000 })
+    // As the host: a kit names its commands' keys to nobody else.
+    expect(commands).toHaveBeenLastCalledWith('', { origin: 'system' })
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(got).toEqual([])
   })

@@ -18,10 +18,11 @@ type KitCommands = Array<Record<string, unknown>>
 const KEPT_BY_KITS: ReadonlySet<string> = new Set<AppShortcutId>(['commandPalette'])
 
 /**
- * The app shortcuts, at their defaults, that a command of a kit has too, by kit id. A kit's list of
- * commands (`ai/commands`) does not name their keys yet, so `kits/app-shortcut-keys.json` lists
- * them; once it does, its own answer is enough. Without this Cmd+R in Slide with nothing selected
- * (Align Right, which cannot run then) would reload the window.
+ * The app shortcuts, at their defaults, that a kit has too, by kit id. The kit's own list of
+ * commands names their keys, but not those its editor binds beside its commands (Design's Cmd+/),
+ * and not while the document is still opening: `kits/app-shortcut-keys.json` has them all. Without
+ * this Cmd+R in Slide with nothing selected (Align Right, which cannot run then) would reload the
+ * window.
  */
 const KIT_KEYS: Readonly<Record<string, string | readonly string[]>> = kitKeys
 
@@ -66,17 +67,20 @@ export function watchAppShortcuts(frame: Window, kitId: string, shortcuts: () =>
 }
 
 /** The open kit, as `useKitAppShortcuts` asks it for its commands; null while it opens. */
-type OpenKit = { ai: { commands: (query: string) => Promise<KitCommands> } } | null
+type OpenKit = { ai: { commands: (query: string, options: { origin: 'system' }) => Promise<KitCommands> } } | null
 
 /** How long, and how often, a kit still opening its document is asked again, in milliseconds. */
 const OPENING = { wait: 5_000, every: 100 }
 
-/** The commands of the kit `open` answers, once it has opened its document: until then it refuses to list them. */
+/**
+ * The commands of the kit `open` answers, with their keys, which a kit names to the host alone
+ * (`origin: "system"`), once it has opened its document: until then it refuses to list them.
+ */
 async function commandsOnceOpen(open: () => OpenKit): Promise<KitCommands> {
   for (let waited = 0; ; waited += OPENING.every) {
     const kit = open()
     try {
-      if (kit) return await kit.ai.commands('')
+      if (kit) return await kit.ai.commands('', { origin: 'system' })
     } catch (error) {
       if (waited >= OPENING.wait) throw error
     }
