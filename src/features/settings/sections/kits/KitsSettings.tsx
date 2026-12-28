@@ -73,7 +73,18 @@ type KitListProps = {
 
 function KitList({ store, query, onQueryChange, onOpen, focus }: KitListProps) {
   const { t } = useTranslation('settings')
+  const { t: tWorkspace } = useTranslation('workspace')
+  const [openFailed, setOpenFailed] = useState(false)
   const loading = useDelayedFlag(store.state === null && !store.failed, 200)
+
+  const openFolder = async () => {
+    try {
+      await openRuntimePath('kits')
+      setOpenFailed(false)
+    } catch {
+      setOpenFailed(true)
+    }
+  }
 
   if (!store.state) {
     if (!store.failed) return loading ? <p className="settings-pane-loading" role="status">{t('kits.loading')}</p> : null
@@ -116,9 +127,10 @@ function KitList({ store, query, onQueryChange, onOpen, focus }: KitListProps) {
           title={t('kits.storageSize', { size: formatUpdateBytes(state.storage.kits + state.storage.resources) })}
           description={t('kits.storageParts', { programs: formatUpdateBytes(state.storage.kits), files: formatUpdateBytes(state.storage.resources) })}
           note={<span className="break-all">{state.folder}</span>}
+          error={openFailed ? tWorkspace('errors.openFolderFailed') : undefined}
         >
-          {isDesktopRuntime() && state.storage.kits + state.storage.resources > 0 ? (
-            <Button size="sm" variant="secondary" onClick={() => void openRuntimePath('kits')} data-testid="kits-open-folder">
+          {isDesktopRuntime() ? (
+            <Button size="sm" variant="secondary" onClick={() => void openFolder()} data-testid="kits-open-folder">
               {t('kits.showFolder', fileManagerContext())}
             </Button>
           ) : null}

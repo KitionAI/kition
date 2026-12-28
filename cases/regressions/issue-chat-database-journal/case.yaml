@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-chat-database-journal
+feature: kition.agent.chat-history
+intent: >-
+  When the database is free, Kition opens it with its usual journal and deletes a chat there.
+  A reader that still has the database open can finish reading.
+layer: gate
+dimension: data-safety
+source:
+  kind: synthetic
+  from: crates/kition-store/src/chats.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-store, filter: a_database_left_in_wal_mode_ }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+since: "2026-12-27"

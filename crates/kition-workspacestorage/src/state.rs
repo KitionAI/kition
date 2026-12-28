@@ -910,44 +910,41 @@ fn part_from_others(
     path: &str,
     workspace_id: &str,
 ) -> AppResult<()> {
-    let mut others: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let tx = conn.unchecked_transaction()?;
     let here: Vec<AgentSession> = rows::select(
-        conn,
+        &tx,
         "workspace_root = ?1 AND COALESCE(workspace_id, '') <> ''",
         &[SqlValue::Text(path.to_owned())],
         "id ASC",
     )?;
-    let mut has_rows = false;
-    for session in here {
-        if session.workspace_id == workspace_id {
-            has_rows = true;
-        } else {
-            others
-                .entry(session.workspace_id)
-                .or_default()
-                .push(session.chat_id);
+    if here.iter().all(|row| row.workspace_id == workspace_id) {
+        return Ok(());
+    }
+    if !here.iter().any(|row| row.workspace_id == workspace_id) {
+        // A folder identifies only its own chat. When several earlier workspaces have
+        // that chat, let the files speak for it instead of choosing one of the rows.
+        let mut candidates: HashMap<ChatId, Vec<i64>> = HashMap::new();
+        for row in &here {
+            if let Some(chat) = ChatId::parse(&row.chat_id) {
+                candidates.entry(chat).or_default().push(row.id);
+            }
+        }
+        for chat in files::folders(&folder.join(AGENTS))?.0 {
+            if let Some([id]) = candidates.get(&chat.chat).map(Vec::as_slice) {
+                tx.execute(
+                    "UPDATE agent_sessions SET workspace_id = ?2 WHERE id = ?1",
+                    params![id, workspace_id],
+                )?;
+            }
         }
     }
-    for (other, chats) in others {
-        let the_same = !has_rows
-            && chats.iter().any(|chat| {
-                ChatId::parse(chat).is_some() && folder.join(AGENTS).join(chat).is_dir()
-            });
-        if the_same {
-            has_rows = true;
-            conn.execute(
-                "UPDATE agent_sessions SET workspace_id = ?2 WHERE workspace_id = ?1",
-                params![other, workspace_id],
-            )?;
-        } else {
-            // No folder is called this: the rows wait until their workspace is opened again.
-            conn.execute(
-                "UPDATE agent_sessions SET workspace_root = 'workspace:' || workspace_id \
-                 WHERE workspace_id = ?1",
-                [other],
-            )?;
-        }
-    }
+    // The rest wait until their own workspace is opened again.
+    tx.execute(
+        "UPDATE agent_sessions SET workspace_root = 'workspace:' || workspace_id \
+         WHERE workspace_root = ?1 AND COALESCE(workspace_id, '') NOT IN ('', ?2)",
+        [path, workspace_id],
+    )?;
+    tx.commit()?;
     Ok(())
 }
 

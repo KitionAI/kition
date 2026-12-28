@@ -1,6 +1,6 @@
 format: 1
 kit: kition
-updated: "2026-12-25"
+updated: "2026-12-27"
 gate_budget_s: 600
 features:
   - id: kition.platform.open-with
@@ -378,12 +378,14 @@ features:
       - src/api/kits.ts
       - contracts/runtime/kits.schema.json
       - crates/kition-api/src/kit_programs.rs
+      - src-tauri/src/commands.rs
       - crates/kition-cli/**
       - kits/kits.lock.json
     cases:
       - kition.settings.kits/page
       - kition.settings.kits/programs
       - regressions/issue-kits-told-no-version
+      - regressions/issue-kits-open-folder
     since: "2026-12-25"
   - id: kition.command.one-install
     title: "Kition brings its own kition command line for other AI apps: every installer carries it, and Kition puts it at a path in the Kition home that stays the same over updates, with the versions of the kits Kition wants (kits/host.json), which are the ones it installs"
@@ -784,8 +786,11 @@ features:
     status: has
     paths:
       - crates/kition-kit-conformance/**
+      - crates/kition-kit-host/src/kit_home.rs
+      - scripts/kit-host-backports/kit-home-race.patch
     cases:
       - kition.kits.host-protocol/handles-only
+      - regressions/issue-kit-home-race
     since: "2026-11-10"
   - id: kition.kits.npm-packages
     title: Each kit's Package workflow publishes the kit version's editor package and its headless executable for every platform on npm, checked by kit.initialize, each version once; Kition pins the packages from the registry and fetches them from npm or a mirror, checked by integrity
@@ -1660,6 +1665,7 @@ features:
       - src/features/workspace/components/WorkspaceScreen.tsx
       - crates/kition-workspacestorage/**
       - crates/kition-store/src/chats.rs
+      - crates/kition-store/src/lib.rs
       - crates/kition-agent/src/store.rs
     cases:
       - kition.agent.chat-history/search-rename-delete
@@ -1669,9 +1675,12 @@ features:
       - regressions/issue-chat-files-in-part
       - regressions/issue-chat-files-written-elsewhere
       - regressions/issue-chat-from-another-computer-stops-short
+      - regressions/issue-chat-numbering-at-start
       - regressions/issue-deleted-chat-comes-back
+      - regressions/issue-chat-database-journal
       - regressions/issue-chat-names-and-pins
       - regressions/issue-chats-of-a-moved-workspace
+      - regressions/issue-chat-folders-after-a-new-manifest
       - regressions/issue-chat-folder-of-a-newer-version
       - regressions/issue-draft-of-another-chat
       - regressions/issue-name-of-another-chat

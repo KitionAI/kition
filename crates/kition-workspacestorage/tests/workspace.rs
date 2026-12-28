@@ -155,6 +155,68 @@ fn a_new_manifest_in_the_same_folder_keeps_the_chats() {
     assert_eq!(again.said(chat), ["one", "two"], "in the same row");
 }
 
+#[test]
+fn a_new_manifest_checks_each_chat_folder() {
+    let disk = ok(tempfile::tempdir());
+    let (path, old) = (disk.path().join("Notes"), disk.path().join("Old"));
+    ok(std::fs::create_dir(&path));
+    let ann = Computer::start(ANN, &path);
+    let here = ann.chat_with(1, "Here", &["one"]);
+    let away = ann.chat_with(2, "Away", &["two"]);
+    let earlier = ann.chat_with(3, "Earlier", &["three"]);
+    // Two generations of rows at this path. Only the first and third folders come along.
+    ok(ann.conn().execute(
+        "UPDATE agent_sessions SET workspace_id = '1111111111111111' WHERE id = ?1",
+        [earlier],
+    ));
+    ann.say(here, &["later"]);
+    ann.say(away, &["private"]);
+    ann.say(earlier, &["also later"]);
+    move_to(&path, &old);
+    for chat in [1, 3] {
+        copy(&support::agents(&old).join(id(chat)), &ann.path(&id(chat)));
+    }
+    let again = ann.restart_on(&path);
+    again.look();
+    assert_eq!(
+        again.history(),
+        [
+            shown("Earlier", &["three", "also later"]),
+            shown("Here", &["one", "later"]),
+        ]
+    );
+    assert_eq!(again.number(&id(1)), here);
+    assert_eq!(again.number(&id(3)), earlier);
+    assert!(!again.path(&id(2)).exists());
+    assert_eq!(again.row(away).workspace_id, ann.workspace_id());
+    let back = again.restart_on(&old);
+    back.look();
+    assert_eq!(back.number(&id(2)), away);
+    assert_eq!(back.said(away), ["two", "private"]);
+}
+
+#[test]
+fn a_new_manifest_with_two_rows_for_one_folder_reads_its_files() {
+    let workspace = ok(tempfile::tempdir());
+    let ann = Computer::start(ANN, workspace.path());
+    let first = ann.chat_with(1, "Plan", &["one"]);
+    ann.say(first, &["first"]);
+    let second = ann.chat(1, "Plan");
+    ann.say(second, &["one", "second"]);
+    ok(ann.conn().execute(
+        "UPDATE agent_sessions SET workspace_id = '2222222222222222' WHERE id = ?1",
+        [second],
+    ));
+    ok(std::fs::remove_file(
+        workspace.path().join(".kition/workspace.json"),
+    ));
+    let again = ann.restart_on(workspace.path());
+    again.look();
+    assert_eq!(again.history(), [shown("Plan", &["one"])]);
+    assert_eq!(again.said(first), ["one", "first"]);
+    assert_eq!(again.said(second), ["one", "second"]);
+}
+
 /// The first list of chats must have what other computers did; the rest follows by itself, and a
 /// chat that cannot be kept stops neither the others nor the mirroring.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
