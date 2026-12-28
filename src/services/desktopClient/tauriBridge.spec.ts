@@ -387,3 +387,27 @@ describe('the menu bar', () => {
     expect(call).toHaveBeenCalledWith('take_menu_action', undefined)
   })
 })
+
+describe('Undo, Redo and Select All of the Edit menu', () => {
+  /** Installs the bridge; answers how the shell sends its page a menu action. */
+  function menu() {
+    window.__KITION_DESKTOP__ = globals
+    vi.mocked(listen).mockClear()
+    installTauriBridge()
+    const heard = vi.mocked(listen).mock.calls.filter(([event]) => event === 'desktop:menu').map(([, handler]) => handler)
+    return (action: string) => heard.forEach((handler) => handler({ event: 'desktop:menu', id: 1, payload: { action } }))
+  }
+
+  it('reach the document open in a kit as the key each row shows, once', () => {
+    const frame = document.body.appendChild(document.createElement('iframe'))
+    const pressed: string[] = []
+    frame.contentWindow!.addEventListener('keydown', (event) => {
+      pressed.push(`${event.metaKey ? 'Cmd+' : ''}${event.shiftKey ? 'Shift+' : ''}${event.code}`)
+      event.preventDefault()
+    })
+    frame.focus()
+    const choose = menu()
+    for (const action of ['edit.undo', 'edit.redo', 'edit.selectAll', 'file.saveAs']) choose(action)
+    expect(pressed).toEqual(['Cmd+KeyZ', 'Cmd+Shift+KeyZ', 'Cmd+KeyA'])
+  })
+})

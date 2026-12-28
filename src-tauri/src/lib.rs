@@ -8,6 +8,8 @@ mod commands;
 mod copied_files;
 mod desktop;
 mod desktop_state;
+#[cfg(target_os = "macos")]
+mod edit_menu;
 mod env;
 mod external;
 mod feedback;
@@ -133,6 +135,8 @@ fn on_menu_event(app: &AppHandle, event: tauri::menu::MenuEvent) {
             menu::wait_for_window(action);
             window::show_main(app);
         }
+        #[cfg(target_os = "macos")]
+        Some(menu::MenuAction::Renderer(action)) if edit_menu::run(app, action) => {}
         Some(menu::MenuAction::Renderer(action)) => menu::emit_renderer_action(app, action),
         Some(menu::MenuAction::Window(action)) => {
             if let Err(error) = window::window_action(app, &action) {
