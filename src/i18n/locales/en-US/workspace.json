@@ -570,6 +570,15 @@
       }
     }
   },
+  "terminalPrompt": {
+    "title": "Use kition in a terminal?",
+    "body": "Then you can type kition in any terminal to work with your documents. No password is needed, and you can turn it off in Settings.",
+    "enable": "Turn on",
+    "no": "No thanks",
+    "done": "Done. Open a new terminal and type kition.",
+    "failed": "Kition could not set up your terminal.",
+    "settings": "Open Settings"
+  },
   "starPrompt": {
     "title": "Enjoying Kition?",
     "body": "Kition is open source. If it helped you today, a star on GitHub helps more people find it.",

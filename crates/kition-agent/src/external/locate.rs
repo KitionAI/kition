@@ -64,10 +64,33 @@ fn login_path() -> String {
 
 /// `shell` as a login shell that says its PATH.
 fn login_shell(shell: &str) -> Command {
+    asked(shell, &["-l"], "PATH")
+}
+
+/// `shell` started with `args` to say its variable `name`.
+fn asked(shell: &str, args: &[&str], name: &str) -> Command {
     let mut ask = Command::new(shell);
-    let say = "printf '<kition-path>%s</kition-path>' \"$PATH\"";
-    ask.args(["-l", "-c", say]);
+    let say = format!("printf '<kition-path>%s</kition-path>' \"${name}\"");
+    ask.args(args).args(["-c", &say]);
     ask
+}
+
+/// The shell a terminal of this person starts.
+pub fn shell() -> String {
+    let usual = if cfg!(target_os = "macos") {
+        "/bin/zsh"
+    } else {
+        "/bin/bash"
+    };
+    std::env::var("SHELL").unwrap_or_else(|_| usual.into())
+}
+
+/// The folder zsh, the program `shell`, reads the person's `.zshrc` from when it is not their home folder:
+/// `ZDOTDIR`, which they set in a file that zsh alone reads. An error when it does not answer in time.
+pub fn zsh_folder(shell: &str) -> io::Result<Option<PathBuf>> {
+    let folder = said(&mut asked(shell, &[], "ZDOTDIR"), SHELL_PATIENCE)
+        .ok_or_else(|| io::Error::other(format!("{shell} did not answer")))?;
+    Ok(Some(PathBuf::from(folder)).filter(|folder| folder.is_absolute()))
 }
 
 /// What the program of `command` says between the two marks; `None` when that has not come within

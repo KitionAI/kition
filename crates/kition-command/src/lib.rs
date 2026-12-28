@@ -3,6 +3,7 @@
 //! ```text
 //! <Kition home>/desktop/.lock              one Kition at a time puts, switches and removes
 //! <Kition home>/desktop/off                the person turned the command off
+//! <Kition home>/desktop/terminal           whether the person wants it in their terminals (`terminal.rs`)
 //! <Kition home>/desktop/placed.json        the files Kition put there, and what it put (`ours.rs`)
 //! <Kition home>/desktop/bin/kition         the path that stays: what other apps are given
 //! <Kition home>/desktop/bin/current        the version it starts, one line
@@ -24,6 +25,7 @@
 //! for without end.
 
 mod ours;
+mod terminal;
 
 use std::fmt;
 use std::fs::{self, File, OpenOptions, TryLockError};
@@ -35,6 +37,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use semver::Version;
+
+pub use terminal::{InTerminal, Shell, Terminal, WINDOWS_KEY};
 
 #[cfg(unix)]
 use ours::link_to;
@@ -93,6 +97,8 @@ pub enum PlaceError {
     Wrong { program: PathBuf, why: String },
     /// `path` is in the way and Kition did not put it there, or a person changed it: it stays as it is.
     NotOurs { path: PathBuf },
+    /// A person changed the lines that Kition added to their settings file `path`: they stay.
+    Edited { path: PathBuf },
     /// The list of what Kition put there is none, so nothing is known to be Kition's. It is in `folder`; when
     /// that and the file `told` are gone, Kition begins again.
     Damaged { folder: PathBuf, told: PathBuf },
@@ -119,6 +125,13 @@ impl fmt::Display for PlaceError {
                 write!(
                     f,
                     "{} is in the way, and is not what Kition put there",
+                    path.display()
+                )
+            }
+            Self::Edited { path } => {
+                write!(
+                    f,
+                    "the lines Kition added to {} were changed since",
                     path.display()
                 )
             }
@@ -159,6 +172,9 @@ pub struct DesktopCommand {
     /// How many more changes on the disk there are before a test stops Kition.
     #[cfg(test)]
     stops: Option<std::sync::Arc<std::sync::atomic::AtomicUsize>>,
+    /// What somebody writes there right before a file is moved away, in a test.
+    #[cfg(test)]
+    comes: Option<(PathBuf, &'static str)>,
 }
 
 /// What the path that stays started before a switch.
@@ -174,6 +190,8 @@ impl DesktopCommand {
             home: home.into(),
             #[cfg(test)]
             stops: None,
+            #[cfg(test)]
+            comes: None,
         }
     }
 
@@ -532,7 +550,12 @@ impl DesktopCommand {
             if self.elsewhere(&path).as_deref() != ours.folder(&name) {
                 ours.forget(&name);
             } else if ours.next(&name).is_some() {
-                self.gone(&beside(&path))?;
+                let new = beside(&path);
+                // What was moved there to be deleted, when it is not what Kition had looked at.
+                if ours.is_deleting(&name) && there(&new)?.as_deref() != ours.next(&name) {
+                    self.set_aside(&new)?;
+                }
+                self.gone(&new)?;
                 ours.end(&name, there(&path)?.as_deref());
                 // Nothing came of a new version but its folder.
                 if !ours.has(&name) && version_in(&name).is_some() {
@@ -967,9 +990,65 @@ impl DesktopCommand {
                 path: path.to_path_buf(),
             });
         }
-        self.gone(path)?;
+        self.discard(ours, path)?;
         ours.forget(&name);
         Ok(())
+    }
+
+    /// Deletes what Kition put at `path`. It is moved beside its place in one step and looked at once more
+    /// there: a file that came since it was looked at last goes back, and is an error.
+    fn discard(&self, ours: &mut Ours, path: &Path) -> Result<(), PlaceError> {
+        // A folder is not deleted: it is an error.
+        if itself(path).is_some_and(|there| there.is_dir()) {
+            return self.gone(path);
+        }
+        let Some(has) = there(path)? else {
+            return Ok(());
+        };
+        let (name, aside) = (self.name(path), beside(path));
+        // It may have come after the caller looked. A line in `current` is nobody's own.
+        let is_line = path == self.marker() && self.marked().is_some();
+        if !ours.wrote(&name, &has) && !is_line {
+            return Err(PlaceError::NotOurs {
+                path: path.to_path_buf(),
+            });
+        }
+        // The next start deletes what a Kition that is stopped leaves there, when it is what the list has.
+        ours.end(&name, Some(&has));
+        self.begin(ours, &[(path, has.as_str())])?;
+        self.change();
+        #[cfg(test)]
+        if let Some((path, text)) = &self.comes {
+            let _ = fs::write(path, text);
+        }
+        let gone = match fs::rename(path, &aside) {
+            Err(_) if itself(path).is_none() => return Ok(()),
+            Err(error) => Err(not_written(path, &error)),
+            Ok(()) => match there(&aside) {
+                Ok(Some(moved)) if moved == has => self.gone(&aside).map_err(|error| match error {
+                    PlaceError::NotWritten { why, .. } => PlaceError::NotWritten {
+                        path: path.to_path_buf(),
+                        why,
+                    },
+                    other => other,
+                }),
+                other => Err(other.err().unwrap_or(PlaceError::NotOurs {
+                    path: path.to_path_buf(),
+                })),
+            },
+        };
+        if gone.is_err() {
+            if itself(&aside).is_some() {
+                let _ = move_new(&aside, path);
+            }
+            // Not where something is by now, and not while Windows holds it: the list still says that it is
+            // there, and the next start deletes it, or keeps it when it is not Kition's.
+            if itself(&aside).is_none() {
+                ours.end(&name, Some(&has));
+                let _ = self.keep(ours);
+            }
+        }
+        gone
     }
 
     /// Deletes the rest of a command that is off, but for what is in use.
@@ -983,7 +1062,9 @@ impl DesktopCommand {
         };
         // Windows keeps the file of a program that runs, as apps keep the path that stays.
         let other = self.take(ours, &other).or_else(|error| match versions {
-            Ok(Left::InUse) if cfg!(windows) => Ok(()),
+            Ok(Left::InUse) if cfg!(windows) && matches!(error, PlaceError::NotWritten { .. }) => {
+                Ok(())
+            }
             _ => Err(error),
         });
         versions.and(other)
@@ -1039,9 +1120,9 @@ impl DesktopCommand {
 
     /// Deletes what Kition has just put at `path`, where nothing was. What somebody put there since stays, a
     /// version in `current` too.
-    fn undo(&self, ours: &Ours, path: &Path) -> Result<(), PlaceError> {
+    fn undo(&self, ours: &mut Ours, path: &Path) -> Result<(), PlaceError> {
         match there(path)? {
-            Some(there) if ours.wrote(&self.name(path), &there) => self.gone(path),
+            Some(there) if ours.wrote(&self.name(path), &there) => self.discard(ours, path),
             _ => Ok(()),
         }
     }
@@ -1220,7 +1301,7 @@ impl DesktopCommand {
                     return Err(PlaceError::NotOurs { path: program });
                 }
                 // A folder in the program's place is not deleted: it is an error.
-                self.gone(&program)?;
+                self.discard(ours, &program)?;
             }
         }
         // An empty folder that no kition was in is not Kition's.
@@ -1873,6 +1954,53 @@ mod tests {
                 assert_eq!(fs::read_to_string(&path).ok().as_deref(), persons);
             }
         }
+    }
+
+    /// What came after Kition had looked for the last time is not deleted.
+    #[test]
+    fn a_file_that_came_before_it_is_deleted_goes_back() {
+        let folder = good(tempfile::tempdir());
+        let command = DesktopCommand::in_home(folder.path());
+        let path = command.told();
+        good(command.with_lock(PATIENCE, || {
+            let mut ours = command.ours()?;
+            command.write(&mut ours, &path, b"Kition's")?;
+            command.end(&mut ours)?;
+            let mut racing = command.clone();
+            racing.comes = Some((path.clone(), "a person's"));
+            for _ in 0..2 {
+                // Right before it is moved away, and then before it is looked at.
+                let refused = racing.discard(&mut ours, &path);
+                assert_eq!(refused, Err(PlaceError::NotOurs { path: path.clone() }));
+            }
+            command.end(&mut ours)
+        }));
+        assert_eq!(good(fs::read_to_string(&path)), "a person's");
+        assert_eq!(names(&command.home.join("kits")), ["host.json"]);
+        assert!(command.stays().contains(&path));
+    }
+
+    /// The same when Kition was stopped right after it had moved that file: it is in `kept`.
+    #[test]
+    fn a_file_that_a_stopped_kition_had_moved_away_is_kept() {
+        let folder = good(tempfile::tempdir());
+        let command = DesktopCommand::in_home(folder.path());
+        let path = command.told();
+        good(command.with_lock(PATIENCE, || {
+            let mut ours = command.ours()?;
+            command.write(&mut ours, &path, b"Kition's")?;
+            command.end(&mut ours)?;
+            let has = there(&path)?.unwrap_or_default();
+            command.begin(&mut ours, &[(path.as_path(), has.as_str())])
+        }));
+        good(fs::write(&path, "a person's"));
+        good(fs::rename(&path, beside(&path)));
+        good(command.with_lock(PATIENCE, || command.ours().map(drop)));
+        assert!(!beside(&path).exists());
+        let kept = names(&command.kept());
+        assert_eq!(kept.len(), 1, "{kept:?}");
+        let kept = command.kept().join(&kept[0]);
+        assert_eq!(good(fs::read_to_string(kept)), "a person's");
     }
 
     /// Another window turned the command on when this Kition was about to take it away.

@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-file-that-came-was-deleted
+feature: kition.command.one-install
+intent: >-
+  Kition looked at a file of its command, and deleted what was at that path a moment later: a file that
+  another program had put there in between was lost. What it deletes is now moved aside in one step and
+  looked at once more; anything but Kition's own goes back, and is named.
+layer: gate
+source:
+  kind: synthetic
+  from: crates/kition-command/src/lib.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-command, filter: "a_file_that_came_before_it_is_deleted_goes_back" }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+tags: [headless]
+since: "2026-12-28"
+timeout_s: 120

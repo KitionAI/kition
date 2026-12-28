@@ -570,6 +570,15 @@
       }
     }
   },
+  "terminalPrompt": {
+    "title": "¿Usar kition en una terminal?",
+    "body": "Así podrás escribir kition en cualquier terminal para trabajar con tus documentos. No hace falta contraseña y puedes desactivarlo en Ajustes.",
+    "enable": "Activar",
+    "no": "No, gracias",
+    "done": "Listo. Abre una terminal nueva y escribe kition.",
+    "failed": "Kition no ha podido configurar tu terminal.",
+    "settings": "Abrir Ajustes"
+  },
   "starPrompt": {
     "title": "¿Te gusta Kition?",
     "body": "Kition es de código abierto. Si hoy te ha sido útil, una estrella en GitHub ayuda a que más personas lo encuentren.",

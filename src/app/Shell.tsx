@@ -38,6 +38,7 @@ import { runHelpAction } from '@/features/support/helpActions'
 import { useProactiveBusy } from '@/features/proactive/public'
 import { onChecklistGo, useChecklistHelpMenu } from '@/features/checklist/public'
 import { StarPrompt } from '@/features/starPrompt/public'
+import { TerminalPrompt } from '@/features/terminalPrompt/public'
 import { Tips, WhatsNew } from '@/features/tips/public'
 import { recordDesktopActivity, recordFeatureUsed, setChecklistHidden, watchDesktopState } from '@/services/desktopState'
 
@@ -656,6 +657,7 @@ export function AppShell() {
       <ConsoleCreditsExhaustedBanner />
       <StarPrompt appVersion={__APP_VERSION__} />
       <Tips />
+      <TerminalPrompt />
       <WhatsNew appVersion={__APP_VERSION__} />
       {/* Below the tab strip: a toast must never cover the tab chrome (docs/design.md). */}
       <Toaster offset={TOAST_TOP_OFFSET} />

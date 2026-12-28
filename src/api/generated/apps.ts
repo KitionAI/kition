@@ -15,6 +15,7 @@ export type AppsState = {
    * The kition a terminal finds, when it is another one than Kition's; null when there is none.
    */
   terminal: AppsTerminal | null
+  inTerminal?: AppsInTerminal
   /**
    * The AI apps found on this computer.
    */
@@ -50,9 +51,9 @@ export type AppsCommand = {
 
 export type AppsProblem = {
   /**
-   * write: the system did not let Kition write the path. run: the program at the path does not run. silent: it did not answer in time. wrong: it runs and is not the command this Kition brings. theirs: a file or folder that Kition did not put there, or that was changed since, is at the path. damaged: Kition's list of what it put there cannot be read; it begins again once the path and also are deleted. gone: it was in place and something deleted it. changed: the program at the path is another one than Kition put there; a new try puts Kition's back and keeps the other in the folder also. busy: another Kition is putting its own in place.
+   * write: the system did not let Kition write the path. run: the program at the path does not run. silent: it did not answer in time. wrong: it runs and is not the command this Kition brings. theirs: a file or folder that Kition did not put there, or that was changed since, is at the path. damaged: Kition's list of what it put there cannot be read; it begins again once the path and also are deleted. gone: it was in place and something deleted it. changed: the program at the path is another one than Kition put there; a new try puts Kition's back and keeps the other in the folder also. busy: another Kition is putting its own in place. edited: the person changed the lines Kition added to the settings file of their terminal, at the path.
    */
-  kind: "write" | "run" | "silent" | "wrong" | "theirs" | "damaged" | "gone" | "changed" | "busy"
+  kind: "write" | "run" | "silent" | "wrong" | "theirs" | "damaged" | "gone" | "changed" | "busy" | "edited"
   path: string | null
   /**
    * For damaged, the second file that is to be deleted; for changed, the folder that keeps the program that was at the path.
@@ -80,6 +81,24 @@ export type AppsTerminal = {
   older: boolean
 }
 
+/**
+ * Whether Kition added the command to the PATH of the person's new terminals, after every other kition there. Absent when this build brings no command.
+ */
+export type AppsInTerminal = {
+  /**
+   * unasked: the person did not say yet whether they want it. unknown: Kition does not know how to change this person's terminal.
+   */
+  state: "unasked" | "on" | "off" | "unknown"
+  /**
+   * The settings files of the person's shell that have the line, or would: two for bash. None on Windows, which keeps the PATH elsewhere.
+   */
+  files: string[]
+  /**
+   * What a person adds themselves where Kition cannot: the line for the file, or the folder for the PATH.
+   */
+  byHand: string
+}
+
 export type AppsApp = {
   id: "claude" | "codex" | "cursor"
   name: string
@@ -101,6 +120,17 @@ export type AppsSetCommand = {
 }
 
 /**
- * GET /v1/apps, POST /v1/apps/command/retry and PUT /v1/apps/command: the kition command line Kition brings for other AI apps, and the AI apps on this computer that can use it. Every answer is the state after the request. Kition's own window alone may ask; a Kition that has this turned off answers 404.
+ * PUT /v1/apps/terminal: the person wants new terminals to find the command, or does not, which is also the answer of one who was asked and said no.
+ */
+export type AppsSetTerminal = {
+  enabled: boolean
+  /**
+   * It answers Kition's question. An answer that was given before, in another window, stays, and nothing is changed.
+   */
+  first?: boolean
+}
+
+/**
+ * GET /v1/apps, POST /v1/apps/command/retry, PUT /v1/apps/command and PUT /v1/apps/terminal: the kition command line Kition brings for other AI apps, and the AI apps on this computer that can use it. Every answer is the state after the request. Kition's own window alone may ask; a Kition that has this turned off answers 404.
  */
 export type AppsContract = AppsState

@@ -134,6 +134,12 @@ impl Ours {
         self.files.get(file)?.next.as_deref()
     }
 
+    /// Whether what is there is about to go, or to be written once more.
+    pub fn is_deleting(&self, file: &str) -> bool {
+        let put = self.files.get(file);
+        put.is_some_and(|put| put.next.is_some() && put.next == put.is)
+    }
+
     /// Kition is about to put `what` at `file`, which is in `folder`.
     pub fn begin(&mut self, file: String, what: &str, folder: Option<String>) {
         let put = self.files.entry(file).or_default();

@@ -686,7 +686,8 @@
       "damaged": "Kition's list of the files it put there is damaged, so it changed nothing. Delete {{path}} and {{also}}, then try again.",
       "gone": "{{path}} is no longer there; security software may have removed it. Allow it there, then try again.",
       "changed": "The program at {{path}} is not the one Kition put there. Try again to put Kition's back; the other one is then kept in {{also}}.",
-      "busy": "Another Kition was doing the same at that moment. Try again."
+      "busy": "Another Kition was doing the same at that moment. Try again.",
+      "edited": "The lines Kition added to {{path}} were changed since, so Kition left them. Delete them there yourself if you do not need them."
     },
     "earlier": "Version {{version}} from before still works",
     "absent": "This Kition does not bring the kition command",
@@ -720,7 +721,16 @@
     "terminalUnknown": "The kition in your terminal is another one: {{path}}",
     "terminalMaybe": "Another kition is at {{path}}. Some terminals may start that one.",
     "both": "Kition brings version {{version}}. Both work.",
-    "terminalOlder": "The one in your terminal is older. Its “kition kit upgrade” may remove what Kition downloaded; Kition downloads it again when it is needed."
+    "terminalOlder": "The one in your terminal is older. Its “kition kit upgrade” may remove what Kition downloaded; Kition downloads it again when it is needed.",
+    "inTerminal": "Use kition in a terminal",
+    "inTerminalFile": "Kition adds one line at the end of {{file}}, and removes only that line when you turn this off. It works in terminals you open from then on.",
+    "inTerminalPath": "Kition adds its folder to the end of your own PATH, and removes only that when you turn this off. It works in terminals you open from then on.",
+    "inTerminalAbsent": "The kition command is not in place yet.",
+    "inTerminalUnknown": "Kition does not know how to set up your terminal. Add this folder to its PATH to type kition there:",
+    "byHand": "Add it yourself",
+    "byHandFile": "Paste this line at the end of {{file}}, then open a new terminal.",
+    "byHandPath": "Add this folder to your PATH in the settings of Windows, then open a new terminal.",
+    "copyByHand": "Copy what to add"
   },
   "updatesPage": {
     "paneTitle": "Updates",

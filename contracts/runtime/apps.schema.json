@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://kition.ai/contracts/runtime/apps.schema.json",
   "title": "Kition AI Apps",
-  "description": "GET /v1/apps, POST /v1/apps/command/retry and PUT /v1/apps/command: the kition command line Kition brings for other AI apps, and the AI apps on this computer that can use it. Every answer is the state after the request. Kition's own window alone may ask; a Kition that has this turned off answers 404.",
+  "description": "GET /v1/apps, POST /v1/apps/command/retry, PUT /v1/apps/command and PUT /v1/apps/terminal: the kition command line Kition brings for other AI apps, and the AI apps on this computer that can use it. Every answer is the state after the request. Kition's own window alone may ask; a Kition that has this turned off answers 404.",
   "$ref": "#/$defs/state",
   "$defs": {
     "state": {
@@ -19,6 +19,7 @@
           "description": "The kition a terminal finds, when it is another one than Kition's; null when there is none.",
           "anyOf": [{ "$ref": "#/$defs/terminal" }, { "type": "null" }]
         },
+        "inTerminal": { "$ref": "#/$defs/inTerminal" },
         "apps": {
           "type": "array",
           "description": "The AI apps found on this computer.",
@@ -63,8 +64,8 @@
       "required": ["kind", "path", "why"],
       "properties": {
         "kind": {
-          "description": "write: the system did not let Kition write the path. run: the program at the path does not run. silent: it did not answer in time. wrong: it runs and is not the command this Kition brings. theirs: a file or folder that Kition did not put there, or that was changed since, is at the path. damaged: Kition's list of what it put there cannot be read; it begins again once the path and also are deleted. gone: it was in place and something deleted it. changed: the program at the path is another one than Kition put there; a new try puts Kition's back and keeps the other in the folder also. busy: another Kition is putting its own in place.",
-          "enum": ["write", "run", "silent", "wrong", "theirs", "damaged", "gone", "changed", "busy"]
+          "description": "write: the system did not let Kition write the path. run: the program at the path does not run. silent: it did not answer in time. wrong: it runs and is not the command this Kition brings. theirs: a file or folder that Kition did not put there, or that was changed since, is at the path. damaged: Kition's list of what it put there cannot be read; it begins again once the path and also are deleted. gone: it was in place and something deleted it. changed: the program at the path is another one than Kition put there; a new try puts Kition's back and keeps the other in the folder also. busy: another Kition is putting its own in place. edited: the person changed the lines Kition added to the settings file of their terminal, at the path.",
+          "enum": ["write", "run", "silent", "wrong", "theirs", "damaged", "gone", "changed", "busy", "edited"]
         },
         "path": { "type": ["string", "null"] },
         "also": {
@@ -97,6 +98,28 @@
         }
       }
     },
+    "inTerminal": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Whether Kition added the command to the PATH of the person's new terminals, after every other kition there. Absent when this build brings no command.",
+      "required": ["state", "files", "byHand"],
+      "properties": {
+        "state": {
+          "description": "unasked: the person did not say yet whether they want it. unknown: Kition does not know how to change this person's terminal.",
+          "enum": ["unasked", "on", "off", "unknown"]
+        },
+        "files": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "The settings files of the person's shell that have the line, or would: two for bash. None on Windows, which keeps the PATH elsewhere."
+        },
+        "byHand": {
+          "type": "string",
+          "minLength": 1,
+          "description": "What a person adds themselves where Kition cannot: the line for the file, or the folder for the PATH."
+        }
+      }
+    },
     "app": {
       "type": "object",
       "additionalProperties": false,
@@ -121,6 +144,19 @@
       "description": "PUT /v1/apps/command: turns the command on (it is put in place) or off (it is taken away).",
       "required": ["enabled"],
       "properties": { "enabled": { "type": "boolean" } }
+    },
+    "setTerminal": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "PUT /v1/apps/terminal: the person wants new terminals to find the command, or does not, which is also the answer of one who was asked and said no.",
+      "required": ["enabled"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "first": {
+          "type": "boolean",
+          "description": "It answers Kition's question. An answer that was given before, in another window, stays, and nothing is changed."
+        }
+      }
     }
   }
 }

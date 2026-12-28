@@ -22,7 +22,7 @@ export type TauriDesktopGlobals = {
   shell: 'tauri'
   backendOrigin: string
   platform: string
-  /** Kition brings the `kition` command line for other AI apps (`KITION_ONE_INSTALL=1`). */
+  /** Kition brings the `kition` command line for other AI apps (`KITION_ONE_INSTALL=0` turns it off). */
   oneInstall?: boolean
 }
 

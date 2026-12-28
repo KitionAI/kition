@@ -686,7 +686,8 @@
       "damaged": "La liste des fichiers que Kition a mis là est endommagée, il n’a donc rien changé. Supprimez {{path}} et {{also}}, puis réessayez.",
       "gone": "{{path}} n’est plus là ; un logiciel de sécurité l’a peut-être supprimé. Autorisez-le dans ce logiciel, puis réessayez.",
       "changed": "Le programme {{path}} n’est pas celui que Kition a installé. Réessayez pour remettre celui de Kition ; l’autre sera conservé dans {{also}}.",
-      "busy": "Un autre Kition faisait la même chose à ce moment-là. Réessayez."
+      "busy": "Un autre Kition faisait la même chose à ce moment-là. Réessayez.",
+      "edited": "Les lignes que Kition a ajoutées à {{path}} ont été modifiées depuis, et Kition les a laissées. Supprimez-les vous-même si vous n’en avez pas besoin."
     },
     "earlier": "La version {{version}} d’avant fonctionne encore",
     "absent": "Ce Kition ne fournit pas la commande kition",
@@ -720,7 +721,16 @@
     "terminalUnknown": "Le kition de votre terminal en est un autre : {{path}}",
     "terminalMaybe": "Un autre kition se trouve à {{path}}. Certains terminaux peuvent lancer celui-là.",
     "both": "Kition fournit la version {{version}}. Les deux fonctionnent.",
-    "terminalOlder": "Celui de votre terminal est plus ancien. Son « kition kit upgrade » peut supprimer ce que Kition a téléchargé ; Kition le télécharge à nouveau en cas de besoin."
+    "terminalOlder": "Celui de votre terminal est plus ancien. Son « kition kit upgrade » peut supprimer ce que Kition a téléchargé ; Kition le télécharge à nouveau en cas de besoin.",
+    "inTerminal": "Utiliser kition dans un terminal",
+    "inTerminalFile": "Kition ajoute une ligne à la fin de {{file}} et ne retire que cette ligne quand vous désactivez cette option. Cela fonctionne dans les terminaux ouverts ensuite.",
+    "inTerminalPath": "Kition ajoute son dossier à la fin de votre propre PATH et ne retire que lui quand vous désactivez cette option. Cela fonctionne dans les terminaux ouverts ensuite.",
+    "inTerminalAbsent": "La commande kition n’est pas encore en place.",
+    "inTerminalUnknown": "Kition ne sait pas configurer votre terminal. Pour y saisir kition, ajoutez ce dossier à son PATH :",
+    "byHand": "L’ajouter vous-même",
+    "byHandFile": "Collez cette ligne à la fin de {{file}}, puis ouvrez un nouveau terminal.",
+    "byHandPath": "Ajoutez ce dossier à votre PATH dans les paramètres de Windows, puis ouvrez un nouveau terminal.",
+    "copyByHand": "Copier ce qu’il faut ajouter"
   },
   "updatesPage": {
     "paneTitle": "Mises à jour",

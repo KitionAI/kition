@@ -3,7 +3,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AppsApp, AppsCommand, AppsState, AppsTerminal } from '@/api/apps'
 
-const api = vi.hoisted(() => ({ aiApps: vi.fn(), retryAppsCommand: vi.fn(), setAppsCommand: vi.fn() }))
+const api = vi.hoisted(() => ({ aiApps: vi.fn(), retryAppsCommand: vi.fn(), setAppsCommand: vi.fn(), setInTerminal: vi.fn() }))
 vi.mock('@/api/apps', () => api)
 vi.mock('@/features/agent/public', () => ({ AgentLogo: () => null }))
 
@@ -366,5 +366,69 @@ describe('Settings, AI apps', () => {
     api.aiApps.mockResolvedValue(answer())
     await settle(() => again.click())
     expect(find('ai-apps-path')).not.toBeNull()
+  })
+
+  describe('in a terminal', () => {
+    const zshrc = '/Users/ana/.zshrc'
+    const line = `case ":$PATH:" in *:'/Users/ana/.kition/desktop/bin':*) ;; esac`
+    const withTerminal = (state: 'unasked' | 'on' | 'off' | 'unknown', change: Partial<AppsState> = {}, files: string[] = [zshrc]) => {
+      const next = { ...answer(), inTerminal: { state, files, byHand: line }, ...change }
+      expectMatchesContract(next, 'apps')
+      return next
+    }
+    const toggle = () => find('ai-apps-in-terminal')!
+
+    it('is turned on and off without a password, and names the file', async () => {
+      await mount(withTerminal('off'))
+      expect(text()).toContain(`at the end of ${zshrc}`)
+      expect(find('ai-apps-npm')).toBeNull()
+      api.setInTerminal.mockResolvedValue(withTerminal('on', { typed: 'own' }))
+      await settle(() => toggle().click())
+      expect(api.setInTerminal).toHaveBeenCalledWith(true)
+      expect(toggle().getAttribute('aria-checked')).toBe('true')
+      expect(text()).toContain('A terminal that you type kition in starts this command.')
+      api.setInTerminal.mockResolvedValue(withTerminal('off'))
+      await settle(() => toggle().click())
+      expect(api.setInTerminal).toHaveBeenLastCalledWith(false)
+      expect(toggle().getAttribute('aria-checked')).toBe('false')
+      expect(api.setAppsCommand).not.toHaveBeenCalled()
+    })
+
+    it('says why the computer refused it, and what to add by hand', async () => {
+      await mount(withTerminal('off'))
+      const problem = { kind: 'write', path: zshrc, why: 'it is read-only' } as const
+      api.setInTerminal.mockRejectedValue(Object.assign(new Error('no'), { response: { status: 409, data: { code: 40900, data: problem } } }))
+      await settle(() => toggle().click())
+      expect(text()).toContain(`did not let Kition write ${zshrc}: it is read-only`)
+      expect(find('ai-apps-by-hand')!.textContent).toBe(line)
+      expect(toggle().getAttribute('aria-checked')).toBe('false')
+    })
+
+    it('leaves lines that the person changed, and says so', async () => {
+      await mount(withTerminal('on', { typed: 'own' }))
+      const problem = { kind: 'edited', path: zshrc, why: null } as const
+      api.setInTerminal.mockRejectedValue(Object.assign(new Error('no'), { response: { status: 409, data: { code: 40900, data: problem } } }))
+      await settle(() => toggle().click())
+      expect(text()).toContain(`The lines Kition added to ${zshrc} were changed since`)
+      expect(find('ai-apps-by-hand')).toBeNull()
+    })
+
+    it('names no file on Windows, and the folder where Kition does not know the terminal', async () => {
+      await mount(withTerminal('off', {}, []))
+      expect(text()).toContain('to the end of your own PATH')
+      api.aiApps.mockResolvedValue(withTerminal('unknown', {}, []))
+      await settle(() => { window.dispatchEvent(new Event('focus')) })
+      expect(find('ai-apps-in-terminal')).toBeNull()
+      expect(find('ai-apps-by-hand')).not.toBeNull()
+    })
+
+    it('can be turned off, and not on, while there is no command', async () => {
+      const off = { ...placed, state: 'off', path: null, version: null, offBy: 'person' } as const
+      await mount(withTerminal('off', { command: off }))
+      expect(toggle().hasAttribute('disabled')).toBe(true)
+      api.aiApps.mockResolvedValue(withTerminal('on', { command: off }))
+      await settle(() => { window.dispatchEvent(new Event('focus')) })
+      expect(toggle().hasAttribute('disabled')).toBe(false)
+    })
   })
 })
