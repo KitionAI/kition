@@ -5,7 +5,7 @@ intent: >-
   Kition tells the kition command line, which other AI apps use, which version of each kit it wants
   and the npm package that has it (kits/host.json), so the command installs that version and not
   another. The file is the one kition-sdk's own tests read; a kit without a program for this machine
-  is not in it. All of it is off until it is turned on.
+  is not in it. All of it is on unless KITION_ONE_INSTALL=0 turns it off.
 layer: gate
 source:
   kind: issue
@@ -15,7 +15,7 @@ input:
   - repo:crates/kition-api/tests/fixtures/host-pins/host.json
 steps:
   - cargo-test: { package: kition-api, filter: "the_command_line_is_told" }
-  - cargo-test: { package: kition-core, filter: "one_install_is_off_until_it_is_turned_on" }
+  - cargo-test: { package: kition-core, filter: "one_install_is_on_unless_it_is_turned_off" }
 expected:
   - actual: out:cargo-test
     compare: exit

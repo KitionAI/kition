@@ -391,8 +391,7 @@ features:
     title: "Kition brings its own kition command line for other AI apps: every installer carries it, and Kition puts it at a path in the Kition home that stays the same over updates, with the versions of the kits Kition wants (kits/host.json), which are the ones it installs"
     dimension: [platform, function]
     priority: P1
-    status: partial
-    gap: Off until the published command line starts the kits Kition names; KITION_ONE_INSTALL=1 turns on what is there
+    status: has
     paths:
       - crates/kition-core/src/config.rs
       - crates/kition-api/src/command.rs
@@ -404,6 +403,7 @@ features:
       - src-tauri/scripts/bundled-command.mjs
       - src-tauri/scripts/bundled-command.spec.ts
       - src-tauri/scripts/check-bundled-command.mjs
+      - src-tauri/scripts/command-session.mjs
       - scripts/lib/kitionCommand.mjs
       - scripts/lib/kitionCommand.spec.ts
       - scripts/pin-kits.mjs
@@ -418,13 +418,13 @@ features:
       - regressions/issue-program-of-a-person-replaced
       - regressions/issue-older-kition-stopped-halfway
       - regressions/issue-uninstall-takes-anothers-command
+      - regressions/issue-file-that-came-was-deleted
     since: "2026-12-26"
   - id: kition.settings.apps
-    title: "Settings › AI apps shows where the kition command line Kition brings is, the AI apps on this computer with the line that connects each, and which have used it; it says why the command could not be put in place, and turns it off and on"
+    title: "Settings › AI apps shows where the kition command line Kition brings is, the AI apps on this computer with the line that connects each, and which have used it; it says why the command could not be put in place, turns it off and on, and lets the person's own terminals find it, which Kition asks once"
     dimension: [function, security]
     priority: P1
-    status: partial
-    gap: Not shown until the published command line starts the kits Kition names; KITION_ONE_INSTALL=1 turns on what is there
+    status: has
     paths:
       - crates/kition-api/src/apps.rs
       - crates/kition-agent/src/external/locate.rs
@@ -433,9 +433,12 @@ features:
       - src/features/settings/sections/AiAppsSettings.tsx
       - src/features/settings/sections/useAiApps.ts
       - src/features/settings/search/apps.search.ts
+      - src/features/terminalPrompt/**
+      - crates/kition-command/src/terminal.rs
     cases:
       - kition.settings.apps/page
       - kition.settings.apps/state
+      - kition.settings.apps/in-terminal
       - regressions/issue-terminal-names-a-kition-it-does-not-start
     since: "2026-12-26"
   - id: kition.settings.shortcuts

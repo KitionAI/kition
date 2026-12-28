@@ -49,10 +49,10 @@ pub struct AppConfig {
 }
 
 /// Whether this Kition brings its own `kition` command line: puts it in the Kition home, tells it which kits
-/// it uses, and has the settings page that connects other AI apps with it. Off until all of it is in
-/// a release; `KITION_ONE_INSTALL=1` turns it on.
+/// it uses, and has the settings page that connects other AI apps with it. `KITION_ONE_INSTALL=0` turns it
+/// off.
 pub fn one_install(env: &dyn Fn(&str) -> Option<String>) -> bool {
-    env("KITION_ONE_INSTALL").as_deref() == Some("1")
+    env("KITION_ONE_INSTALL").as_deref() != Some("0")
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -281,10 +281,11 @@ level = "error"
     }
 
     #[test]
-    fn one_install_is_off_until_it_is_turned_on() {
-        assert!(!parse(&env_from(&[])).one_install);
-        assert!(!parse(&env_from(&[("KITION_ONE_INSTALL", "")])).one_install);
+    fn one_install_is_on_unless_it_is_turned_off() {
+        assert!(parse(&env_from(&[])).one_install);
+        assert!(parse(&env_from(&[("KITION_ONE_INSTALL", "")])).one_install);
         assert!(parse(&env_from(&[("KITION_ONE_INSTALL", "1")])).one_install);
+        assert!(!parse(&env_from(&[("KITION_ONE_INSTALL", "0")])).one_install);
     }
 
     #[test]
