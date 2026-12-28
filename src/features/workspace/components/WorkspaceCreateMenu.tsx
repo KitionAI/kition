@@ -159,12 +159,14 @@ function portableExtension(extension: string) {
 
 // Anchored menu placement: pin the top-left of the menu near the
 // trigger's bottom-right corner, clamp to viewport instead of flipping to
-// the left (flipping would put the menu back over the file tree).
+// the left (flipping would put the menu back over the file tree). With `at`,
+// a point inside the anchor (where it was right-clicked), pin it there.
 export function useAnchoredMenuCoords(
   open: boolean,
   anchorEl: HTMLElement | null,
-  options?: { gap?: number; estimatedHeight?: number; estimatedWidth?: number },
+  options?: { gap?: number; estimatedHeight?: number; estimatedWidth?: number; at?: { x: number; y: number } | null },
 ) {
+  const at = options?.at ?? null
   const gap = options?.gap ?? 8
   const estimatedHeight = options?.estimatedHeight ?? ESTIMATED_MENU_HEIGHT
   const estimatedWidth = options?.estimatedWidth ?? ESTIMATED_MENU_WIDTH
@@ -177,8 +179,8 @@ export function useAnchoredMenuCoords(
     }
     const update = () => {
       const rect = anchorEl.getBoundingClientRect()
-      const desiredLeft = rect.right + gap
-      const desiredTop = rect.bottom + gap / 2
+      const desiredLeft = at ? rect.left + at.x : rect.right + gap
+      const desiredTop = at ? rect.top + at.y : rect.bottom + gap / 2
       const maxLeft = window.innerWidth - estimatedWidth - 8
       const left = Math.max(8, Math.min(desiredLeft, maxLeft))
       let top = desiredTop
@@ -194,7 +196,7 @@ export function useAnchoredMenuCoords(
       window.removeEventListener('resize', update)
       window.removeEventListener('scroll', update, true)
     }
-  }, [open, anchorEl, gap, estimatedHeight, estimatedWidth])
+  }, [open, anchorEl, at, gap, estimatedHeight, estimatedWidth])
 
   return coords
 }
