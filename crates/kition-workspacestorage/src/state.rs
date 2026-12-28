@@ -239,7 +239,15 @@ impl StateMirror {
                  WHERE workspace_id = ?1 AND COALESCE(workspace_root, '') NOT IN ('', ?2)",
                 [&workspace_id, &path],
             )?;
-            let original = elsewhere.iter().map(Path::new).find(|other| {
+            // Where the workspace was that chats still wait for ([`part_from_others`]).
+            let waited = text_rows(
+                &conn,
+                "SELECT DISTINCT substr(workspace_root, length(?1) + 1) FROM agent_sessions \
+                 WHERE substr(workspace_root, 1, length(?1)) = ?1",
+                [&waiting_root(&workspace_id)],
+            )?;
+            let mut others = elsewhere.iter().chain(&waited).map(Path::new);
+            let original = others.find(|other| {
                 workspace_id_in(other).as_ref() == Some(&workspace_id)
                     && !same_folder(other, &folder)
             });
@@ -251,6 +259,12 @@ impl StateMirror {
                 for before in &elsewhere {
                     conn.execute(NAME_ROWS, [&workspace_id, before])?;
                 }
+                // The chats that it still waits for wait where it is now.
+                conn.execute(
+                    "UPDATE agent_sessions SET workspace_root = ?1 || ?2 \
+                     WHERE substr(workspace_root, 1, length(?1)) = ?1",
+                    [&waiting_root(&workspace_id), &path],
+                )?;
             }
             conn.execute(
                 "UPDATE agent_sessions SET workspace_root = ?2 \
@@ -303,6 +317,11 @@ impl StateMirror {
         let mut conn = self.db.conn()?;
         self.name_rows(&conn)?;
         let (folders, numbered) = files::folders(&self.folder.join(AGENTS))?;
+        if !folders.is_empty() {
+            let tx = conn.transaction()?;
+            take_waiting_rows(&tx, &folders, &path_text(&self.folder), &self.workspace_id)?;
+            tx.commit()?;
+        }
         let mut families: BTreeMap<ChatId, Family> = BTreeMap::new();
         let mut origins: HashMap<ChatId, ChatId> = HashMap::new();
         for row in self.rows(&conn)? {
@@ -910,41 +929,88 @@ fn part_from_others(
     path: &str,
     workspace_id: &str,
 ) -> AppResult<()> {
-    let mut others: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let tx = conn.unchecked_transaction()?;
     let here: Vec<AgentSession> = rows::select(
-        conn,
+        &tx,
         "workspace_root = ?1 AND COALESCE(workspace_id, '') <> ''",
         &[SqlValue::Text(path.to_owned())],
         "id ASC",
     )?;
-    let mut has_rows = false;
-    for session in here {
-        if session.workspace_id == workspace_id {
-            has_rows = true;
-        } else {
-            others
-                .entry(session.workspace_id)
-                .or_default()
-                .push(session.chat_id);
+    if here.iter().all(|row| row.workspace_id == workspace_id) {
+        return Ok(());
+    }
+    if !here.iter().any(|row| row.workspace_id == workspace_id) {
+        // A folder identifies only its own chat. When several earlier workspaces have
+        // that chat, let the files speak for it instead of choosing one of the rows.
+        let mut candidates: HashMap<ChatId, Vec<i64>> = HashMap::new();
+        for row in &here {
+            if let Some(chat) = ChatId::parse(&row.chat_id) {
+                candidates.entry(chat).or_default().push(row.id);
+            }
+        }
+        let folders = files::folders(&folder.join(AGENTS));
+        // Keep each candidate off the path until its folder arrives. Only this
+        // manifest can claim it, and its old workspace can still take it back. The path
+        // tells a copy of the workspace from the one that waits.
+        for ids in candidates.values() {
+            if let [id] = ids.as_slice() {
+                tx.execute(
+                    "UPDATE agent_sessions SET workspace_root = ?2 WHERE id = ?1",
+                    params![id, waiting_root(workspace_id) + path],
+                )?;
+            }
+        }
+        match folders {
+            Ok((folders, _)) => take_waiting_rows(&tx, &folders, path, workspace_id)?,
+            Err(error) => {
+                tracing::warn!(%error, "the workspace's chats could not be listed");
+            }
         }
     }
-    for (other, chats) in others {
-        let the_same = !has_rows
-            && chats.iter().any(|chat| {
-                ChatId::parse(chat).is_some() && folder.join(AGENTS).join(chat).is_dir()
-            });
-        if the_same {
-            has_rows = true;
+    // The rest wait until their own workspace is opened again.
+    tx.execute(
+        "UPDATE agent_sessions SET workspace_root = 'workspace:' || workspace_id \
+         WHERE workspace_root = ?1 AND COALESCE(workspace_id, '') NOT IN ('', ?2)",
+        [path, workspace_id],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// What stands before the path of the workspace `workspace_id` in the rows that wait for the folders
+/// of their chats there.
+fn waiting_root(workspace_id: &str) -> String {
+    format!("workspace:{workspace_id}:")
+}
+
+/// Find a chat's row before reading its logs, even if its folder came after the
+/// manifest. A chat that already has a row here keeps it.
+fn take_waiting_rows(
+    conn: &Connection,
+    folders: &[Folder],
+    path: &str,
+    workspace_id: &str,
+) -> AppResult<()> {
+    let waiting = conn
+        .prepare(
+            "SELECT chat_id, MIN(id) FROM agent_sessions \
+             WHERE substr(workspace_root, 1, length(?2)) = ?2 AND workspace_id <> ?1 \
+               AND chat_id NOT IN (SELECT chat_id FROM agent_sessions \
+                 WHERE workspace_id = ?1 AND chat_id IS NOT NULL) \
+             GROUP BY chat_id HAVING COUNT(*) = 1",
+        )?
+        .query_map([workspace_id, &waiting_root(workspace_id)], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?
+        .collect::<Result<HashMap<String, i64>, _>>()?;
+    if waiting.is_empty() {
+        return Ok(());
+    }
+    for folder in folders {
+        if let Some(id) = waiting.get(&folder.chat.to_string()) {
             conn.execute(
-                "UPDATE agent_sessions SET workspace_id = ?2 WHERE workspace_id = ?1",
-                params![other, workspace_id],
-            )?;
-        } else {
-            // No folder is called this: the rows wait until their workspace is opened again.
-            conn.execute(
-                "UPDATE agent_sessions SET workspace_root = 'workspace:' || workspace_id \
-                 WHERE workspace_id = ?1",
-                [other],
+                "UPDATE agent_sessions SET workspace_root = ?1, workspace_id = ?2 WHERE id = ?3",
+                params![path, workspace_id, id],
             )?;
         }
     }

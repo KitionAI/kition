@@ -1,0 +1,105 @@
+diff --git a/crates/kition-kit-host/src/kit_home.rs b/crates/kition-kit-host/src/kit_home.rs
+--- a/crates/kition-kit-host/src/kit_home.rs
++++ b/crates/kition-kit-host/src/kit_home.rs
+@@ -22,6 +22,7 @@ use std::ffi::OsString;
+ use std::fs::File;
+ use std::io;
+ use std::path::{Path, PathBuf};
++use std::sync::{Mutex, MutexGuard, PoisonError};
+ 
+ const PREFIX: &str = "kition-kit-home-";
+ /// The prefix of a lock file being made: locked, then renamed to its own name ([`KitHome::create`]).
+@@ -84,7 +85,7 @@ pub struct KitHome {
+     root: PathBuf,
+     lock_path: PathBuf,
+     /// Held locked while the folder is in use: a host that died leaves it unlocked.
+-    _lock: File,
++    lock: Option<File>,
+     /// The base is the host's own ([`KitHome::default_base`]): removed with the last folder in it.
+     own_base: bool,
+ }
+@@ -169,14 +170,16 @@ impl KitHome {
+     }
+ 
+     fn create_once(base: &Path, own_base: bool) -> io::Result<Self> {
+-        make_private(base, true).or_else(|error| if base.is_dir() { Ok(()) } else { Err(error) })?;
+         let name = format!("{PREFIX}{}", hex::encode(rand::random::<[u8; 8]>()));
+         // The lock file is made and locked under a name the sweep passes over, and only then given
+         // its own: a launch sweeping at the same moment never finds it unlocked, so it never takes
+         // it for a crashed host's (nor the folder made next for an orphan). It is the first thing done in
+         // the base, which no other host removes from then on.
+         let pending = format!("{PENDING}{name}.lock");
+-        let lock = File::options().write(true).create_new(true).open(base.join(&pending))?;
++        let lock = {
++            let _reservation = reserve_base(base)?;
++            File::options().write(true).create_new(true).open(base.join(&pending))?
++        };
+         // The real path, so what the kit is told is what it sees (`/var` is `/private/var` on macOS).
+         let base = &std::fs::canonicalize(base)?;
+         let (pending, lock_path) = (base.join(pending), base.join(format!("{name}.lock")));
+@@ -196,7 +199,7 @@ impl KitHome {
+             }
+             Ok::<_, io::Error>(())
+         })();
+-        let home = Self { root, lock_path, _lock: lock, own_base };
++        let home = Self { root, lock_path, lock: Some(lock), own_base };
+         made.map(|()| home)
+     }
+ 
+@@ -263,13 +266,26 @@ fn being_removed(code: i32) -> bool {
+     matches!(code, 5 | 32 | 303)
+ }
+ 
++// Keep the last home in this process from removing the base until a new launch has its
++// first file in it. Other processes still need the retries in `create_in`.
++static BASE: Mutex<()> = Mutex::new(());
++
++fn reserve_base(base: &Path) -> io::Result<MutexGuard<'static, ()>> {
++    let guard = BASE.lock().unwrap_or_else(PoisonError::into_inner);
++    make_private(base, true).or_else(|error| if base.is_dir() { Ok(()) } else { Err(error) })?;
++    Ok(guard)
++}
++
+ impl Drop for KitHome {
+     fn drop(&mut self) {
+         let _ = std::fs::remove_dir_all(&self.root);
++        // An open handle can keep the lock file in the folder after removal.
++        drop(self.lock.take());
+         let _ = std::fs::remove_file(&self.lock_path);
+         // The host's own base goes with its last folder: `remove_dir` removes only an empty folder,
+         // so another host's private folder keeps it.
+         if let Some(base) = self.root.parent().filter(|_| self.own_base) {
++            let _guard = BASE.lock().unwrap_or_else(PoisonError::into_inner);
+             let _ = std::fs::remove_dir(base);
+         }
+     }
+@@ -459,6 +475,29 @@ mod tests {
+         assert!(!base.exists(), "the base goes with its last home");
+     }
+ 
++    #[test]
++    fn the_last_home_waits_for_a_launch_to_reserve_the_base() {
++        let base = base("reserve");
++        let last = KitHome::create_in(&base, true).unwrap();
++        let pending = base.join(".pending-next.lock");
++        let (ended, wait) = std::sync::mpsc::channel();
++        std::thread::scope(|scope| {
++            // Stop the new launch between making the base and putting its first file in it.
++            let reservation = reserve_base(&base).unwrap();
++            scope.spawn(move || {
++                drop(last);
++                ended.send(()).unwrap();
++            });
++            let early = wait.recv_timeout(std::time::Duration::from_millis(200));
++            assert_eq!(early, Err(std::sync::mpsc::RecvTimeoutError::Timeout));
++            File::create_new(&pending).unwrap();
++            drop(reservation);
++        });
++        assert!(pending.is_file());
++        std::fs::remove_file(pending).unwrap();
++        std::fs::remove_dir(base).unwrap();
++    }
++
+     #[test]
+     fn a_folder_windows_is_removing_is_told_from_one_it_cannot_make() {
+         for code in [5, 32, 303] {

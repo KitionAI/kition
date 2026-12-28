@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-chat-numbering-at-start
+feature: kition.agent.chat-history
+intent: >-
+  Kition checks a long chat at startup without reading each event when the numbers are complete.
+  It still fills a gap in the middle of a log.
+layer: gate
+dimension: performance
+source:
+  kind: synthetic
+  from: crates/kition-store/src/chats.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-store, filter: a_long_log_is_checked_without_reading_every_event }
+  - cargo-test: { package: kition-store, filter: a_log_with_holes_is_numbered_anew_at_start }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+since: "2026-12-27"

@@ -42,10 +42,40 @@ DELETE FROM `agent_session_events` WHERE session_key IN \
 /// workspace's chats is made of the same words (`schema/main.sql`).
 pub const ORIGIN: &str = "COALESCE(NULLIF(origin_id, ''), chat_id)";
 
+/// The index has each number at most once per log. With no holes the logs need exactly
+/// as many events as there are. COUNT(*) counts by page, and each lookup skips to the
+/// next key or one end of its log, even for a log with no session row.
+fn has_gaps(conn: &Connection) -> AppResult<bool> {
+    let mut left: i64 = conn.query_row("SELECT COUNT(*) FROM agent_session_events", [], |row| {
+        row.get(0)
+    })?;
+    let mut bounds = conn.prepare(
+        "WITH RECURSIVE logs(key) AS (\
+           SELECT MIN(session_key) FROM agent_session_events UNION ALL \
+           SELECT (SELECT MIN(session_key) FROM agent_session_events WHERE session_key > logs.key) \
+           FROM logs WHERE key IS NOT NULL) \
+         SELECT (SELECT MIN(seq) FROM agent_session_events WHERE session_key = logs.key), \
+                (SELECT MAX(seq) FROM agent_session_events WHERE session_key = logs.key) \
+         FROM logs WHERE key IS NOT NULL",
+    )?;
+    let mut logs = bounds.query([])?;
+    while let Some(log) = logs.next()? {
+        let last: i64 = log.get(1)?;
+        if log.get::<_, i64>(0)? != 0 || last >= left {
+            return Ok(true);
+        }
+        left -= last + 1;
+    }
+    Ok(left != 0)
+}
+
 /// Numbers every log from 0 without holes. An earlier version gave a chat that came from the
 /// workspace the numbers its events had on the computer it came from, where some are not brought
 /// along, and who reads a log waits for the number that is missing. No turn runs yet.
 pub(crate) fn close_gaps(conn: &Connection) -> AppResult<()> {
+    if !has_gaps(conn)? {
+        return Ok(());
+    }
     let mut statement = conn.prepare(
         "SELECT id, place FROM (SELECT id, session_key, seq, \
            ROW_NUMBER() OVER (PARTITION BY session_key ORDER BY seq) - 1 AS place FROM agent_session_events) \
@@ -279,6 +309,48 @@ mod tests {
     }
 
     #[test]
+    fn a_database_left_in_wal_mode_uses_the_usual_journal_again() -> AppResult<()> {
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("desktop.db");
+        let gone = {
+            let mut conn = Connection::open(&path)?;
+            conn.pragma_update(None, "journal_mode", "wal")?;
+            crate::migrate::run(&mut conn)?;
+            let gone = chat(&conn, "Quiet harbour", "a1");
+            say(&conn, gone, "Quiet boats")?;
+            say(&conn, chat(&conn, "Kept", "b2"), "Kept light")?;
+            gone
+        };
+        let db = Db::open(&path.to_string_lossy())?;
+        let conn = db.conn()?;
+        let mode: String = conn.pragma_query_value(None, "journal_mode", |row| row.get(0))?;
+        assert_eq!(mode, "delete");
+        delete(&conn, gone, 9)?;
+        assert!(holds(&path, "Kept light"));
+        assert!(!holds(&path, "Quiet boats"));
+        assert!(!folder.path().join("desktop.db-wal").exists());
+        Ok(())
+    }
+
+    #[test]
+    fn a_database_left_in_wal_mode_opens_while_another_reader_holds_it() -> AppResult<()> {
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("desktop.db");
+        let mut reader = Connection::open(&path)?;
+        reader.pragma_update(None, "journal_mode", "wal")?;
+        crate::migrate::run(&mut reader)?;
+        say(&reader, chat(&reader, "Kept", "a1"), "Kept light")?;
+        let snapshot = reader.transaction()?;
+        assert_eq!(events(&snapshot), 1);
+        let db = Db::open(&path.to_string_lossy())?;
+        let conn = db.conn()?;
+        let mode: String = conn.pragma_query_value(None, "journal_mode", |row| row.get(0))?;
+        assert_eq!(mode, "wal");
+        assert_eq!(events(&snapshot), 1);
+        Ok(())
+    }
+
+    #[test]
     fn a_late_write_does_not_fill_a_deleted_chat_again() {
         let db = Db::open_in_memory().unwrap_or_else(|err| panic!("{err}"));
         let conn = db.conn().unwrap_or_else(|err| panic!("{err}"));
@@ -396,6 +468,27 @@ mod tests {
         let left: Vec<&str> = rows.iter().map(|row| row.chat_id.as_str()).collect();
         assert_eq!(left, ["b2", "c3", "d4"], "no row, so no mark either");
         assert!(rows.iter().all(|row| row.deleted_at.is_none()));
+    }
+
+    #[test]
+    fn a_long_log_is_checked_without_reading_every_event() -> AppResult<()> {
+        let db = Db::open_in_memory()?;
+        let conn = db.conn()?;
+        conn.execute_batch(
+            "WITH RECURSIVE numbers(n) AS (VALUES(0) UNION ALL SELECT n + 1 FROM numbers WHERE n < 9999) \
+             INSERT INTO agent_session_events (session_key, seq, event_type, body, created_at) \
+             SELECT 'agent:1', n, 'user/message', '{}', n FROM numbers",
+        )?;
+        // Stop a scan before it could visit every event, independent of the speed of the machine.
+        conn.progress_handler(5_000, Some(|| true))?;
+        close_gaps(&conn)?;
+        conn.progress_handler(0, None::<fn() -> bool>)?;
+
+        conn.execute("DELETE FROM agent_session_events WHERE seq = 5000", [])?;
+        close_gaps(&conn)?;
+        assert_eq!(last_event(&conn, 1)?, Some(9998));
+        assert_eq!(events(&conn), 9999);
+        Ok(())
     }
 
     #[test]

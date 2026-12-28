@@ -124,6 +124,17 @@ describe('Settings, Kits', () => {
     expect(openRuntimePath).toHaveBeenCalledWith('kits')
   })
 
+  it('opens the folder before the first download and shows a failure until the next try', async () => {
+    await mount({ ...programs(program('alpha')), storage: { kits: 0, resources: 0, unused: 0 } })
+    openRuntimePath.mockRejectedValueOnce(new Error('cannot open')).mockResolvedValueOnce(undefined)
+    await press(find('kits-open-folder'))
+    expect(openRuntimePath).toHaveBeenCalledWith('kits')
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('Failed to open folder')
+    await press(find('kits-open-folder'))
+    expect(openRuntimePath).toHaveBeenCalledTimes(2)
+    expect(container.querySelector('[role="alert"]')).toBeNull()
+  })
+
   it('downloads a program and follows it until it is here, then asks no more', async () => {
     vi.useFakeTimers()
     await mount(programs(program('alpha')))

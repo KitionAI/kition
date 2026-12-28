@@ -137,6 +137,12 @@ pub fn window_action(app: AppHandle, action: String) -> CommandResult<()> {
     window::window_action(&app, &action)
 }
 
+fn kits_folder(home: Option<PathBuf>) -> CommandResult<PathBuf> {
+    let home = home.ok_or_else(|| "Cannot find the Kition home folder".to_owned())?;
+    std::fs::create_dir_all(&home).map_err(io_error)?;
+    Ok(home)
+}
+
 #[tauri::command]
 pub fn open_runtime_path(
     app: AppHandle,
@@ -150,10 +156,7 @@ pub fn open_runtime_path(
         "logs" => env.logs_dir,
         "exports" => env.exports_dir,
         // Where the kits' programs and shared files are, for the `kition` command line too.
-        "kits" => match kition_api::kition_home() {
-            Some(home) => home,
-            None => return Ok(()),
-        },
+        "kits" => kits_folder(kition_api::kition_home())?,
         _ => return Ok(()),
     };
     app.opener()
@@ -960,4 +963,24 @@ pub async fn proxy_restart_backend(app: AppHandle, state: State<'_, Desktop>) ->
         app.restart();
     });
     Ok(json!({ "ok": true }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_kits_folder_is_made_when_opened() -> CommandResult<()> {
+        let disk = tempfile::tempdir().map_err(io_error)?;
+        let home = disk.path().join(".kition");
+        assert_eq!(kits_folder(Some(home.clone()))?, home);
+        assert!(home.is_dir());
+        let file = home.join("kept");
+        std::fs::write(&file, "mine").map_err(io_error)?;
+        assert_eq!(kits_folder(Some(home.clone()))?, home);
+        assert!(kits_folder(Some(file.clone())).is_err());
+        assert_eq!(std::fs::read_to_string(file).map_err(io_error)?, "mine");
+        assert!(kits_folder(None).is_err());
+        Ok(())
+    }
 }

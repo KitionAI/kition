@@ -71,7 +71,7 @@ const revision = '3cf6bf6c9d57f91d5e72bd94ab182228fd430903'
 // a kit's program and its page. The kits that kits/kits.lock.json pins are built on a kition-sdk that
 // reads this one name and not `localNames`. It goes once every pinned kit reads `localNames`, which a
 // kit built on kition-sdk 6ce3a189 or later does.
-const backports = ['pinned-kits-font-local-name.patch']
+const backports = ['pinned-kits-font-local-name.patch', 'kit-home-race.patch']
 let sdk = checkout
 if (fs.existsSync(path.join(checkout, '.git'))) {
   sdk = fs.mkdtempSync(path.join(os.tmpdir(), 'kition-sdk-snapshot-'))

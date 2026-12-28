@@ -13,7 +13,7 @@ use std::time::Duration;
 use kition_core::{AppError, AppResult};
 use r2d2::{Pool, PooledConnection};
 use r2d2_sqlite::SqliteConnectionManager;
-use rusqlite::Connection;
+use rusqlite::{Connection, ErrorCode};
 
 const DEFAULT_SQLITE_PATH: &str = "./data/local.db";
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
@@ -91,6 +91,16 @@ impl Db {
         };
         {
             let mut conn = db.conn()?;
+            // Journal mode can outlast the program that chose it. Switch back before any
+            // writes, unless another connection still holds the database.
+            if let Err(error) = conn.pragma_update(None, "journal_mode", "delete")
+                && !matches!(
+                    error.sqlite_error_code(),
+                    Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked)
+                )
+            {
+                return Err(error.into());
+            }
             migrate::run(&mut conn)?;
             users::ensure_local_user(&conn)?;
         }

@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-chat-folders-after-a-new-manifest
+feature: kition.agent.chat-history
+intent: >-
+  After a new workspace manifest, each earlier chat needs its own folder to come along.
+  Chats from other workspaces stay with them, including changes made since the last sync.
+layer: gate
+dimension: data-safety
+source:
+  kind: synthetic
+  from: crates/kition-workspacestorage/tests/workspace.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-workspacestorage, test: workspace, filter: a_new_manifest_checks_each_chat_folder }
+  - cargo-test: { package: kition-workspacestorage, test: workspace, filter: a_new_manifest_with_two_rows_for_one_folder_reads_its_files }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+since: "2026-12-27"
