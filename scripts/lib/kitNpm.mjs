@@ -1,5 +1,5 @@
 // Kit packages on npm (docs/kits.md, section 4b): their names, their addresses on a registry, npm's
-// integrity, and reading them from the registries in order. The contract is kition-sdk's
+// integrity, and reading them from the registries in order. The contract is kition-base's
 // tools/kit-npm.mjs, which writes the packages for each kit repository's Package workflow
 // (.github/workflows/kit-package.yml). In the npm scope `KITION_NPM_SCOPE` names (default @kition;
 // the rehearsal scope @kitionstage has the same names; see `npmScope`):
@@ -18,7 +18,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-/** The variable naming the npm scope of the kit packages (kition-sdk tools/kit-npm.mjs). */
+/** The variable naming the npm scope of the kit packages (kition-base tools/kit-npm.mjs). */
 const SCOPE_VARIABLE = 'KITION_NPM_SCOPE'
 /** The scope when `KITION_NPM_SCOPE` is not set (or empty). */
 const DEFAULT_SCOPE = '@kition'
@@ -27,7 +27,7 @@ const SCOPE_FORM = /^@[a-z0-9][a-z0-9-]*$/
 /**
  * Names that are no kit's: a kit's packages are `<scope>/<kit>` and `<scope>/<kit>-<platform>`, so
  * a kit of one of these names would be the scope's other packages (`<scope>/cli`, `<scope>/kits`,
- * `<scope>/tessera`, ...). kition-sdk's tools/kit-npm.mjs `NOT_KIT_NAMES`.
+ * `<scope>/tessera`, ...). kition-base's tools/kit-npm.mjs `NOT_KIT_NAMES`.
  */
 const NOT_KIT_NAMES = ['cli', 'convergence', 'embed', 'extensions', 'gateway', 'kdm', 'kit', 'kition', 'kits', 'script', 'sdk', 'sync', 'tessera']
 
@@ -43,7 +43,7 @@ export function npmScope(env = process.env) {
   return value === undefined || value === '' ? DEFAULT_SCOPE : checkScope(value, SCOPE_VARIABLE)
 }
 
-/** The registries read after the ones configured, in this order (kition-sdk tools/kit-npm.mjs). */
+/** The registries read after the ones configured, in this order (kition-base tools/kit-npm.mjs). */
 export const DEFAULT_REGISTRIES = ['https://registry.npmjs.org/', 'https://registry.npmmirror.com/']
 
 const KIT_NAME = /^[a-z][a-z0-9]*$/
@@ -106,7 +106,7 @@ export function parseNpmrc(text, env = process.env) {
 }
 
 /**
- * The registries to read, in order, as kition-sdk's tools/kit-npm.mjs `registries()` and the
+ * The registries to read, in order, as kition-base's tools/kit-npm.mjs `registries()` and the
  * kition CLI read them: `KITION_NPM_REGISTRY` (one address or several separated by commas); then
  * `<scope>:registry` (`npmScope(env)`, default @kition) from `npmrcText` (the user's ~/.npmrc); then `npm_config_registry`, else the
  * .npmrc `registry`; then npmjs.org and npmmirror.com. Each address ends with `/`; none twice.

@@ -10,9 +10,9 @@
 // checkout, and where its package and executable are. With --cache, a part is rebuilt only when
 // its fingerprint changed or its output is gone or was replaced since. A kit's fingerprint is the
 // content of its files, committed or not: committing what was built rebuilds nothing. Its package
-// is also rebuilt when the kition-sdk or kition-tessera checkout changes: kition-sdk's tools check
+// is also rebuilt when the kition-base or kition-tessera checkout changes: kition-base's tools check
 // it, and with KITION_LINK=1 its editor links both. Its executable is not: the kit pins
-// kition-sdk's crates by revision in its own Cargo.toml. One build runs at a time
+// kition-base's crates by revision in its own Cargo.toml. One build runs at a time
 // (target/kit-dev-build.lock): a second refuses to start while the first runs.
 import { spawnSync } from 'node:child_process'
 import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync, writeSync } from 'node:fs'
@@ -101,7 +101,7 @@ function checkoutReason(part, current) {
 function packageReason(part, current, packageDir) {
   const checkout = checkoutReason(part, current)
   if (checkout) return checkout
-  if (part.sdkTree !== current.sdkTree) return 'kition-sdk changed'
+  if (part.baseTree !== current.baseTree) return 'kition-base changed'
   if (part.tesseraTree !== current.tesseraTree) return 'kition-tessera changed'
   // `make kit-fetch` or a build by hand replaces the package; only the recorded build counts.
   const marker = readJson(join(packageDir, '.kition-package.json'))
@@ -136,11 +136,11 @@ export function buildKits({ root, kits, cache, recordPath = join(root, 'target',
   const done = []
   for (const kit of kits) {
     const repo = resolve(root, kit.repo)
-    const sdk = resolve(process.env.KITION_SDK_REPO ?? join(repo, '..', 'kition-sdk'))
-    const tessera = resolve(sdk, '..', 'kition-tessera')
+    const base = resolve(process.env.KITION_BASE_DIR ?? join(repo, '..', 'kition-base'))
+    const tessera = resolve(base, '..', 'kition-tessera')
     const own = fingerprint(repo)
     if (own.commit === 'missing') throw new Error(`${kit.name}: ${repo} is not a Git checkout; set KIT_${kit.name.toUpperCase()}_REPO`)
-    const current = { commit: own.commit, kitTree: own.tree, sdkTree: fingerprint(sdk).tree, tesseraTree: fingerprint(tessera).tree }
+    const current = { commit: own.commit, kitTree: own.tree, baseTree: fingerprint(base).tree, tesseraTree: fingerprint(tessera).tree }
     const packageDir = join(root, 'public', 'kits', `${kit.name}-ui`)
     const binary = join(repo, 'target', 'debug', `kition-${kit.name}`)
     const entry = { ...record.kits[kit.name], repo: portable(repo) }
@@ -149,7 +149,7 @@ export function buildKits({ root, kits, cache, recordPath = join(root, 'target',
       ['package', packageReason(entry.package, current, packageDir), () => {
         builders.package({ ...kit, repo })
         const marker = readJson(join(packageDir, '.kition-package.json'))
-        entry.package = { path: portable(packageDir), ...built, sdkTree: current.sdkTree, tesseraTree: current.tesseraTree, builtAt: marker?.builtAt ?? null }
+        entry.package = { path: portable(packageDir), ...built, baseTree: current.baseTree, tesseraTree: current.tesseraTree, builtAt: marker?.builtAt ?? null }
       }],
       ['executable', binaryReason(entry.executable, current, binary), () => {
         builders.binary({ ...kit, repo })

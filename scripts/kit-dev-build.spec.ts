@@ -27,7 +27,7 @@ async function commit(repo: string, file: string, text: string) {
   git(repo, 'commit', '-q', '-m', text)
 }
 
-/** A Kition checkout beside a kit, kition-sdk, and kition-tessera; builders that only make outputs. */
+/** A Kition checkout beside a kit, kition-base, and kition-tessera; builders that only make outputs. */
 async function setup() {
   const base = await mkdtemp(join(tmpdir(), 'kition-kit-dev-'))
   roots.push(base)
@@ -35,7 +35,7 @@ async function setup() {
   const kit = join(base, 'kition-sheet')
   await mkdir(root)
   await repoWith(kit, 'lib.rs', 'one')
-  await repoWith(join(base, 'kition-sdk'), 'sdk.ts', 'one')
+  await repoWith(join(base, 'kition-base'), 'sdk.ts', 'one')
   await repoWith(join(base, 'kition-tessera'), 'ui.ts', 'one')
   await writeFile(join(kit, '.gitignore'), 'target/\n')
   git(kit, 'add', '.gitignore')
@@ -123,10 +123,10 @@ describe.skipIf(process.platform === 'win32')('kit-dev-build', () => {
     expect(status).toBe('?? new.rs\n')
   })
 
-  it('rebuilds only the package when kition-sdk or kition-tessera changes', async () => {
+  it('rebuilds only the package when kition-base or kition-tessera changes', async () => {
     const { base, run, built } = await setup()
     run(true)
-    await commit(join(base, 'kition-sdk'), 'sdk.ts', 'two')
+    await commit(join(base, 'kition-base'), 'sdk.ts', 'two')
     expect(built(run(true))).toEqual(['package'])
     await writeFile(join(base, 'kition-tessera', 'ui.ts'), 'edited')
     expect(built(run(true))).toEqual(['package'])

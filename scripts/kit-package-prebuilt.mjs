@@ -161,7 +161,7 @@ export function checkHeadless({ dir, kit, platform, version, commit, repository,
   const agentFiles = level.startsWith('agent-ready') ? ['checks.json', 'guide.md'].filter((name) => fs.statSync(path.join(kitRepo, 'agent', name), { throwIfNoEntry: false })?.isFile()) : []
   if (level.startsWith('agent-ready') && !agentFiles.includes('checks.json')) return [`${kitRepo} is at level ${level} but has no agent/checks.json (KHP K17)`]
   // A kit whose kit.json names resources has the list of their files beside it, and its package
-  // carries it (kition-sdk tools/kit-npm-package.mjs, writeHeadless).
+  // carries it (kition-base tools/kit-npm-package.mjs, writeHeadless).
   const hasLock = Boolean(fs.statSync(path.join(kitRepo, LOCK_FILE), { throwIfNoEntry: false })?.isFile())
   if (JSON.parse(fs.readFileSync(kitJson, 'utf8')).resources && !hasLock) return [`${kitRepo} has no ${LOCK_FILE}, and its kit.json names resources`]
   const files = fs.readdirSync(dir).sort()

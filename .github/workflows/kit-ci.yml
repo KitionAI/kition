@@ -11,20 +11,20 @@ name: Kit CI
 #   artifact `engine`.
 # - rust: fmt, clippy and `cargo test --workspace`, each run to the end so one run reports every
 #   failure; then, when they pass, the kit's `cargo xtask ci` (its layer, wasm and asset checks).
-# - vocabulary: kition-sdk's tools/vocabulary.mjs on this kit alone (`--kits <kit> --check`), with
-#   the known findings of kition-sdk's main (tools/vocabulary-known.json): it fails on a stored
+# - vocabulary: kition-base's tools/vocabulary.mjs on this kit alone (`--kits <kit> --check`), with
+#   the known findings of kition-base's main (tools/vocabulary-known.json): it fails on a stored
 #   field, command parameter or read output that breaks the kits' one vocabulary and is not known
 #   yet. Node only and short: it runs beside build and rust and is normally over before the test
 #   jobs (which wait for build) start, so the run's peak stays 8 jobs. Rules that compare kits
-#   (S1, C1) need the other kits: kition-sdk's nightly vocabulary run checks those. The job also
-#   runs kition-sdk's tools/check-kit-deps.mjs: it fails when a manifest or lock of the kit names a
+#   (S1, C1) need the other kits: kition-base's nightly vocabulary run checks those. The job also
+#   runs kition-base's tools/check-kit-deps.mjs: it fails when a manifest or lock of the kit names a
 #   crate or package of another kit.
 # - khp: the Kit Harness Protocol's conformance checker (`khp check`, repository
 #   kitharness/kitharness at KHP_CHECK_REF) on the kit's debug executable, served by the
-#   kition-kits-mcp of the kition-sdk commit the kit pins, at the level kit.json claims, probes
+#   kition-kits-mcp of the kition-base commit the kit pins, at the level kit.json claims, probes
 #   included. Only for a kit whose level is above `basic`, or whose .github/kit-ci.json says
 #   `"khpCheck": true`. Beside the others: it builds the one executable on the Rust tests' cache
-#   and keeps the server's build per kition-sdk commit.
+#   and keeps the server's build per kition-base commit.
 # - test: one job per test script, at most `max_parallel` at once (6 unless the kit's
 #   .github/kit-ci.json says otherwise), so a kit's run holds at most 8 of the organization's
 #   concurrent jobs. A failed job uploads its test-results, playwright-report and runner
@@ -48,7 +48,7 @@ name: Kit CI
 # the kit's commit. Without those inputs (every kit's own ci.yml) this workflow tests the calling
 # repository's commit, as before. A pool run is always a full run: scripts/kit-ci.sh decides
 # text-only on the developer's machine and keeps such a change at home. Everything a pool run reads
-# is public (the kit, kition-sdk, kition-tessera, kition-resources, this workflow and the kit-checkout
+# is public (the kit, kition-base, kition-tessera, kition-resources, this workflow and the kit-checkout
 # action at main), so the pool repository's own GITHUB_TOKEN is enough: no step needs a secret or a
 # KitionAI permission. Every run names what it tested: the line `kit-ci-tested <repository>@<sha>`
 # in the plan job's log, the summary's first heading, and the artifact `tested` (tested.json:
@@ -255,19 +255,19 @@ jobs:
           git -C "kition-$KIT" fetch --quiet --no-tags --depth=1 origin "$BASE" "$HEAD_SHA"
           node kition/scripts/kit-ci-plan.mjs "kition-$KIT" --check-text --base "$BASE" --head "$HEAD_SHA" --summary "$GITHUB_STEP_SUMMARY"
 
-      - name: Check out kition-sdk's tools
+      - name: Check out kition-base's tools
         if: ${{ !cancelled() }}
         uses: actions/checkout@v7
         with:
-          repository: KitionAI/kition-sdk
+          repository: KitionPkg/kition-base
           ref: main
-          path: kition-sdk
+          path: kition-base
           sparse-checkout: tools
 
       # The README's formats table names the extensions kit.json lists, no more and no fewer.
       - name: The README's formats are kit.json's
         if: ${{ !cancelled() }}
-        run: node kition-sdk/tools/check-readme-formats.mjs --repo "kition-$KIT"
+        run: node kition-base/tools/check-readme-formats.mjs --repo "kition-$KIT"
 
   # A text-only change cannot touch what the tool reads (JSON and model files), so it skips this.
   vocabulary:
@@ -278,7 +278,7 @@ jobs:
     timeout-minutes: 10
     steps:
       # Only the files the checks read: the stored model and the command catalogues the kit
-      # keeps beside its engine (the same list as kition-sdk's vocabulary workflow), and the kit's
+      # keeps beside its engine (the same list as kition-base's vocabulary workflow), and the kit's
       # README, manifests and locks.
       - name: Check out the kit
         uses: actions/checkout@v7
@@ -301,27 +301,34 @@ jobs:
             **/package.json
             **/pnpm-lock.yaml
 
-      # The tool, its vocabulary and known findings, the shared types and the generated command
-      # catalogues (packages/script/kits), at main; the root's files (published-kits.json) come
-      # with every sparse checkout.
-      - name: Check out kition-sdk
+      # The tool, its vocabulary and known findings and the shared types, at main; the root's files
+      # (published-kits.json) come with every sparse checkout.
+      - name: Check out kition-base
+        uses: actions/checkout@v7
+        with:
+          repository: KitionPkg/kition-base
+          ref: main
+          path: kition-base
+          sparse-checkout: |
+            tools
+            schemas
+
+      # The command catalogues of the kits that keep none of their own, generated into the SDK.
+      - name: Check out kition-sdk's catalogues
         uses: actions/checkout@v7
         with:
           repository: KitionAI/kition-sdk
           ref: main
           path: kition-sdk
-          sparse-checkout: |
-            tools
-            schemas
-            packages/script/kits
+          sparse-checkout: packages/script/kits
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
           node-version: '24.22.1'
 
-      # Exits 1 on a finding not in kition-sdk's tools/vocabulary-known.json; the log's last lines
-      # name each one with the name or unit to use. Until kition-sdk has that list, it only warns.
+      # Exits 1 on a finding not in kition-base's tools/vocabulary-known.json; the log's last lines
+      # name each one with the name or unit to use. Until kition-base has that list, it only warns.
       # The tool reads the date of the kit commit a generated catalogue names; a commit outside
       # the sparse, shallow checkout is left undated instead of fetched.
       - name: No new vocabulary finding
@@ -329,22 +336,22 @@ jobs:
           GIT_NO_LAZY_FETCH: '1'
         run: |
           set -euo pipefail
-          if [ ! -f kition-sdk/tools/vocabulary-known.json ]; then
-            echo "::warning::kition-sdk main has no tools/vocabulary-known.json yet: vocabulary check skipped"
+          if [ ! -f kition-base/tools/vocabulary-known.json ]; then
+            echo "::warning::kition-base main has no tools/vocabulary-known.json yet: vocabulary check skipped"
             exit 0
           fi
-          node kition-sdk/tools/vocabulary.mjs --root "$GITHUB_WORKSPACE" --kits "$KIT" --check
+          node kition-base/tools/vocabulary.mjs --root "$GITHUB_WORKSPACE" --kits "$KIT" --check
 
-      # A kit depends on kition-sdk and on no other kit. Runs whatever the vocabulary check said, so
+      # A kit depends on kition-base and on no other kit. Runs whatever the vocabulary check said, so
       # one run reports both.
       - name: No dependency on another kit
         if: ${{ !cancelled() }}
-        run: node kition-sdk/tools/check-kit-deps.mjs --repo "kition-$KIT"
+        run: node kition-base/tools/check-kit-deps.mjs --repo "kition-$KIT"
 
       # The README's formats table names the extensions kit.json lists, no more and no fewer.
       - name: The README's formats are kit.json's
         if: ${{ !cancelled() }}
-        run: node kition-sdk/tools/check-readme-formats.mjs --repo "kition-$KIT"
+        run: node kition-base/tools/check-readme-formats.mjs --repo "kition-$KIT"
 
   build:
     name: Build
@@ -404,7 +411,7 @@ jobs:
           workspaces: kition-${{ inputs.kit }} -> target
           key: ${{ inputs.repository != '' && inputs.kit || '' }}
 
-      - name: Drop the builds of an older kition-sdk
+      - name: Drop the builds of an older kition-base
         if: steps.engine-cache.outputs.cache-hit != 'true' && steps.rust-cache.outputs.cache-hit != 'true'
         uses: KitionAI/kition/.github/actions/drop-old-sdk-builds@main
         with:
@@ -508,7 +515,7 @@ jobs:
           workspaces: kition-${{ inputs.kit }} -> target
           key: ${{ inputs.repository != '' && inputs.kit || '' }}
 
-      - name: Drop the builds of an older kition-sdk
+      - name: Drop the builds of an older kition-base
         if: steps.rust-cache.outputs.cache-hit != 'true'
         uses: KitionAI/kition/.github/actions/drop-old-sdk-builds@main
         with:
@@ -577,7 +584,7 @@ jobs:
           # Every shard builds the same dependencies: one keeps them for all.
           save-if: ${{ matrix.shard == 1 }}
 
-      - name: Drop the builds of an older kition-sdk
+      - name: Drop the builds of an older kition-base
         if: steps.rust-cache.outputs.cache-hit != 'true'
         uses: KitionAI/kition/.github/actions/drop-old-sdk-builds@main
         with:
@@ -643,7 +650,7 @@ jobs:
           workspaces: kition-${{ inputs.kit }} -> target
           key: ${{ inputs.repository != '' && inputs.kit || '' }}
 
-      - name: Drop the builds of an older kition-sdk
+      - name: Drop the builds of an older kition-base
         if: steps.rust-cache.outputs.cache-hit != 'true'
         uses: KitionAI/kition/.github/actions/drop-old-sdk-builds@main
         with:
@@ -697,7 +704,7 @@ jobs:
           gigabytes: '20'
 
       # Only what the executable's build reads: the kit, and the fonts some kits embed. Cargo reads
-      # kition-sdk through git.
+      # kition-base through git.
       - name: Check out the kit
         uses: actions/checkout@v7
         with:
@@ -776,20 +783,21 @@ jobs:
           key: kition-kits-mcp-v1-${{ runner.os }}-${{ runner.arch }}-${{ needs.plan.outputs.khp_sdk }}
           path: kition-kits-mcp
 
-      - name: Check out the kition-sdk the kit pins
+      # A kit that still names kition-sdk pins a commit kition-base has too: its history is that one's.
+      - name: Check out the kition-base the kit pins
         uses: actions/checkout@v7
         with:
-          repository: KitionAI/kition-sdk
+          repository: KitionPkg/kition-base
           ref: ${{ needs.plan.outputs.khp_sdk }}
-          path: kition-sdk-pinned
+          path: kition-base-pinned
 
       - name: Build the kits' MCP server
         if: steps.server.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
-          (cd kition-sdk-pinned && cargo build --locked -p kition-kits --bin kition-kits-mcp)
+          (cd kition-base-pinned && cargo build --locked -p kition-kits --bin kition-kits-mcp)
           mkdir -p kition-kits-mcp
-          cp kition-sdk-pinned/target/debug/kition-kits-mcp kition-kits-mcp/
+          cp kition-base-pinned/target/debug/kition-kits-mcp kition-kits-mcp/
 
       - name: Save the kits' MCP server
         if: steps.server.outputs.cache-hit != 'true'
@@ -810,7 +818,7 @@ jobs:
         if: hashFiles(format('kition-{0}/resources.lock.json', inputs.kit)) != ''
         env:
           KITION_RESOURCES_DIR: ${{ github.workspace }}/kition-resources
-        run: node kition-sdk-pinned/tools/resources.mjs folder --kit "kition-$KIT" --out "kition-$KIT/target/debug"
+        run: node kition-base-pinned/tools/resources.mjs folder --kit "kition-$KIT" --out "kition-$KIT/target/debug"
 
       - name: khp check
         run: |
@@ -826,14 +834,14 @@ jobs:
           help="$("$server" --help 2>&1 || true)"
           case "$help" in
             *--no-system-fonts*) own_fonts=" --no-system-fonts" ;;
-            *) if [ -f "kition-$KIT/resources.lock.json" ]; then echo "::error::the kits server of the pinned kition-sdk lends the runner's fonts"; exit 1; fi ;;
+            *) if [ -f "kition-$KIT/resources.lock.json" ]; then echo "::error::the kits server of the pinned kition-base lends the runner's fonts"; exit 1; fi ;;
           esac
           node "$checker/src/cli.ts" check \
             --kit "$server$own_fonts --workspace {workspace} --kit $GITHUB_WORKSPACE/kition-$KIT/target/debug/$executable" \
             --package "$GITHUB_WORKSPACE/kition-$KIT" --level "$KHP_LEVEL" \
             --report "$RUNNER_TEMP/khp/report.json" 2>&1 | tee "$RUNNER_TEMP/khp/report.txt" || status=$?
           {
-            echo "### khp check ([kitharness@${KHP_CHECK_REF:0:12}](https://github.com/kitharness/kitharness/tree/$KHP_CHECK_REF/tools/conformance), kition-sdk ${KHP_SDK:0:12})"
+            echo "### khp check ([kitharness@${KHP_CHECK_REF:0:12}](https://github.com/kitharness/kitharness/tree/$KHP_CHECK_REF/tools/conformance), kition-base ${KHP_SDK:0:12})"
             echo '```text'
             cat "$RUNNER_TEMP/khp/report.txt"
             echo '```'

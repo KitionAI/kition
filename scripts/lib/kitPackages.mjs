@@ -232,7 +232,7 @@ function installedKitPackage(kitsDir, kit) {
 /**
  * The stamp in a kit package's folder that says where the package came from. It is not part of
  * the published package: scripts/fetch-kits.mjs writes what it fetched by, scripts/build-kit-ui.sh
- * marks a local build (`"local": true`), and kition-sdk's tools/kit-npm-package.mjs leaves it out
+ * marks a local build (`"local": true`), and kition-base's tools/kit-npm-package.mjs leaves it out
  * of the npm package.
  */
 export const KIT_PACKAGE_STAMP = '.kition-package.json'

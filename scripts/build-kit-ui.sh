@@ -6,12 +6,12 @@
 #   scripts/build-kit-ui.sh slide --ui-only  # reuse an already built, unchanged engine
 #
 # The kit repository defaults to a sibling checkout ../kition-<kit>; set KIT_REPO to use another
-# path. kition-sdk's tools (tools/check-kit-naming.mjs, tools/check-manifest.mjs) come from a
-# kition-sdk checkout beside the kit repository; set KITION_SDK_REPO to use another path. The kit's
+# path. kition-base's tools (tools/check-kit-naming.mjs, tools/check-manifest.mjs) come from a
+# kition-base checkout beside the kit repository; set KITION_BASE_DIR to use another path. The kit's
 # web/ app installs the published @kition/* packages its lockfile pins (pnpm install
 # --frozen-lockfile, when web/node_modules is missing). With KITION_LINK=1 exported, it links the
-# kition-sdk and kition-tessera checkouts instead (the kit's web/.pnpmfile.cjs; KITION_SDK and
-# KITION_TESSERA, default ../kition-sdk and ../kition-tessera), for development builds only.
+# kition-base and kition-tessera checkouts instead (the kit's web/.pnpmfile.cjs; KITION_BASE and
+# KITION_TESSERA, default ../kition-base and ../kition-tessera), for development builds only.
 set -euo pipefail
 kit="${1:?usage: scripts/build-kit-ui.sh <kit>, for example slide}"
 [[ -z "${2:-}" || "${2:-}" == "--ui-only" ]] || { echo "unknown option: $2" >&2; exit 2; }
@@ -19,18 +19,18 @@ repo_root="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 kit_repo="${KIT_REPO:-$repo_root/../kition-$kit}"
 web="$kit_repo/web"
 out="$repo_root/public/kits/$kit-ui"
-sdk_repo="${KITION_SDK_REPO:-$kit_repo/../kition-sdk}"
-node "$sdk_repo/tools/check-kit-naming.mjs" "$kit_repo/kit.json" --key "$kit"
+base_repo="${KITION_BASE_DIR:-$kit_repo/../kition-base}"
+node "$base_repo/tools/check-kit-naming.mjs" "$kit_repo/kit.json" --key "$kit"
 [[ -f "$web/package.json" ]] || { echo "$web has no kit editor (web/package.json)" >&2; exit 1; }
 command -v pnpm >/dev/null || { echo "pnpm is required" >&2; exit 1; }
 if [[ "${KITION_LINK:-}" == 1 ]]; then
   # A linked install rewrites the lockfile, so it cannot be frozen; do not commit what it writes.
-  echo "KITION_LINK=1: building $kit-ui against linked kition-sdk and kition-tessera checkouts"
+  echo "KITION_LINK=1: building $kit-ui against linked kition-base and kition-tessera checkouts"
   pnpm --dir "$web" install --no-frozen-lockfile
 elif [[ ! -d "$web/node_modules" ]]; then
   pnpm --dir "$web" install --frozen-lockfile
-elif grep -Eq 'version: link:.*/kition-(sdk|tessera)/' "$web/node_modules/.pnpm/lock.yaml" 2>/dev/null; then
-  echo "$web/node_modules links kition-sdk or kition-tessera checkouts (a KITION_LINK=1 install); export KITION_LINK=1, or restore web/pnpm-lock.yaml and run pnpm install --frozen-lockfile there" >&2
+elif grep -Eq 'version: link:.*/kition-(base|sdk|tessera)/' "$web/node_modules/.pnpm/lock.yaml" 2>/dev/null; then
+  echo "$web/node_modules links kition-base or kition-tessera checkouts (a KITION_LINK=1 install); export KITION_LINK=1, or restore web/pnpm-lock.yaml and run pnpm install --frozen-lockfile there" >&2
   exit 1
 fi
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$kit_repo/target}"
@@ -64,7 +64,7 @@ bundled="$(mktemp "${TMPDIR:-/tmp}/kition-$kit-bundled.XXXXXX")"
 trap 'rm -f "$bundled"' EXIT
 pnpm --dir "$web" exec tsc --noEmit
 (cd "$web" && node "$repo_root/scripts/build-kit-editor.mjs" "$bundled")
-node "$sdk_repo/tools/check-manifest.mjs" "$kit_repo/kit.json" --module "$web/public/engine"
+node "$base_repo/tools/check-manifest.mjs" "$kit_repo/kit.json" --module "$web/public/engine"
 rm -rf "$out"
 mkdir -p "$out"
 # The editor and its engine; not the development host or its sample.
@@ -105,7 +105,7 @@ const kit = JSON.parse(fs.readFileSync(manifestFile, "utf8"))
 const pkg = { kitId: kit.id, version: kit.version, commit, entry: "index.html", protocol: "kition-kit-ui/1", ...(kit.ui?.brand ? { brand: kit.ui.brand } : {}) }
 fs.writeFileSync(outFile, JSON.stringify(pkg) + "\n")
 ' "$kit_repo/kit.json" "$commit" "$out/kit-ui.json"
-node "$sdk_repo/tools/check-kit-naming.mjs" "$kit_repo/kit.json" --package "$out" --key "$kit"
+node "$base_repo/tools/check-kit-naming.mjs" "$kit_repo/kit.json" --package "$out" --key "$kit"
 # Ship the source manifest with a package-relative schema path so consumers can verify it.
 node --input-type=module - "$kit_repo/kit.json" "$out/kit.json" <<'NODE'
 import fs from 'node:fs'
@@ -117,8 +117,8 @@ NODE
 kit_id="$(node -p "require('$out/kit-ui.json').kitId")"
 version="$(node -p "require('$out/kit-ui.json').version")"
 # Marks the package as a local build, so scripts/fetch-kits.mjs never takes it for the published
-# one of the same version (docs/kits.md, section 4b). The npm package scripts/package-kit.sh packs leaves it out.
-sdk_commit="$(git -C "${KITION_SDK_REPO:-$kit_repo/../kition-sdk}" rev-parse HEAD 2>/dev/null || echo unknown)"
-printf '{ "local": true, "kitCommit": "%s", "sdkCommit": "%s", "builtAt": "%s" }\n' "$commit" "$sdk_commit" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$out/.kition-package.json"
+# one of the same version (docs/kits.md, section 4b); `sdkCommit` is kition-base's commit. The npm package scripts/package-kit.sh packs leaves it out.
+base_commit="$(git -C "$base_repo" rev-parse HEAD 2>/dev/null || echo unknown)"
+printf '{ "local": true, "kitCommit": "%s", "sdkCommit": "%s", "builtAt": "%s" }\n' "$commit" "$base_commit" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$out/.kition-package.json"
 node "$repo_root/scripts/fetch-kits.mjs" --resources
 echo "built $kit_id $version into public/kits/$kit-ui"

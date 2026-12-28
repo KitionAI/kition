@@ -9,10 +9,13 @@ kit) is [`spec/`](https://github.com/kitharness/kitharness/tree/main/spec)
 in the `kitharness/kitharness` repository (aligned with DeepSeek
 Harness contracts); the platform (engines, the Kit Data Model, the Kit UI
 protocol, embedding) is `docs/platform/` in the
-`KitionAI/kition-sdk` repository (Apache-2.0), the SDK that implements both.
+`KitionPkg/kition-base` repository (Apache-2.0), Kition Base: the crates, the npm package
+`@kition/base` and the tools every kit is built on, which implement both. `KitionAI/kition-sdk` is
+the SDK for applications that use kits; it carries Kition Base as its submodule `base/`, and no kit
+depends on it.
 Where this guide and KHP or the
 platform disagree, they win and this guide is fixed. Every kit ships a
-`kit.json` manifest checked by kition-sdk's `tools/check-manifest.mjs`. Its
+`kit.json` manifest checked by kition-base's `tools/check-manifest.mjs`. Its
 `khp` field is the KHP version the kit conforms to (`"khp": "1.0"`, no alias
 for the old `standard` field), and `level` the KHP tier it claims (`basic`,
 `agent-ready`, `agent-ready-complete`), with `agent.drafts`,
@@ -24,7 +27,7 @@ platform rules and levels key off the platform fields (`engine.contract`,
 
 A kit's editor runs **inside the Kition tab**. The kit's engine is compiled to
 WebAssembly (its *SDK*) and runs in a Web Worker. The kit's own editor (React,
-on kition-sdk's `@kition/sdk/editor`, in the kit repository's `web/`) draws the
+on `@kition/base/editor`, in the kit repository's `web/`) draws the
 menus, panels, and canvas around it, and Kition shows that editor in an
 iframe over the Kit UI protocol (section 4). The kit's engine and editor form
 one **kit package**, which needs nothing from Kition, so other applications
@@ -34,7 +37,7 @@ package inside the app: a person opens and edits every kit's files with nothing 
 The kit's native executable still exists, but only `headless`: the runtime
 starts it for the agent and for conversions. It never shows a window. For a
 kit on the SDK the executable is the same `KitDocument` the page runs, served
-over the Kit Protocol by kition-sdk's `kition-headless`, so it is a few lines
+over the Kit Protocol by kition-base's `kition-headless`, so it is a few lines
 (`bindings/headless` in most kit repositories; section 2). The agent's tools for every kit are
 `<prefix>_inspect`, `<prefix>_commands`, and `<prefix>_run`, generated from
 the kit's definition (`photo_*`, `film_*`, `vector_*`, `motion_*`,
@@ -78,7 +81,7 @@ downloaded there, and what `kition kit install` got is on the page.
   `agent.editorOnly` keeps from agents, so they are there before anything is downloaded.
 - Kition's own agent does not run these programs: it works on open files, as above.
 
-The same kit tools serve other harnesses as an MCP server: kition-sdk `crates/kition-kits`
+The same kit tools serve other harnesses as an MCP server: kition-base `crates/kition-kits`
 (`tools.rs`, `mcp.rs`, copied here by `scripts/sync-kit-host.mjs`) with `POST /v1/mcp/kits` on
 the running runtime (`crates/kition-kits-http`; Streamable HTTP, loopback, with the live bridge)
 and the stdio `kition mcp --workspace <folder>` (`@kition/cli`) without Kition (headless kits;
@@ -132,13 +135,13 @@ engine; it loads a kit's engine from its package
 ```text
 kit repository (for example KitionAI/kition-photo, standalone)
   crates/<engine crates>          the kit's engine
-  (git dependency) kition-sdk     KitionAI/kition-sdk: KitDocument, export_kit_document!,
+  (git dependency) kition-base    KitionPkg/kition-base: KitDocument, export_kit_document!,
                                   testing::check_contract, host (lent files), raster
   bindings/wasm                   the kit's SDK (crate kition-<kit>-kit): its engine behind
                                   KitDocument, as WebAssembly
   bindings/headless               the headless Kit Protocol executable for the agent
                                   (crate kition-<kit>)
-  web/                            the kit's own editor on @kition/sdk/editor; with the engine,
+  web/                            the kit's own editor on @kition/base/editor; with the engine,
                                   the kit package (web/scripts/build-engine.sh, pnpm build)
   kit.json, agent/, cases/        the KHP manifest, the agent's guide and checks, the cases
   NOTICE                          credits the project the kit is based on, if any
@@ -169,7 +172,7 @@ Kition (this repository)
                                   the create menu's items (kits/menu.json: groups and order)
   scripts/check-kit-neutral.mjs      fails when Kition's own code names a kit (pnpm lint)
   scripts/check-kit-module.mjs       checks a built engine against the contract (pnpm check:kit-modules)
-  crates/kition-kits/             copied from kition-sdk: kits found from their kit.json,
+  crates/kition-kits/             copied from kition-base: kits found from their kit.json,
                                   the KHP agent tools, drafts, grants, kition-kits-mcp
   crates/kition-kits-http/        Kition's /v1/kits routes, the bridge's stream, /v1/mcp/kits,
                                   PUT /v1/kits/files for in-page saves
@@ -195,7 +198,7 @@ the headless kit and saves it. The tab notices the new version on disk
 ## 3. The SDK Contract (Kit Side)
 
 Each kit repository adds `bindings/wasm` (the `kition-<kit>-kit` crate) on top of the
-`kition-sdk` crate, modelled on `bindings/wasm` in kition-photo:
+`kition-kit` crate, modelled on `bindings/wasm` in kition-photo:
 
 ```rust
 use kition_kit::{KitCommand, KitDocument};
@@ -229,7 +232,7 @@ fn keeps_the_kit_sdk_contract() {
   page with `KitEngine.invoke`.
 - No `unsafe`, no `unwrap`, `expect`, or `panic!`. Bad input returns an error
   (a `JsError` in JavaScript), never a panic, because a panic kills the worker.
-- `examples/grid-kit` in kition-sdk is the smallest complete kit to copy. A
+- `examples/grid-kit` in kition-base is the smallest complete kit to copy. A
   kit does not depend on wasm-bindgen; the macro brings it.
 - Engines that render whole frames (video, slides, pages) implement `render`
   and `render_area` with `kition_kit::raster` from one full-resolution frame;
@@ -238,7 +241,7 @@ fn keeps_the_kit_sdk_contract() {
   `kition_kit::host` (lent files, below).
 
 The JavaScript class the macro generates (`KitModuleDocument` in
-kition-sdk's `packages/kit-editor/src/engine/kitModule.ts`):
+kition-base's `packages/kit-editor/src/engine/kitModule.ts`):
 
 | Member | Meaning |
 | --- | --- |
@@ -289,7 +292,7 @@ and the script handles macOS `rust-lld`'s library path. The output, about
 20 MB for Photo, is not committed.
 
 Lent files: `kition_kit::host::{size, read_range, read}` are synchronous.
-the engine's worker answers them (kition-sdk's `packages/kit-editor/src/engine/lentFiles.ts`) with
+the engine's worker answers them (kition-base's `packages/kit-editor/src/engine/lentFiles.ts`) with
 ranged XMLHttpRequests against the workspace file server, cached in 1 MiB
 chunks (256 MiB budget). Paths resolve against the document's folder, a
 leading `/` means the workspace root, and nothing resolves above the root.
@@ -306,13 +309,13 @@ edits a stale copy and its save overwrites the person's work. See
 ## 4. Kits In Kition (Standard 6.1)
 
 A kit draws its own editor: the kit repository's `web/` app (React, on
-kition-sdk's `@kition/sdk/editor`) holds the ribbon, panels, canvas, and dialogs
+`@kition/base/editor`) holds the ribbon, panels, canvas, and dialogs
 next to the engine, and Kition shows it in an iframe and talks to it over the
-Kit UI protocol (`kition-kit-ui/1`, kition-sdk `docs/platform/reference/ui-protocol.md`). Kition
+Kit UI protocol (`kition-kit-ui/1`, kition-base `docs/platform/reference/ui-protocol.md`). Kition
 keeps the shell: files, the workspace, the agent, the theme, the language, and
 its own shortcuts.
 
-Every kit draws on `@kition/sdk/editor`'s `EditorFrame`: a top bar with the kit's tabs
+Every kit draws on `@kition/base/editor`'s `EditorFrame`: a top bar with the kit's tabs
 (File, Home, Insert, …, or a ported app's menus) and the document actions, and no file name
 (Kition's tab names the document),
 then the person's display mode: Menus (tabs open as drop-down menus or a
@@ -322,7 +325,7 @@ nothing, and until the person chooses an editable document opens in the kit's
 own default (`kit.json` `ui.display`) when that is Menus (Board, Design, Film, HTML,
 Motion, Photo, Scene, Vector), else in Classic (also for a kit that says
 Single line or names none); a read-only document opens in Menus.
-`@kition/sdk/editor` keeps the choice per kit, steps a narrow Classic down to
+`@kition/base/editor` keeps the choice per kit, steps a narrow Classic down to
 Menus, and sizes for touch. Canvas kits pass a tool rail of flyout slots; side
 panels sit right of the body. A kit declares its tabs as
 `{ id, label, view?, ribbon?, menu? }` (`catalogTabs` and `commandMenuTabs`
@@ -413,7 +416,7 @@ build menu tabs).
   replaces only that file; any other write makes a new file and never
   replaces one. So one kit's editor cannot overwrite another file, of its own
   kind or of another kit.
-- Files the kits share (kition-sdk `docs/standards/kit-resources.md`): a font two
+- Files the kits share (kition-base `docs/standards/kit-resources.md`): a font two
   kits use is downloaded once and stored once. `kit.json` names the groups a kit
   needs (`resources`), and `resources.lock.json` beside it every file: its path, its
   sha256, its size, and the npm package it is in.
@@ -511,8 +514,8 @@ build menu tabs).
     Kition window is a whole workspace), and its tabs need no browser
     gesture, so a lapsed gesture changes nothing. Until it is saved, the
     document has no agent, history, or bridge. The SDK serves
-    the request from the `@kition/sdk` release that has KitFiles 1.2
-    (kition-sdk `0c84cca`); with an older pin the kit does not see
+    the request from the release that has KitFiles 1.2
+    (kition-base `0c84cca`); with an older pin the kit does not see
     `files-open` and hides what needs it.
 - File **Save As…** and the kit service `file.saveAs` use the workspace
   picker. The native menu (macOS only; Linux and Windows have no menu bar) asks the open editor to save its current state.
@@ -575,7 +578,7 @@ build menu tabs).
   `.pptx`, `.pdf`, `.psd`) holds its pictures itself, so its copy is the file as it is,
   under its own name (`package::send_copy`), unless its comments live only in Kition (a
   `.dxf` or `.png` with a `home` comments part): then it is packed as `<file>.zip`.
-  The package code is Desktop's for now; it belongs in kition-sdk, shared by every host.
+  The package code is Desktop's for now; it belongs in kition-base, shared by every host.
 - A kit editor's top bar has Ask Agent (`openAgent`), which opens the same
   Agent pane as the topbar's Open AI Chat (✦). While the tab in front is a
   workspace file whose kit editor is open, the topbar leaves ✦ out; it shows
@@ -586,12 +589,12 @@ build menu tabs).
   account supplies its user id and, if the system name is unavailable,
   its account email. A local installation has a stable public author id.
   What the person may do to a comment is the kit's one rule by role
-  (KitCommon CM-C12, in the shared comment commands): `@kition/sdk/editor`
+  (KitCommon CM-C12, in the shared comment commands): `@kition/base/editor`
   opens a writable document with the role `edit` (reply, resolve, delete and
   move any comment, change only their own comments' text) and a read-only one
   with `view`; Kition keeps no comment rule of its own.
 - A past version the version history shows opens with `document.readOnly`.
-  `@kition/sdk/editor`'s engine worker then refuses every edit (reason `read-only`) by
+  `@kition/base/editor`'s engine worker then refuses every edit (reason `read-only`) by
   its exported `READ_ONLY_RULES`, and the editor shows View only instead of
   Undo, Redo, and Save; a kit's own panels read it with `useReadOnly()`.
   Kition Desktop is single-user: no document is shared, so none opens
@@ -613,7 +616,8 @@ build menu tabs).
   the Kit Data Model (`@kition/sdk/kdm`), the sync client
   (`@kition/sdk/sync`), the object model (`@kition/sdk/script`) and the
   extension host (`@kition/sdk/extensions`). `node scripts/sync-kit-host.mjs`
-  copies from a kition-sdk checkout what no npm package ships, and
+  copies from a kition-sdk checkout (and, for a revision that has Kition Base as its submodule, a
+  kition-base checkout beside it) what no npm package ships, and
   `pnpm check:kit-host` fails when those copies drift (it copies a fixed
   kition-sdk revision, plus any later kition-sdk commits it lists as patches
   in `scripts/kit-host-backports/`): kition-sdk's `kit.json`
@@ -654,10 +658,10 @@ build menu tabs).
   installs the example extension, runs its command and its panel, and runs
   scripts on Slide, Doc, Sheet, and Design documents. Kition sends the
   registered schema with the agent's object-model calls to an open editor
-  (`kitBridgeModel.ts`) and with draft review, since `@kition/sdk/editor` answers the
+  (`kitBridgeModel.ts`) and with draft review, since `@kition/base/editor` answers the
   object model of an engine that does not describe its own schema only with
   one.
-- A kit's development host (`web/dev.html`, kition-sdk's `@kition/sdk/dev-host`)
+- A kit's development host (`web/dev.html`, `@kition/base/dev-host`)
   runs the editor without Kition, with an in-memory workspace; it can lend a
   folder of linked media. It is also the reference for other hosts.
 - `e2e/<kit>-embedded.spec.ts` opens a file in each kit's editor through
@@ -695,7 +699,7 @@ printer, a command before a document closes, signing with the system's
 identities, sending by mail, scanning, PDFs made by other kits, and an
 administrator's defaults. They are host actions (Kit UI protocol section 7j:
 `host/action` `{ id, params }`, each listed as the capability `action:<id>`), so
-they reach a kit through today's `@kition/sdk` with no new method; a kit offers
+they reach a kit through today's `@kition/base` with no new method; a kit offers
 the control for one only when the host lists it, and falls back (below) when it
 does not. Every answer carries `done` and the action's own fields beside it.
 Refusals are `-32000` with `error.data.reason` `not-allowed` (malformed
@@ -704,7 +708,7 @@ or key in the kit's frame gives it), `not-found`, or `failed` (the system's
 error, in plain words). `bytes` are `ArrayBuffer`s. The renderer side is
 `src/features/kits/kition/kitHostActions.ts`; the native side is
 `src-tauri/src/{printing,signing,mail,scanning,policy}.rs`. None is offered to a
-preview. kition-sdk is to take these definitions into its own documents (a
+preview. kition-base is to take these definitions into its own documents (a
 Kition platform set beside KitFiles); until then this section is their
 definition.
 
@@ -738,7 +742,7 @@ definition.
   FA11 says a host answers no printer names or settings, against
   fingerprinting; Kition answers them only to a kit whose manifest asks to
   print, from a gesture, for the person's own dialog, and FA11 is to say so
-  when kition-sdk takes these definitions.
+  when kition-base takes these definitions.
 - **Before a document closes.** `document.beforeClose` names one of the kit's
   own commands (a PDF kit's "remove hidden information"). Kition runs it as
   its own change on the person's behalf (`ai/run` with `origin: "system"`,
@@ -933,7 +937,7 @@ store, below). Its object model (namespace `Design`, registered in
 `@kition/sdk/script/kits/design`) serves `design_query` and `design_batch`, in the open
 editor through the Kit AI bridge and headless; workspace scripts use it too.
 Design claims no agent drafts. Through the headless kit a batch's model
-operations reach the engine as a collaborator's changes (kition-sdk
+operations reach the engine as a collaborator's changes (kition-base
 `session::model::Exchange`), so the agent's undo takes back its commands but
 not those. `e2e/design-embedded.spec.ts` (in `make kit-e2e`) covers opening,
 editing, saving, and creating a design through Kition, and
@@ -955,7 +959,7 @@ and its Rust engine (`kition_note_kit`, `NoteDocument`) and editor live in
 its repository, published and pinned like every other kit. The
 engine lays the note out, draws it on the canvas (a live preview: Markdown
 shows on the caret's lines, tables as grids, pictures in place), and edits it
-through its `text` tool; the editor is `@kition/sdk/editor`'s frame around that canvas, with
+through its `text` tool; the editor is `@kition/base/editor`'s frame around that canvas, with
 the table controls, panels, and find bar over engine commands, and a visually
 hidden copy of the text for assistive technology (`note-text`, which specs
 read too). Kition has no Markdown editor of its own: the editor, its display
@@ -990,7 +994,7 @@ repository.
 
 A kit that declares the `kdm-state` capability keeps its KDM state for a file in
 Kition's store, `.kition/data/` under the workspace root, through the Kit UI
-protocol's `kdmStateRead` and `kdmStateWrite`. The store is kition-sdk's
+protocol's `kdmStateRead` and `kdmStateWrite`. The store is kition-base's
 `kition-document-store` (`crates/kition-document-store`, copied by
 `scripts/sync-kit-host.mjs`; its module comments are the reference), which
 headless hosts use too; `src-tauri/src/workspace/docstore/` answers the page's
@@ -1107,7 +1111,7 @@ would, through `@kition/sdk/host`, so it never builds kits in its release.
 
 Kit versions are distributed as npm packages, so they download from npm's
 mirrors (registry.npmmirror.com) where GitHub is slow or unreachable. The
-names and contents are kition-sdk's contract (`tools/kit-npm.mjs`); per kit
+names and contents are kition-base's contract (`tools/kit-npm.mjs`); per kit
 version (`version` in the kit's kit.json), beside the kit index `@kition/kits`
 that kition-sdk builds from their metadata:
 
@@ -1119,7 +1123,7 @@ that kition-sdk builds from their metadata:
 
 Each package.json has a `kition` field (`kit`, `id`, `name`, `version`,
 `role` `ui` or `headless`, `platform`, `protocol`, `extensions`, `views`, and
-`build`: the kit, kition-sdk, kition-tessera and kition-resources commits it was
+`build`: the kit, kition-base, kition-tessera and kition-resources commits it was
 built from). A version is published once and never replaced; its integrity
 is npm's `dist.integrity` (SHA-512 of the tarball).
 
@@ -1132,18 +1136,18 @@ is npm's `dist.integrity` (SHA-512 of the tarball).
   from the commit the run was started on.
 - **The plan**: the `plan` job reads `version` from kit.json at that commit,
   asks https://registry.npmjs.org which of that version's six packages it
-  lacks (kition-sdk's `tools/kit-npm-package.mjs missing`), and plans to build
+  lacks (kition-base's `tools/kit-npm-package.mjs missing`), and plans to build
   only those (`node scripts/kit-package-build.mjs plan`). When npm has every
   package, nothing is built. A version is one build: when npm has some of its
   packages and lacks others, the ones it has must name the run's commit in
   `kition.build.commit`, or the run stops before building anything (re-run
   the run that published them, or bump the version).
 - **The package**, when npm lacks `@kition/<kit>`: the `package` job
-  checks out the run's commit beside Kition, kition-sdk, kition-tessera and
+  checks out the run's commit beside Kition, kition-base, kition-tessera and
   kition-resources (main), and runs `scripts/package-kit.sh <kit> <out-dir>`: it
   builds the package with `scripts/build-kit-ui.sh` (machine paths in the
   engine remapped), refuses a `level` its agent files do not back, and writes
-  and packs the npm package with kition-sdk's `tools/kit-npm-package.mjs ui`
+  and packs the npm package with kition-base's `tools/kit-npm-package.mjs ui`
   and `pack` (the `<kit>-ui` folder without the local-build stamp, and the four
   commits in `kition.build`; `pack` checks the tarball holds exactly the
   folder's files).
@@ -1152,15 +1156,15 @@ is npm's `dist.integrity` (SHA-512 of the tarball).
   exactly as kition-sdk's release builds its published kits' executables (its
   `.github/workflows/release.yml`, job `executables`): the same runners and
   targets, Linux linked against the glibc 2.17 floor with cargo-zigbuild and
-  checked with kition-sdk's `tools/glibc-floor.mjs`, the fonts of the kit's
+  checked with kition-base's `tools/glibc-floor.mjs`, the fonts of the kit's
   `tools/scripts/fetch-fonts.sh` when it has one (`KITION_RESOURCES_DIR`,
   `KITION_RESOURCES_REQUIRED=1`), else kition-resources beside the kit. On its own
-  platform the executable must answer `kit.initialize` (kition-sdk's
+  platform the executable must answer `kit.initialize` (kition-base's
   `tools/kit-handshake.mjs --record`) with its kit.json's id, version and
-  protocol (`node scripts/kit-package-build.mjs check`) before kition-sdk's
+  protocol (`node scripts/kit-package-build.mjs check`) before kition-base's
   `tools/kit-npm-package.mjs headless` writes its package folder. The folder
   travels to the publish job as a tar, which keeps the executable's mode, and
-  is packed there, on Linux (kition-sdk's `pack` runs npm, which it cannot
+  is packed there, on Linux (kition-base's `pack` runs npm, which it cannot
   start on Windows). A platform that fails does not stop the others.
 - **Publishing**: the `publish` job packs the headless folders, checks that
   every tarball is a package this run planned
@@ -1190,7 +1194,7 @@ is npm's `dist.integrity` (SHA-512 of the tarball).
   yet, and when that build's bytes differ from the published ones the wait
   stops with an error (npm keeps the first; nothing is replaced).
 - **The rehearsal scope**: the reusable workflow's `scope` input (default
-  `@kition`) is exported as `KITION_NPM_SCOPE`, which kition-sdk's tools and
+  `@kition`) is exported as `KITION_NPM_SCOPE`, which kition-base's tools and
   `scripts/lib/kitNpm.mjs` read. The rehearsal scope `@kitionstage` names the
   packages the same way, `<scope>/<kit>` and `<scope>/<kit>-<platform>`,
   publishes with the secret `NPM_TOKEN_STAGE`, and asks npmmirror for no copy;
@@ -1253,7 +1257,7 @@ is npm's `dist.integrity` (SHA-512 of the tarball).
   }
   ```
 
-- **The registries**, for pinning and fetching, in kition-sdk's and the
+- **The registries**, for pinning and fetching, in kition-base's and the
   `kition` command's order (`scripts/lib/kitNpm.mjs`, `registries`):
   `KITION_NPM_REGISTRY` (one address or several, comma-separated), then
   `@kition:registry` in `~/.npmrc`, then `npm_config_registry` or the
@@ -1314,23 +1318,23 @@ developer's machine only compiles (fmt, `cargo check -p` on the touched crates, 
   program in exactly one, and each runs to the end so one run reports every failure), `rust-xtask`
   (the kit's `cargo xtask ci`, less the fmt, clippy and tests that the jobs beside it run),
   `vocabulary`
-  (kition-sdk's `tools/vocabulary.mjs --kits <kit> --check` against the known findings of
-  kition-sdk's `main`, `tools/vocabulary-known.json`: a stored field, command parameter or read
+  (kition-base's `tools/vocabulary.mjs --kits <kit> --check` against the known findings of
+  kition-base's `main`, `tools/vocabulary-known.json`: a stored field, command parameter or read
   output that breaks the kits' one vocabulary and is not known fails it; Node only, normally
-  over before the test jobs start; rules that compare kits run in kition-sdk's nightly
-  vocabulary workflow; the job also runs kition-sdk's `tools/check-kit-deps.mjs`, which fails when
+  over before the test jobs start; rules that compare kits run in kition-base's nightly
+  vocabulary workflow; the job also runs kition-base's `tools/check-kit-deps.mjs`, which fails when
   a manifest or lock of the kit names a crate or package of another kit, and its
   `tools/check-readme-formats.mjs`, which fails when the README's formats table and `kit.json`
   name different extensions; a change of text alone runs that one too), `khp` (below), and the
   test jobs. The
-  checkout (`.github/actions/kit-checkout`) puts kition-sdk, kition-tessera and kition-resources
-  next to the kit, as the kits' scripts expect (Cargo reads kition-sdk through git; the editor's
+  checkout (`.github/actions/kit-checkout`) puts kition-base, kition-tessera and kition-resources
+  next to the kit, as the kits' scripts expect (Cargo reads kition-base through git; the editor's
   `@kition/*` packages come from npm through the kit's lockfile). The test jobs set
   `PLAYWRIGHT_NO_UA_PLATFORM=1`: otherwise Playwright's WebKit reports a Mac `navigator.platform`
   on Linux and editors expect Cmd shortcuts where the tests press Ctrl.
 - **KHP check** (job `khp`): the Kit Harness Protocol's own checker, `khp check` from
   `kitharness/kitharness` at the commit `KHP_CHECK_REF` of `kit-ci.yml` names, runs on the kit's
-  debug executable behind the `kition-kits-mcp` of the kition-sdk commit the kit's `Cargo.lock`
+  debug executable behind the `kition-kits-mcp` of the kition-base commit the kit's `Cargo.lock`
   pins (built once per commit and cached), at the level `kit.json` claims and with its probes.
   It runs for a kit whose `level` is above `basic`; a basic kit opts in with `"khpCheck": true` in
   its `.github/kit-ci.json`. From `agent-ready` on every server runs with the network denied
@@ -1338,7 +1342,7 @@ developer's machine only compiles (fmt, `cargo check -p` on the touched crates, 
   run's summary, and in the evidence (`evidence-khp`) when it fails.
 - **Rust caches**: each Rust job restores the `target/` an earlier run saved (one key per job, and
   per kit in a runner pool) and saves a new one when `Cargo.lock` or a manifest changed. Before the
-  build, `.github/actions/drop-old-sdk-builds` removes the kition-sdk builds that are not of the
+  build, `.github/actions/drop-old-sdk-builds` removes the kition-base builds that are not of the
   commit `Cargo.lock` pins: else every new pin would add one to the cache, until a runner's disk is
   full. A lock that changed anything else keeps them. `kit-package.yml` does the same. The KHP check
   reads the `rust-tests` cache.
@@ -1457,10 +1461,10 @@ Kit repository:
 
 1. Create the standalone repository (a clone, never a GitHub fork). A kit
    based on another project credits it only in the kit's `NOTICE`.
-2. Add the SDK crate `kition-<kit>-kit` in `bindings/wasm` on `kition-sdk`
+2. Add the SDK crate `kition-<kit>-kit` in `bindings/wasm` on kition-base's `kition-kit`
    (section 3), with
    `check_contract` in its tests plus the kit's own tests.
-2b. Under engine contract 2, add kition-sdk's `kition-convergence` as a
+2b. Under engine contract 2, add kition-base's `kition-convergence` as a
    dev-dependency of the SDK crate and a `tests/convergence.rs` adapter
    (`KitAdapter`) that drives the document through its commands; it must
    report `level6()`, write its report with `save_if_requested()`, pass its
@@ -1468,7 +1472,7 @@ Kit repository:
    collaboration budgets in section 7 (`tests/perf.rs`). `node
    tools/check-manifest.mjs kit.json --convergence <report.json>` then
    reports L6.
-2c. Implement `KitDocument::check` (kition-sdk `docs/platform/sets/agent.md`, A21–A23): diagnostics with
+2c. Implement `KitDocument::check` (kition-base `docs/platform/sets/agent.md`, A21–A23): diagnostics with
    stable `<kit>.<name>` codes, a `target`, and a `fix` command hint where
    one exists, errors first, each code covered by a synthetic test. Agents
    reach it as `<prefix>_check`, embeds as `editor.check()` (Slide's
@@ -1503,7 +1507,7 @@ Kition runtime and desktop:
    batch `agent.objectModel` (A35). The renderer's prompt for an open or
    mentioned kit file reads `agent.prefix` and `agent.describe.noun` from the
    catalog (`src/features/agent/lib/documentMentions.ts`). Add the kit's
-   manifest to kition-sdk `crates/kition-kits/tests/fixtures/kits/` (the
+   manifest to kition-base `crates/kition-kits/tests/fixtures/kits/` (the
    renderer's unit tests install those as their catalog), and a case to its
    `tests/sdk_kits.rs` with a small fixture.
 7. Keep `contracts/runtime/kits.schema.json` in step with any new route or
@@ -1536,8 +1540,8 @@ runtime at the executables (`KITION_KIT_<KIT>_BINARY`). `make kit-dev-cache`
 does the same but builds only what changed (`scripts/kit-dev-build.mjs`). It
 rebuilds a kit's package or executable when the kit's files differ from its
 last build, committed or not: committing what was built rebuilds nothing. A
-package is also rebuilt when the `kition-sdk` or `kition-tessera` checkout
-changed (kition-sdk's tools check the package, and with `KITION_LINK=1` its
+package is also rebuilt when the `kition-base` or `kition-tessera` checkout
+changed (kition-base's tools check the package, and with `KITION_LINK=1` its
 editor links both), and either part is rebuilt when its output is gone or
 was replaced (`make kit-fetch`). Ignored files and tool caches (`.vite/`,
 `__pycache__/`) do not count. Each build is recorded in
@@ -1552,7 +1556,7 @@ desktop app (`pnpm dev`) with a large file.
 
 ## 6. Rules Learned The Hard Way
 
-These rules apply to the kits' own editors (`@kition/sdk/editor`'s canvas and engine
+These rules apply to the kits' own editors (`@kition/base/editor`'s canvas and engine
 worker).
 
 Loading and security:
@@ -1669,7 +1673,7 @@ Learned from Film (the second kit):
   a list of steps, where `"$0.item"` is step 0's result field.
 - A second kit finds what the first hides: `export_kit_document!`, and later
   a kit's extras, only built because Photo happened to depend on wasm-bindgen.
-  Test SDK changes on a kit that does not: kition-sdk's CI builds
+  Test SDK changes on a kit that does not: kition-base's CI builds
   `examples/grid-kit` (with an extra) with wasm-pack and runs the JavaScript
   checker on it.
 
@@ -1742,16 +1746,16 @@ Slide and page kits (Slide):
   repository (`../kition-resources`), or web builds have no fonts and text is
   invisible. The faces an editor hands to `addFont` come from
   `../kition-resources` (`KITION_RESOURCES_DIR`), Kition's own font repository.
-- Kit editors install the published `@kition/sdk` and `@kition/tessera`
+- Kit editors install the published `@kition/base` and `@kition/tessera`
   packages from npm, pinned by the kit's
   `web/pnpm-lock.yaml`; `pnpm install --frozen-lockfile` works whether or not
   other checkouts sit beside the kit. With `KITION_LINK=1`, the kit's
-  `web/.pnpmfile.cjs` links kition-sdk and kition-tessera checkouts instead
-  (`KITION_SDK`, `KITION_TESSERA`; default `../kition-sdk` and
+  `web/.pnpmfile.cjs` links kition-base and kition-tessera checkouts instead
+  (`KITION_BASE`, `KITION_TESSERA`; default `../kition-base` and
   `../kition-tessera`) and rewrites the lockfile, which is not committed;
   `scripts/build-kit-ui.sh` honours it and `scripts/package-kit.sh` never uses it.
   Each kit's Vite config allows reading those checkouts. Kits draw icons
-  from `@kition/tessera/icons/react` or `@kition/sdk/editor`'s `TesseraIcons`, never
+  from `@kition/tessera/icons/react` or `@kition/base/editor`'s `TesseraIcons`, never
   from lucide-react, and name icons for their own engine commands in
   `web/src/commandIcons.ts` (`registerCommandIcons`).
 
@@ -1827,7 +1831,7 @@ keep up with; the status bar shows the frame rate reached.
 ### Collaboration budgets (engine contract 2, L6)
 
 Every contract 2 kit also has budgets for shared editing, measured by the
-convergence suite's perf mode (kition-sdk `kition-convergence`, `perf`) on
+convergence suite's perf mode (kition-base `kition-convergence`, `perf`) on
 the kit's own working document: a document built from 200 random commands,
 or the adapter's `large()` fixture. Run it from the kit repository with
 `cargo test --release -p <kit>-sdk --test perf -- --ignored --nocapture`
@@ -1852,9 +1856,9 @@ Doc is over the remote-change budget only while other builds load the
 machine. A kit over
 budget records it here until it is fixed.
 
-## 8. The Kition SDK Repository
+## 8. The Kition Base Repository
 
-`KitionAI/kition-sdk` (Apache-2.0) is the kit author's SDK:
+`KitionPkg/kition-base` (Apache-2.0) is what every kit is built on:
 
 - `crates/kition-kit`: the contract trait, export macro, contract checker,
   lent files, and raster helpers;
@@ -1862,18 +1866,18 @@ budget records it here until it is fixed.
 - `tools/check-sdk.mjs`: the built-SDK checker (Kition's
   `scripts/check-kit-module.mjs` is the same checker with the `kits/modules.json`
   registry);
-- the contract (kition-sdk `docs/platform/reference/contract.md`); CI builds the example for wasm32.
+- the contract (kition-base `docs/platform/reference/contract.md`); CI builds the example for wasm32.
 
-Kits pin it by commit (`kition-sdk = { git = "https://github.com/KitionAI/kition-sdk", rev = … }`)
+Kits pin it by commit (`kition-kit = { git = "https://github.com/KitionPkg/kition-base", rev = … }`)
 with `net.git-fetch-with-cli = true`. Every kit uses it. The host
-side, the part that loads an engine in a page, is `@kition/sdk/editor/engine`; Kition keeps
+side, the part that loads an engine in a page, is `@kition/base/editor/engine`; Kition keeps
 no copy of it.
 
 Rules:
 
-- Contract changes happen in kition-sdk, bump `CONTRACT_VERSION` there and
+- Contract changes happen in kition-base, bump `CONTRACT_VERSION` there and
   `KIT_CONTRACT_VERSION` in its `packages/kit-editor/src/engine/kitModule.ts` together, and
   update both checkers.
-- Anything a second kit would need goes into kition-sdk, not into one kit.
+- Anything a second kit would need goes into kition-base, not into one kit.
 - Kit-specific behavior never leaks into the core. Use `invoke` for extras,
   `describe` for view models, and `KitTool` for interaction.

@@ -182,7 +182,7 @@ class KitIconTests(unittest.TestCase):
                 self.assertNotEqual(colour, '#5645d4', kit.id)
 
     def test_brands_pass_the_kit_ui_contrast_rules(self):
-        # kition-sdk tools/check-manifest.mjs, U5b.
+        # kition-base tools/check-manifest.mjs, U5b.
         for kit in kit_icons.KITS:
             self.assertGreaterEqual(_contrast(kit.brand_light, '#ffffff'), 4.5, kit.id)
             self.assertGreaterEqual(_contrast(kit.brand_dark, '#000000'), 4.5, kit.id)

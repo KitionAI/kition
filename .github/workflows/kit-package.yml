@@ -4,7 +4,7 @@ name: Kit package
 # Each kit repository's Package workflow (.github/workflows/package.yml, started by hand) calls it
 # with the kit's name and its NPM_TOKEN secret, and grants it `id-token: write` for npm provenance.
 # Per kit version (kit.json `version` at the commit the run was started on, which every package is
-# built from), the names and contents of kition-sdk's tools/kit-npm.mjs:
+# built from), the names and contents of kition-base's tools/kit-npm.mjs:
 #
 #   @kition/<kit>                       the kit's package (editor, engine, fonts): the folder <kit>-ui/
 #   @kition/<kit>-<platform>            kit.json and the headless executable kition-<kit> (.exe on
@@ -41,20 +41,20 @@ name: Kit package
 # silent rebuild): delete the pool run's artifacts to have the next run build at home. Without
 # such a pool build the run builds everything itself, as it always did.
 #
-# - plan: the version, what https://registry.npmjs.org lacks of it (kition-sdk's
+# - plan: the version, what https://registry.npmjs.org lacks of it (kition-base's
 #   tools/kit-npm-package.mjs missing), and what to build (scripts/kit-package-build.mjs plan). A
 #   version is one build: when npm has some of its packages, they must have been built from the
 #   run's commit, or the run stops here. Nothing missing, nothing built.
 # - package: when the editor package is missing, scripts/package-kit.sh builds the kit's package
-#   and packs it with kition-sdk's tool.
+#   and packs it with kition-base's tool.
 # - headless: one job per missing platform, built and checked as kition-sdk's release builds the
 #   published kits' executables (its .github/workflows/release.yml, job `executables`): the glibc
 #   floor on Linux, and on its own platform the executable must answer kit.initialize with
-#   kit.json's id, version and protocol (scripts/kit-package-build.mjs check); then kition-sdk's
-#   tool writes the package folder. It is packed in the publish job, on Linux: kition-sdk's `pack`
+#   kit.json's id, version and protocol (scripts/kit-package-build.mjs check); then kition-base's
+#   tool writes the package folder. It is packed in the publish job, on Linux: kition-base's `pack`
 #   runs npm, which it cannot start on Windows, and the folder travels as a tar, which keeps the
 #   executable's mode (an artifact does not).
-# - publish: packs the headless folders (kition-sdk's `pack` checks each tarball holds exactly its
+# - publish: packs the headless folders (kition-base's `pack` checks each tarball holds exactly its
 #   folder's files), then works in two phases. A: it asks the registry about every tarball
 #   (`state`), and a version npm holds with other bytes stops the run before anything is
 #   published; then `publish` runs `npm publish --provenance` and `published` (the same bytes)
@@ -129,7 +129,7 @@ env:
   NODE_VERSION: '24.22.1'
   WASM_PACK_VERSION: v0.13.1
   NPM_REGISTRY: https://registry.npmjs.org/
-  # Read by kition-sdk's tools and scripts/lib/kitNpm.mjs, which name the packages by it.
+  # Read by kition-base's tools and scripts/lib/kitNpm.mjs, which name the packages by it.
   KITION_NPM_SCOPE: ${{ inputs.scope || '@kition' }}
 
 jobs:
@@ -160,12 +160,12 @@ jobs:
           ref: main
           path: kition
 
-      - name: Check out kition-sdk
+      - name: Check out kition-base
         uses: actions/checkout@v7
         with:
-          repository: KitionAI/kition-sdk
+          repository: KitionPkg/kition-base
           ref: main
-          path: kition-sdk
+          path: kition-base
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -191,7 +191,7 @@ jobs:
             || { echo "kits/modules.json has no kit \"$KIT\"" >&2; exit 2; }
           [ "$expected" = "$REPOSITORY" ] || { echo "kit $KIT is published from $expected, not $REPOSITORY" >&2; exit 2; }
           version=$(node -p "require('./kition-$KIT/kit.json').version")
-          node kition-sdk/tools/kit-npm-package.mjs missing --kit "$KIT" --version "$version" --registry "$NPM_REGISTRY" > missing.json
+          node kition-base/tools/kit-npm-package.mjs missing --kit "$KIT" --version "$version" --registry "$NPM_REGISTRY" > missing.json
           echo "$NPM_REGISTRY lacks of $KIT $version: $(cat missing.json)"
           # A rehearsal may name the platforms it wants (input `platforms`): the plan leaves the others
           # out, so they are neither built nor published, nor expected on npm.
@@ -233,7 +233,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
-      # The layout scripts/package-kit.sh expects: the kit (the run's commit), Kition, kition-sdk,
+      # The layout scripts/package-kit.sh expects: the kit (the run's commit), Kition, kition-base,
       # kition-tessera and kition-resources side by side.
       - name: Check out the kit
         uses: actions/checkout@v7
@@ -249,11 +249,20 @@ jobs:
           ref: main
           path: kition
 
-      - name: Check out kition-sdk
+      - name: Check out kition-base
+        uses: actions/checkout@v7
+        with:
+          repository: KitionPkg/kition-base
+          ref: main
+          path: kition-base
+
+      # Until every kit takes the shared crates from kition-base: kition-sdk at its last commit with them
+      # and their tools, for the kits whose scripts still read ../kition-sdk (kit-base-split-1228).
+      - name: Check out kition-sdk, as it was
         uses: actions/checkout@v7
         with:
           repository: KitionAI/kition-sdk
-          ref: main
+          ref: 4e0387fb8243fe87626427d3ef437d67bca33ac0
           path: kition-sdk
 
       - name: Check out kition-tessera
@@ -304,7 +313,7 @@ jobs:
           workspaces: kition-${{ inputs.kit }} -> target
 
       # Housekeeping of the cache: it never stops a package.
-      - name: Drop the builds of an older kition-sdk
+      - name: Drop the builds of an older kition-base
         if: needs.plan.outputs.prebuilt_run == '' && steps.rust-cache.outputs.cache-hit != 'true'
         continue-on-error: true
         uses: KitionAI/kition/.github/actions/drop-old-sdk-builds@main
@@ -389,7 +398,7 @@ jobs:
       KIT_COMMIT: ${{ inputs.ref || github.sha }}
       TARGET: ${{ matrix.target }}
       PLATFORM: ${{ matrix.platform }}
-      # Linux: the glibc floor, the oldest glibc the executables run on (kition-sdk's
+      # Linux: the glibc floor, the oldest glibc the executables run on (kition-base's
       # docs/sdk/distribution.md). They are linked against it with cargo-zigbuild
       # (<target>.<glibc>), not against the runner's.
       GLIBC: ${{ matrix.glibc }}
@@ -410,12 +419,12 @@ jobs:
           ref: main
           path: kition
 
-      - name: Check out kition-sdk
+      - name: Check out kition-base
         uses: actions/checkout@v7
         with:
-          repository: KitionAI/kition-sdk
+          repository: KitionPkg/kition-base
           ref: main
-          path: kition-sdk
+          path: kition-base
 
       # Beside the kit: the fonts a kit's build embeds when it has no tools/scripts/fetch-fonts.sh
       # (its build reads ../kition-resources, as in the package job).
@@ -464,7 +473,7 @@ jobs:
           key: headless-${{ matrix.target }}
 
       # Housekeeping of the cache: it never stops a package.
-      - name: Drop the builds of an older kition-sdk
+      - name: Drop the builds of an older kition-base
         if: needs.plan.outputs.prebuilt_run == '' && steps.rust-cache.outputs.cache-hit != 'true'
         continue-on-error: true
         uses: KitionAI/kition/.github/actions/drop-old-sdk-builds@main
@@ -521,7 +530,7 @@ jobs:
 
       # The executable and kit.json, the glibc floor on Linux, what it answers to kit.initialize
       # here (handshakes.json), checked against kit.json (scripts/kit-package-build.mjs check); then
-      # the package folder <scope>/<kit>-<platform> (kition-sdk's tool, which prints the folder
+      # the package folder <scope>/<kit>-<platform> (kition-base's tool, which prints the folder
       # it wrote, named as the package of the scope), as a tar so the executable keeps its mode on
       # the way to the publish job.
       # darwin-x64 is cross-compiled on the Apple Silicon runner (the Intel runners are slow and
@@ -544,16 +553,16 @@ jobs:
           cp "kition-$KIT/target/$TARGET/release/kition-$KIT$exe" "$out/"
           cp "kition-$KIT/kit.json" "$out/kit.json"
           if [ -n "$GLIBC" ]; then
-            (cd "$out" && node "$GITHUB_WORKSPACE/kition-sdk/tools/glibc-floor.mjs" --max "$GLIBC" "kition-$KIT")
+            (cd "$out" && node "$GITHUB_WORKSPACE/kition-base/tools/glibc-floor.mjs" --max "$GLIBC" "kition-$KIT")
           fi
-          node kition-sdk/tools/kit-handshake.mjs --record "$out"
+          node kition-base/tools/kit-handshake.mjs --record "$out"
           node kition/scripts/kit-package-build.mjs check --kit "$KIT" --platform "$PLATFORM" --dir "$out"
           # A kit at level agent-ready or agent-ready-complete: its agent/checks.json and
           # agent/guide.md from the kit repository (KHP K17; --agent). A basic kit's package keeps
           # only kit.json and the executable.
           agent=""
           case "$(node -p "require('./kition-$KIT/kit.json').level ?? 'basic'")" in agent-ready*) agent="kition-$KIT" ;; esac
-          folder=$(node kition-sdk/tools/kit-npm-package.mjs headless --dir "$out" --platform "$PLATFORM" --out headless/npm --commit "$KIT_COMMIT" --repository "$KIT_REPOSITORY" ${agent:+--agent "$agent"})
+          folder=$(node kition-base/tools/kit-npm-package.mjs headless --dir "$out" --platform "$PLATFORM" --out headless/npm --commit "$KIT_COMMIT" --repository "$KIT_REPOSITORY" ${agent:+--agent "$agent"})
           # The folder's name by Node, which reads a Windows path too.
           name=$(node -e 'console.log(require("path").basename(process.argv[1]))' "$folder")
           tar -cf "headless/kit-$KIT-$PLATFORM.tar" -C headless/npm "$name"
@@ -590,14 +599,14 @@ jobs:
             --commit "$KIT_COMMIT" --repository "$KIT_REPOSITORY" --scope "$KITION_NPM_SCOPE" --kit-json "kition-$KIT/kit.json" || fail "its package is not $KIT $VERSION of $KIT_REPOSITORY at $KIT_COMMIT for $PLATFORM"
           exe=""; [ "$PLATFORM" = win32-x64 ] && exe=".exe"
           if [ -n "$GLIBC" ]; then
-            (cd "$dir" && node "$GITHUB_WORKSPACE/kition-sdk/tools/glibc-floor.mjs" --max "$GLIBC" "kition-$KIT") || fail "the glibc floor"
+            (cd "$dir" && node "$GITHUB_WORKSPACE/kition-base/tools/glibc-floor.mjs" --max "$GLIBC" "kition-$KIT") || fail "the glibc floor"
           fi
           case "$PLATFORM/$RUNNER_OS/$RUNNER_ARCH" in
             darwin-arm64/macOS/ARM64 | darwin-x64/macOS/X64 | linux-arm64/Linux/ARM64 | linux-x64/Linux/X64 | win32-x64/Windows/X64)
               out="prebuilt-bin"
               mkdir -p "$out"
               cp "$dir/kition-$KIT$exe" "$dir/kit.json" "$out/"
-              node kition-sdk/tools/kit-handshake.mjs --record "$out" || fail "the handshake"
+              node kition-base/tools/kit-handshake.mjs --record "$out" || fail "the handshake"
               node kition/scripts/kit-package-build.mjs check --kit "$KIT" --platform "$PLATFORM" --dir "$out" || fail "the check of its handshake"
               checked="checked, with its handshake on $RUNNER_OS $RUNNER_ARCH" ;;
             *)
@@ -652,12 +661,12 @@ jobs:
           ref: main
           path: kition
 
-      - name: Check out kition-sdk
+      - name: Check out kition-base
         uses: actions/checkout@v7
         with:
-          repository: KitionAI/kition-sdk
+          repository: KitionPkg/kition-base
           ref: main
-          path: kition-sdk
+          path: kition-base
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -671,7 +680,7 @@ jobs:
           path: built
           merge-multiple: true
 
-      # Each headless folder is packed here (kition-sdk's `pack` checks the tarball holds exactly
+      # Each headless folder is packed here (kition-base's `pack` checks the tarball holds exactly
       # its files); the editor package arrives packed. packed.jsonl lists every tarball.
       - name: Pack the headless packages
         run: |
@@ -684,7 +693,7 @@ jobs:
           done
           for folder in folders/*/; do
             [ -d "$folder" ] || continue
-            node kition-sdk/tools/kit-npm-package.mjs pack --folder "$folder" --out tarballs >> packed.jsonl
+            node kition-base/tools/kit-npm-package.mjs pack --folder "$folder" --out tarballs >> packed.jsonl
           done
           for tgz in built/*.tgz; do
             [ -e "$tgz" ] || continue
@@ -716,7 +725,7 @@ jobs:
           set -euo pipefail
           mapfile -t tarballs < <(jq -r '.publish[]' publish-plan.json)
           for file in "${tarballs[@]}"; do
-            echo "$(basename "$file"): $(node kition-sdk/tools/kit-npm-package.mjs state --tarball "$file" --registry "$NPM_REGISTRY")"
+            echo "$(basename "$file"): $(node kition-base/tools/kit-npm-package.mjs state --tarball "$file" --registry "$NPM_REGISTRY")"
           done
           echo "::notice::dry run: ${#tarballs[@]} tarballs built and checked; nothing was published"
 
@@ -742,7 +751,7 @@ jobs:
             echo "::error::publishing in $KITION_NPM_SCOPE needs the secret NPM_TOKEN_STAGE, which the calling workflow did not pass" >&2
             exit 1
           fi
-          state() { node kition-sdk/tools/kit-npm-package.mjs state --tarball "$1" --registry "$NPM_REGISTRY"; }
+          state() { node kition-base/tools/kit-npm-package.mjs state --tarball "$1" --registry "$NPM_REGISTRY"; }
           mapfile -t tarballs < <(jq -r '.publish[]' publish-plan.json)
           states=()
           for file in "${tarballs[@]}"; do

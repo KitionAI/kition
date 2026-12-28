@@ -1,6 +1,6 @@
 // What a kit repository's Package workflow (.github/workflows/kit-package.yml; docs/kits.md,
 // section 4b) builds and publishes on npm for one kit version, and the checks of what it built.
-// kition-sdk's tools/kit-npm-package.mjs writes, packs and compares the packages (kitNpm.mjs names
+// kition-base's tools/kit-npm-package.mjs writes, packs and compares the packages (kitNpm.mjs names
 // them); this decides which to build, checks each headless build before it is packaged, and which
 // packed tarballs to publish, and waits until the registry shows what was published. Everything
 // here is pure or reads local files, except `planFromRegistry`, `packageVisibility` and
@@ -14,7 +14,7 @@ import { checkKitName, COMMIT, downloadTarball, headlessPackageName, registryVer
  * The platforms a kit's headless executable is built for, exactly as kition-sdk's release workflow
  * builds the published kits' executables (.github/workflows/release.yml, job `executables`): the
  * runner, the Rust target, and on Linux the glibc floor the executable is linked against with
- * cargo-zigbuild. The names are kition-sdk's platforms (packages/kition/src/platforms.json).
+ * cargo-zigbuild. The names are kition-base's platforms (tools/platforms.json).
  */
 export const HEADLESS_PLATFORMS = [
   { platform: 'darwin-arm64', target: 'aarch64-apple-darwin', runner: 'macos-26' },
@@ -39,7 +39,7 @@ export function headlessMatrix(platforms) {
 
 /**
  * What a Package run builds for `kit` `version` from the run's `commit`, given what the registry
- * lacks (`missing`, as kition-sdk's `kit-npm-package.mjs missing` prints it: `{ platforms, ui }`)
+ * lacks (`missing`, as kition-base's `kit-npm-package.mjs missing` prints it: `{ platforms, ui }`)
  * and the registry's metadata of the packages of that version it has (`published`): the editor
  * package when it is missing, and the headless package of each missing platform. Nothing is built
  * when nothing is missing. A version is one build: when the registry has some of its packages and
@@ -101,7 +101,7 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'))
 
 /**
  * Checks one platform's build folder, as the workflow lays it out: the kit's `kit.json`, its
- * executable `kition-<kit>` (.exe on Windows), and the `handshakes.json` kition-sdk's
+ * executable `kition-<kit>` (.exe on Windows), and the `handshakes.json` kition-base's
  * `tools/kit-handshake.mjs --record` wrote after starting it on that platform. The executable must
  * be the file the handshake was recorded for and must have answered `kit.initialize` with the
  * kit.json's id and version, speaking the protocol its kit.json names. Answers what it checked.
@@ -119,7 +119,7 @@ export function checkHeadlessBuild(kit, platform, dir) {
   const executable = path.join(dir, file)
   if (!fs.existsSync(executable)) throw new Error(`${dir} has no ${file}`)
   const handshakesFile = path.join(dir, 'handshakes.json')
-  if (!fs.existsSync(handshakesFile)) throw new Error(`${dir} has no handshakes.json: run kition-sdk's tools/kit-handshake.mjs --record there, on ${platform}`)
+  if (!fs.existsSync(handshakesFile)) throw new Error(`${dir} has no handshakes.json: run kition-base's tools/kit-handshake.mjs --record there, on ${platform}`)
   const seen = readJson(handshakesFile)[file]
   if (!seen) throw new Error(`${handshakesFile} has no ${file}`)
   if (seen.sha256 !== sha256(executable)) throw new Error(`${executable} is not the file its handshake was recorded for`)
@@ -132,7 +132,7 @@ export function checkHeadlessBuild(kit, platform, dir) {
 }
 
 /**
- * What the publish job publishes once the builds ran: `packed` is what kition-sdk's
+ * What the publish job publishes once the builds ran: `packed` is what kition-base's
  * `kit-npm-package.mjs pack` printed for each package built (`{ file, name, version }`), `wanted`
  * the plan's `{ platforms, ui }`. Answers the tarballs to publish (headless packages in platform
  * order, then the editor package) and the wanted packages that built nothing. A tarball of another

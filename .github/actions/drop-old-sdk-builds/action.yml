@@ -1,6 +1,6 @@
 name: Drop old SDK builds
 description: >-
-  Removes from a restored Rust cache the builds of the crates a kit takes from git (kition-sdk's)
+  Removes from a restored Rust cache the builds of the crates a kit takes from git (kition-base's)
   that are not of the commit its Cargo.lock pins, so only the pinned commit's are saved again. Cargo
   keeps a crate's builds in target/<profile>/build/<crate>/<hash>, and rust-cache keeps the crates by
   name alone, so every new pin would add another whole build of them to the cache until a runner's

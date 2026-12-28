@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The decisions and checks of a kit repository's Package workflow (.github/workflows/kit-package.yml;
 // scripts/lib/kitPackageBuild.mjs; docs/kits.md, section 4b), which publishes a kit version's npm
-// packages. kition-sdk's tools/kit-npm-package.mjs writes, packs and compares the packages.
+// packages. kition-base's tools/kit-npm-package.mjs writes, packs and compares the packages.
 //
 //   node scripts/kit-package-build.mjs plan --kit <kit> --version <v> --commit <sha> --missing <file> --registry <url> [--only <platforms>]
 //       What the run builds, as `key=value` lines for $GITHUB_OUTPUT: version, ui (publish|published),

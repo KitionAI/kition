@@ -18,7 +18,7 @@
 // The Kit Harness Protocol check (the workflow's `khp` job) runs for a kit whose kit.json claims a
 // `level` above `basic`, and for a basic kit whose `.github/kit-ci.json` says `"khpCheck": true`.
 // For such a kit the plan also prints `khp_level=` (the level the kit claims, which is the level it
-// is tested at) and `khp_sdk=` (the kition-sdk commit its Cargo.lock pins, whose kition-kits-mcp
+// is tested at) and `khp_sdk=` (the kition-base commit its Cargo.lock pins, whose kition-kits-mcp
 // serves it); for any other kit neither line is there.
 //
 // Text-only path. With `--base <commit>` (the merge base with the kit's main; the workflow gives
@@ -42,7 +42,8 @@ const DEFAULT_MAX_PARALLEL = 6
 const TESTS_PER_RUST_SHARD = 40
 const MAX_RUST_SHARDS = 4
 const KHP_LEVELS = ['basic', 'agent-ready', 'agent-ready-complete']
-const SDK_SOURCE = /^source = "git\+https:\/\/github\.com\/KitionAI\/kition-sdk(?:\.git)?(?:\?[^#"]*)?#([0-9a-f]{40})"$/gm
+// Under either address: a kit that still names KitionAI/kition-sdk pins a commit kition-base has too.
+const SDK_SOURCE = /^source = "git\+https:\/\/github\.com\/(?:KitionPkg\/kition-base|KitionAI\/kition-sdk)(?:\.git)?(?:\?[^#"]*)?#([0-9a-f]{40})"$/gm
 const NO_CRATES = new Set(['.git', 'node_modules', 'target', 'web'])
 
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'))
@@ -64,7 +65,7 @@ function countRustTests(folder) {
   return count
 }
 
-/** The level the kit is checked against KHP at, and its kition-sdk commit; `null` for a kit that is not checked. */
+/** The level the kit is checked against KHP at, and its kition-base commit; `null` for a kit that is not checked. */
 export function planKhpCheck(repo, optsIn = false) {
   const manifest = path.join(repo, 'kit.json')
   const level = (fs.existsSync(manifest) ? readJson(manifest).level : undefined) ?? 'basic'
@@ -72,7 +73,7 @@ export function planKhpCheck(repo, optsIn = false) {
   if (level === 'basic' && !optsIn) return null
   const lock = path.join(repo, 'Cargo.lock')
   const pins = new Set(fs.existsSync(lock) ? [...fs.readFileSync(lock, 'utf8').matchAll(SDK_SOURCE)].map((match) => match[1]) : [])
-  if (pins.size !== 1) throw new Error(`the KHP check needs the one kition-sdk commit Cargo.lock pins, and it pins ${pins.size ? [...pins].join(', ') : 'none'}`)
+  if (pins.size !== 1) throw new Error(`the KHP check needs the one kition-base commit Cargo.lock pins, and it pins ${pins.size ? [...pins].join(', ') : 'none'}`)
   return { level, sdk: [...pins][0] }
 }
 

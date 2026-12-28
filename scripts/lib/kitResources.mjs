@@ -1,4 +1,4 @@
-// The fonts and other files the kits bring (kition-sdk docs/standards/kit-resources.md): in no kit's
+// The fonts and other files the kits bring (kition-base docs/standards/kit-resources.md): in no kit's
 // package, listed by content in its `resources.lock.json`. Kition ships those every document may
 // need (`install: "kit"`) once for all kits, in public/kits/resources/<kind>/<sha256>.<extension>; the
 // runtime gets the others when a document needs one (crates/kition-api/src/kit_resources.rs).

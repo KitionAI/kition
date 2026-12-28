@@ -1,7 +1,7 @@
 name: Kit checkout
 description: >-
   Checks out a kit (the calling repository's commit, or `repository` at `ref` for a runner-pool
-  run) as kition-<kit>, with kition-sdk,
+  run) as kition-<kit>, with kition-base,
   kition-tessera and kition-resources side by side as the kit's scripts and tests expect
   (../kition-*), and sets up pnpm and Node.js. Used by .github/workflows/kit-ci.yml.
 
@@ -40,11 +40,20 @@ runs:
         ref: ${{ inputs.ref }}
         path: kition-${{ inputs.kit }}
 
-    - name: Check out kition-sdk
+    - name: Check out kition-base
+      uses: actions/checkout@v7
+      with:
+        repository: KitionPkg/kition-base
+        ref: main
+        path: kition-base
+
+    # Until every kit takes the shared crates from kition-base: kition-sdk at its last commit with them
+    # and their tools, for the kits whose scripts still read ../kition-sdk (kit-base-split-1228).
+    - name: Check out kition-sdk, as it was
       uses: actions/checkout@v7
       with:
         repository: KitionAI/kition-sdk
-        ref: main
+        ref: 4e0387fb8243fe87626427d3ef437d67bca33ac0
         path: kition-sdk
 
     - name: Check out kition-tessera

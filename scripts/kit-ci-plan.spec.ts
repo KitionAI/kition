@@ -113,13 +113,18 @@ describe('kit-ci-plan', () => {
 
 describe('the KHP check in the plan', () => {
   const SDK = '2250f7b3a2ad743f72b869c769e5a719f63b904a'
-  const crate = (name: string, sdk: string) => `[[package]]\nname = "${name}"\nversion = "0.2.11"\nsource = "git+https://github.com/KitionAI/kition-sdk?rev=${sdk}#${sdk}"\n`
+  const crate = (name: string, sdk: string, repository = 'KitionPkg/kition-base') => `[[package]]\nname = "${name}"\nversion = "0.2.11"\nsource = "git+https://github.com/${repository}?rev=${sdk}#${sdk}"\n`
   const lock = `version = 4\n\n${crate('kition-kdm', SDK)}\n${crate('kition-kits', SDK)}`
   const planned = async (files: Record<string, unknown>) => planKit(await kit(files)).khp
 
-  it('checks a kit at the level it claims when that is above basic, served by the kition-sdk it pins', async () => {
+  it('checks a kit at the level it claims when that is above basic, served by the kition-base it pins', async () => {
     expect(await planned({ 'kit.json': { level: 'agent-ready' }, 'Cargo.lock': lock })).toEqual({ level: 'agent-ready', sdk: SDK })
     expect(await planned({ 'kit.json': { level: 'agent-ready-complete' }, 'Cargo.lock': lock })).toEqual({ level: 'agent-ready-complete', sdk: SDK })
+  })
+
+  it('takes the commit of a kit that still names KitionAI/kition-sdk', async () => {
+    const old = `version = 4\n\n${crate('kition-kits', SDK, 'KitionAI/kition-sdk')}`
+    expect(await planned({ 'kit.json': { level: 'agent-ready' }, 'Cargo.lock': old })).toEqual({ level: 'agent-ready', sdk: SDK })
   })
 
   it('checks a basic kit only when it opts in', async () => {
@@ -129,7 +134,7 @@ describe('the KHP check in the plan', () => {
     expect(await planned({ 'kit.json': { level: 'basic' }, 'Cargo.lock': lock, '.github/kit-ci.json': { khpCheck: true } })).toEqual({ level: 'basic', sdk: SDK })
   })
 
-  it('refuses a level it does not know, and a kit without one kition-sdk commit', async () => {
+  it('refuses a level it does not know, and a kit without one kition-base commit', async () => {
     const root = async (files: Record<string, unknown>) => kit({ 'kit.json': { level: 'agent-ready' }, ...files })
     const unknown = await kit({ 'kit.json': { level: 'agent_ready' }, 'Cargo.lock': lock })
     expect(() => planKhpCheck(unknown)).toThrow(/agent_ready/)

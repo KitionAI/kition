@@ -11,6 +11,10 @@
 // - the example extension the end-to-end tests install (examples/extensions/title-case), in
 //   e2e/fixtures/extensions/title-case/.
 //
+// A revision of kition-sdk from 2026-12-28 on has the shared crates, schemas and cases in its
+// submodule base/ (KitionPkg/kition-base). They are read at the commit that revision names, from
+// base/ itself when it is checked out, else from ../kition-base (or KITION_BASE).
+//
 //   node scripts/sync-kit-host.mjs          copy them from ../kition-sdk (or KITION_SDK)
 //   node scripts/sync-kit-host.mjs --check  fail when the copy differs (skipped without kition-sdk)
 import fs from 'node:fs'
@@ -76,8 +80,20 @@ let sdk = checkout
 if (fs.existsSync(path.join(checkout, '.git'))) {
   sdk = fs.mkdtempSync(path.join(os.tmpdir(), 'kition-sdk-snapshot-'))
   process.on('exit', () => fs.rmSync(sdk, { recursive: true, force: true }))
-  const archive = execFileSync('git', ['archive', revision, 'Cargo.toml', 'crates', 'schemas', 'examples/extensions/title-case', 'cases/regressions/issue-live-plan-state/steps.json', '.clippy.toml', '.rustfmt.toml'], { cwd: checkout, maxBuffer: 64 << 20 })
-  execFileSync('tar', ['-x', '-C', sdk], { input: archive })
+  const shared = ['crates', 'schemas', 'cases/regressions/issue-live-plan-state/steps.json', '.clippy.toml', '.rustfmt.toml']
+  /** Writes `paths` of `commit` into the snapshot: those the commit has. */
+  const extract = (from, commit, paths) => {
+    const there = execFileSync('git', ['ls-tree', '--name-only', commit, '--', ...paths], { cwd: from }).toString().split('\n').filter(Boolean)
+    execFileSync('tar', ['-x', '-C', sdk], { input: execFileSync('git', ['archive', commit, ...there], { cwd: from, maxBuffer: 64 << 20 }) })
+  }
+  extract(checkout, revision, ['Cargo.toml', 'examples/extensions/title-case', ...shared])
+  const base = execFileSync('git', ['ls-tree', revision, '--', 'base'], { cwd: checkout }).toString().match(/^160000 commit ([0-9a-f]{40})\t/)?.[1]
+  if (base) {
+    const submodule = path.join(checkout, 'base')
+    const from = [submodule, process.env.KITION_BASE || path.join(repo, '..', 'kition-base')].find((dir) => fs.existsSync(path.join(dir, '.git')))
+    if (!from) throw new Error(`kition-sdk ${revision} has its shared crates in KitionPkg/kition-base: check that repository out beside this one, or set KITION_BASE`)
+    extract(from, base, shared)
+  }
   for (const name of backports) execFileSync('git', ['apply', path.join(repo, 'scripts', 'kit-host-backports', name)], { cwd: sdk })
 }
 if (!fs.existsSync(path.join(sdk, 'schemas')) || !fs.existsSync(path.join(sdk, 'crates/kition-kdm'))) {
@@ -290,6 +306,8 @@ const storeManifest = (text) =>
     .split('\n')
     .filter((line) => !line.includes('optional = true') && !line.startsWith('#'))
     .join('\n')
+    // The shared crates are beside it here, not in kition-sdk's submodule.
+    .replaceAll('path = "../../base/crates/', 'path = "../')
     .replace(/^/, '[features]\n# Its own sources name it; what it adds is not carried here.\nprogram = []\n\n')
 const rustKitDirs = []
 for (const crate of rustKitCrates) {
