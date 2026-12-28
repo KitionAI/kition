@@ -767,6 +767,7 @@ features:
     cases:
       - kition.agent.model-replies/cut-off
       - kition.agent.model-replies/whole-pictures
+      - regressions/issue-135
     since: "2026-12-25"
   - id: kition.kits.file-writes
     title: Kit editors write files only inside the workspace
