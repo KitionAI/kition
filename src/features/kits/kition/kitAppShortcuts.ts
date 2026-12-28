@@ -32,14 +32,16 @@ export function relayShortcut(key: { key: string; code: string; meta?: boolean; 
 }
 
 /**
- * The combos of a kit's commands, written the way app shortcuts are stored. With Command held
- * (`command`), a key the kit names with Ctrl is another one.
+ * The combos of a kit's commands that are pressed with the Ctrl and Command keys `event` holds,
+ * written the way app shortcuts are stored. With Command held, a key the kit names with Ctrl alone
+ * is another one, and so is one with both when either is up.
  */
-function combosOf(commands: KitCommands, command: boolean): Set<string> {
+function combosOf(commands: KitCommands, event: KeyboardEvent): Set<string> {
+  const held = (keys: string) => !/\bCtrl\b/.test(keys) || (/\bCmd\b/.test(keys) ? event.metaKey && event.ctrlKey : !event.metaKey)
   const combos = new Set<string>()
   for (const { shortcut, moreShortcuts } of commands) {
     for (const keys of [shortcut, ...(Array.isArray(moreShortcuts) ? moreShortcuts : [])]) {
-      const combo = typeof keys === 'string' && !(command && /\bCtrl\b/.test(keys)) ? normalizeShortcut(keys.replace(/\b(Cmd|Ctrl)\b/g, 'Mod')) : null
+      const combo = typeof keys === 'string' && held(keys) ? normalizeShortcut(keys.replace(/\b(Cmd|Ctrl)\b/g, 'Mod')) : null
       if (combo) combos.add(combo)
     }
   }
@@ -62,7 +64,7 @@ export function watchAppShortcuts(frame: Window, kitId: string, shortcuts: () =>
     void commands()
       .catch((): KitCommands => [])
       .then((listed) => {
-        if (!combosOf(listed, event.metaKey).has(combo)) press(event)
+        if (!combosOf(listed, event).has(combo)) press(event)
       })
   }
   frame.addEventListener('keydown', keydown)
