@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-chat-folder-list-retry
+feature: kition.agent.chat-history
+intent: >-
+  The workspace opens when its chat folders cannot be listed. Once they can be read,
+  the next look finds the original rows before it reads the logs.
+layer: gate
+dimension: robustness
+source:
+  kind: synthetic
+  from: crates/kition-workspacestorage/tests/workspace.rs
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-workspacestorage, test: workspace, filter: a_workspace_opens_and_retries_listing_its_chats }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+since: "2026-12-27"

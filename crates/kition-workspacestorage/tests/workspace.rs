@@ -217,6 +217,114 @@ fn a_new_manifest_with_two_rows_for_one_folder_reads_its_files() {
     assert_eq!(again.said(second), ["one", "second"]);
 }
 
+#[test]
+fn a_late_chat_folder_keeps_deletions_and_new_messages_after_a_new_manifest() {
+    let disk = ok(tempfile::tempdir());
+    let path = disk.path().join("Notes");
+    ok(std::fs::create_dir(&path));
+    let ann = Computer::start(ANN, &path);
+    ann.chat_with(1, "Here", &["one"]);
+    let gone = ann.chat_with(2, "Gone", &["deleted words"]);
+    let plan = ann.chat_with(3, "Plan", &["first"]);
+    let late = disk.path().join("Late");
+    for chat in [2, 3] {
+        move_to(&ann.path(&id(chat)), &late.join(id(chat)));
+    }
+    ann.delete(gone);
+    ann.say(plan, &["latest"]);
+    ok(std::fs::write(path.join(".kition/workspace.json"), "{"));
+
+    let again = ann.restart_on(&path);
+    again.look();
+    assert_ne!(again.workspace_id(), ann.workspace_id());
+    assert_eq!(again.history(), [shown("Here", &["one"])]);
+    assert_eq!(again.row(plan).workspace_id, ann.workspace_id());
+    assert!(!again.path(&id(3)).exists());
+
+    move_to(&late.join(id(2)), &again.path(&id(2)));
+    ok(again.mirror.look_for_news());
+    assert!(!again.database_holds("deleted words"));
+    assert_eq!(again.row(gone).workspace_id, again.workspace_id());
+    assert!(again.path(&format!("{}/{ANN}.deleted", id(2))).is_file());
+
+    let back = again.restart_on(&path);
+    move_to(&late.join(id(3)), &back.path(&id(3)));
+    back.look();
+    assert_eq!(back.number(&id(3)), plan);
+    let kept = [shown("Here", &["one"]), shown("Plan", &["first", "latest"])];
+    assert_eq!(back.history(), kept);
+    let ben = Computer::start(BEN, &path);
+    ben.look();
+    assert_eq!(ben.history(), kept);
+}
+
+#[test]
+fn a_late_chat_folder_in_another_workspace_at_the_same_path_gets_only_its_files() {
+    let disk = ok(tempfile::tempdir());
+    let (path, moved) = (disk.path().join("Notes"), disk.path().join("Moved"));
+    ok(std::fs::create_dir(&path));
+    let ann = Computer::start(ANN, &path);
+    ann.chat_with(1, "Here", &["one"]);
+    let plan = ann.chat_with(2, "Plan", &["first"]);
+    ann.say(plan, &["private"]);
+    let late = disk.path().join("Late");
+    move_to(&ann.path(&id(2)), &late);
+    ok(std::fs::write(path.join(".kition/workspace.json"), "{"));
+    let again = ann.restart_on(&path);
+    again.look();
+    move_to(&path, &moved);
+
+    copy(&late, &support::agents(&path).join(id(2)));
+    let other = again.restart_on(&path);
+    other.look();
+    assert_eq!(other.history(), [shown("Plan", &["first"])]);
+    assert_eq!(other.row(plan).workspace_id, ann.workspace_id());
+
+    let back = other.restart_on(&moved);
+    move_to(&late, &back.path(&id(2)));
+    back.look();
+    assert_eq!(back.number(&id(2)), plan);
+    assert_eq!(back.said(plan), ["first", "private"]);
+}
+
+#[test]
+fn a_workspace_opens_and_retries_listing_its_chats() {
+    let disk = ok(tempfile::tempdir());
+    let path = disk.path().join("Notes");
+    ok(std::fs::create_dir(&path));
+    let ann = Computer::start(ANN, &path);
+    let plan = ann.chat_with(1, "Plan", &["first"]);
+    let gone = ann.chat_with(2, "Gone", &["deleted words"]);
+    ann.say(plan, &["latest"]);
+    ann.delete(gone);
+    ok(std::fs::write(path.join(".kition/workspace.json"), "{"));
+
+    // A file in the way makes listing fail even with full permissions.
+    let agents = support::agents(&path);
+    let away = disk.path().join("Away");
+    move_to(&agents, &away);
+    ok(std::fs::write(&agents, "in the way"));
+    let again = ann.restart_on(&path);
+    assert!(again.mirror.look_for_news().is_err());
+    assert_eq!(again.history(), EMPTY);
+    let new = again.chat(3, "New");
+    again.say(new, &["now"]);
+    assert!(again.mirror.look().is_err());
+    assert_eq!(again.history(), [shown("New", &["now"])]);
+    assert_eq!(ok(std::fs::read_to_string(&agents)), "in the way");
+
+    ok(std::fs::remove_file(&agents));
+    move_to(&away, &agents);
+    again.look();
+    assert_eq!(again.number(&id(1)), plan);
+    assert_eq!(
+        again.history(),
+        [shown("New", &["now"]), shown("Plan", &["first", "latest"])]
+    );
+    assert!(!again.database_holds("deleted words"));
+    assert_eq!(again.row(gone).workspace_id, again.workspace_id());
+}
+
 /// The first list of chats must have what other computers did; the rest follows by itself, and a
 /// chat that cannot be kept stops neither the others nor the mirroring.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

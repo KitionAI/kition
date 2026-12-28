@@ -1682,6 +1682,8 @@ features:
       - regressions/issue-chat-names-and-pins
       - regressions/issue-chats-of-a-moved-workspace
       - regressions/issue-chat-folders-after-a-new-manifest
+      - regressions/issue-late-chat-folders
+      - regressions/issue-chat-folder-list-retry
       - regressions/issue-chat-folder-of-a-newer-version
       - regressions/issue-draft-of-another-chat
       - regressions/issue-name-of-another-chat
