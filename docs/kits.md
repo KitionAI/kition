@@ -59,9 +59,11 @@ not have it. With no window open on the file, the agent uses the headless kit as
 Desktop ships every kit's editor and no headless executable, so its runtime says
 it shows kits in editors (`KitManager::with_editors`, `crates/kition-api/src/app.rs`):
 a kit without its executable offers the tools its open editor runs (all but
-`<prefix>_create` and Motion's media tool), a call on a file no editor has open
-answers `not-open` and asks the person to open the file, and the agent's prompt
-names only the kit tools the turn offers.
+`<prefix>_create` and Motion's media tool), and the agent's prompt names only the
+kit tools the turn offers. A call on a file no editor has open has a window open it
+in an editor the person does not see (`KitManager::with_unseen_opener`; no tab, no
+change of selection or recents), and the window closes it once the agent no longer
+uses it (`useAgentUnseenFiles`). When no window does, the call answers `not-open`.
 
 A person who uses other AI apps or scripts on files that are not open gets a kit's executable in
 Settings › Kits (`src/features/settings/sections/kits/`), where it is called the kit's background

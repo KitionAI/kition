@@ -14,8 +14,8 @@ use crate::run::{Run, ToolError, ToolOutput, ToolResult};
 
 pub use kit_tools::{label, linked_file_prompt, parse};
 
-/// The tool that opens a workspace file in its kit's editor, where the kit tools reach it
-/// (`context::show_document`; the kits' refusal of a closed file names it).
+/// The tool that shows a workspace file to the person in its kit's editor
+/// (`context::show_document`; the kits' refusal of a file no editor opens names it).
 pub const SHOW: &str = crate::context::SHOW;
 
 /// Every known kit's tools (`kition_kits::definitions::known`), and [`SHOW`] when there is one.
@@ -39,17 +39,9 @@ pub fn tool_defs() -> Vec<ToolDef> {
         })
         .chain(any.then(|| ToolDef {
             name: SHOW.into(),
-            description: "Opens a workspace file in Kition, in its kit's editor, and answers once \
-                it is open. The kit tools work only on a file open in Kition, so call this before \
-                them on a file that is not open (one the person names, or one you made)."
-                .into(),
+            description: crate::context::SHOW_DESCRIPTION.into(),
             category: "context".into(),
-            input_schema: Some(serde_json::json!({
-                "type": "object",
-                "properties": { "path": { "type": "string", "description": "The file's path in the workspace folder." } },
-                "required": ["path"],
-                "additionalProperties": false,
-            })),
+            input_schema: Some(crate::context::show_schema()),
             permission: READ_ONLY.into(),
             ..ToolDef::default()
         }))
@@ -58,7 +50,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
 
 /// The kit tools offered this turn: those of the kits installed in this runtime, and, when the
 /// runtime shows kits in editors (`KitManager::with_editors`, Kition Desktop), those of every kit
-/// that run on a file open in its editor; with them, [`SHOW`], which opens a file there.
+/// that run on a file open in its editor; with them, [`SHOW`], which shows a file there.
 pub fn offered(run: &Run) -> Vec<String> {
     run.agent
         .kits()
@@ -75,7 +67,7 @@ pub fn offered(run: &Run) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Runs [`SHOW`]: asks the window to open the file and waits until its kit editor has it.
+/// Runs [`SHOW`]: asks the window to show the file and waits until its kit editor has it.
 pub async fn show(run: &Run, input: &Value) -> ToolResult {
     let answer = crate::context::show_document(&run.agent, input).await;
     let text = answer["content"][0]["text"]

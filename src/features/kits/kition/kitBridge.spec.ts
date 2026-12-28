@@ -398,4 +398,66 @@ describe('kitBridge on the shared bridge stream', () => {
     withdraw()
     plain()
   })
+
+  // regressions/issue-agent-opens-a-read-file
+  it('says which documents are open for the agent alone, and tells the window of the agent\'s use and edits of them', async () => {
+    const { agentUse, onAgentWrite, registerBridgeEditor, reportBridgeChange, setUnseenDocuments } = await import('./kitBridge')
+    let finish = () => {}
+    const reading = new Promise<void>((resolve) => (finish = resolve))
+    const editor = (path: string) => ({
+      path,
+      kitId: 'kit.note',
+      revision: () => 1,
+      dirty: () => false,
+      inspect: async () => (await reading, { path, summary: '', dirty: false, canUndo: false, canRedo: false, details: {} }),
+      commands: async () => [],
+      run: async () => ({ completed: [], saved: true }),
+      preview: async () => '',
+      draft: { ready: async () => ({}) as never, reopen: async () => ({}) as never },
+    })
+    const withdraw = ['tab.md', 'read.md', 'closed.md'].map((path) => registerBridgeEditor(editor(path)))
+    setUnseenDocuments(new Map([['read.md', { closedByPerson: false }], ['closed.md', { closedByPerson: true }]]))
+    const written: string[] = []
+    const stop = onAgentWrite((path) => written.push(path))
+    const [stream] = FakeEventSource.streams.slice(-1)
+    stream.emit({ method: 'bridge.ready', params: { session: 9 } })
+    const call = (id: number, path: string, tool: string, args: Record<string, unknown>) => stream.emit({ id, method: 'kit/call', params: { path, kit: 'kit.note', tool, arguments: args } })
+
+    stream.emit({ id: 1, method: 'kit/documents', params: {} })
+    await settle()
+    const documents = (posted.find((entry) => entry.message.id === 1)?.message.result as { documents: Array<Record<string, unknown>> }).documents
+    expect(documents.map(({ path, shown, closedByPerson }) => ({ path, shown, closedByPerson }))).toEqual([
+      { path: 'tab.md', shown: undefined, closedByPerson: undefined },
+      { path: 'read.md', shown: false, closedByPerson: undefined },
+      { path: 'closed.md', shown: false, closedByPerson: true },
+    ])
+
+    expect(agentUse('read.md')).toBeNull()
+    call(2, 'read.md', 'inspect', {})
+    await settle()
+    expect(agentUse('read.md')).toMatchObject({ running: true })
+    finish()
+    await settle()
+    expect(agentUse('read.md')).toMatchObject({ running: false, last: expect.any(Number) })
+
+    // A document the agent only read that changes by itself (a host's own change) is not the agent's edit.
+    reportBridgeChange({ path: 'read.md', revision: 2, by: 'agent' })
+    expect(written).toEqual([])
+    call(3, 'read.md', 'run', { steps: [{ command: 'text.append' }] })
+    await settle()
+    expect(written).toEqual([])
+    reportBridgeChange({ path: 'read.md', revision: 3, by: 'person' })
+    expect(written).toEqual([])
+    reportBridgeChange({ path: 'read.md', revision: 4, by: 'agent' })
+    expect(written).toEqual(['read.md'])
+    // A draft is no change of the document, and the person reviews it in its editor.
+    call(4, 'closed.md', 'run', { steps: [{ command: 'text.append' }], draft: true })
+    await settle()
+    expect(written).toEqual(['read.md', 'closed.md'])
+
+    withdraw.forEach((each) => each())
+    expect(agentUse('read.md')).toBeNull()
+    setUnseenDocuments(new Map())
+    stop()
+  })
 })

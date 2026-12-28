@@ -5,12 +5,17 @@ import type { BridgeChannel } from '@/services/runtimeBridge'
 import { useRuntimeOpenRequests } from './useRuntimeOpenRequests'
 
 const opened: BridgeChannel[] = []
+const joined: BridgeChannel[] = []
 const close = vi.fn()
 vi.mock('@/services/runtimeBridge', () => ({
   runtimeBridge: {
     open: (channel: BridgeChannel) => {
       opened.push(channel)
       return close
+    },
+    join: (channel: BridgeChannel) => {
+      joined.push(channel)
+      return () => { joined.splice(joined.indexOf(channel), 1) }
     },
     notify: vi.fn(),
   },
@@ -56,7 +61,10 @@ it('leaves the bridge stream closed while no chat uses an agent on this computer
   const root = createRoot(document.createElement('div'))
   await act(async () => root.render(<Surface />))
   expect(opened).toHaveLength(before)
+  // An open editor holds the stream then, and another app's agent may ask for a file on it.
+  expect(joined.map((channel) => channel.handles('workspace/openDocument'))).toEqual([true])
   await act(async () => root.unmount())
+  expect(joined).toEqual([])
 })
 
 it("opens the file as the agent's, never as the person's (Getting Started does not count it)", async () => {
@@ -76,5 +84,27 @@ it("opens the file as the agent's, never as the person's (Getting Started does n
   await channel?.handle('workspace/openDocument', { path: 'Talks/Astra.pptx' })
   await channel?.handle('workspace/newDocument', { path: 'Talks/New.pptx' })
   expect(opens).toEqual([['Talks/Astra.pptx', { by: 'agent' }], ['Talks/New.pptx', { by: 'agent' }]])
+  await act(async () => root.unmount())
+})
+
+// regressions/issue-agent-opens-a-read-file
+it('passes on that a file is to be read out of sight, or that the person asked to see it', async () => {
+  const calls: unknown[] = []
+  function Surface() {
+    useRuntimeOpenRequests({
+      enabled: true,
+      makeDocument: async () => true,
+      openDocument: async (path, options) => { calls.push([path, options]) },
+      refreshTree: async (path) => { calls.push(`refresh ${path}`) },
+    })
+    return null
+  }
+  const root = createRoot(document.createElement('div'))
+  await act(async () => root.render(<Surface />))
+  const channel = opened.at(-1)
+  // Nothing in the window changes for a read: the tree is not listed again either.
+  await channel?.handle('workspace/openDocument', { path: 'Old.md', unseen: true })
+  await channel?.handle('workspace/openDocument', { path: 'Old.md', asked: true })
+  expect(calls).toEqual([['Old.md', { by: 'agent', unseen: true }], 'refresh Old.md', ['Old.md', { by: 'agent', asked: true }]])
   await act(async () => root.unmount())
 })

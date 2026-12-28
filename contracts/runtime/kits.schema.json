@@ -1517,6 +1517,14 @@
             "minLength": 1
           },
           "description": "What the kit's editor lists that it can do (Kit UI protocol capabilities): `context`, `changes`, `premises`, `outputs`, .... Absent, the runtime takes it for an editor that does none of it."
+        },
+        "shown": {
+          "type": "boolean",
+          "description": "`false` for a document the window opened for the agent alone, which the person does not see and the window closes once the agent no longer uses it. Absent, the person has it in a tab."
+        },
+        "closedByPerson": {
+          "type": "boolean",
+          "description": "The person closed it in this window and has not opened it since: an agent does not show it again unless the person asks."
         }
       },
       "description": "A document open in a kit editor in the renderer (Kit AI bridge, kit/documents)."

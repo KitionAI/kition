@@ -17,13 +17,17 @@ import {
 /** Who opens a document: the person, or an agent working in the workspace. */
 export type DocumentOpener = 'person' | 'agent'
 
+/** How an agent opens a file: out of the person's sight, to read or edit it; or shown because the person asked. */
+export type AgentOpen = { unseen?: boolean; asked?: boolean }
+
 type UseWorkspaceFileOpenerOptions = {
   files: WorkspaceDocumentTreeItem[]
   /** The workspace root; empty until the workspace is listed. */
   rootPath?: string
   onError: (message: string) => void
   onFeedback: (message: string) => void
-  onOpenFileViewerTab: (path: string, format: WorkspaceDocumentFormat) => void
+  /** `forAgent`: an agent opens it, not the person. */
+  onOpenFileViewerTab: (path: string, format: WorkspaceDocumentFormat, forAgent?: AgentOpen) => void
   setTreeItems: Dispatch<SetStateAction<WorkspaceDocumentTreeItem[]>>
 }
 
@@ -100,12 +104,18 @@ export function useWorkspaceFileOpener({
 
   /**
    * Opens a file in its tab: the kit's editor, or the Viewer for a file no kit edits. `by` says who
-   * asked: the person (the default), or an agent, whose opens never count for Getting Started.
+   * asked: the person (the default), or an agent, whose opens leave the person where they are: they
+   * select nothing in the tree, are no recent file, and never count for Getting Started.
    */
-  function openDocument(path: string, { by = 'person' }: { by?: DocumentOpener } = {}) {
+  function openDocument(path: string, { by = 'person', ...forAgent }: { by?: DocumentOpener } & AgentOpen = {}) {
+    const format = files.find((item) => item.path === path)?.format || inferWorkspaceItemFormat(path)
+    if (by === 'agent') {
+      onOpenFileViewerTab(path, format, forAgent)
+      if (!forAgent.unseen) countOpen(path, format, by)
+      return Promise.resolve()
+    }
     onError('')
     onFeedback('')
-    const format = files.find((item) => item.path === path)?.format || inferWorkspaceItemFormat(path)
     writeLastActiveDocumentPath(path)
     remember(rootRef.current, path)
     flushSync(() => {

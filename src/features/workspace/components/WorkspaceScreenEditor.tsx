@@ -11,6 +11,7 @@ export type WorkspaceEditorContentProps = ComponentProps<typeof WorkspaceEditorC
 /** What the editor column needs, as the bundles the workspace hooks already return. */
 export type WorkspaceScreenEditorInput = {
   workspaceTabs: WorkspaceEditorContentProps['workspaceTabs']
+  unseenFiles?: WorkspaceEditorContentProps['unseenFiles']
   activeWorkspaceTab: WorkspaceEditorContentProps['activeWorkspaceTab']
   activeWorkspaceTabId: string
   galleryPanelProps: WorkspaceEditorContentProps['galleryPanelProps']
@@ -50,6 +51,7 @@ export function buildWorkspaceEditorContentProps(input: WorkspaceScreenEditorInp
     recentFiles: input.recentFiles,
     onOpenRecentFile: input.onOpenRecentFile,
     onOpenWelcomeGuide: input.onOpenWelcomeGuide,
+    unseenFiles: input.unseenFiles,
     workspaceTabs: input.workspaceTabs,
   }
 }

@@ -649,6 +649,14 @@ export type KitsBridgeDocument = {
    * What the kit's editor lists that it can do (Kit UI protocol capabilities): `context`, `changes`, `premises`, `outputs`, .... Absent, the runtime takes it for an editor that does none of it.
    */
   capabilities?: string[]
+  /**
+   * `false` for a document the window opened for the agent alone, which the person does not see and the window closes once the agent no longer uses it. Absent, the person has it in a tab.
+   */
+  shown?: boolean
+  /**
+   * The person closed it in this window and has not opened it since: an agent does not show it again unless the person asks.
+   */
+  closedByPerson?: boolean
 }
 
 export type KitsBridgeDocumentsResult = {

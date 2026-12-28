@@ -3,20 +3,28 @@
 //! token, `contracts/runtime/agent-terminal.schema.json`):
 //! - `open_document`: the document open in Kition beside a terminal; the
 //!   window reports it (`POST .../terminal/document`).
-//! - `show_document` and `new_document`: open a workspace file in Kition, or
-//!   make a new empty one and open it. A kit's tools work only on a file open
-//!   in its editor when the app has no headless kit, so an agent that makes a
-//!   document needs Kition to open it. The window hears it on the runtime
-//!   bridge (`workspace/openDocument`), and the tool answers once the file's
-//!   editor is live.
+//! - `show_document` and `new_document`: open a workspace file in Kition for
+//!   the person to see, or make a new empty one and open it. The window hears
+//!   it on the runtime bridge (`workspace/openDocument`), and the tool answers
+//!   once the file's editor is live.
+//!
+//! A kit's tools work only on a file open in its editor when the app has no
+//! headless kit. For a call on another file the window opens one the person
+//! does not see (`unseen_opener`), so an agent that reads a file changes
+//! nothing in the person's window. What an agent changes the window then shows
+//! in a tab, but never a file the person had closed: `show_document` says so,
+//! and shows it only when the person asked (`asked`).
 
 use axum::extract::{Path, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use kition_core::{AppError, AppResult};
 use kition_http::{CurrentUser, JsonBody, ok};
+use kition_kits::OpenUnseen;
+use kition_kits::bridge::{Bridge, LiveDocument};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use std::sync::Arc;
 use std::time::Duration;
 
 use crate::routes::AgentState;
@@ -28,15 +36,17 @@ const TOOL: &str = "open_document";
 /// closed file names it (`KitManager::with_opener`).
 pub const SHOW: &str = "show_document";
 const NEW: &str = "new_document";
+/// Asks a window to open a workspace file in its kit's editor, on the runtime bridge.
+const OPEN: &str = "workspace/openDocument";
 /// How long a tool waits for the window to open a file in its kit editor.
 const OPEN_WAIT: Duration = Duration::from_secs(20);
 
 const INSTRUCTIONS: &str = "Kition is the desktop app you work in. The person reads and edits \
      documents there; call open_document to learn which one is open now whenever they say \
      \"this document\", \"the current file\", \"this slide\", \"this ppt\" or similar, \
-     instead of searching the folder. To make a new document, call new_document; to work on a \
-     workspace file that is not open, call show_document: Kition opens it, and the kition \
-     server's tools then work on it.";
+     instead of searching the folder. The kition server's tools read and edit any document of the \
+     workspace, open or not. To make a new document, call new_document; to put a document in front \
+     of the person, call show_document, and only for that.";
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
@@ -164,16 +174,8 @@ fn tools(agent: &Agent) -> Vec<Value> {
         tools.push(json!({
             "name": SHOW,
             "title": "Show document",
-            "description": "Opens a workspace file in Kition, in its kit's editor, and answers \
-                once it is open. The kition server's tools work only on a file open in Kition, \
-                so call this before them on a file that is not open (one you exported or \
-                copied, or one the person names).",
-            "inputSchema": {
-                "type": "object",
-                "properties": { "path": { "type": "string", "description": "The file's path in the workspace folder." } },
-                "required": ["path"],
-                "additionalProperties": false,
-            },
+            "description": SHOW_DESCRIPTION,
+            "inputSchema": show_schema(),
             "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false },
         }));
         tools.push(json!({
@@ -211,15 +213,72 @@ fn argument<'a>(arguments: &'a Value, key: &str) -> &'a str {
         .unwrap_or("")
 }
 
-/// Asks the window to open `path` and waits until its kit editor has it.
-async fn open_in_window(agent: &Agent, path: &str) -> Value {
-    ask_window(agent, path, "workspace/openDocument").await
+/// What [`SHOW`] does, for this server and for Kition Agent's tool of that name.
+pub(crate) const SHOW_DESCRIPTION: &str = "Shows a workspace file to the person, in a tab of Kition, and \
+     answers once it is open. Call it only for a document the person should see, such as one they \
+     ask you to open. To read or edit a document you do not need it: the kit tools work on a file \
+     that is not open too, and Kition shows what you change.";
+
+/// The arguments of [`SHOW`].
+pub(crate) fn show_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "path": { "type": "string", "description": "The file's path in the workspace folder." },
+            "asked": { "type": "boolean", "description": "The person asks to see this file now. A file they closed is shown again only with it." },
+        },
+        "required": ["path"],
+        "additionalProperties": false,
+    })
 }
 
-/// Asks the window to `method` the file `path` (`workspace/openDocument`, or
-/// `workspace/newDocument`: make it with its kit's engine, then open it) and waits until its kit
-/// editor has it.
-async fn ask_window(agent: &Agent, path: &str, method: &str) -> Value {
+/// Asks the windows to `method` the file `params.path` and waits until one has it open as `ready`
+/// wants it; at once when one does already.
+async fn open_as(
+    bridge: &Bridge,
+    method: &str,
+    params: Value,
+    ready: impl Fn(&LiveDocument) -> bool,
+) -> Option<LiveDocument> {
+    let path = argument(&params, "path").to_owned();
+    if let Some(document) = bridge.find(&path).await.filter(&ready) {
+        return Some(document);
+    }
+    // Nobody is there to open it.
+    if !bridge.connected() {
+        return None;
+    }
+    bridge.broadcast(method, params);
+    let deadline = tokio::time::Instant::now() + OPEN_WAIT;
+    loop {
+        if let Some(document) = bridge.find(&path).await.filter(&ready) {
+            return Some(document);
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return None;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+}
+
+/// Has a window open the file of a kit tool's call that no editor has open, out of the person's
+/// sight (`KitManager::with_unseen_opener`); the window closes it once it is no longer used.
+pub fn unseen_opener(bridge: Arc<Bridge>) -> OpenUnseen {
+    Arc::new(move |path| {
+        let bridge = bridge.clone();
+        Box::pin(async move {
+            let params = json!({ "path": path, "unseen": true });
+            open_as(&bridge, OPEN, params, |_| true).await.is_some()
+        })
+    })
+}
+
+/// Asks the window to `method` the file of `params` ([`OPEN`], or `workspace/newDocument`: make it
+/// with its kit's engine, then open it) and waits until the person can see it in its kit editor.
+/// A file the person closed is not shown again unless they asked, and the answer says so.
+async fn ask_window(agent: &Agent, method: &str, params: Value) -> Value {
+    let path = argument(&params, "path").to_owned();
+    let asked = params["asked"] == true;
     let Some(kits) = agent.kits() else {
         return text_result(
             format!("Kition cannot open `{path}` here."),
@@ -227,22 +286,24 @@ async fn ask_window(agent: &Agent, path: &str, method: &str) -> Value {
             true,
         );
     };
-    let bridge = kits.bridge();
-    if bridge.find(path).await.is_none() {
-        bridge.broadcast(method, json!({ "path": path }));
-        let deadline = tokio::time::Instant::now() + OPEN_WAIT;
-        while bridge.find(path).await.is_none() {
-            if tokio::time::Instant::now() >= deadline {
-                return text_result(
-                    format!(
-                        "Asked Kition to open `{path}`, but its editor did not open it in time. Ask the person to open `{path}` in Kition, then go on."
-                    ),
-                    json!({ "open": false, "path": path }),
-                    true,
-                );
-            }
-            tokio::time::sleep(Duration::from_millis(250)).await;
-        }
+    let ready = |document: &LiveDocument| document.shown || (document.closed_by_person && !asked);
+    let Some(document) = open_as(kits.bridge(), method, params, ready).await else {
+        return text_result(
+            format!(
+                "Asked Kition to open `{path}`, but its editor did not open it in time. Ask the person to open `{path}` in Kition, then go on."
+            ),
+            json!({ "open": false, "path": path }),
+            true,
+        );
+    };
+    if !document.shown {
+        return text_result(
+            format!(
+                "The person closed `{path}`, so Kition does not show it again. You can still read and edit it with the kition server's tools. If the person asks to see it now, call show_document with `asked: true`."
+            ),
+            json!({ "open": true, "path": path, "shown": false, "closedByPerson": true }),
+            false,
+        );
     }
     text_result(
         format!("`{path}` is open in Kition; the kition server's tools work on it now."),
@@ -255,7 +316,13 @@ async fn ask_window(agent: &Agent, path: &str, method: &str) -> Value {
 pub(crate) async fn show_document(agent: &Agent, arguments: &Value) -> Value {
     let path = argument(arguments, "path");
     match agent.workspace().locate_existing(path) {
-        Ok((relative, _)) => open_in_window(agent, &relative).await,
+        Ok((relative, _)) => {
+            let mut params = json!({ "path": relative });
+            if arguments["asked"] == true {
+                params["asked"] = json!(true);
+            }
+            ask_window(agent, OPEN, params).await
+        }
         Err(message) => text_result(
             format!("`{path}`: {message}"),
             json!({ "open": false }),
@@ -295,7 +362,7 @@ async fn new_document(agent: &Agent, arguments: &Value) -> Value {
     ) {
         Ok(name) => {
             let path = &*name;
-            let answer = ask_window(agent, path, "workspace/newDocument").await;
+            let answer = ask_window(agent, "workspace/newDocument", json!({ "path": path })).await;
             if answer["isError"] == true && !agent.workspace().root().join(path).exists() {
                 return text_result(
                     format!(

@@ -9,9 +9,15 @@
 import type { WorkspaceTab } from '@/features/workspace/lib/workspace'
 import { getWorkspaceItemTitle, remapWorkspaceBranchPath } from '@/features/workspace/lib/workspace'
 
+export type FileTab = Extract<WorkspaceTab, { type: 'file-viewer' }>
+
 export type TabsState = {
   tabs: WorkspaceTab[]
   activeTabId: string
+  /** The files open for an agent alone, in editors the person does not see (`showForAgent`). */
+  unseen?: FileTab[]
+  /** The files whose tab the person closed and has not opened since, by path: an agent does not bring them back. */
+  closedByPerson?: string[]
 }
 
 export const EMPTY_TABS_STATE: TabsState = { tabs: [], activeTabId: '' }
@@ -27,7 +33,18 @@ function fallbackActiveId(next: WorkspaceTab[], removedIndex: number): string {
   return fallback?.id || ''
 }
 
-export function upsertTab(state: TabsState, tab: WorkspaceTab, options: UpsertTabOptions = {}): TabsState {
+/** `state` once the person has the file at `path` in a tab. */
+function seen(state: TabsState, path: string): TabsState {
+  if (!state.unseen && !state.closedByPerson) return state
+  return {
+    ...state,
+    unseen: state.unseen?.filter((tab) => tab.path !== path),
+    closedByPerson: state.closedByPerson?.filter((closed) => closed !== path),
+  }
+}
+
+export function upsertTab(before: TabsState, tab: WorkspaceTab, options: UpsertTabOptions = {}): TabsState {
+  const state = tab.type === 'file-viewer' ? seen(before, tab.path) : before
   const existingIndex = state.tabs.findIndex((item) => item.id === tab.id)
   let tabs: WorkspaceTab[]
   if (existingIndex >= 0) {
@@ -40,7 +57,31 @@ export function upsertTab(state: TabsState, tab: WorkspaceTab, options: UpsertTa
   } else {
     tabs = [...state.tabs, tab]
   }
-  return { tabs, activeTabId: options.activate === false ? state.activeTabId : tab.id }
+  return { ...state, tabs, activeTabId: options.activate === false ? state.activeTabId : tab.id }
+}
+
+/**
+ * An agent opens a file: to read or edit it (`unseen`), in an editor the person does not see; to show it, in
+ * a tab, in front only when no tab is, for the person may be reading or typing in that one. A file the person
+ * closed stays out of sight unless the person asked to see it (`asked`). One that has a tab stays as it is.
+ */
+export function showForAgent(state: TabsState, tab: FileTab, { unseen = false, asked = false }: { unseen?: boolean; asked?: boolean } = {}): TabsState {
+  if (state.tabs.some((item) => item.id === tab.id)) return state
+  if (unseen || (!asked && state.closedByPerson?.includes(tab.path))) {
+    const files = state.unseen ?? []
+    return files.some((item) => item.id === tab.id) ? state : { ...state, unseen: [...files, tab] }
+  }
+  return upsertTab(state, tab, { activate: !state.tabs.some((item) => item.id === state.activeTabId) })
+}
+
+/** The agent no longer uses a file it had open out of sight. */
+export function closeUnseen(state: TabsState, path: string): TabsState {
+  return state.unseen?.some((tab) => tab.path === path) ? { ...state, unseen: state.unseen.filter((tab) => tab.path !== path) } : state
+}
+
+/** The person closed the tab of the file at `path`. */
+export function closedByPerson(state: TabsState, path: string): TabsState {
+  return state.closedByPerson?.includes(path) ? state : { ...state, closedByPerson: [...(state.closedByPerson ?? []), path] }
 }
 
 export function updateTab(state: TabsState, tabId: string, updater: (tab: WorkspaceTab) => WorkspaceTab): TabsState {
@@ -59,35 +100,42 @@ export function closeTab(state: TabsState, tabId: string): { state: TabsState; c
   if (index < 0) return { state, closed: null }
   const tabs = state.tabs.filter((item) => item.id !== tabId)
   const activeTabId = state.activeTabId === tabId ? fallbackActiveId(tabs, index) : state.activeTabId
-  return { state: { tabs, activeTabId }, closed: state.tabs[index] }
+  return { state: { ...state, tabs, activeTabId }, closed: state.tabs[index] }
 }
 
 export function filterTabs(state: TabsState, predicate: (tab: WorkspaceTab) => boolean): TabsState {
   const activeIndex = state.tabs.findIndex((tab) => tab.id === state.activeTabId)
   const tabs = state.tabs.filter(predicate)
-  if (tabs.length === state.tabs.length) return state
+  const unseen = state.unseen?.filter(predicate)
+  if (tabs.length === state.tabs.length && unseen?.length === state.unseen?.length) return state
   const activeTabId = state.activeTabId && !tabs.some((tab) => tab.id === state.activeTabId)
     ? fallbackActiveId(tabs, activeIndex)
     : state.activeTabId
-  return { tabs, activeTabId }
+  return { ...state, tabs, activeTabId, ...(unseen ? { unseen } : {}) }
 }
 
 /** After a move or folder rename, point file tabs at the new path. */
 export function remapTabPaths(state: TabsState, sourcePath: string, targetPath: string, folder = false): TabsState {
   if (!sourcePath || !targetPath || sourcePath === targetPath) return state
   let changed = false
-  const tabs = state.tabs.map((tab) => {
-    if (tab.type === 'file-viewer') {
-      const nextPath = remapWorkspaceBranchPath(tab.path, sourcePath, targetPath, folder)
-      if (nextPath === tab.path) return tab
-      changed = true
-      const filename = nextPath.split('/').pop() || nextPath
-      return { ...tab, id: `${tab.type}:${nextPath}`, path: nextPath, title: getWorkspaceItemTitle(filename) }
-    }
-    return tab
-  })
+  const pathNow = (path: string) => {
+    const nextPath = remapWorkspaceBranchPath(path, sourcePath, targetPath, folder)
+    if (nextPath !== path) changed = true
+    return nextPath
+  }
+  const moved = <Tab extends WorkspaceTab>(tab: Tab): Tab => {
+    if (tab.type !== 'file-viewer') return tab
+    const nextPath = pathNow(tab.path)
+    if (nextPath === tab.path) return tab
+    const filename = nextPath.split('/').pop() || nextPath
+    return { ...tab, id: `${tab.type}:${nextPath}`, path: nextPath, title: getWorkspaceItemTitle(filename) }
+  }
+  const tabs = state.tabs.map(moved)
+  const unseen = state.unseen?.map(moved)
+  const closed = state.closedByPerson?.map(pathNow)
   const activeTabId = remapPathTabId(state.activeTabId, sourcePath, targetPath, folder)
-  return changed || activeTabId !== state.activeTabId ? { tabs, activeTabId } : state
+  if (!changed && activeTabId === state.activeTabId) return state
+  return { ...state, tabs, activeTabId, ...(unseen ? { unseen } : {}), ...(closed ? { closedByPerson: closed } : {}) }
 }
 
 function remapPathTabId(tabId: string, sourcePath: string, targetPath: string, folder: boolean) {

@@ -101,12 +101,15 @@ pub fn build_deps(mut config: AppConfig) -> AppResult<Deps> {
     )
     // Kition Desktop shows every kit in its editor (the kit packages it ships) and ships no
     // headless executable: the agent's kit tools reach a file through its open editor, and a file
-    // no editor has open is opened by the agent's own `show_document` (`kition-context`).
+    // no editor has open is opened in one the person does not see. The agent's own `show_document`
+    // (`kition-context`) puts a file in front of the person.
     .with_editors()
     // A document is drawn with the fonts it names that are installed on this computer, as in
     // other programs.
     .with_fonts(Arc::new(kition_kit_host::SystemFonts::new()))
     .with_opener(kition_agent::OPEN_DOCUMENT_TOOL);
+    let bridge = kits.bridge().clone();
+    let kits = kits.with_unseen_opener(kition_agent::unseen_opener(bridge));
     write_token_file(&config, &upload_dir, workspace_dir.as_deref())?;
     Ok(Deps {
         chats,

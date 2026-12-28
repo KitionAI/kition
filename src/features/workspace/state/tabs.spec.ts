@@ -4,16 +4,20 @@ import type { WorkspaceTab } from '@/features/workspace/lib/workspace'
 import {
   bindInitialWorkspaceTabs,
   closeTab,
+  closedByPerson,
+  closeUnseen,
   EMPTY_TABS_STATE,
   filterTabs,
   remapTabPaths,
+  showForAgent,
   switchWorkspaceTabs,
   updateTab,
   upsertTab,
+  type FileTab,
   type TabsState,
 } from './tabs'
 
-const doc = (path: string, extra: Partial<Extract<WorkspaceTab, { type: 'file-viewer' }>> = {}): WorkspaceTab =>
+const doc = (path: string, extra: Partial<FileTab> = {}): FileTab =>
   ({ id: `file-viewer:${path}`, type: 'file-viewer', title: path, path, format: 'markdown', ...extra })
 
 const state = (tabs: WorkspaceTab[], activeTabId = tabs[0]?.id ?? ''): TabsState => ({ tabs, activeTabId })
@@ -116,5 +120,56 @@ describe('bindInitialWorkspaceTabs', () => {
     expect(ids(next)).toEqual(['file-viewer:notes.md', 'file-viewer:home.md'])
     expect(next.activeTabId).toBe('file-viewer:home.md')
     expect(bindInitialWorkspaceTabs(EMPTY_TABS_STATE, [doc('x.md')])).toEqual(state([doc('x.md')]))
+  })
+})
+
+// regressions/issue-agent-opens-a-read-file
+describe('a file an agent opens', () => {
+  const reading = state([doc('new.md')])
+  const unseen = (s: TabsState) => (s.unseen ?? []).map((tab) => tab.path)
+
+  it('to read it gets no tab, and the tab in front stays', () => {
+    const next = showForAgent(reading, doc('old.md'), { unseen: true })
+    expect(ids(next)).toEqual(['file-viewer:new.md'])
+    expect(next.activeTabId).toBe('file-viewer:new.md')
+    expect(unseen(next)).toEqual(['old.md'])
+    expect(showForAgent(next, doc('old.md'), { unseen: true })).toBe(next)
+    expect(unseen(closeUnseen(next, 'old.md'))).toEqual([])
+  })
+
+  it('to show it gets a tab behind the one in front, or in front when there is none', () => {
+    const read = showForAgent(reading, doc('old.md'), { unseen: true })
+    const next = showForAgent(read, doc('old.md'))
+    expect(ids(next)).toEqual(['file-viewer:new.md', 'file-viewer:old.md'])
+    expect(next.activeTabId).toBe('file-viewer:new.md')
+    expect(unseen(next)).toEqual([])
+    expect(showForAgent(EMPTY_TABS_STATE, doc('old.md')).activeTabId).toBe('file-viewer:old.md')
+  })
+
+  it('that is open in a tab stays as it is', () => {
+    expect(showForAgent(reading, doc('new.md'))).toBe(reading)
+    expect(showForAgent(reading, doc('new.md'), { unseen: true })).toBe(reading)
+  })
+
+  it('that the person closed stays out of sight until the person asks for it or opens it', () => {
+    const closed = closedByPerson(closeTab(state([doc('new.md'), doc('old.md')]), 'file-viewer:old.md').state, 'old.md')
+    const kept = showForAgent(closed, doc('old.md'))
+    expect(ids(kept)).toEqual(['file-viewer:new.md'])
+    expect(unseen(kept)).toEqual(['old.md'])
+    expect(kept.closedByPerson).toEqual(['old.md'])
+    const asked = showForAgent(kept, doc('old.md'), { asked: true })
+    expect(ids(asked)).toEqual(['file-viewer:new.md', 'file-viewer:old.md'])
+    expect(asked.closedByPerson).toEqual([])
+    const opened = upsertTab(kept, doc('old.md'))
+    expect(opened.activeTabId).toBe('file-viewer:old.md')
+    expect([unseen(opened), opened.closedByPerson]).toEqual([[], []])
+  })
+
+  it('out of sight goes with its file: moved, deleted, or in another workspace', () => {
+    const read = closedByPerson(showForAgent(reading, doc('a/old.md'), { unseen: true }), 'a/old.md')
+    const moved = remapTabPaths(read, 'a/old.md', 'b/old.md')
+    expect([unseen(moved), moved.closedByPerson]).toEqual([['b/old.md'], ['b/old.md']])
+    expect(unseen(filterTabs(read, (tab) => tab.type !== 'file-viewer' || tab.path !== 'a/old.md'))).toEqual([])
+    expect(unseen(switchWorkspaceTabs(read, [], read))).toEqual([])
   })
 })

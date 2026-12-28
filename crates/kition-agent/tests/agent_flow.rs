@@ -2914,3 +2914,144 @@ async fn documents_asked_for_at_once_get_names_of_their_own() {
     names.sort();
     assert_eq!(names, ["Report 2.pptx", "Report 3.pptx", "Report.pptx"]);
 }
+
+/// What a window opened for an agent, as the real one does (`useRuntimeOpenRequests`): to read a file, out of
+/// the person's sight; to show it, in a tab, unless the person had closed it and did not ask for it.
+#[tokio::test]
+async fn an_agent_reads_a_closed_file_out_of_sight_and_does_not_bring_back_what_the_person_closed()
+{
+    let slide = kition_kits::definitions::fixture_kit("kit.slide");
+    let made = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let kept = made.clone();
+    let Fixture { app, workspace, .. } = app_with(move |root| {
+        let kits = kition_kits::KitManager::new(Some(root.to_path_buf()), vec![(slide, None)])
+            .with_editors()
+            .with_opener(kition_agent::OPEN_DOCUMENT_TOOL);
+        let bridge = kits.bridge().clone();
+        let kits = kits.with_unseen_opener(kition_agent::unseen_opener(bridge));
+        *kept
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(kits.clone());
+        Some(kits)
+    });
+    let kits = made
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+        .unwrap_or_else(|| panic!("no kits"));
+    for name in ["Old.pptx", "Shut.pptx"] {
+        std::fs::write(workspace.path().join(name), b"deck")
+            .unwrap_or_else(|error| panic!("{error}"));
+    }
+    let bridge = kits.bridge().clone();
+    let (window, mut messages) = bridge.connect();
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::<Value>::new()));
+    let requests = asked.clone();
+    tokio::spawn(async move {
+        // The files open in the window: path, whether the person sees it.
+        let mut open: Vec<(String, bool)> = Vec::new();
+        while let Some(message) = messages.recv().await {
+            let params = &message["params"];
+            let result = match message["method"].as_str() {
+                Some("workspace/openDocument") => {
+                    requests
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .push(params.clone());
+                    let path = params["path"].as_str().unwrap_or_default().to_owned();
+                    let shut = path == "Shut.pptx" && params["asked"] != true;
+                    open.retain(|(known, _)| *known != path);
+                    open.push((path, params["unseen"] != true && !shut));
+                    continue;
+                }
+                Some("kit/documents") => {
+                    let documents: Vec<Value> = open
+                        .iter()
+                        .map(|(path, shown)| {
+                            let mut document = json!({ "path": path, "kit": "kit.slide", "dirty": false, "revision": 1 });
+                            if !shown {
+                                document["shown"] = json!(false);
+                                if path == "Shut.pptx" {
+                                    document["closedByPerson"] = json!(true);
+                                }
+                            }
+                            document
+                        })
+                        .collect();
+                    json!({ "documents": documents })
+                }
+                Some("kit/call") => {
+                    json!({ "document": { "summary": format!("The slides of {}", params["path"]) } })
+                }
+                _ => continue,
+            };
+            let _ = bridge.receive(
+                window,
+                &json!({ "jsonrpc": "2.0", "id": message["id"], "result": result }),
+            );
+        }
+    });
+    let asked = move || {
+        std::mem::take(
+            &mut *asked
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        )
+    };
+
+    // Reading opens it for the agent alone.
+    let read = match kition_kits::tools::call(
+        &kits,
+        "slide_inspect",
+        &json!({ "path": "Old.pptx" }),
+    )
+    .await
+    {
+        Some(Ok(read)) => read,
+        Some(Err(error)) => panic!("{error:?}"),
+        None => panic!("slide_inspect is a kit tool"),
+    };
+    assert!(
+        read.output.to_string().contains("The slides of"),
+        "{}",
+        read.output
+    );
+    assert_eq!(asked(), [json!({ "path": "Old.pptx", "unseen": true })]);
+
+    let (_, bytes) = call(&app, "POST", "/agent/sessions", json!({ "agent": "codex" })).await;
+    let session = data(&bytes)["id"].as_i64().unwrap_or_default();
+    let mcp = format!("/agent/sessions/{session}/mcp");
+    let show = async |arguments: Value| {
+        let message = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "show_document", "arguments": arguments } });
+        let (_, bytes) = call(&app, "POST", &mcp, message).await;
+        serde_json::from_slice::<Value>(&bytes).unwrap_or_default()["result"].clone()
+    };
+
+    // Showing it asks the window again, though an editor has it.
+    let shown = show(json!({ "path": "Old.pptx" })).await;
+    assert_eq!(
+        shown["structuredContent"],
+        json!({ "open": true, "path": "Old.pptx" })
+    );
+    assert_eq!(asked(), [json!({ "path": "Old.pptx" })]);
+
+    // One the person closed is not shown again, and the agent is told why.
+    let shut = show(json!({ "path": "Shut.pptx" })).await;
+    assert_eq!(shut["isError"], false, "{shut}");
+    assert_eq!(
+        shut["structuredContent"],
+        json!({ "open": true, "path": "Shut.pptx", "shown": false, "closedByPerson": true })
+    );
+    let text = shut["content"][0]["text"].as_str().unwrap_or_default();
+    assert!(
+        text.contains("The person closed `Shut.pptx`") && text.contains("`asked: true`"),
+        "{text}"
+    );
+    asked();
+    let again = show(json!({ "path": "Shut.pptx", "asked": true })).await;
+    assert_eq!(
+        again["structuredContent"],
+        json!({ "open": true, "path": "Shut.pptx" })
+    );
+    assert_eq!(asked(), [json!({ "path": "Shut.pptx", "asked": true })]);
+}

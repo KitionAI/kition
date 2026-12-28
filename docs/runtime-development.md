@@ -81,14 +81,20 @@ ACP or terminal agent decides itself what it writes, so for those the instructio
 has. Third, the open editor reloads a file that changed on disk, or asks when it has changes of
 its own.
 
-Where the app has no headless kit, a kit's tools work only on a file open in its editor, so every
+Where the app has no headless kit, a kit's tools work only on a file open in its editor. For a call
+on another file the runtime has a window open it where the person does not see it (`unseen_opener`,
+`workspace/openDocument` with `unseen`), so an agent that reads a file changes nothing on the
+screen. What the agent changes gets a tab, which comes to the front only when no other is open; a
+file the person closed gets none. Every
 agent on this computer also gets the session's own server (`kition-context`, `src/context.rs`):
 `new_document` picks a free name of an extension a kit creates and sends `workspace/newDocument`
 (the window makes the file with the kit's engine, a new file only, then opens it), and
-`show_document` sends `workspace/openDocument` for an existing one; the windows on the runtime
-bridge do so in their tab (`useRuntimeOpenRequests`, while the workspace has a chat with such an
-agent), and both answer once the kit editor has the file. Kition Agent has `show_document` among its kit tools
-too, and a kit tool's refusal of a file no editor has open names it (`KitManager::with_opener`).
+`show_document` sends `workspace/openDocument` for an existing one the person should see; the
+windows on the runtime bridge do so in their tab (`useRuntimeOpenRequests`; the stream is open while
+the workspace has a chat or a kit editor), and both answer once the kit editor has the file. For a
+file the person closed `show_document` says so and shows nothing, unless the agent passes `asked`:
+the person asked to see it. Kition Agent has `show_document` among its kit tools
+too, and a kit tool's refusal of a file no editor opens names it (`KitManager::with_opener`).
 Codex's own document plugins are switched off in its Kition thread.
 
 ## Chats in the workspace folder

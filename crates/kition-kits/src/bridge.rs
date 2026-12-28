@@ -49,6 +49,19 @@ pub struct LiveDocument {
     /// `kit/call` tools `version` and `changes {since}` from its KDM state (C3b).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub capabilities: Vec<String>,
+    /// Whether the person sees it as open in the window: `false` for a file the window opened for the agent
+    /// alone, which it closes once the agent no longer uses it.
+    #[serde(default = "shown")]
+    pub shown: bool,
+    /// The person closed it in this window and has not opened it since; the window then has it open for the
+    /// agent alone.
+    #[serde(default)]
+    pub closed_by_person: bool,
+}
+
+/// A window that says nothing of it shows every document it has open.
+fn shown() -> bool {
+    true
 }
 
 impl LiveDocument {
@@ -369,10 +382,39 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_document_open_for_the_agent_alone_says_so() {
+        let bridge = Arc::new(Bridge::default());
+        let listed = |path: &str, more: Value| {
+            let mut document = json!({ "path": path, "kit": "kit.vector", "dirty": false, "revision": 1 });
+            document.as_object_mut().unwrap_or_else(|| panic!("an object")).extend(more.as_object().cloned().unwrap_or_default());
+            document
+        };
+        renderer(
+            &bridge,
+            json!([
+                listed("tab", json!({})),
+                listed("unseen", json!({ "shown": false })),
+                listed("closed", json!({ "shown": false, "closedByPerson": true }))
+            ]),
+        );
+        let places: Vec<(bool, bool)> = bridge.documents().await.iter().map(|document| (document.shown, document.closed_by_person)).collect();
+        assert_eq!(places, [(true, false), (false, false), (false, true)]);
+    }
+
+    #[tokio::test]
     async fn a_closed_window_fails_its_calls_at_once() {
         let bridge = Arc::new(Bridge::default());
         let (session, rx) = bridge.connect();
-        let live = LiveDocument { path: "a.kmotion".into(), kit: "kit.motion".into(), dirty: false, revision: 1, session, capabilities: Vec::new() };
+        let live = LiveDocument {
+            path: "a.kmotion".into(),
+            kit: "kit.motion".into(),
+            dirty: false,
+            revision: 1,
+            session,
+            capabilities: Vec::new(),
+            shown: true,
+            closed_by_person: false,
+        };
         let call = {
             let bridge = bridge.clone();
             let live = live.clone();

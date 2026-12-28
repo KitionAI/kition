@@ -6,7 +6,7 @@ import { kitBridgeURL, postKitBridgeMessage } from '@/api/kits'
  * answers each with `POST /v1/kits/bridge?session=<id>`. Several channels
  * share the stream (the Kit AI bridge's `kit/*` and the document bridge's
  * `document/*`), so a window holds one connection however many editors it
- * has open. The stream is open while any channel is.
+ * has open. The stream is open while any channel is, but for those that only join it.
  */
 
 /** One kind of request this window answers, such as the kit editors' `kit/*`. */
@@ -27,6 +27,8 @@ export type BridgeChannel = {
 export type BridgeTransport = {
   /** Starts answering the runtime's requests for `channel`; returns the function that stops. */
   open: (channel: BridgeChannel) => () => void
+  /** Answers for `channel` while another channel has the stream open; returns the function that stops. */
+  join: (channel: BridgeChannel) => () => void
   /** Sends a notification to the runtime on the current stream; dropped while no stream is ready. */
   notify: (method: string, params: Record<string, unknown>) => void
 }
@@ -41,6 +43,8 @@ type Message = { jsonrpc?: '2.0'; id?: number; method?: string; params?: Record<
 
 export function createRuntimeBridge(connection: BridgeConnection): BridgeTransport {
   const channels = new Set<BridgeChannel>()
+  // Those of them that keep the stream open.
+  const holders = new Set<BridgeChannel>()
   // Each channel answers its requests one after another, in the order the runtime sent them
   // (a kit run, then its preview); a slow kit call does not hold up a document edit.
   const queues = new Map<BridgeChannel | null, Promise<unknown>>()
@@ -96,20 +100,30 @@ export function createRuntimeBridge(connection: BridgeConnection): BridgeTranspo
     if (!immediate) queues.set(channel, answered)
   }
 
+  function leave(channel: BridgeChannel) {
+    channels.delete(channel)
+    queues.delete(channel)
+  }
+
   return {
     open(channel) {
       channels.add(channel)
+      holders.add(channel)
       // The browser reconnects on its own; the new stream announces its session first.
       if (!stream) stream = connection.connect(receive)
       return () => {
-        if (!channels.delete(channel)) return
-        queues.delete(channel)
-        if (channels.size) return
+        if (!holders.delete(channel)) return
+        leave(channel)
+        if (holders.size) return
         stream?.close()
         stream = null
         session = null
         queues.clear()
       }
+    },
+    join(channel) {
+      channels.add(channel)
+      return () => leave(channel)
     },
     notify(method, params) {
       send(session, { method, params })

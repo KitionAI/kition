@@ -99,7 +99,7 @@ pub fn instructions(kits: &[KitFiles], channel: Channel) -> String {
             "- Make a new document: `new_document` (server `kition-context`) with its extension and a name; Kition makes it empty and opens it, then fill it with `<kit>_run`. Never make or copy a document's file yourself.".to_owned(),
         );
         lines.push(
-            "- Work on a document that is not open: `show_document` (server `kition-context`) first; the `<kit>_*` tools work only on documents open in Kition.".to_owned(),
+            "- Any of this works on a document that is not open too: just use the tools on its path. Call `show_document` (server `kition-context`) only to put a document in front of the person, never to read one: the person closes what they do not want to see.".to_owned(),
         );
         if has("create") {
             lines

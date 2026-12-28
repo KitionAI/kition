@@ -1,0 +1,29 @@
+format: 1
+id: regressions/issue-agent-opens-a-read-file
+feature: kition.agent.local-agents
+intent: >-
+  While an agent worked, articles it only read opened in tabs and took the person's place, and one the
+  person closed opened again at the agent's next call. A kit's tools work only in the kit's editor here, so
+  an agent was told to open every file first. A call on a file no editor has open now has the window open it
+  out of the person's sight: no tab, no change of selection, recents or last open file. The window closes it
+  once the agent no longer uses it. A file the agent changes, makes or shows gets a tab, which comes to the
+  front only when no other is open. One the person closed stays out of sight, also when the agent edits it:
+  show_document says that the person closed it, and shows it when the person asked (`asked`).
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: articles that opened by themselves and came back after being closed while an agent wrote another, Kition Desktop 0.2.2026122611
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-agent, test: agent_flow, filter: an_agent_reads_a_closed_file_out_of_sight_and_does_not_bring_back_what_the_person_closed }
+  - cargo-test: { package: kition-kits, test: editor_only, filter: a_call_on_a_closed_file_opens_it_out_of_sight }
+  - exec:
+      cmd: [pnpm, exec, playwright, test, --config, tooling/playwright.config.ts, e2e/agent-unseen-files.spec.ts]
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/workspace/state/tabs.spec.ts, src/features/workspace/hooks/useAgentUnseenFiles.spec.tsx, src/features/workspace/hooks/useRuntimeOpenRequests.spec.tsx, src/features/workspace/hooks/useWorkspaceTabControllers.spec.tsx, src/features/workspace/components/WorkspaceEditorContent.spec.tsx, src/features/kits/kition/kitBridge.spec.ts, src/services/runtimeBridge.spec.ts]
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-28"
+timeout_s: 600

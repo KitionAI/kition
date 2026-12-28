@@ -187,3 +187,40 @@ describe('useWorkspaceTabControllers', () => {
     expect(closeWorkspaceTab).toHaveBeenCalledWith(FILE.id)
   })
 })
+
+// regressions/issue-agent-opens-a-read-file
+describe('an agent beside the person', () => {
+  it("hears which file's tab the person closed, and opens its own files apart from the person's", async () => {
+    const notePersonClosed = vi.fn()
+    const showTabForAgent = vi.fn()
+    const upsertWorkspaceTab = vi.fn()
+    const closeWorkspaceTab = vi.fn()
+    function WithAgent() {
+      api = useWorkspaceTabControllers({
+        workspaceTabs: [FILE, UNTITLED],
+        activeWorkspaceTabId: FILE.id,
+        closeWorkspaceTab,
+        notePersonClosed,
+        showTabForAgent,
+        upsertWorkspaceTab,
+        openDocument: async () => {},
+        askUnsavedClose: async () => 'discard',
+      })
+      return null
+    }
+    container = document.createElement('div')
+    root = createRoot(container)
+    await act(async () => root!.render(createElement(WithAgent)))
+    await act(async () => api!.handleCloseWorkspaceTabById(FILE.id))
+    await act(async () => api!.handleCloseWorkspaceTabById(UNTITLED.id))
+    expect(closeWorkspaceTab).toHaveBeenCalledTimes(2)
+    expect(notePersonClosed.mock.calls).toEqual([['Notes.md']])
+
+    act(() => api!.openFileViewerTab('Old.md', 'markdown', { unseen: true }))
+    expect(showTabForAgent).toHaveBeenCalledWith({ id: 'file-viewer:Old.md', type: 'file-viewer', title: 'Old', path: 'Old.md', format: 'markdown' }, { unseen: true })
+    expect(upsertWorkspaceTab).not.toHaveBeenCalled()
+    act(() => api!.openFileViewerTab('Old.md', 'markdown'))
+    expect(upsertWorkspaceTab).toHaveBeenCalledTimes(1)
+    expect(showTabForAgent).toHaveBeenCalledTimes(1)
+  })
+})

@@ -6,6 +6,7 @@ import { notify } from '@/lib/notify'
 import type { UnsavedCloseChoice, UnsavedCloseScope } from '@/features/workspace/components/UnsavedCloseDialog'
 import type { WorkspaceTab } from '@/features/workspace/lib/workspace'
 import { getWorkspaceItemTitle } from '@/features/workspace/lib/workspace'
+import type { FileTab } from '@/features/workspace/state/tabs'
 import { useAppShortcut } from '@/features/settings/public'
 import type { WorkspaceDocumentFormat } from '@/services/desktop'
 
@@ -13,6 +14,10 @@ type UseWorkspaceTabControllersOptions = {
   workspaceTabs: WorkspaceTab[]
   activeWorkspaceTabId: string
   closeWorkspaceTab: (tabId: string) => void
+  /** The person closed the tab of a file: an agent does not bring it back. */
+  notePersonClosed?: (path: string) => void
+  /** Opens a file for an agent, in a tab or out of the person's sight (`state/tabs.ts`). */
+  showTabForAgent?: (tab: FileTab, options: { unseen?: boolean; asked?: boolean }) => void
   upsertWorkspaceTab: (tab: WorkspaceTab) => void
   openDocument: (path: string) => Promise<void>
   /** Asks the person what to do with a tab's unsaved edits before it closes (`useUnsavedCloseQuestion`). */
@@ -28,6 +33,8 @@ export function useWorkspaceTabControllers({
   workspaceTabs,
   activeWorkspaceTabId,
   closeWorkspaceTab,
+  notePersonClosed,
+  showTabForAgent,
   upsertWorkspaceTab,
   openDocument,
   askUnsavedClose,
@@ -64,23 +71,26 @@ export function useWorkspaceTabControllers({
     const tabs = workspaceTabsRef.current
     if (!tabs.some((tab) => tab.id === tabId)) return
     closeWorkspaceTab(tabId)
+    if (closing.type === 'file-viewer') notePersonClosed?.(closing.path)
     if (closing.type === 'untitled') forgetUntitledDocument(closing.untitledId)
-  }, [askUnsavedClose, closeWorkspaceTab, t])
+  }, [askUnsavedClose, closeWorkspaceTab, notePersonClosed, t])
 
   // Close tab (Cmd/Ctrl+W unless the person changed it) closes the active tab. Disabled without
   // one so an empty workspace lets the key reach the desktop shell and the browser.
   useAppShortcut('closeTab', () => void handleCloseWorkspaceTabById(activeWorkspaceTabId), { enabled: Boolean(activeWorkspaceTabId) })
 
-  const openFileViewerTab = useCallback((path: string, format: WorkspaceDocumentFormat) => {
+  const openFileViewerTab = useCallback((path: string, format: WorkspaceDocumentFormat, forAgent?: { unseen?: boolean; asked?: boolean }) => {
     const filename = String(path || '').split('/').filter(Boolean).pop() || path
-    upsertWorkspaceTab({
+    const tab: FileTab = {
       id: `file-viewer:${path}`,
       type: 'file-viewer',
       title: getWorkspaceItemTitle(filename),
       path,
       format,
-    })
-  }, [upsertWorkspaceTab])
+    }
+    if (forAgent && showTabForAgent) showTabForAgent(tab, forAgent)
+    else upsertWorkspaceTab(tab)
+  }, [showTabForAgent, upsertWorkspaceTab])
 
   // A kit made a document and asked to open it (KitFiles 1.2 `files/openDocument`): a new tab of
   // its own; once saved in the workspace, the saved file's tab takes its place.

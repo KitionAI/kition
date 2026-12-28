@@ -1,5 +1,5 @@
 import type { ComponentProps } from 'react'
-import { lazy, Suspense, type ReactNode } from 'react'
+import { lazy, Suspense, useRef, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AppErrorBoundary } from '@/components/AppErrorBoundary'
 import { PaneErrorTrigger } from '@/features/workspace/testing/paneErrorTrigger'
@@ -10,6 +10,7 @@ import type { RecentFile } from '@/features/workspace/lib/recentFiles'
 import { GettingStartedChecklist } from '@/features/checklist/public'
 import type { KitCreationItem } from '@/features/workspace/hooks/useKitCreations'
 import type { WorkspaceTab } from '@/features/workspace/lib/workspace'
+import type { FileTab } from '@/features/workspace/state/tabs'
 import type { KitFileActions } from '@/features/kits/public'
 import { cn } from '@/lib/cn'
 
@@ -81,7 +82,21 @@ type WorkspaceEditorContentProps = {
   onOpenRecentFile?: (path: string) => void
   /** The empty home's "Open the welcome guide"; none when the workspace does not have it. */
   onOpenWelcomeGuide?: () => void
+  /** The files open for an agent alone: their editors run here like a hidden tab's, and nothing shows them. */
+  unseenFiles?: readonly FileTab[]
   workspaceTabs: WorkspaceTab[]
+}
+
+/**
+ * The files whose editors run, in the order they first did: moving a frame in the page loads it again, so a
+ * file that gets its tab, or a tab dragged elsewhere, keeps its place here.
+ */
+function useFilesInPlace(tabs: WorkspaceTab[], unseenFiles: readonly FileTab[]) {
+  const order = useRef<string[]>([])
+  const files = new Map([...tabs.filter((tab): tab is FileTab => tab.type === 'file-viewer'), ...unseenFiles].map((tab) => [tab.id, tab]))
+  const kept = order.current.filter((id) => files.has(id))
+  order.current = [...kept, ...[...files.keys()].filter((id) => !kept.includes(id))]
+  return order.current.map((id) => files.get(id)!)
 }
 
 export function WorkspaceEditorContent({
@@ -96,8 +111,10 @@ export function WorkspaceEditorContent({
   recentFiles = [],
   onOpenRecentFile,
   onOpenWelcomeGuide,
+  unseenFiles = [],
   workspaceTabs,
 }: WorkspaceEditorContentProps) {
+  const files = useFilesInPlace(workspaceTabs, unseenFiles)
   return (
     <>
       {!activeWorkspaceTab && preparing ? <EditorPaneFallback /> : null}
@@ -119,27 +136,25 @@ export function WorkspaceEditorContent({
           </EditorPaneBoundary>
         </div>
       ) : null}
-      {workspaceTabs
-        .filter((tab): tab is Extract<WorkspaceTab, { type: 'file-viewer' }> => tab.type === 'file-viewer')
-        .map((tab) => (
-          <div
-            key={tab.id}
-            className={cn(
-              'document-editor-view',
-              activeWorkspaceTabId === tab.id && activeWorkspaceTab?.type === 'file-viewer' && 'is-active',
-            )}
-          >
-            <EditorPaneBoundary paneId="file">
-              <WorkspaceFileViewerPane
-                path={tab.path}
-                format={tab.format}
-                active={activeWorkspaceTabId === tab.id}
-                onOpenAgent={onOpenAgent}
-                fileActions={kitFileActions?.(tab.path)}
-              />
-            </EditorPaneBoundary>
-          </div>
-        ))}
+      {files.map((tab) => (
+        <div
+          key={tab.id}
+          className={cn(
+            'document-editor-view',
+            activeWorkspaceTabId === tab.id && activeWorkspaceTab?.type === 'file-viewer' && 'is-active',
+          )}
+        >
+          <EditorPaneBoundary paneId="file">
+            <WorkspaceFileViewerPane
+              path={tab.path}
+              format={tab.format}
+              active={activeWorkspaceTabId === tab.id}
+              onOpenAgent={onOpenAgent}
+              fileActions={kitFileActions?.(tab.path)}
+            />
+          </EditorPaneBoundary>
+        </div>
+      ))}
       {workspaceTabs
         .filter((tab): tab is Extract<WorkspaceTab, { type: 'untitled' }> => tab.type === 'untitled')
         .map((tab) => (

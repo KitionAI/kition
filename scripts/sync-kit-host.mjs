@@ -75,7 +75,12 @@ const revision = '098527a0ceb47e4cbe947a8d2fa7d22f528062aa'
 // a kit's program and its page. The kits that kits/kits.lock.json pins are built on a kition-sdk that
 // reads this one name and not `localNames`. It goes once every pinned kit reads `localNames`, which a
 // kit built on kition-sdk 6ce3a189 or later does.
-const backports = ['pinned-kits-font-local-name.patch']
+//
+// unseen-opener: a call on a file no editor has open opens it out of the person's sight, when the host does
+// that (`KitManager::with_unseen_opener`), and a window's documents say which of them the person sees. It is
+// kition-base's own change (its case regressions/issue-agent-read-opens-a-tab), and goes when Kition copies a
+// revision whose shared crates have it.
+const backports = ['pinned-kits-font-local-name.patch', 'unseen-opener.patch']
 let sdk = checkout
 if (fs.existsSync(path.join(checkout, '.git'))) {
   sdk = fs.mkdtempSync(path.join(os.tmpdir(), 'kition-sdk-snapshot-'))

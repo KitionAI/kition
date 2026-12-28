@@ -262,6 +262,7 @@ features:
       - src/features/agent/hooks/useAgent*.ts
       - crates/kition-agent/src/external/guide.rs
       - src/features/workspace/hooks/useRuntimeOpenRequests.ts
+      - src/features/workspace/hooks/useAgentUnseenFiles.ts
       - src/features/agent/lib/documentMentions.ts
       - src/features/agent/lib/agentDefault.ts
       - src/features/agent/lib/agentCapabilities.ts
@@ -280,6 +281,7 @@ features:
       - kition.agent.local-agents/names-of-their-own
       - kition.agent.local-agents/login-shell
       - regressions/issue-terminal-copies-garbled
+      - regressions/issue-agent-opens-a-read-file
     since: "2026-12-16"
   - id: kition.agent.kit-export
     title: The agent exports a kit document to a new file (KHP A41)

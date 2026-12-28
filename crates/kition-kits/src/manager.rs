@@ -630,6 +630,8 @@ pub(crate) struct Inner {
     editors: AtomicBool,
     /// The host's tool that opens a workspace file in its editor ([`KitManager::with_opener`]).
     opener: std::sync::OnceLock<String>,
+    /// Opens a workspace file out of the person's sight ([`KitManager::with_unseen_opener`]).
+    unseen_opener: std::sync::OnceLock<OpenUnseen>,
     /// Finds the program that a review of a draft runs ([`KitManager::with_review_programs`]).
     review_programs: std::sync::OnceLock<FindProgram>,
     /// The programs of the reviews that run now, and how many of them there are, by kit id.
@@ -704,6 +706,10 @@ pub struct KitManager {
     pub(crate) inner: Arc<Inner>,
 }
 
+/// Opens the workspace file of a path in an editor the person does not see, and answers whether an editor has
+/// it now ([`KitManager::with_unseen_opener`]).
+pub type OpenUnseen = Arc<dyn Fn(String) -> std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send>> + Send + Sync>;
+
 /// Finds the program of the kit with this id on the person's computer.
 pub type FindProgram = Arc<dyn Fn(&str) -> Option<PathBuf> + Send + Sync>;
 
@@ -763,6 +769,7 @@ impl KitManager {
                 headless_drafts: AtomicBool::new(false),
                 editors: AtomicBool::new(false),
                 opener: std::sync::OnceLock::new(),
+                unseen_opener: std::sync::OnceLock::new(),
                 review_programs: std::sync::OnceLock::new(),
                 lent: Mutex::default(),
                 sandbox: AtomicBool::new(false),
@@ -828,6 +835,23 @@ impl KitManager {
     /// The host's tool that opens a file in its editor ([`KitManager::with_opener`]).
     pub fn opener(&self) -> Option<&str> {
         self.inner.opener.get().map(String::as_str)
+    }
+
+    /// Opens the file of a call that no editor has open, in an editor the person does not see, so the call
+    /// runs there: an agent that only reads a file changes nothing in the person's window. Set once; a later
+    /// call keeps the first. Without one, or when it answers `false`, the call is refused (`not-open`).
+    #[must_use]
+    pub fn with_unseen_opener(self, open: OpenUnseen) -> Self {
+        let _ = self.inner.unseen_opener.set(open);
+        self
+    }
+
+    /// Opens `path` out of the person's sight ([`KitManager::with_unseen_opener`]): whether an editor has it.
+    pub(crate) async fn open_unseen(&self, path: &str) -> bool {
+        match self.inner.unseen_opener.get() {
+            Some(open) => open(path.to_owned()).await,
+            None => false,
+        }
     }
 
     /// Names where the program of a kit is that has none here, for a host that shows kits in editors and

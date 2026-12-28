@@ -34,6 +34,24 @@ describe('runtimeBridge', () => {
     expect(state.closes).toBe(1)
   })
 
+  // Case: regressions/issue-agent-opens-a-read-file.
+  it('answers for a joined channel while another holds the stream open, and opens none for it', async () => {
+    const { connection, posted, state, send } = fakeConnection()
+    const bridge = createRuntimeBridge(connection)
+    const leave = bridge.join({ handles: (method) => method.startsWith('workspace/'), handle: () => ({ joined: true }) })
+    expect(state.connects).toBe(0)
+    const close = bridge.open({ handles: (method) => method.startsWith('kit/'), handle: () => null })
+    send({ method: 'bridge.ready', params: { session: 6 } })
+    send({ id: 1, method: 'workspace/openDocument', params: {} })
+    await settle()
+    expect(posted.map((entry) => entry.message.result)).toEqual([{ joined: true }])
+    close()
+    expect(state.closes).toBe(1)
+    bridge.open({ handles: () => false, handle: () => null })
+    leave()
+    expect([state.connects, state.closes]).toEqual([2, 1])
+  })
+
   it('routes requests to the channel that handles them and answers on the session they came on', async () => {
     const { connection, posted, send } = fakeConnection()
     const bridge = createRuntimeBridge(connection)

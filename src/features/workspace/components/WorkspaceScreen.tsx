@@ -32,8 +32,9 @@ import { WorkspaceScreenTopbar } from '@/features/workspace/components/Workspace
 import { useWorkspaceChrome } from '@/features/workspace/hooks/useWorkspaceChrome'
 import { useWorkspaceEditorPanels } from '@/features/workspace/hooks/useWorkspaceEditorPanels'
 import { useDesktopFileOpens } from '@/features/workspace/hooks/useDesktopFileOpens'
-import { useWorkspaceFileOpener } from '@/features/workspace/hooks/useWorkspaceFileOpener'
+import { useWorkspaceFileOpener, type AgentOpen } from '@/features/workspace/hooks/useWorkspaceFileOpener'
 import { recentWorkspaceFiles } from '@/features/workspace/lib/recentFiles'
+import { useAgentUnseenFiles } from '@/features/workspace/hooks/useAgentUnseenFiles'
 import { useRuntimeOpenRequests } from '@/features/workspace/hooks/useRuntimeOpenRequests'
 import { makeKitDocument } from '@/features/workspace/components/kits/kitLinks'
 import { useWorkspaceTreeActions } from '@/features/workspace/hooks/useWorkspaceTreeActions'
@@ -145,7 +146,7 @@ export function WorkspaceScreen({
     toggleSidebarSection,
   } = chrome
   const openFileViewerTabRef = useRef<
-    (path: string, format: WorkspaceDocumentFormat) => void
+    (path: string, format: WorkspaceDocumentFormat, forAgent?: AgentOpen) => void
   >(() => {})
   const setActiveWorkspaceTabIdRef = useRef<(tabId: string) => void>(() => {})
   const refreshWorkspaceDocumentsRef = useRef<
@@ -168,7 +169,7 @@ export function WorkspaceScreen({
     rootPath,
     onError: setError,
     onFeedback: setFeedback,
-    onOpenFileViewerTab: (path, format) => openFileViewerTabRef.current(path, format),
+    onOpenFileViewerTab: (path, format, forAgent) => openFileViewerTabRef.current(path, format, forAgent),
     setTreeItems: workspaceTree.setTreeItems,
   })
   const workspaceAgent = useWorkspaceAgent({
@@ -238,10 +239,15 @@ export function WorkspaceScreen({
     activeWorkspaceTab,
     activeWorkspaceTabId,
     activateWorkspaceTab,
+    closeUnseenFile,
     closeWorkspaceTab,
     filterWorkspaceTabs,
+    notePersonClosed,
+    personClosedPaths,
     remapWorkspaceTabPaths,
     setActiveWorkspaceTabId,
+    showTabForAgent,
+    unseenFiles,
     upsertWorkspaceTab,
     workspaceTabs,
   } = useWorkspaceTabs({
@@ -252,6 +258,7 @@ export function WorkspaceScreen({
     },
   })
   setActiveWorkspaceTabIdRef.current = setActiveWorkspaceTabId
+  useAgentUnseenFiles({ unseenFiles, closedByPerson: personClosedPaths, show: showTabForAgent, close: closeUnseenFile })
 
   const unsavedClose = useUnsavedCloseQuestion()
   useUnsavedLeaveGuard(unsavedClose.ask)
@@ -259,6 +266,8 @@ export function WorkspaceScreen({
     workspaceTabs,
     activeWorkspaceTabId,
     closeWorkspaceTab,
+    notePersonClosed,
+    showTabForAgent,
     upsertWorkspaceTab,
     openDocument,
     askUnsavedClose: unsavedClose.ask,
@@ -538,6 +547,7 @@ export function WorkspaceScreen({
           <WorkspaceEditorFrame
             editor={{
               workspaceTabs,
+              unseenFiles,
               activeWorkspaceTab,
               activeWorkspaceTabId,
               galleryPanelProps,

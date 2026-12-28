@@ -1,6 +1,7 @@
 import type { KitsBridgeChanged, KitsBridgeCommand, KitsBridgeDocument, KitsBridgeDraftInfo, KitsBridgeLiveDocument, KitsBridgeRunStep } from '@/api/kits'
 import { uint8ArrayToBase64 } from '@/services/desktopClient/base64'
 import { runtimeBridge, type BridgeChannel } from '@/services/runtimeBridge'
+import { kitDraft } from './kitDrafts'
 
 /**
  * This window's end of the Kit AI bridge (Kition platform KitAgent A7 to A10):
@@ -121,6 +122,60 @@ function inspectOptions(args: Record<string, unknown>, onDraft: DraftOption): In
 const editors = new Map<string, BridgeEditor>()
 let close: (() => void) | null = null
 
+/** The documents open for the agent alone, by path. */
+let unseen: ReadonlyMap<string, { closedByPerson: boolean }> = new Map()
+/** The agent's calls on each open document: how many run, and when the last one ended. */
+const uses = new Map<string, { running: number; last: number }>()
+/** The open documents an agent's call that writes ran on. */
+const writtenOn = new Set<string>()
+const writeListeners = new Set<(path: string) => void>()
+
+/**
+ * Says which open documents the person does not see: the window opened them for the agent, which is told so
+ * (`kit/documents`), and also when the person had closed one.
+ */
+export function setUnseenDocuments(documents: ReadonlyMap<string, { closedByPerson: boolean }>) {
+  unseen = new Map([...documents].map(([path, how]) => [normalize(path), how]))
+}
+
+/** The agent's use of the open document at `path`: whether a call runs, and when the last one ended; `null` before the first. */
+export function agentUse(path: string): { running: boolean; last: number } | null {
+  const use = uses.get(normalize(path))
+  return use ? { running: use.running > 0, last: use.last } : null
+}
+
+/** Hears that the agent changed an open document, or made its draft, which the person reviews in the editor. */
+export function onAgentWrite(listener: (path: string) => void) {
+  writeListeners.add(listener)
+  return () => void writeListeners.delete(listener)
+}
+
+/** Whether closing the editor of `path` would lose work: edits not saved, or the agent's draft. */
+export function hasUnsavedWork(path: string) {
+  return openWithUnsavedEdits(path) || kitDraft(normalize(path)).state !== 'none'
+}
+
+/** Runs one of the agent's calls on a document, counted as its use. */
+async function used<Answer>(method: string, params: Record<string, unknown>, answer: () => Promise<Answer>) {
+  const path = normalize(String(params.path ?? ''))
+  if (!editors.has(path)) return answer()
+  const use = uses.get(path) ?? { running: 0, last: 0 }
+  uses.set(path, use)
+  use.running += 1
+  const args = (params.arguments ?? {}) as Record<string, unknown>
+  const writes = method === 'kit/call' && (params.tool === 'run' || (params.tool === 'batch' && Array.isArray(args.ops) && args.ops.length > 0))
+  // The editor reports what a call changes on its own (`reportBridgeChange`), now or a little later.
+  if (writes) writtenOn.add(path)
+  try {
+    const answered = await answer()
+    if (writes && args.draft === true) writeListeners.forEach((listener) => listener(path))
+    return answered
+  } finally {
+    use.running -= 1
+    use.last = Date.now()
+  }
+}
+
 function normalize(path: string) {
   return path.trim().replace(/^\.\//, '').replace(/^\/+/, '')
 }
@@ -142,7 +197,14 @@ async function checkpointFirst(editor: BridgeEditor) {
   }
 }
 
-async function handle(method: string, params: Record<string, unknown>) {
+/** Where the person has a document, for the runtime: nothing to say of one in a tab. */
+function place(path: string): Pick<KitsBridgeDocument, 'shown' | 'closedByPerson'> {
+  const how = unseen.get(normalize(path))
+  if (!how) return {}
+  return { shown: false, ...(how.closedByPerson ? { closedByPerson: true } : {}) }
+}
+
+async function answerRequest(method: string, params: Record<string, unknown>) {
   switch (method) {
     case 'kit/documents': {
       const documents: KitsBridgeDocument[] = [...editors.values()].map((editor) => ({
@@ -151,6 +213,7 @@ async function handle(method: string, params: Record<string, unknown>) {
         dirty: editor.dirty(),
         revision: editor.revision(),
         ...(editor.capabilities ? { capabilities: [...editor.capabilities] } : {}),
+        ...place(editor.path),
       }))
       return { documents }
     }
@@ -227,7 +290,7 @@ async function handle(method: string, params: Record<string, unknown>) {
 
 // Which documents are open is answered at once, not after a long edit still running: the runtime
 // asks it before every tool call and would take an open document for a closed one.
-const channel: BridgeChannel = { handles: (method) => method.startsWith('kit/'), immediate: (method) => method === 'kit/documents', handle }
+const channel: BridgeChannel = { handles: (method) => method.startsWith('kit/'), immediate: (method) => method === 'kit/documents', handle: (method, params) => used(method, params, () => answerRequest(method, params)) }
 
 /** Makes an open kit editor reachable by the agent; returns the function that withdraws it. */
 export function registerBridgeEditor(editor: BridgeEditor) {
@@ -235,7 +298,11 @@ export function registerBridgeEditor(editor: BridgeEditor) {
   editors.set(path, editor)
   close ??= runtimeBridge.open(channel)
   return () => {
-    if (editors.get(path) === editor) editors.delete(path)
+    if (editors.get(path) === editor) {
+      editors.delete(path)
+      uses.delete(path)
+      writtenOn.delete(path)
+    }
     if (editors.size) return
     close?.()
     close = null
@@ -263,5 +330,7 @@ export async function saveOpenEditor(path: string) {
 
 /** Tells the agent a live document changed (A8 `kit.changed`), and who changed it. */
 export function reportBridgeChange(change: KitsBridgeChanged) {
-  runtimeBridge.notify('kit.changed', { ...change, path: normalize(change.path) })
+  const path = normalize(change.path)
+  runtimeBridge.notify('kit.changed', { ...change, path })
+  if (change.by === 'agent' && writtenOn.has(path)) writeListeners.forEach((listener) => listener(path))
 }

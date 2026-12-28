@@ -3,15 +3,21 @@ import type { WorkspaceMediaKind, WorkspaceTab } from '@/features/workspace/lib/
 import { readWorkspaceTabs, writeWorkspaceTabs } from '@/features/workspace/lib/workspacePersistence'
 import {
   bindInitialWorkspaceTabs,
+  closedByPerson,
   closeTab,
+  closeUnseen,
   filterTabs,
   remapTabPaths,
+  showForAgent,
   switchWorkspaceTabs,
   updateTab,
   upsertTab,
+  type FileTab,
   type TabsState,
   type UpsertTabOptions,
 } from '@/features/workspace/state/tabs'
+
+const NONE: never[] = []
 
 type UseWorkspaceTabsOptions = {
   rootPath: string
@@ -57,7 +63,7 @@ export function useWorkspaceTabs({
     lastCommittedRef.current = state
   })
 
-  const { tabs: workspaceTabs, activeTabId: activeWorkspaceTabId } = state
+  const { tabs: workspaceTabs, activeTabId: activeWorkspaceTabId, unseen: unseenFiles = NONE, closedByPerson: personClosedPaths = NONE } = state
 
   const activeWorkspaceTab = useMemo(
     () => workspaceTabs.find((item) => item.id === activeWorkspaceTabId) || workspaceTabs[0],
@@ -73,6 +79,18 @@ export function useWorkspaceTabs({
 
   const upsertWorkspaceTab = useCallback((tab: WorkspaceTab, options: UpsertTabOptions = {}) => {
     setState((current) => upsertTab(current, tab, options))
+  }, [])
+
+  const showTabForAgent = useCallback((tab: FileTab, options?: { unseen?: boolean; asked?: boolean }) => {
+    setState((current) => showForAgent(current, tab, options))
+  }, [])
+
+  const closeUnseenFile = useCallback((path: string) => {
+    setState((current) => closeUnseen(current, path))
+  }, [])
+
+  const notePersonClosed = useCallback((path: string) => {
+    setState((current) => closedByPerson(current, path))
   }, [])
 
   const updateWorkspaceTab = useCallback((tabId: string, updater: (tab: WorkspaceTab) => WorkspaceTab) => {
@@ -113,10 +131,15 @@ export function useWorkspaceTabs({
     activeWorkspaceTab,
     activeWorkspaceTabId,
     activateWorkspaceTab,
+    closeUnseenFile,
     closeWorkspaceTab,
     filterWorkspaceTabs,
+    notePersonClosed,
+    personClosedPaths,
     remapWorkspaceTabPaths,
     setActiveWorkspaceTabId,
+    showTabForAgent,
+    unseenFiles,
     updateWorkspaceTab,
     upsertWorkspaceTab,
     workspaceTabs,
