@@ -1,0 +1,27 @@
+format: 1
+id: regressions/issue-own-provider-needs-no-account
+feature: kition.settings.models
+intent: >-
+  A person with a key of their own AI provider and no Kition sign-in was told that AI is not
+  available: the runtime refused every AI call, whichever model it named, and a kit asked only
+  the provider in use. Only a Kition Cloud model needs a Kition account now, in AI Chat and in a
+  document, and while Kition Cloud cannot answer because nobody is signed in, a kit uses the
+  person's own provider, as AI Chat does. What is still refused says what to do: sign in, save a
+  key, or choose another provider.
+layer: gate
+dimension: ai
+source:
+  kind: issue
+  from: https://github.com/KitionAI/kition/issues/119
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-api, filter: a_persons_own_provider_needs_no_kition_account }
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/kitGenerateOwnProvider.spec.ts]
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-27"
+timeout_s: 900

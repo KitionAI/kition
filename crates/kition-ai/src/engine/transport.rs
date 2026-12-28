@@ -354,6 +354,22 @@ pub(crate) fn status_error(prefix: &str, status: u16, retry_after: &str, body: &
     }
 }
 
+/// An HTTP 402 reply: the Kition account has no credits left, or the person's own provider asks to be
+/// paid, which no Kition credits help with. AI Chat reads the second from its first words
+/// (`agentTurnError.ts`).
+pub(crate) fn payment_required(model: &RuntimeModel, body: &[u8]) -> AiError {
+    if model.is_kition_cloud() {
+        return credits_exhausted(body);
+    }
+    let provider = first_non_empty(&[&model.provider_label, &model.provider_type]);
+    AiError::ProviderBalance {
+        message: format!(
+            "No balance left at the AI provider: {provider}: {}",
+            compact_error(body)
+        ),
+    }
+}
+
 /// Kition Cloud's structured HTTP 402 reply.
 pub(crate) fn credits_exhausted(body: &[u8]) -> AiError {
     let error = serde_json::from_slice::<Value>(body)
@@ -750,6 +766,27 @@ mod tests {
             fallback.to_string(),
             "Hosted credits exhausted; please top up to continue."
         );
+    }
+
+    /// A provider of the person's own that asks to be paid is not the Kition account out of credits.
+    #[test]
+    fn a_402_names_whose_balance_is_used_up() {
+        let body =
+            br#"{"error":{"message":"Insufficient Balance","code":"invalid_request_error"}}"#;
+        let model = |provider: &str, label: &str| RuntimeModel {
+            provider_type: provider.into(),
+            provider_label: label.into(),
+            ..RuntimeModel::default()
+        };
+        let own = payment_required(&model("deepseek", "DeepSeek"), body);
+        assert_eq!(own.credits_exhausted(), None);
+        assert_eq!(
+            own.to_string(),
+            "No balance left at the AI provider: DeepSeek: Insufficient Balance"
+        );
+        assert!(!own.retry_info().0);
+        let cloud = payment_required(&model("kition_console", "Kition Cloud"), body);
+        assert!(cloud.credits_exhausted().is_some());
     }
 
     #[test]

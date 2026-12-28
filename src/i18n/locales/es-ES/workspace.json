@@ -606,7 +606,13 @@
     "beforeClose": "Antes de cerrar",
     "beforeCloseTimedOut": "El documento tardó demasiado en prepararse para cerrarse.",
     "beforeCloseNotRun": "El documento no pudo ejecutar su paso antes de cerrarse.",
-    "spaceAroundName": "«{{name}}» empieza o termina con un espacio y el editor no puede distinguirlo del archivo sin él. Cámbiale el nombre primero."
+    "spaceAroundName": "«{{name}}» empieza o termina con un espacio y el editor no puede distinguirlo del archivo sin él. Cámbiale el nombre primero.",
+    "ai": {
+      "noModel": "No hay ningún modelo de IA configurado. En Ajustes › Modelos y proveedores, inicia sesión en Kition o guarda una clave API de tu propio proveedor.",
+      "noImageModel": "No hay ningún modelo de imagen configurado. En Ajustes › Modelos y proveedores, conecta un proveedor que cree imágenes y elige un modelo de imagen como gpt-image-1. DeepSeek y Kimi solo crean texto.",
+      "signIn": "Inicia sesión en Kition para usar los modelos de Kition Cloud, o guarda una clave API de tu propio proveedor en Ajustes › Modelos y proveedores.",
+      "accountUnreachable": "Kition Cloud está en uso y no se ha podido acceder a tu cuenta de Kition. Inténtalo de nuevo o usa otro proveedor en Ajustes › Modelos y proveedores."
+    }
   },
   "analysisFolderDialog": {
     "title": "Elige una carpeta de análisis de solo lectura"

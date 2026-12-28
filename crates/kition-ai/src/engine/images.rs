@@ -12,7 +12,7 @@ use tokio::sync::Semaphore;
 
 use super::error::{AiError, AiResult};
 use super::transport::{
-    IMAGE_REQUEST_TIMEOUT, MIB, chat_headers, compact_error, credits_exhausted, normalize_base_url,
+    IMAGE_REQUEST_TIMEOUT, MIB, chat_headers, compact_error, normalize_base_url, payment_required,
     read_limited, sniff_mime, validate_endpoint,
 };
 use super::types::{GeneratedImage, RuntimeModel};
@@ -401,6 +401,7 @@ impl Images {
 
     async fn post_json(
         &self,
+        model: &RuntimeModel,
         endpoint: &str,
         headers: &[(String, String)],
         payload: &Value,
@@ -427,7 +428,7 @@ impl Images {
             ))
         })?;
         if status == 402 {
-            return Err(credits_exhausted(&body));
+            return Err(payment_required(model, &body));
         }
         if status >= 400 {
             return Err(AiError::msg(format!(
@@ -473,7 +474,7 @@ impl Images {
         self.concurrent(count, |_| {
             let (endpoint, headers, payload) = (endpoint.clone(), headers.clone(), payload.clone());
             async move {
-                let body = self.post_json(&endpoint, &headers, &payload).await?;
+                let body = self.post_json(model, &endpoint, &headers, &payload).await?;
                 let response: Map<String, Value> = serde_json::from_slice(&body).map_err(|_| {
                     AiError::msg("image generation endpoint returned a non-JSON response")
                 })?;
@@ -649,7 +650,7 @@ impl Images {
                     ))
                 })?;
                 if status == 402 {
-                    return Err(credits_exhausted(&body));
+                    return Err(payment_required(model, &body));
                 }
                 if status >= 400 {
                     return Err(AiError::msg(format!(
@@ -727,7 +728,7 @@ impl Images {
         self.concurrent(count, |_| {
             let (endpoint, headers, payload) = (endpoint.clone(), headers.clone(), payload.clone());
             async move {
-                let body = self.post_json(&endpoint, &headers, &payload).await?;
+                let body = self.post_json(model, &endpoint, &headers, &payload).await?;
                 let raw: Map<String, Value> = serde_json::from_slice(&body).map_err(|_| {
                     AiError::msg("image generation endpoint returned a non-JSON response")
                 })?;
@@ -867,7 +868,12 @@ mod tests {
             "{error:?}"
         );
         let answer = images
-            .post_json(&format!("http://{address}/generate"), &[], &Value::Null)
+            .post_json(
+                &RuntimeModel::default(),
+                &format!("http://{address}/generate"),
+                &[],
+                &Value::Null,
+            )
             .await;
         let error = answer.err().map(|error| error.to_string());
         assert!(

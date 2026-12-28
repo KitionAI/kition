@@ -72,6 +72,14 @@ pub struct RuntimeModel {
 }
 
 impl RuntimeModel {
+    /// Whether Kition Cloud answers for the model, with the signed-in account; any other provider is
+    /// the person's own (their key, or a model on their computer).
+    pub fn is_kition_cloud(&self) -> bool {
+        self.provider_type
+            .trim()
+            .eq_ignore_ascii_case(KITION_CLOUD_PROVIDER)
+    }
+
     /// Responses storage is off unless the client asks for it.
     pub fn disable_storage(&self) -> bool {
         self.disable_response_storage.unwrap_or(true)

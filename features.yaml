@@ -334,6 +334,25 @@ features:
     cases:
       - kition.settings.search/reachable
     since: "2026-12-18"
+  - id: kition.settings.models
+    title: "Settings › Models & providers connects the providers AI runs on and says which one is in use: AI Chat and AI in documents use it, a person's own key needs no Kition account, and it changes only when the person chooses another or signs in"
+    dimension: [ai, function]
+    priority: P0
+    status: has
+    paths:
+      - src/features/settings/AiModelsPane.tsx
+      - src/features/kits/kition/kitGenerate.ts
+      - src/services/portalAccount.ts
+      - src/services/providerModelCatalog.ts
+      - src/services/mediaModels.ts
+      - crates/kition-ai/src/chat.rs
+      - crates/kition-ai/src/generate.rs
+      - crates/kition-agent/src/routes.rs
+    cases:
+      - regressions/issue-own-provider-needs-no-account
+      - regressions/issue-account-takes-provider-out-of-use
+      - regressions/issue-saved-api-key-connects-provider
+    since: "2026-12-27"
   - id: kition.settings.kits
     title: "Settings › Kits shows every kit with its background program and commands and the files the kits share; a person downloads, updates and removes a program there, and the kition command line uses the same one"
     dimension: [function, security]
@@ -1494,6 +1513,7 @@ features:
     cases:
       - kition.agent.turn-errors/error-card
       - regressions/issue-credits-day-kept
+      - regressions/issue-own-provider-balance
     since: "2026-12-18"
   - id: kition.agent.composer-queue
     title: AI Chat's composer takes messages while the agent works (a queue to edit or remove, Esc stops), has four footer controls with "…" in a narrow panel, slash commands, a grouped @ menu, paste chips, ↑ recall, IME-safe Enter and per-chat drafts

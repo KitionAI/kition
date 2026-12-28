@@ -386,7 +386,7 @@ impl PortalAuth {
         Some(payload.clone())
     }
 
-    /// True when a usable cloud account is signed in (gates AI features).
+    /// True when a usable cloud account is signed in (Kition Cloud models need one).
     pub fn signed_in(&self) -> bool {
         self.active_session()
             .is_some_and(|s| !s.access_token.trim().is_empty())

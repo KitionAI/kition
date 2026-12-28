@@ -6,6 +6,6 @@
   "auth": {
     "local_user_missing": "本地用户资料不存在",
     "unauthorized": "未授权，请重新登录",
-    "ai_login_required": "使用 AI 功能需要先登录云端账号"
+    "ai_login_required": "使用 Kition Cloud 模型需要先登录 Kition，也可以在“设置 › 模型与服务商”里改用你自己的服务商"
   }
 }

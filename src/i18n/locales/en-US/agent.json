@@ -646,6 +646,7 @@
     "cause": {
       "network": "The connection to the AI service failed.",
       "credits": "Your Kition credits are used up.",
+      "providerBalance": "Your account at the AI provider has no balance left. Top it up there, or choose another model.",
       "signIn": "Sign in to Kition to use Kition Cloud models.",
       "model": "No text model is set up for the agent.",
       "refused": "The model refused this request.",

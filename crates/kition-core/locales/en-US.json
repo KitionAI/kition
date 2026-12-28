@@ -6,6 +6,6 @@
   "auth": {
     "local_user_missing": "The local profile does not exist",
     "unauthorized": "Unauthorized, please sign in again",
-    "ai_login_required": "Please sign in to your cloud account to use AI features"
+    "ai_login_required": "Sign in to Kition to use Kition Cloud models, or choose a model of your own provider in Settings › Models & providers"
   }
 }

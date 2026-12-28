@@ -48,6 +48,7 @@ export const settingsSections = [
     icon: Bot,
     group: 'ai',
     settingKeys: [
+      'models.activeProvider',
       'providers.apiKey',
       'providers.baseUrl',
       'providers.modelsPath',

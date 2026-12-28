@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-own-provider-balance
+feature: kition.agent.turn-errors
+intent: >-
+  When a provider of the person's own answered that its balance is used up, Kition said that the
+  Kition credits were used up and offered to buy more. It now names the provider and says to top
+  up there or to choose another model; only Kition Cloud's own answer speaks of Kition credits.
+layer: gate
+dimension: ai
+source:
+  kind: issue
+  from: https://github.com/KitionAI/kition/issues/119
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-ai, filter: a_402_names_whose_balance_is_used_up }
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/agent/lib/agentTurnError.spec.ts]
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-27"
+timeout_s: 900

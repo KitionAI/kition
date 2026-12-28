@@ -632,6 +632,7 @@
     "cause": {
       "network": "与 AI 服务的连接失败。",
       "credits": "你的 Kition 额度已用完。",
+      "providerBalance": "你在 AI 服务商那里的余额已用完。请到该服务商处充值，或选择其他模型。",
       "signIn": "请登录 Kition 以使用 Kition Cloud 模型。",
       "model": "尚未为智能体设置文本模型。",
       "refused": "模型拒绝了这个请求。",

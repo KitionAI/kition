@@ -61,6 +61,18 @@ describe('agentErrorCause', () => {
     expect(agentErrorCause({ message: 'unexpected end of data' })).toBe('other')
     expect(agentErrorCause({ message: 'gave up', retryCodes: ['tls_handshake_timeout'] })).toBe('network')
   })
+
+  it('tells an empty balance at the person\'s own provider from used-up Kition credits', () => {
+    const message = 'No balance left at the AI provider: DeepSeek: Insufficient Balance'
+    expect(agentErrorCause({ message })).toBe('providerBalance')
+    const card = agentSendError({ content: 'Hi', message, turn: null, startedAt: START, at: START }, 'en-US')
+    expect(card.sentence).toBe('Your account at the AI provider has no balance left. Top it up there, or choose another model.')
+    expect(card.settings).toBe('models')
+  })
+
+  it('reads the runtime\'s refusal of a Kition Cloud model without a sign-in, in any language', () => {
+    expect(agentErrorCause({ message: '{"code":4015,"message":"使用 Kition Cloud 模型需要先登录 Kition"}' })).toBe('signIn')
+  })
 })
 
 describe('agentTurnError', () => {

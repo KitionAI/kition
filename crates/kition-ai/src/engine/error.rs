@@ -16,6 +16,10 @@ pub enum AiError {
         code: String,
         topup_url: String,
     },
+    /// The person's own provider reported HTTP 402: their account there has no balance left.
+    ProviderBalance {
+        message: String,
+    },
     /// An upstream failure, with whether retrying may help.
     Provider {
         message: String,
@@ -88,6 +92,7 @@ impl fmt::Display for AiError {
             Self::NotLoggedIn => f.write_str("kition_console_login_required"),
             Self::VideoNotSupported => f.write_str("video_not_supported_in_cloud"),
             Self::CreditsExhausted { message, .. }
+            | Self::ProviderBalance { message }
             | Self::Provider { message, .. }
             | Self::Wrapped { message, .. }
             | Self::Message(message) => f.write_str(message),

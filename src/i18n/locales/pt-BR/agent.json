@@ -656,6 +656,7 @@
     "cause": {
       "network": "A conexão com o serviço de IA falhou.",
       "credits": "Seus créditos da Kition acabaram.",
+      "providerBalance": "Sua conta no provedor de IA está sem saldo. Recarregue-a lá ou escolha outro modelo.",
       "signIn": "Entre na Kition para usar os modelos do Kition Cloud.",
       "model": "Nenhum modelo de texto está configurado para o agente.",
       "refused": "O modelo recusou este pedido.",

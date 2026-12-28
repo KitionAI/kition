@@ -11,8 +11,9 @@ import {
   loadDesktopSettings,
   saveDesktopSettings,
 } from '@/services/desktopSettings'
+import { findOwnTextProvider } from '@/services/mediaModels'
 import { syncProviderModelCatalog } from '@/services/providerModelCatalog'
-import type { DesktopProviderKind } from '@/types/desktopSettings'
+import type { DesktopProviderKind, DesktopSettingsState } from '@/types/desktopSettings'
 
 export const PORTAL_ACCOUNT_STORAGE_KEY = 'kition.portal.account.session.v1'
 export const PORTAL_ACCOUNT_SESSION_CHANGED_EVENT = 'portal-account-session-changed'
@@ -51,20 +52,26 @@ function isKnownProviderKind(value: string): value is DesktopProviderKind {
   return desktopProviderCatalog.some((descriptor) => descriptor.kind === value)
 }
 
-async function activateKitionConsoleProvider(accessToken: string) {
+/**
+ * Keeps the account's token with the Kition Cloud provider and lists its models. A sign-in puts Kition
+ * Cloud in use; `keepOwn` leaves the person's own provider in use when it can answer, so that an
+ * account read again at launch, or one without credits, takes no working AI away.
+ */
+async function connectKitionConsoleProvider(accessToken: string, keepOwn: boolean) {
   try {
     const settings = await loadDesktopSettings()
-    let activatedSettings = settings
+    const inUse = settings.models.activeProvider
+    const nextInUse = keepOwn && findOwnTextProvider(settings)?.kind === inUse ? inUse : 'kition_console'
+    let connectedSettings = settings
     if (
-      settings.models.activeProvider !== 'kition_console'
+      inUse !== nextInUse
       || !settings.providers.kition_console?.enabled
       || settings.providers.kition_console.accessToken !== accessToken
     ) {
-      const previousActive = settings.models.activeProvider
-      if (previousActive && previousActive !== 'kition_console') {
-        await setSecureValue(PORTAL_PREVIOUS_ACTIVE_PROVIDER_KEY, previousActive).catch(() => {})
+      if (inUse !== nextInUse) {
+        await setSecureValue(PORTAL_PREVIOUS_ACTIVE_PROVIDER_KEY, inUse).catch(() => {})
       }
-      activatedSettings = await saveDesktopSettings({
+      connectedSettings = await saveDesktopSettings({
         ...settings,
         providers: {
           ...settings.providers,
@@ -76,35 +83,41 @@ async function activateKitionConsoleProvider(accessToken: string) {
         },
         models: {
           ...settings.models,
-          activeProvider: 'kition_console',
+          activeProvider: nextInUse,
         },
       })
     }
 
     await syncProviderModelCatalog(
-      activatedSettings,
+      connectedSettings,
       'kition_console',
       'Kition Cloud did not return an available text model.',
-      true,
+      nextInUse === 'kition_console',
     )
   } catch {
-    // Settings store may be unavailable (e.g. tests). Failing to activate the
+    // Settings store may be unavailable (e.g. tests). Failing to connect the
     // kition_console provider should never block the portal sign-in flow.
   }
 }
 
-async function restorePreviousActiveProvider() {
+/**
+ * The provider in use once the account is gone: the person's own when one is in use, else the one Kition
+ * Cloud took the place of, and when that one cannot answer, any of their own that can.
+ */
+async function providerAfterSignOut(settings: DesktopSettingsState): Promise<DesktopProviderKind> {
+  const inUse = settings.models.activeProvider
+  if (inUse !== 'kition_console') return inUse
+  const stored = (await getSecureValue(PORTAL_PREVIOUS_ACTIVE_PROVIDER_KEY).catch(() => '') || '').trim()
+  const previous: DesktopProviderKind = isKnownProviderKind(stored) && stored !== 'kition_console' ? stored : 'openai'
+  const own = findOwnTextProvider({ ...settings, models: { ...settings.models, activeProvider: previous } })
+  return own?.kind ?? previous
+}
+
+/** Takes the account away from the Kition Cloud provider: nothing offers its models without a sign-in. */
+async function disconnectKitionConsoleProvider() {
   try {
     const settings = await loadDesktopSettings()
-    if (settings.models.activeProvider !== 'kition_console') {
-      // Clear any stale "previous" pointer; the user has already moved on.
-      await deleteSecureValue(PORTAL_PREVIOUS_ACTIVE_PROVIDER_KEY).catch(() => {})
-      return
-    }
-    const stored = (await getSecureValue(PORTAL_PREVIOUS_ACTIVE_PROVIDER_KEY).catch(() => '') || '').trim()
-    const fallback: DesktopProviderKind = isKnownProviderKind(stored) && stored !== 'kition_console'
-      ? stored
-      : 'openai'
+    const nextInUse = await providerAfterSignOut(settings)
     await saveDesktopSettings({
       ...settings,
       providers: {
@@ -117,12 +130,12 @@ async function restorePreviousActiveProvider() {
       },
       models: {
         ...settings.models,
-        activeProvider: fallback,
+        activeProvider: nextInUse,
       },
     }, { clearProviderSecrets: ['kition_console'] })
     await deleteSecureValue(PORTAL_PREVIOUS_ACTIVE_PROVIDER_KEY).catch(() => {})
   } catch {
-    // Same rationale as activateKitionConsoleProvider; never block logout.
+    // Same rationale as connectKitionConsoleProvider; never block logout.
   }
 }
 
@@ -352,16 +365,17 @@ export async function loadStoredPortalAccountSession() {
   }
 }
 
-export async function savePortalAccountSession(session: PortalAccountSession) {
+/** Keeps the session of a sign-in, or of an account read again (`restored`). */
+async function savePortalAccountSession(session: PortalAccountSession, restored = false) {
   await setSecureValue(PORTAL_ACCOUNT_STORAGE_KEY, JSON.stringify(session))
-  await activateKitionConsoleProvider(session.access_token)
+  await connectKitionConsoleProvider(session.access_token, restored || (session.credit_balance ?? 1) <= 0)
   emitPortalAccountSessionChanged()
   return session
 }
 
 export async function clearPortalAccountSession() {
   await deleteSecureValue(PORTAL_ACCOUNT_STORAGE_KEY)
-  await restorePreviousActiveProvider()
+  await disconnectKitionConsoleProvider()
   emitPortalAccountSessionChanged()
 }
 
@@ -423,7 +437,7 @@ async function restorePortalAccountSessionOnce() {
     }
 
     const hydrated = hydrateStoredPortalSession(stored, status)
-    await savePortalAccountSession(hydrated)
+    await savePortalAccountSession(hydrated, true)
     return hydrated
   } catch (error) {
     if (error instanceof PortalAccountRestoreFailure) {

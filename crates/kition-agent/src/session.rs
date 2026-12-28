@@ -191,6 +191,11 @@ impl Prepared {
     pub fn is_builtin(&self) -> bool {
         crate::external::is_builtin(&self.session.agent)
     }
+
+    /// The model the request names for Kition Agent.
+    pub fn runtime_model(&self) -> Option<&RuntimeModel> {
+        self.request.runtime_model.as_ref()
+    }
 }
 
 /// Starts the turn and returns the streaming response.

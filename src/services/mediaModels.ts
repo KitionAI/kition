@@ -7,7 +7,7 @@ import type {
   DesktopProviderKind,
   DesktopSettingsState,
 } from '@/types/desktopSettings'
-import { supportsDiscoveredDesktopModelCapability } from '@/services/modelCapabilities'
+import { isLikelyTextGenerationModel, supportsDiscoveredDesktopModelCapability } from '@/services/modelCapabilities'
 
 export { supportsDiscoveredDesktopModelCapability } from '@/services/modelCapabilities'
 
@@ -65,6 +65,23 @@ export function canUseDesktopProvider(
   if (!provider.enabled) return false
   if (kind === 'kition_console') return Boolean(provider.baseUrl && provider.accessToken)
   return Boolean(provider.baseUrl && (provider.apiKey || provider.accessToken))
+}
+
+/**
+ * The person's own provider that can answer now, with the model it answers with: the one in use when
+ * it is their own, else the first that has a key and a model. `null` when none has; Kition Cloud is
+ * never it.
+ */
+export function findOwnTextProvider(settings: DesktopSettingsState): { kind: DesktopProviderKind; modelName: string } | null {
+  const inUse = settings.models.activeProvider
+  const others = (Object.keys(settings.providers) as DesktopProviderKind[]).filter((kind) => kind !== inUse)
+  for (const kind of [inUse, ...others]) {
+    const provider = settings.providers[kind]
+    if (kind === 'kition_console' || !provider || !canUseDesktopProvider(kind, provider)) continue
+    const modelName = settings.models.selectedModelByProvider[kind] || provider.discoveredModels?.find(isLikelyTextGenerationModel)
+    if (modelName) return { kind, modelName }
+  }
+  return null
 }
 
 /** The image model a Kition Cloud request names when the account lists none; Kition Cloud ignores it. */

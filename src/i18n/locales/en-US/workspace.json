@@ -606,7 +606,13 @@
     "beforeClose": "Before close",
     "beforeCloseTimedOut": "The document took too long to get ready to close.",
     "beforeCloseNotRun": "The document could not run its step before closing.",
-    "spaceAroundName": "“{{name}}” begins or ends with a space, and an editor cannot tell it from the file without it. Rename it first."
+    "spaceAroundName": "“{{name}}” begins or ends with a space, and an editor cannot tell it from the file without it. Rename it first.",
+    "ai": {
+      "noModel": "No AI model is set up. In Settings › Models & providers, sign in to Kition or save an API key of your own provider.",
+      "noImageModel": "No image model is set up. In Settings › Models & providers, connect a provider that makes images and choose an image model such as gpt-image-1. DeepSeek and Kimi make text only.",
+      "signIn": "Sign in to Kition to use Kition Cloud models, or save an API key of your own provider in Settings › Models & providers.",
+      "accountUnreachable": "Kition Cloud is in use, and your Kition account could not be reached. Try again, or use another provider in Settings › Models & providers."
+    }
   },
   "analysisFolderDialog": {
     "title": "Choose a read-only analysis folder"

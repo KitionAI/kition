@@ -6,6 +6,7 @@ export const modelsSearch: SettingsPageSearch = {
   description: 'models.paneDescription',
   keywords: 'search.keywords.models',
   rows: [
+    { row: 'models.activeProvider', title: 'models.aiProvider', description: 'models.aiProviderDescription', keywords: 'search.keywords.aiProvider' },
     { row: 'providers.apiKey', title: 'models.apiKey', description: 'models.apiKeyDescription', keywords: 'search.keywords.apiKey' },
     { row: 'providers.baseUrl', title: 'models.baseUrl' },
     { row: 'providers.modelsPath', title: 'models.modelsEndpoint', description: 'models.modelsEndpointDescription' },

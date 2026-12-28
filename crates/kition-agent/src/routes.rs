@@ -4,7 +4,7 @@ use axum::Router;
 use axum::extract::{FromRef, Path, Query, State};
 use axum::response::Response;
 use axum::routing::{get, post};
-use kition_ai::chat::{AiGate, require_ai};
+use kition_ai::chat::{AiGate, require_account};
 use kition_core::{AppError, AppResult};
 use kition_http::{AuthConfig, CurrentUser, JsonBody, ok};
 use kition_store::chats;
@@ -356,9 +356,9 @@ async fn stream(
     JsonBody(request): JsonBody<StreamRequest>,
 ) -> AppResult<Response> {
     let prepared = session::prepare(&state.agent, user.id, parse_id(&id)?, request).await?;
-    // External agents bring their own sign-in; Kition Agent runs on Kition's.
+    // An external agent brings its own model and sign-in.
     if prepared.is_builtin() {
-        require_ai(&state.ai_gate)?;
+        require_account(&state.ai_gate, prepared.runtime_model())?;
     }
     Ok(session::start(state.agent.clone(), user.id, prepared).await)
 }

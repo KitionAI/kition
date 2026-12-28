@@ -12,7 +12,7 @@ use serde::Deserialize;
 
 use crate::engine::{Engine, Message, RuntimeModel};
 
-/// Whether a signed-in cloud account allows AI features.
+/// Whether a Kition account is signed in, which Kition Cloud models need.
 pub type AiGate = Arc<dyn Fn() -> bool + Send + Sync>;
 
 #[derive(Clone)]
@@ -28,8 +28,10 @@ impl axum::extract::FromRef<ChatState> for AuthConfig {
     }
 }
 
-pub fn require_ai(gate: &AiGate) -> AppResult<()> {
-    if gate() {
+/// Refuses a call on a Kition Cloud model while no Kition account is signed in (`gate`). A model of
+/// the person's own provider needs no account, and one that is missing is the caller's to refuse.
+pub fn require_account(gate: &AiGate, model: Option<&RuntimeModel>) -> AppResult<()> {
+    if !model.is_some_and(RuntimeModel::is_kition_cloud) || gate() {
         Ok(())
     } else {
         Err(AppError::localized(
@@ -67,7 +69,7 @@ async fn chat(
     _user: CurrentUser,
     JsonBody(request): JsonBody<ChatRequest>,
 ) -> AppResult<Response> {
-    require_ai(&state.ai_gate)?;
+    require_account(&state.ai_gate, request.runtime_model.as_ref())?;
     let messages: Vec<Message> = request
         .messages
         .into_iter()

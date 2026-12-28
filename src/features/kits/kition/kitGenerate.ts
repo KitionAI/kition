@@ -1,8 +1,10 @@
+import i18next from 'i18next'
+
 import { AiGenerateError, generateForKit, type AiGenerateRequest } from '@/api/aiGenerate'
 import { loadDesktopSettings } from '@/services/desktopSettings'
-import { buildDesktopRuntimeModel, canUseDesktopProvider, resolvePreferredDesktopMediaModel } from '@/services/mediaModels'
+import { buildDesktopRuntimeModel, canUseDesktopProvider, findOwnTextProvider, resolvePreferredDesktopMediaModel } from '@/services/mediaModels'
 import { ensurePortalAccountSessionRestored } from '@/services/portalAccount'
-import type { DesktopProviderKind } from '@/types/desktopSettings'
+import type { DesktopProviderKind, DesktopSettingsState } from '@/types/desktopSettings'
 import type { RuntimeWritingModel } from '@/types'
 import { GENERATE_PURPOSES, KitRpcError, type KitDefinedGeneratePurpose, type KitGeneratePart, type KitGenerateParams, type KitGenerateResult } from '@kition/sdk/protocol'
 
@@ -11,28 +13,57 @@ function refuse(reason: string, message: string): never {
   throw new KitRpcError(-32000, message, { reason })
 }
 
+/** The words of a refusal the kit shows the person as they are (`kitHost.ai` of the `workspace` strings). */
+const words = (key: 'noModel' | 'noImageModel' | 'signIn' | 'accountUnreachable') => i18next.t(`kitHost.ai.${key}`, { ns: 'workspace' })
+
+/** Why the Kition account cannot be used now: nobody is signed in, or it could not be read. */
+type AccountFailure = 'signIn' | 'accountUnreachable'
+
+async function kitionAccountFailure(): Promise<AccountFailure | null> {
+  try {
+    await ensurePortalAccountSessionRestored()
+    return null
+  } catch (error) {
+    return (error as { code?: unknown } | null)?.code === 'temporary_failure' ? 'accountUnreachable' : 'signIn'
+  }
+}
+
 /**
  * The model the person's settings choose for a kit's generation: the document's preference when
  * it names one of the person's models (`desktop:<provider>:<model>`, as AI fields store it), the
- * preferred image model for images, and the active provider's model for text. The kit's
- * preference is a hint only (UI-G2): a model the person has not set up is never used.
+ * preferred image model for images, and the model of the provider in use for text. The kit's
+ * preference is a hint only (UI-G2): a model the person has not set up is never used. While the
+ * provider in use cannot answer (Kition Cloud before anyone signed in, a provider without a key),
+ * the person's own provider that can answers, as in AI Chat. An account that cannot be reached for
+ * now is said, not gone around: the person put Kition Cloud in use.
  */
 async function resolveGenerateRuntimeModel(output: 'text' | 'image', preference?: string): Promise<RuntimeWritingModel | undefined> {
   const named = preference?.match(/^desktop:([^:]+):(.+)$/)
+  const namedKind = named?.[1] as DesktopProviderKind | undefined
   let settings = await loadDesktopSettings()
-  const providerKind = (named?.[1] || settings.models.activeProvider) as DesktopProviderKind
-  if (providerKind === 'kition_console') {
-    await ensurePortalAccountSessionRestored()
+  let accountFailure: AccountFailure | null = null
+  if (namedKind === 'kition_console' || settings.models.activeProvider === 'kition_console') {
+    accountFailure = await kitionAccountFailure()
     settings = await loadDesktopSettings()
   }
-  if (named) {
-    const provider = settings.providers[providerKind]
-    if (provider && canUseDesktopProvider(providerKind, provider)) return buildDesktopRuntimeModel(providerKind, provider, named[2])
+  const canUse = (kind: DesktopProviderKind) => {
+    const provider = settings.providers[kind]
+    return Boolean(provider) && !(kind === 'kition_console' && accountFailure) && canUseDesktopProvider(kind, provider)
   }
-  if (output === 'image') return resolvePreferredDesktopMediaModel(settings, 'image')
+  if (named && namedKind && canUse(namedKind)) return buildDesktopRuntimeModel(namedKind, settings.providers[namedKind], named[2])
+  if (accountFailure === 'accountUnreachable' && settings.models.activeProvider === 'kition_console') refuse('unavailable', words(accountFailure))
+  const model = output === 'image' ? resolvePreferredDesktopMediaModel(settings, 'image') : textModel(settings, canUse)
+  if (!model && accountFailure) refuse('unavailable', words(accountFailure))
+  return model
+}
+
+/** The text model of the provider in use, else of the person's own provider that can answer. */
+function textModel(settings: DesktopSettingsState, canUse: (kind: DesktopProviderKind) => boolean): RuntimeWritingModel | undefined {
   const active = settings.models.activeProvider
+  const own = canUse(active) ? null : findOwnTextProvider(settings)
+  if (own) return buildDesktopRuntimeModel(own.kind, settings.providers[own.kind], own.modelName)
+  if (!canUse(active)) return undefined
   const provider = settings.providers[active]
-  if (!provider || !canUseDesktopProvider(active, provider)) return undefined
   const modelName = settings.models.selectedModelByProvider[active]
     || settings.models.preferredWritingModel
     || settings.models.preferredChatModel
@@ -86,12 +117,11 @@ export async function kitionGenerate(params: KitGenerateParams): Promise<KitGene
   if (!isDefinedPurpose(purpose) && !isKitPurpose(purpose)) refuse('not-allowed', `Kition does not generate for ${JSON.stringify(purpose)}`)
   if (params.output !== 'text' && params.output !== 'image') refuse('failed', `unknown output ${String(params.output)}`)
   if (!Array.isArray(params.messages) || !params.messages.length) refuse('failed', 'the request has no messages')
-  const runtimeModel = await resolveGenerateRuntimeModel(params.output, params.model).catch((error: unknown) => refuse('unavailable', error instanceof Error ? error.message : String(error)))
+  const runtimeModel = await resolveGenerateRuntimeModel(params.output, params.model)
+    .catch((error: unknown) => (error instanceof KitRpcError ? Promise.reject(error) : refuse('unavailable', error instanceof Error ? error.message : String(error))))
   // An image needs a provider that makes images and a model of it named as one (`gpt-image-1`,
   // `dall-e-3`, `flux…`); a text model set up is not enough, so say which is missing.
-  if (!runtimeModel) refuse('unavailable', params.output === 'image'
-    ? 'No image model is set up. In Settings ▸ AI, add a provider that makes images (OpenAI, Anthropic, Kition Cloud or a custom one) and choose an image model such as gpt-image-1. DeepSeek and Kimi make text only.'
-    : 'Configure a model in Settings first.')
+  if (!runtimeModel) refuse('unavailable', words(params.output === 'image' ? 'noImageModel' : 'noModel'))
   try {
     const answer = await generateForKit({
       purpose,

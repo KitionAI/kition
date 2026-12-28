@@ -23,7 +23,7 @@ pub struct Deps {
     pub workspace_id: String,
     pub upload_dir: PathBuf,
     pub workspace_dir: Option<PathBuf>,
-    /// Kition Cloud sign-in; AI features require an active session.
+    /// Kition Cloud sign-in; Kition Cloud models require an active session.
     pub portal: kition_desktop::PortalAuth,
     /// Model provider calls, shared by every AI feature.
     pub ai: kition_ai::engine::Engine,
@@ -37,7 +37,7 @@ pub struct Deps {
 }
 
 impl Deps {
-    /// Whether a signed-in cloud account allows AI features.
+    /// Whether a Kition account is signed in, which Kition Cloud models need.
     pub fn ai_gate(&self) -> kition_ai::chat::AiGate {
         let portal = self.portal.clone();
         Arc::new(move || portal.signed_in())
@@ -648,6 +648,116 @@ mod tests {
         std::fs::write(root.join("a-file"), "").unwrap_or_else(|err| panic!("{err}"));
         let health = status(start("a-file", true), "GET", "/health").await;
         assert_eq!(health, StatusCode::OK);
+    }
+
+    /// A model of the person's own provider answers while no Kition account is signed in: a kit's AI
+    /// run, a one-shot chat and AI Chat's turn. Only a Kition Cloud model asks for the sign-in, and
+    /// says what else can be done.
+    #[tokio::test]
+    async fn a_persons_own_provider_needs_no_kition_account() {
+        use axum::body::Body;
+        use axum::http::{Request, StatusCode};
+        use http_body_util::BodyExt;
+        use serde_json::{Value, json};
+        use tower::ServiceExt;
+
+        // The person's provider, on this computer.
+        let provider = Router::new().fallback(|| async {
+            axum::Json(json!({
+                "id": "m", "type": "message", "role": "assistant", "model": "deepseek-chat",
+                "content": [{ "type": "text", "text": "Four." }],
+                "stop_reason": "end_turn",
+                "usage": { "input_tokens": 3, "output_tokens": 2 },
+            }))
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .unwrap_or_else(|err| panic!("{err}"));
+        let address = listener.local_addr().unwrap_or_else(|err| panic!("{err}"));
+        tokio::spawn(async move { axum::serve(listener, provider).await });
+        let own = json!({
+            "provider_type": "deepseek", "model_name": "deepseek-chat",
+            "base_url": format!("http://{address}/anthropic"), "api_key": "k",
+            "auth_scheme": "x-api-key", "wire_api": "anthropic_messages",
+        });
+        let cloud = json!({
+            "provider_type": "kition_console", "model_name": "gpt-5.6-sol", "wire_api": "responses",
+        });
+
+        let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+        let text = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
+        let deps = build_deps(AppConfig {
+            name: "test".into(),
+            api_prefix: "/api/v1".into(),
+            portal_base_url: "https://kition.ai".into(),
+            sqlite_path: text("data/test.db"),
+            upload_dir: text("uploads"),
+            workspace_dir: text("workspace"),
+            ..AppConfig::default()
+        })
+        .unwrap_or_else(|err| panic!("{err}"));
+        assert!(!deps.portal.signed_in());
+        let token = deps.config.api_token.clone();
+        let app = router_in(&deps, None);
+        let post = |path: String, body: Value| {
+            let request = Request::builder()
+                .method("POST")
+                .uri(format!("/api/v1{path}"))
+                .header("host", "127.0.0.1:18101")
+                .header("kition-token", token.as_str())
+                .header("content-type", "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap_or_else(|err| panic!("{err}"));
+            let app = app.clone();
+            async move {
+                app.oneshot(request)
+                    .await
+                    .unwrap_or_else(|err| match err {})
+            }
+        };
+        let read = |response: axum::response::Response| async move {
+            let status = response.status();
+            let bytes = response
+                .into_body()
+                .collect()
+                .await
+                .map(|body| body.to_bytes())
+                .unwrap_or_default();
+            let answer: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+            (status, answer)
+        };
+
+        let field = |model: &Value| {
+            json!({
+                "purpose": "ai-field", "output": "text", "runtimeModel": model,
+                "messages": [{ "role": "user", "parts": [{ "type": "text", "text": "2 + 2" }] }],
+            })
+        };
+        let (status, answer) = read(post("/ai/generate".into(), field(&own)).await).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        assert_eq!(answer["data"]["text"], "Four.", "{answer}");
+        let (status, answer) = read(post("/ai/generate".into(), field(&cloud)).await).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{answer}");
+        assert_eq!(answer["code"], 4015, "{answer}");
+        assert_eq!(answer["data"]["reason"], "unavailable", "{answer}");
+        let message = answer["message"].as_str().unwrap_or_default();
+        assert!(message.contains("your own provider"), "{answer}");
+
+        let chat = |model: &Value| json!({ "messages": [{ "role": "user", "content": "2 + 2" }], "runtime_model": model });
+        let (status, answer) = read(post("/ai/chat".into(), chat(&own)).await).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        let (status, answer) = read(post("/ai/chat".into(), chat(&cloud)).await).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{answer}");
+
+        for (model, expected) in [(&own, StatusCode::OK), (&cloud, StatusCode::UNAUTHORIZED)] {
+            let (status, session) = read(post("/agent/sessions".into(), json!({})).await).await;
+            assert_eq!(status, StatusCode::OK, "{session}");
+            let id = session["data"]["id"].as_i64().unwrap_or_default();
+            let turn = json!({ "content": "2 + 2", "runtime_model": model });
+            // Only whether the turn starts: what it answers is the agent's own tests'.
+            let response = post(format!("/agent/sessions/{id}/messages/stream"), turn).await;
+            assert_eq!(response.status(), expected, "{model}");
+        }
     }
 
     /// Attack tests for the API token gate (W1-30 phase 1, design tests A10 and A11): whoever

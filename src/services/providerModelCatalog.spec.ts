@@ -4,6 +4,7 @@ const apiMocks = vi.hoisted(() => ({
   discoverProviderModels: vi.fn(),
 }))
 const settingsMocks = vi.hoisted(() => ({
+  loadDesktopSettings: vi.fn(),
   saveDesktopSettings: vi.fn(),
 }))
 
@@ -13,8 +14,10 @@ vi.mock('@/api/desktop', () => ({
 
 vi.mock('@/services/desktopSettings', async () => {
   const actual = await vi.importActual<typeof import('@/services/desktopSettings')>('@/services/desktopSettings')
+  settingsMocks.loadDesktopSettings.mockImplementation(actual.loadDesktopSettings)
   return {
     ...actual,
+    loadDesktopSettings: settingsMocks.loadDesktopSettings,
     saveDesktopSettings: settingsMocks.saveDesktopSettings,
   }
 })
@@ -68,5 +71,43 @@ describe('syncProviderModelCatalog', () => {
     await syncProviderModelCatalog(settings, 'deepseek', 'none', false)
 
     expect(apiMocks.discoverProviderModels.mock.calls.at(-1)?.[0].base_url).toBe('https://api.deepseek.com')
+  })
+
+  describe('while the models are being listed', () => {
+    /** Settings with a Kition Cloud sign-in and, after `change`, what the person did meanwhile. */
+    const settingsWith = (change: (settings: ReturnType<typeof createDefaultDesktopSettings>) => void = () => {}) => {
+      const settings = createDefaultDesktopSettings()
+      settings.providers.kition_console.accessToken = 'portal-token'
+      settings.providers.kition_console.enabled = true
+      change(settings)
+      return settings
+    }
+
+    it('keeps a provider the person connected and put in use', async () => {
+      settingsMocks.loadDesktopSettings.mockResolvedValueOnce(settingsWith((settings) => {
+        settings.providers.deepseek.apiKey = 'sk-own'
+        settings.providers.deepseek.enabled = true
+        settings.models.activeProvider = 'deepseek'
+      }))
+
+      const result = await syncProviderModelCatalog(settingsWith(), 'kition_console', 'none', true)
+
+      expect(result.providers.deepseek).toMatchObject({ enabled: true, apiKey: 'sk-own' })
+      expect(result.models.activeProvider).toBe('deepseek')
+      expect(result.providers.kition_console.discoveredModels).toEqual(['gpt-image-2', 'gpt-5.5'])
+    })
+
+    it('leaves a provider off that the person disconnected', async () => {
+      const disconnected = settingsWith((settings) => {
+        settings.providers.kition_console.accessToken = ''
+        settings.providers.kition_console.enabled = false
+      })
+      settingsMocks.loadDesktopSettings.mockResolvedValueOnce(disconnected)
+
+      const result = await syncProviderModelCatalog(settingsWith(), 'kition_console', 'none', true)
+
+      expect(result).toBe(disconnected)
+      expect(settingsMocks.saveDesktopSettings).not.toHaveBeenCalled()
+    })
   })
 })

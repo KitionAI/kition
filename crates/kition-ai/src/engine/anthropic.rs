@@ -10,8 +10,8 @@ use serde_json::{Map, Value, json};
 use super::error::{AiError, AiResult};
 use super::responses::content_text;
 use super::transport::{
-    MIB, SseLines, broken_off, chat_headers, compact_error, credits_exhausted, header,
-    json_request, log_provider_failure, network_error, normalize_base_url, read_limited, send,
+    MIB, SseLines, broken_off, chat_headers, compact_error, header, json_request,
+    log_provider_failure, network_error, normalize_base_url, payment_required, read_limited, send,
     set_header, status_error, stream_ended_early, stream_failure, usage_from, validate_endpoint,
 };
 use super::types::{
@@ -1056,7 +1056,7 @@ async fn send_once(
     let status = response.status().as_u16();
     if status == 402 {
         let body = read_limited(response, 4 * MIB).await.unwrap_or_default();
-        return Err(credits_exhausted(&body));
+        return Err(payment_required(model, &body));
     }
     if status >= 400 {
         let retry_after = header(&response, "Retry-After");

@@ -606,7 +606,13 @@
     "beforeClose": "关闭前",
     "beforeCloseTimedOut": "文档准备关闭用时过长。",
     "beforeCloseNotRun": "文档没能在关闭前完成它的步骤。",
-    "spaceAroundName": "“{{name}}”的名称以空格开头或结尾，编辑器无法把它和不带空格的文件分开。请先重命名。"
+    "spaceAroundName": "“{{name}}”的名称以空格开头或结尾，编辑器无法把它和不带空格的文件分开。请先重命名。",
+    "ai": {
+      "noModel": "还没有设置 AI 模型。请在“设置 › 模型与服务商”里登录 Kition，或保存你自己服务商的 API Key。",
+      "noImageModel": "还没有设置图片模型。请在“设置 › 模型与服务商”里连接能生成图片的服务商，并选择 gpt-image-1 这样的图片模型。DeepSeek 和 Kimi 只能生成文字。",
+      "signIn": "使用 Kition Cloud 模型需要先登录 Kition，也可以在“设置 › 模型与服务商”里保存你自己服务商的 API Key。",
+      "accountUnreachable": "当前使用的是 Kition Cloud，但暂时连不上你的 Kition 账号。请重试，或在“设置 › 模型与服务商”里改用其他服务商。"
+    }
   },
   "analysisFolderDialog": {
     "title": "选择一个只读的分析文件夹"

@@ -9,9 +9,9 @@
 //! The kit stays offline: it builds the prompt from what its document holds and the renderer
 //! forwards it here with the runtime model the person's settings choose. The answer is text, or
 //! one image as base64; the kit writes it into its document itself (UI-G3). The kit never sees a
-//! key or an endpoint (UI-G2). A refusal carries `data.reason`: `unavailable` (no model),
-//! `not-allowed` (an unknown purpose), `quota` (no credits left), `too-large`, `timeout`, or
-//! `failed`.
+//! key or an endpoint (UI-G2). A refusal carries `data.reason`: `unavailable` (no model, or a
+//! Kition Cloud model without a sign-in), `not-allowed` (an unknown purpose), `quota` (no credits
+//! left), `too-large`, `timeout`, or `failed`.
 
 use std::time::Instant;
 
@@ -25,7 +25,7 @@ use kition_http::{AuthConfig, CurrentUser, JsonBody, ok};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::chat::{AiGate, require_ai};
+use crate::chat::{AiGate, require_account};
 use crate::engine::{
     AiError, ChatResult, Engine, ImageRequest, Message, MessagePart, RuntimeModel,
 };
@@ -150,7 +150,9 @@ fn refused(status: u16, reason: &str, message: impl Into<String>) -> AppError {
 fn from_ai(error: &AiError) -> AppError {
     match error {
         AiError::NotLoggedIn => refused(401, "unavailable", error.to_string()),
-        AiError::CreditsExhausted { .. } => refused(402, "quota", error.to_string()),
+        AiError::CreditsExhausted { .. } | AiError::ProviderBalance { .. } => {
+            refused(402, "quota", error.to_string())
+        }
         AiError::Wrapped { source, .. } => from_ai(source),
         _ => refused(502, "failed", error.to_string()),
     }
@@ -277,7 +279,8 @@ async fn generate(
     user: CurrentUser,
     JsonBody(request): JsonBody<GenerateRequest>,
 ) -> AppResult<Response> {
-    require_ai(&state.ai_gate)?;
+    require_account(&state.ai_gate, request.runtime_model.as_ref())
+        .map_err(|error| error.with_data(json!({ "reason": "unavailable" })))?;
     if !served(&request.purpose) {
         return Err(refused(
             400,

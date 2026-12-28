@@ -418,4 +418,77 @@ describe('portal account service', () => {
     expect(secureValues.get('kition.portal.account.session.v1') || '').toBe('')
     expect(secureValues.get('desktop.provider.kition_console.accessToken.v1') || '').toBe('')
   })
+
+  describe('with an AI provider of the person\'s own in use', () => {
+    const ACCOUNT = { authenticated: true, user_id: 7, user_email: 'portal@example.com', token_prefix: 'portal-token', expires_at: 1_780_704_000_000 }
+
+    /** DeepSeek set up with a key and its models; `activeProvider` is in use. */
+    function storeDeepSeek(activeProvider: string) {
+      secureValues.set('desktop.provider.deepseek.apiKey.v1', 'sk-own')
+      secureValues.set('kition.desktop.settings.v1', JSON.stringify({
+        providers: {
+          deepseek: { enabled: true, label: 'DeepSeek', baseUrl: 'https://api.deepseek.com/anthropic', discoveredModels: ['deepseek-chat'] },
+          kition_console: { enabled: true, label: 'Kition Cloud', discoveredModels: ['gpt-5.5'] },
+        },
+        models: { activeProvider, selectedModelByProvider: { deepseek: 'deepseek-chat', kition_console: 'gpt-5.5' } },
+      }))
+    }
+    const stored = () => JSON.parse(secureValues.get('kition.desktop.settings.v1') || '{}')
+
+    async function signIn(balance: number) {
+      vi.useFakeTimers()
+      startPortalConnect.mockResolvedValue({ state: 'state', browser_url: 'https://portal.example.com/oauth/start', poll_interval_seconds: 0.5, expires_at: Date.now() + 60_000 })
+      getPortalConnectResult.mockResolvedValue({
+        status: 'completed',
+        session: { ...ACCOUNT, access_token: 'portal-token', credit_total: 100, credit_balance: balance },
+      })
+      const { connectPortalAccount } = await import('./portalAccount')
+      const connected = connectPortalAccount()
+      await vi.advanceTimersByTimeAsync(1_000)
+      await connected
+    }
+
+    it('keeps it in use when the account is read again at launch', async () => {
+      storeDeepSeek('deepseek')
+      secureValues.set('kition.portal.account.session.v1', JSON.stringify({ ...ACCOUNT, access_token: 'portal-token' }))
+      getPortalSessionStatus.mockResolvedValue(ACCOUNT)
+
+      const { restorePortalAccountSession } = await import('./portalAccount')
+      await restorePortalAccountSession()
+
+      expect(stored().models.activeProvider).toBe('deepseek')
+      expect(secureValues.get('desktop.provider.kition_console.accessToken.v1')).toBe('portal-token')
+      expect(syncProviderModelCatalog).toHaveBeenCalledWith(expect.anything(), 'kition_console', expect.any(String), false)
+    })
+
+    it('keeps it in use after a sign-in to an account without credits', async () => {
+      storeDeepSeek('deepseek')
+      await signIn(0)
+      expect(stored().models.activeProvider).toBe('deepseek')
+    })
+
+    it('puts Kition Cloud in use after a sign-in to an account with credits', async () => {
+      storeDeepSeek('deepseek')
+      await signIn(80)
+      expect(stored().models.activeProvider).toBe('kition_console')
+    })
+
+    it('goes back to it when the sign-in ends, and offers Kition Cloud no more', async () => {
+      storeDeepSeek('kition_console')
+      const { clearPortalAccountSession } = await import('./portalAccount')
+      await clearPortalAccountSession()
+      expect(stored().models.activeProvider).toBe('deepseek')
+      expect(stored().providers.kition_console.enabled).toBe(false)
+    })
+
+    it('takes the token of an ended sign-in away also while it is in use', async () => {
+      storeDeepSeek('deepseek')
+      secureValues.set('desktop.provider.kition_console.accessToken.v1', 'portal-token')
+      const { clearPortalAccountSession } = await import('./portalAccount')
+      await clearPortalAccountSession()
+      expect(stored().models.activeProvider).toBe('deepseek')
+      expect(stored().providers.kition_console.enabled).toBe(false)
+      expect(secureValues.get('desktop.provider.kition_console.accessToken.v1') || '').toBe('')
+    })
+  })
 })

@@ -98,11 +98,7 @@ impl Engine {
     /// The request to send upstream. Kition Cloud requests get the live
     /// account endpoint and token; others pass through unchanged.
     pub fn resolve(&self, model: &RuntimeModel, scene: &str) -> AiResult<RuntimeModel> {
-        if !model
-            .provider_type
-            .trim()
-            .eq_ignore_ascii_case(KITION_CLOUD_PROVIDER)
-        {
+        if !model.is_kition_cloud() {
             return Ok(model.clone());
         }
         if is_video_scene(scene) {

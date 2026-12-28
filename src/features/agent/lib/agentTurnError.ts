@@ -1,8 +1,8 @@
 /**
- * What the error card of a turn says: the cause in one plain sentence (network, credits, sign-in, model, refusal, a
- * kit's command, the step limit, or something else), what already took effect and what did not, and which settings
- * section helps. Read from the turn's own data (its end, its retries, its failed steps and the changes card's
- * documents), or from a send that failed before its turn was logged.
+ * What the error card of a turn says: the cause in one plain sentence (network, credits, the balance at the person's
+ * own AI provider, sign-in, model, refusal, a kit's command, the step limit, or something else), what already took
+ * effect and what did not, and which settings section helps. Read from the turn's own data (its end, its retries, its
+ * failed steps and the changes card's documents), or from a send that failed before its turn was logged.
  */
 import i18next from 'i18next'
 import type { AgentTurnView } from './agentSessionView'
@@ -14,7 +14,7 @@ import { DEFAULT_LOCALE, type Locale } from '@/i18n/types'
 /** The settings sections an error card links to (the keys of Settings' sections). */
 export type AgentSettingsSection = 'network' | 'models' | 'account'
 
-export type AgentErrorCause = 'network' | 'credits' | 'signIn' | 'model' | 'refused' | 'kit' | 'stepLimit' | 'other'
+export type AgentErrorCause = 'network' | 'credits' | 'providerBalance' | 'signIn' | 'model' | 'refused' | 'kit' | 'stepLimit' | 'other'
 
 /** A send that failed before its turn ended in the log: its text, so Retry can send it again. */
 export type AgentSendFailure = {
@@ -58,14 +58,17 @@ const NETWORK_CODES = new Set([
   'network_error', 'request_timeout', 'rate_limited', 'server_unavailable',
 ])
 
+/** The runtime's words for a provider of the person's own that answered 402: its bill, not Kition's. */
+const PROVIDER_BALANCE = /no balance left at the ai provider/i
 const CREDITS = /credits?[_ ]exhausted|credits? (?:are |is )?(?:exhausted|used up|empty|depleted)|insufficient (?:credits?|balance|funds)|out of credits|\b402\b|payment required/i
-const SIGN_IN = /kition_console_login_required|sign in to kition|not (?:logged|signed) in|login required/i
+const SIGN_IN = /kition_console_login_required|"code":\s*4015\b|sign in to kition|not (?:logged|signed) in|login required/i
 const NETWORK = /network|timed? ?out|timeout|connection|connect(?:ion)? (?:refused|reset)|dns|tls|socket|econn|unreachable|offline|fetch failed|failed to fetch|\b(?:429|502|503|504)\b|rate.?limit|too many requests|temporarily (?:busy|unavailable)|service unavailable/i
 const REFUSED = /refus|content (?:policy|filter|management)|safety (?:system|policy|filter)|policy violation|flagged|moderation|declined to/i
 
 const SETTINGS: Record<AgentErrorCause, AgentSettingsSection | null> = {
   network: 'network',
   credits: 'models',
+  providerBalance: 'models',
   signIn: 'account',
   model: 'models',
   refused: 'models',
@@ -80,6 +83,7 @@ export function agentErrorCause({ message, retryCodes = [], kitFailed = false }:
   retryCodes?: string[]
   kitFailed?: boolean
 }): AgentErrorCause {
+  if (PROVIDER_BALANCE.test(message)) return 'providerBalance'
   if (CREDITS.test(message)) return 'credits'
   if (SIGN_IN.test(message)) return 'signIn'
   if (NETWORK.test(message) || (retryCodes.some((code) => NETWORK_CODES.has(code)) && !REFUSED.test(message))) return 'network'

@@ -1,6 +1,6 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const accountMock = vi.hoisted(() => ({
   current: {} as any,
@@ -246,5 +246,98 @@ describe('AiModelsPane', () => {
     expect(localStorage.getItem('desktop.provider.openai.apiKey.v1')).toBeNull()
     expect(container.querySelector('.disconnect-dialog')).toBeNull()
     expect(container.querySelector<HTMLInputElement>('input[aria-label="API key"]')?.value).toBe('')
+  })
+
+  describe('the provider AI uses', () => {
+    /** Loads and saves one set of settings, as the app does. */
+    async function keepSettings(change: (settings: any) => void = () => {}) {
+      const actual: any = await vi.importActual('@/services/desktopSettings')
+      const kept = { current: actual.createDefaultDesktopSettings() }
+      change(kept.current)
+      vi.mocked(desktopSettings.loadDesktopSettings).mockImplementation(async () => kept.current)
+      vi.mocked(desktopSettings.saveDesktopSettings).mockImplementation(async (settings) => (kept.current = settings))
+      return kept
+    }
+    afterEach(async () => {
+      const actual: any = await vi.importActual('@/services/desktopSettings')
+      vi.mocked(desktopSettings.loadDesktopSettings).mockImplementation(async () => actual.createDefaultDesktopSettings())
+      vi.mocked(desktopSettings.saveDesktopSettings).mockImplementation(async (settings) => settings)
+    })
+
+    const settle = () => act(async () => { await new Promise((resolve) => window.setTimeout(resolve, 0)) })
+    const button = (name: string) => Array.from(container.querySelectorAll<HTMLButtonElement>('button'))
+      .find((item) => item.textContent?.trim() === name)
+    const inUseRow = () => container.querySelector('[data-setting-key="models.activeProvider"]')!
+    async function choose(provider: string) {
+      const row = Array.from(container.querySelectorAll<HTMLButtonElement>('.settings-provider-row'))
+        .find((item) => item.textContent?.includes(provider))!
+      await act(async () => { row.click() })
+    }
+    async function saveKey(key: string) {
+      const input = container.querySelector<HTMLInputElement>('input[aria-label="API key"]')!
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, key)
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      await act(async () => { button('Save')!.click() })
+      await settle()
+    }
+
+    it('connects a provider and puts it in use when its key is saved', async () => {
+      const kept = await keepSettings()
+      apiMocks.discoverProviderModels.mockResolvedValue({ models: ['deepseek-chat'], fetched_at: '2026-12-27T10:00:00Z' })
+      await mount(createElement(AiModelsPane))
+      await choose('DeepSeek')
+      expect(inUseRow().textContent).toContain('Save an API key to use this provider for AI.')
+
+      await saveKey('sk-own')
+
+      expect(kept.current.providers.deepseek).toMatchObject({ enabled: true, apiKey: 'sk-own', discoveredModels: ['deepseek-chat'] })
+      expect(kept.current.models.activeProvider).toBe('deepseek')
+      expect(inUseRow().textContent).toContain('In use')
+    })
+
+    it('says what is missing when the models of a saved key cannot be listed', async () => {
+      const kept = await keepSettings()
+      apiMocks.discoverProviderModels.mockRejectedValue(new Error('401 Unauthorized'))
+      await mount(createElement(AiModelsPane))
+      await choose('DeepSeek')
+      await saveKey('sk-wrong')
+
+      expect(kept.current.providers.deepseek).toMatchObject({ enabled: false, apiKey: 'sk-wrong' })
+      expect(container.querySelector('.settings-provider-metadata')?.textContent).toContain('401 Unauthorized')
+      expect(inUseRow().textContent).toContain('The key is saved, but the models of this provider are not listed yet.')
+      await choose('OpenAI')
+      expect(container.querySelector('.settings-provider-metadata')?.textContent).not.toContain('401 Unauthorized')
+    })
+
+    it('keeps the provider in use when a connected one gets a new key', async () => {
+      const kept = await keepSettings((settings) => {
+        Object.assign(settings.providers.deepseek, { enabled: true, apiKey: 'sk-own', discoveredModels: ['deepseek-chat'] })
+        Object.assign(settings.providers.openai, { enabled: true, apiKey: 'sk-old', discoveredModels: ['gpt-5.5'] })
+        settings.models.activeProvider = 'deepseek'
+      })
+      await mount(createElement(AiModelsPane))
+      await choose('OpenAI')
+      await saveKey('sk-new')
+      expect(kept.current.providers.openai.apiKey).toBe('sk-new')
+      expect(kept.current.models.activeProvider).toBe('deepseek')
+    })
+
+    it('puts a connected provider in use with one button', async () => {
+      const kept = await keepSettings((settings) => {
+        Object.assign(settings.providers.deepseek, { enabled: true, apiKey: 'sk-own', discoveredModels: ['deepseek-chat'] })
+      })
+      await mount(createElement(AiModelsPane))
+      await choose('DeepSeek')
+      expect(inUseRow().textContent).not.toContain('In use')
+
+      await act(async () => { button('Use this provider')!.click() })
+      await settle()
+
+      expect(kept.current.models.activeProvider).toBe('deepseek')
+      expect(inUseRow().textContent).toContain('In use')
+      expect(button('Use this provider')).toBeUndefined()
+    })
   })
 })

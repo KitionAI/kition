@@ -656,6 +656,7 @@
     "cause": {
       "network": "La connexion au service d’IA a échoué.",
       "credits": "Vos crédits Kition sont épuisés.",
+      "providerBalance": "Votre compte chez le fournisseur d’IA n’a plus de solde. Rechargez-le chez lui, ou choisissez un autre modèle.",
       "signIn": "Connectez-vous à Kition pour utiliser les modèles Kition Cloud.",
       "model": "Aucun modèle de texte n’est configuré pour l’agent.",
       "refused": "Le modèle a refusé cette demande.",

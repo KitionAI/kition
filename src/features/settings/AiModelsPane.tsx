@@ -17,6 +17,7 @@ import {
   loadDesktopSettings,
   saveDesktopSettings,
 } from '@/services/desktopSettings'
+import { canUseDesktopProvider } from '@/services/mediaModels'
 import { syncProviderModelCatalog } from '@/services/providerModelCatalog'
 import type { DesktopProviderKind, DesktopSettingsState } from '@/types/desktopSettings'
 import { getCurrentLocale, useTranslation } from '@/i18n'
@@ -209,6 +210,47 @@ function ProviderAdvancedFields({ kind, provider, onPatch, errorOf }: ProviderFi
   )
 }
 
+type ProviderInUseProps = {
+  kind: DesktopProviderKind
+  provider: ProviderConfig
+  inUse: boolean
+  /** Whether the provider can answer now: an account with credits, or a key and its models. */
+  usable: boolean
+  accountStatus: KitionAccountState['status']
+  onUse: () => void
+  error?: string
+}
+
+/** What is missing before AI can use the provider: a key of `settings.json`'s `models`. */
+function missingForAi(kind: DesktopProviderKind, provider: ProviderConfig, accountStatus: KitionAccountState['status']) {
+  if (kind === 'kition_console') {
+    if (accountStatus === 'credits_empty') return 'models.aiProviderNeedsCredits'
+    // An account still being read, or one that cannot be reached now, is said on its own row.
+    return accountStatus === 'loading' || accountStatus === 'temporary_error' ? 'models.aiProviderDescription' : 'models.aiProviderNeedsAccount'
+  }
+  if (kind === 'custom' && !provider.baseUrl) return 'models.aiProviderNeedsBaseUrl'
+  return provider.apiKey ? 'models.aiProviderNeedsSync' : 'models.aiProviderNeedsKey'
+}
+
+/** Whether AI uses this provider, the button that makes it so, and else what is missing before it can. */
+function ProviderInUseRow({ kind, provider, inUse, usable, accountStatus, onUse, error }: ProviderInUseProps) {
+  const { t } = useTranslation('settings')
+  return (
+    <SettingsRow
+      settingKey="models.activeProvider"
+      title={t('models.aiProvider')}
+      description={t(usable ? 'models.aiProviderDescription' : missingForAi(kind, provider, accountStatus))}
+      error={error}
+    >
+      {inUse ? (
+        <span className="text-sm text-muted-foreground" data-testid="provider-in-use">{t('models.aiProviderInUse')}</span>
+      ) : usable ? (
+        <Button size="sm" variant="secondary" onClick={onUse}>{t('models.aiProviderUse')}</Button>
+      ) : null}
+    </SettingsRow>
+  )
+}
+
 /** Which providers show the row of a setting (the others have no such field); a row not listed is on every one. */
 const providerRowShown: Partial<Record<string, (kind: DesktopProviderKind) => boolean>> = {
   'providers.apiKey': (kind) => kind !== 'kition_console',
@@ -299,8 +341,8 @@ export function AiModelsPane() {
   const store = useSettingsStore()
   const settings = store.settings
   const [activeKind, setActiveKind] = useState<DesktopProviderKind | null>(null)
-  const [syncing, setSyncing] = useState(false)
-  const [syncError, setSyncError] = useState<string | undefined>(undefined)
+  // The last listing of a provider's models: whose it is, whether it runs, and why it failed.
+  const [listing, setListing] = useState<{ kind: DesktopProviderKind; running: boolean; error?: string } | null>(null)
   const [cloudSyncing, setCloudSyncing] = useState(false)
   const [cloudSyncError, setCloudSyncError] = useState<string | undefined>(undefined)
   const [confirmDisconnect, setConfirmDisconnect] = useState(false)
@@ -329,11 +371,6 @@ export function AiModelsPane() {
     // Only a new target moves the page; the stored provider changing under it does not.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target, store.loading])
-
-  useEffect(() => {
-    setSyncing(false)
-    setSyncError(undefined)
-  }, [activeKind])
 
   const settingsLoaded = !store.loading
   const adopt = store.adopt
@@ -384,6 +421,10 @@ export function AiModelsPane() {
   const connected = kind === 'kition_console'
     ? isKitionAccountAuthenticated(kitionAccount.state.status)
     : activeProvider.enabled
+  const usable = kind === 'kition_console'
+    ? isKitionAccountUsable(kitionAccount.state.status)
+    : canUseDesktopProvider(kind, activeProvider)
+  const shownListing = listing?.kind === kind ? listing : null
 
   function patchProvider(settingKey: string, patch: Partial<ProviderConfig>) {
     store.apply(settingKey, (current) => ({
@@ -392,12 +433,20 @@ export function AiModelsPane() {
     }))
   }
 
+  /** Saves a typed key, and with it connects the provider: until its models are listed, AI has none of it. */
   async function saveApiKey(apiKey: string) {
     const current = await loadDesktopSettings()
-    adopt(await saveDesktopSettings({
+    const saved = await saveDesktopSettings({
       ...current,
       providers: { ...current.providers, [kind]: { ...current.providers[kind], apiKey } },
-    }))
+    })
+    adopt(saved)
+    // A new key of a provider that is connected already changes nothing about which one is in use.
+    if (kind !== 'custom' || saved.providers.custom.baseUrl) void listModels(!current.providers[kind].enabled)
+  }
+
+  function putInUse() {
+    store.apply('models.activeProvider', (current) => ({ ...current, models: { ...current.models, activeProvider: kind } }))
   }
 
   /** Removes what is stored to sign in to the provider, which is then off. */
@@ -414,16 +463,17 @@ export function AiModelsPane() {
     adopt(await saveDesktopSettings(next, { clearProviderSecrets: [kind] }))
   }
 
-  async function handleSync() {
-    setSyncing(true)
-    setSyncError(undefined)
+  /** Lists the models of the provider shown, which connects it; `activate` also puts it in use. */
+  async function listModels(activate: boolean) {
+    setListing({ kind, running: true })
+    let error: string | undefined
     try {
-      adopt(await syncProviderModelCatalog(await loadDesktopSettings(), kind, t('models.noModelsReturned'), true))
+      adopt(await syncProviderModelCatalog(await loadDesktopSettings(), kind, t('models.noModelsReturned'), activate))
     } catch (err) {
-      setSyncError(err instanceof Error ? err.message : t('models.unknownError'))
-    } finally {
-      setSyncing(false)
+      error = err instanceof Error ? err.message : t('models.unknownError')
     }
+    // Another provider's listing may have begun meanwhile: that one is shown.
+    setListing((current) => (current?.kind === kind ? { kind, running: false, error } : current))
   }
 
   async function handleCloudSync() {
@@ -514,6 +564,15 @@ export function AiModelsPane() {
               ) : null}
             </header>
             <SettingsGroup title={t('models.connectionSection')}>
+              <ProviderInUseRow
+                kind={kind}
+                provider={activeProvider}
+                inUse={usable && settings.models.activeProvider === kind}
+                usable={usable}
+                accountStatus={kitionAccount.state.status}
+                onUse={putInUse}
+                error={store.errorOf('models.activeProvider')}
+              />
               <ProviderConnectionFields
                 kind={kind}
                 provider={activeProvider}
@@ -570,10 +629,10 @@ export function AiModelsPane() {
               <ProviderMetadataRow
                 count={activeProvider.discoveredModels?.length ?? 0}
                 lastSyncedAt={activeProvider.lastSyncedAt}
-                syncing={syncing}
-                error={syncError}
-                onSync={() => void handleSync()}
-                onRetry={() => void handleSync()}
+                syncing={Boolean(shownListing?.running)}
+                error={shownListing?.error}
+                onSync={() => void listModels(true)}
+                onRetry={() => void listModels(true)}
               />
             )}
           </div>

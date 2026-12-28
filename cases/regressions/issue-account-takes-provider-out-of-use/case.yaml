@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-account-takes-provider-out-of-use
+feature: kition.settings.models
+intent: >-
+  Kition reads the account again at every launch, and each time that put Kition Cloud in use in
+  place of the provider the person had chosen. The provider in use now changes only when the
+  person signs in to an account with credits or chooses another. When the sign-in ends, the
+  person's own provider that can answer is in use, and nothing offers Kition Cloud. A listing of
+  models that takes long keeps what the person changed meanwhile.
+layer: gate
+dimension: ai
+source:
+  kind: issue
+  from: https://github.com/KitionAI/kition/issues/119
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/services/portalAccount.spec.ts, src/services/providerModelCatalog.spec.ts]
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-27"
+timeout_s: 900

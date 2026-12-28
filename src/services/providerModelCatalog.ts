@@ -1,5 +1,5 @@
 import { discoverProviderModels } from '@/api/desktop'
-import { saveDesktopSettings } from '@/services/desktopSettings'
+import { loadDesktopSettings, saveDesktopSettings } from '@/services/desktopSettings'
 import { isLikelyTextGenerationModel } from '@/services/modelCapabilities'
 import type { DesktopProviderKind, DesktopSettingsState } from '@/types/desktopSettings'
 
@@ -34,13 +34,24 @@ function resolveDiscoveredProviderBaseURL(
   }
 }
 
+/** Whether something is stored to sign in to the provider with. */
+function hasCredentials(settings: DesktopSettingsState, kind: DesktopProviderKind) {
+  const provider = settings.providers[kind]
+  return Boolean(provider.apiKey || provider.accessToken)
+}
+
+/**
+ * Lists the models of `kind`, asked as `asked` says, and keeps them, which makes the provider one that
+ * can be used; `activateProvider` also puts it in use. The answer can take long: it is kept with the
+ * settings as they are then, so nothing the person changed meanwhile is taken back.
+ */
 export async function syncProviderModelCatalog(
-  settings: DesktopSettingsState,
+  asked: DesktopSettingsState,
   kind: DesktopProviderKind,
   emptyMessage: string,
   activateProvider: boolean,
 ) {
-  const provider = settings.providers[kind]
+  const provider = asked.providers[kind]
   const listingBaseUrl = kind === 'deepseek'
     ? provider.baseUrl.replace(/\/anthropic\/?$/, '')
     : provider.baseUrl
@@ -55,9 +66,16 @@ export async function syncProviderModelCatalog(
   })
   const models = normalizeDiscoveredModels(response?.models)
   if (!models.length) throw new Error(emptyMessage)
+
+  const settings = await loadDesktopSettings()
+  // Disconnected, or signed out, while its models were listed: it stays so.
+  if (hasCredentials(asked, kind) && !hasCredentials(settings, kind)) return settings
+  // Another provider was put in use meanwhile: that one stays in use.
+  const activates = activateProvider && settings.models.activeProvider === asked.models.activeProvider
+  const current = settings.providers[kind]
   const discoveredBaseURL = kind === 'kition_console'
-    ? resolveDiscoveredProviderBaseURL(provider.baseUrl, provider.modelsPath, response?.endpoint)
-    : provider.baseUrl
+    ? resolveDiscoveredProviderBaseURL(current.baseUrl, current.modelsPath, response?.endpoint)
+    : current.baseUrl
 
   const selectedModelByProvider = { ...settings.models.selectedModelByProvider }
   const currentSelection = selectedModelByProvider[kind] || ''
@@ -78,10 +96,10 @@ export async function syncProviderModelCatalog(
   const selectedModel = selectedModelByProvider[kind] || fallbackSelection
   const nextModels = {
     ...settings.models,
-    activeProvider: activateProvider ? kind : settings.models.activeProvider,
+    activeProvider: activates ? kind : settings.models.activeProvider,
     selectedModelByProvider,
   }
-  if (activateProvider && selectedModel) {
+  if (activates && selectedModel) {
     nextModels.preferredDefaultModel = !settings.models.preferredDefaultModel || !models.includes(settings.models.preferredDefaultModel)
       ? selectedModel
       : settings.models.preferredDefaultModel
@@ -98,7 +116,7 @@ export async function syncProviderModelCatalog(
     providers: {
       ...settings.providers,
       [kind]: {
-        ...provider,
+        ...current,
         baseUrl: discoveredBaseURL,
         enabled: true,
         discoveredModels: models,
