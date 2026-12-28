@@ -788,7 +788,6 @@ features:
     paths:
       - crates/kition-kit-conformance/**
       - crates/kition-kit-host/src/kit_home.rs
-      - scripts/kit-host-backports/kit-home-race.patch
     cases:
       - kition.kits.host-protocol/handles-only
       - regressions/issue-kit-home-race
@@ -802,8 +801,6 @@ features:
       - crates/kition-kits/src/tools.rs
       - crates/kition-kits/src/mcp.rs
       - crates/kition-kits/tests/offered_tools.rs
-      - scripts/kit-host-backports/924b230f-listed-tool-never-unknown.patch
-      - scripts/kit-host-backports/c9f67c58-unified-tool-texts.patch
     cases:
       - regressions/issue-kition-sdk-62
       - regressions/issue-unified-tool-texts

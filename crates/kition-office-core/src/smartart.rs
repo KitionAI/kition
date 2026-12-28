@@ -1,10 +1,11 @@
 // Copied from kition-sdk crates/kition-office-core/src/smartart.rs by scripts/sync-kit-host.mjs; change it there, not here.
 //! Smart graphics (OOXML diagrams, `dgm:`): the ready-made drawing (`dsp:drawing`) Office keeps
-//! beside a diagram's data model, turned into items ready to draw ([`items`]). The diagram's
-//! layout isn't run; the saved drawing is the picture. Shapes take their outlines from the shared
-//! preset catalog ([`crate::preset`]), colours follow [`crate::drawingml`], and empty placeholder
-//! nodes show their prompt from the data model (`dgm:dataModel`). Generic over the kit's XML tree
-//! ([`crate::xml::Xml`]).
+//! beside a diagram's data model, turned into items ready to draw ([`items`]). The saved drawing is
+//! the picture; in a frame of another size its shapes are laid out again by the diagram's layout
+//! definition where that can be followed ([`items_laid_out`]). Shapes take their outlines from the
+//! shared preset catalog ([`crate::preset`]), colours follow [`crate::drawingml`], and empty
+//! placeholder nodes show their prompt from the data model (`dgm:dataModel`). Generic over the
+//! kit's XML tree ([`crate::xml::Xml`]).
 
 use std::collections::HashMap;
 
@@ -14,6 +15,8 @@ use crate::model::Autofit;
 use crate::preset::FillMode;
 use crate::xml::Xml;
 use kition_kdm::color::Rgb;
+
+mod layout;
 
 /// Something a diagram draws, in points from its top-left corner.
 #[derive(Clone, Debug, PartialEq)]
@@ -123,6 +126,14 @@ impl Xf {
         Xf { kx: self.kx * inner.kx, ox: self.kx * inner.ox + self.ox, ky: self.ky * inner.ky, oy: self.ky * inner.oy + self.oy }
     }
 
+    /// The map of the box `old` onto `new` (both `[x, y, w, h]`); a side of no length takes the
+    /// other's scale.
+    fn onto(old: [f64; 4], new: [f64; 4]) -> Xf {
+        let scale = |side: usize| (old[side] > 0.0).then(|| new[side] / old[side]);
+        let (kx, ky) = (scale(2).or(scale(3)).unwrap_or(1.0), scale(3).or(scale(2)).unwrap_or(1.0));
+        Xf { kx, ox: new[0] - old[0] * kx, ky, oy: new[1] - old[1] * ky }
+    }
+
     /// The box `[x, y, w, h]` mapped to corners `[x0, y0, x1, y1]`.
     fn rect(self, b: [f64; 4]) -> [f64; 4] {
         let (x0, x1) = (self.kx * b[0] + self.ox, self.kx * (b[0] + b[2]) + self.ox);
@@ -220,8 +231,9 @@ pub fn items<E: Xml>(drawing: &E, data: Option<&E>, theme: &[Rgb], w: f32, h: f3
 }
 
 /// [`items`], with the graphic's layout definition (`dgm:layoutDef`): when the frame differs from
-/// the size the drawing was made for and the layout is one laid out here ([`Snake`]), its boxes
-/// are arranged for the frame, each keeping its own look and text.
+/// the size the drawing was made for and the layout is one laid out here ([`Snake`]; with the data
+/// model, those of [`layout`]), its boxes are arranged for the frame, each keeping its own look and
+/// text. Any other drawing is scaled into the frame, as by [`items`].
 pub fn items_laid_out<E: Xml>(
     drawing: &E,
     data: Option<&E>,
@@ -246,53 +258,79 @@ pub fn items_laid_out<E: Xml>(
     // else the far corner of its shapes' boxes. One scale for both axes, never above 1:1: Word
     // draws the drawing at its own size when it fits the frame.
     let own = tree.qchild("dsp:grpSpPr").and_then(|p| p.qchild("a:xfrm")).and_then(xfrm_box).filter(|b| b[2] > 0.0 && b[3] > 0.0);
-    let (ext_x, ext_y) = match own {
-        Some(b) => (b[0] + b[2], b[1] + b[3]),
-        None => placed.iter().fold((0.0f64, 0.0f64), |(mx, my), (xf, _, b)| {
+    let made = own.map(|b| [b[0] + b[2], b[1] + b[3]]);
+    let [ext_x, ext_y] = made.unwrap_or_else(|| {
+        placed.iter().fold([0.0f64; 2], |[mx, my], (xf, _, b)| {
             let r = xf.rect(*b);
-            (mx.max(r[2]), my.max(r[3]))
-        }),
-    };
+            [mx.max(r[2]), my.max(r[3])]
+        })
+    });
     let frame = |f: f32| if f.is_finite() && f > 0.0 { f as f64 * EMU_PT } else { 0.0 };
     let fit_of = |frame: f64, ext: f64| if frame > 0.0 && ext > 0.0 { frame / ext } else { 1.0 };
     let fit = [1.0, fit_of(frame(w), ext_x), fit_of(frame(h), ext_y)].into_iter().fold(f64::INFINITY, f64::min);
     let root = Xf { kx: fit / EMU_PT, ox: 0.0, ky: fit / EMU_PT, oy: 0.0 };
     let mut out = Vec::new();
-    if let Some(snake) = layout.and_then(Snake::of) {
-        let (fw, fh) = (frame(w), frame(h));
-        // Laid out again only for a frame of another size than the drawing's (more than a point).
-        if fw > 0.0 && fh > 0.0 && ((fw - ext_x).abs() > EMU_PT || (fh - ext_y).abs() > EMU_PT) {
-            let boxes: Vec<[f64; 4]> = placed
-                .iter()
-                .map(|(xf, _, b)| {
-                    let [x0, y0, x1, y1] = xf.rect(*b);
-                    [x0, y0, x1 - x0, y1 - y0]
-                })
-                .collect();
-            if let Some(laid) = snake.arrange(&boxes, fw, fh) {
-                let to_points = Xf { kx: 1.0 / EMU_PT, ox: 0.0, ky: 1.0 / EMU_PT, oy: 0.0 };
-                for ((xf, sp, b), (old, new)) in placed.into_iter().zip(boxes.iter().zip(laid)) {
-                    if out.len() >= MAX_ITEMS {
-                        break;
-                    }
-                    // The old box onto the new one; text scales with the box.
-                    let k = new[2] / old[2];
-                    let moved = Xf { kx: k, ox: new[0] - old[0] * k, ky: k, oy: new[1] - old[1] * k };
-                    let slots = sp.qattr("modelId").and_then(|id| prompts.get(id)).map_or(&[][..], Vec::as_slice);
-                    shape(sp, to_points.then(moved).then(xf), b, theme, k as f32, slots, image, &mut out);
-                }
-                return out;
+    let mut draw = |sp: &E, place: Place, b: [f64; 4]| {
+        if out.len() < MAX_ITEMS {
+            let slots = sp.qattr("modelId").and_then(|id| prompts.get(id)).map_or(&[][..], Vec::as_slice);
+            shape(sp, place, b, theme, slots, image, &mut out);
+        }
+    };
+    let (fw, fh) = (frame(w), frame(h));
+    // Laid out again only for a frame of another size than the drawing's (more than a point).
+    let resized = fw > 0.0 && fh > 0.0 && ((fw - ext_x).abs() > EMU_PT || (fh - ext_y).abs() > EMU_PT);
+    if let Some(layout) = layout.filter(|_| resized) {
+        let stored: Vec<layout::Stored> = placed
+            .iter()
+            .map(|&(xf, sp, b)| {
+                let [x0, y0, x1, y1] = xf.rect(b);
+                let turn = rot_of(sp.qchild("dsp:spPr").and_then(|p| p.qchild("a:xfrm")));
+                layout::Stored { id: sp.qattr("modelId"), rect: [x0, y0, x1 - x0, y1 - y0], rot: turn }
+            })
+            .collect();
+        let laid = match Snake::of(layout) {
+            Some(snake) => snake.arrange(&stored.iter().map(|s| s.rect).collect::<Vec<_>>(), fw, fh).map(|boxes| {
+                let kept = |([x, y, w, _], old): ([f64; 4], &layout::Stored)| [x, y, w, old.rect[3] * w / old.rect[2]];
+                boxes.into_iter().zip(&stored).map(|new| layout::Placed { rect: kept(new), taper: None }).collect()
+            }),
+            None => data.and_then(|data| layout::arrange(layout, data, &stored, made, [fw, fh])),
+        };
+        if let Some(laid) = laid {
+            let to_points = Xf { kx: 1.0 / EMU_PT, ox: 0.0, ky: 1.0 / EMU_PT, oy: 0.0 };
+            for ((xf, sp, b), (old, new)) in placed.into_iter().zip(stored.iter().zip(laid)) {
+                // The old box onto the new one, and the box it covers as it lies; text scales with
+                // the box, by the side that grows less.
+                let moved = Xf::onto(old.rect, new.rect);
+                let level = Xf::onto(turned_box(old.rect, old.rot), turned_box(new.rect, old.rot));
+                let place = Place {
+                    xf: to_points.then(moved).then(xf),
+                    level: to_points.then(level).then(xf),
+                    fit: moved.kx.min(moved.ky) as f32,
+                    taper: new.taper,
+                };
+                draw(sp, place, b);
             }
+            return out;
         }
     }
     for (xf, sp, b) in placed {
-        if out.len() >= MAX_ITEMS {
-            break;
-        }
-        let slots = sp.qattr("modelId").and_then(|id| prompts.get(id)).map_or(&[][..], Vec::as_slice);
-        shape(sp, root.then(xf), b, theme, fit as f32, slots, image, &mut out);
+        let xf = root.then(xf);
+        draw(sp, Place { xf, level: xf, fit: fit as f32, taper: None }, b);
     }
     out
+}
+
+/// How a shape of the drawing is drawn in the frame.
+#[derive(Clone, Copy, Debug)]
+struct Place {
+    /// The drawing's coordinates to points, for the shape's box before its turn.
+    xf: Xf,
+    /// The same for the box it covers as it lies, which holds the text of a box turned a quarter.
+    level: Xf,
+    /// The scale its text sizes follow.
+    fit: f32,
+    /// The adjust value of a trapezoid laid out as a level of a pyramid.
+    taper: Option<f64>,
 }
 
 /// A layout whose root lays its boxes out by the snake algorithm (`alg type="snake"`, ECMA-376
@@ -377,21 +415,18 @@ impl Snake {
     }
 }
 
-/// One `dsp:sp`: its picture or outline, then its text.
-/// `fit` is the drawing's scale into the frame, which text sizes follow; `prompts` are the
-/// placeholder prompts of its paragraphs.
-#[allow(clippy::too_many_arguments)]
+/// One `dsp:sp`: its picture or outline, then its text. `prompts` are the placeholder prompts of
+/// its paragraphs.
 fn shape<E: Xml>(
     sp: &E,
-    xf: Xf,
+    place: Place,
     b: [f64; 4],
     theme: &[Rgb],
-    fit: f32,
     prompts: &[Option<&str>],
     image: &mut dyn FnMut(&str) -> Option<String>,
     out: &mut Vec<Item>,
 ) {
-    let [x0, y0, x1, y1] = xf.rect(b);
+    let [x0, y0, x1, y1] = place.xf.rect(b);
     if ![x0, y0, x1, y1].iter().all(|v| v.is_finite()) {
         return;
     }
@@ -425,7 +460,7 @@ fn shape<E: Xml>(
                 // Flip in the box, then turn about its centre (clockwise, y down).
                 let centre = Vec2::new(x0 + w / 2.0, y0 + h / 2.0);
                 let flip = Affine::new([if flip_h { -1.0 } else { 1.0 }, 0.0, 0.0, if flip_v { -1.0 } else { 1.0 }, 0.0, 0.0]);
-                let place = Affine::translate(centre) * Affine::rotate(rot.to_radians()) * flip * Affine::translate(Vec2::new(-w / 2.0, -h / 2.0));
+                let turn = Affine::translate(centre) * Affine::rotate(rot.to_radians()) * flip * Affine::translate(Vec2::new(-w / 2.0, -h / 2.0));
                 let geometry = match custom {
                     Some(cg) => {
                         let paths: Vec<crate::model::CustomPath> = crate::custgeom::read_cust_geom(cg, b[2], b[3])
@@ -434,10 +469,13 @@ fn shape<E: Xml>(
                             .collect();
                         crate::display::custom_geometry(&paths, w, h)
                     }
-                    None => preset_geometry(prst, &adjust_values(geom), w, h),
+                    None => {
+                        let taper = place.taper.filter(|_| prst == "trapezoid");
+                        preset_geometry(prst, &taper.map_or_else(|| adjust_values(geom), |v| vec![v]), w, h)
+                    }
                 };
                 for sub in geometry.map(|g| g.paths).unwrap_or_default() {
-                    let segs = segments(&(place * sub.path));
+                    let segs = segments(&(turn * sub.path));
                     if segs.is_empty() {
                         continue;
                     }
@@ -459,7 +497,7 @@ fn shape<E: Xml>(
         }
         filled = fill.is_some();
     }
-    text(sp, xf, b, theme, filled, fit, prompts, out);
+    text(sp, place, b, theme, filled, prompts, out);
 }
 
 /// `c` with `keep` of itself, the rest `to` (255 lightens, 0 darkens).
@@ -629,8 +667,7 @@ fn spacing<E: Xml>(ppr: Option<&E>, level: Option<&E>, name: &str) -> Option<Spa
 /// anchor. The text box is `dsp:txXfrm` (else the shape's box), less the body's insets; a box
 /// turned a quarter whose text the body turns back holds level text across the box as it lies.
 /// An empty paragraph whose node is a placeholder shows `prompts`' prompt.
-#[allow(clippy::too_many_arguments)]
-fn text<E: Xml>(sp: &E, xf: Xf, b: [f64; 4], theme: &[Rgb], filled: bool, fit: f32, prompts: &[Option<&str>], out: &mut Vec<Item>) {
+fn text<E: Xml>(sp: &E, place: Place, b: [f64; 4], theme: &[Rgb], filled: bool, prompts: &[Option<&str>], out: &mut Vec<Item>) {
     let Some(tb) = sp.qchild("dsp:txBody") else { return };
     let body = tb.qchild("a:bodyPr");
     let autofit = body.and_then(|p| p.qchild("a:normAutofit")).and_then(|n| Autofit::from_ooxml("normAutofit", |name| n.qattr(name)));
@@ -651,7 +688,8 @@ fn text<E: Xml>(sp: &E, xf: Xf, b: [f64; 4], theme: &[Rgb], filled: bool, fit: f
     // drawn level in the unturned box.
     let quarter = (frame_rot - 90.0).abs() < 0.01 || (frame_rot - 270.0).abs() < 0.01;
     let level = (frame_rot + rot_of(body)).rem_euclid(360.0).abs() < 0.01;
-    let frame = if quarter && level { turned_box(frame, frame_rot) } else { frame };
+    let (frame, xf) = if quarter && level { (turned_box(frame, frame_rot), place.level) } else { (frame, place.xf) };
+    let fit = place.fit;
     let text_box = [frame[0] + l, frame[1] + t, (frame[2] - l - r).max(0.0), (frame[3] - t - bo).max(0.0)];
     let [x0, y0, x1, y1] = xf.rect(text_box);
     let (x0, y0, tw, th) = (pt(x0), pt(y0), pt(x1 - x0), pt(y1 - y0));

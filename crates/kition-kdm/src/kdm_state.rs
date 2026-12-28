@@ -2469,8 +2469,13 @@ impl History {
     fn keep_newest(&mut self, limit: usize) {
         let over = self.undo.len().saturating_sub(limit);
         let oldest = self.undo.drain(..over).next_back();
-        if let (Some(oldest), Some(before)) = (oldest, &mut self.before) {
-            before.oldest = Some(oldest);
+        if let Some(before) = &mut self.before {
+            // A repair can take the group's step back. Cancelling it then frees no place.
+            if !self.grouped && self.undo.len() == limit {
+                before.oldest = None;
+            } else if let Some(oldest) = oldest {
+                before.oldest = Some(oldest);
+            }
         }
     }
 

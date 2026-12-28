@@ -83,19 +83,37 @@ pub struct KitLock {
     pub lock: Result<Lock, String>,
 }
 
-/// Every lock under the home's `kits/`: each kit's versions and editors.
+/// Every lock under the home's `kits/`: each kit's versions and editors. A folder that cannot be listed
+/// is there with the reason: it may hold any lock.
 #[must_use]
 pub fn kit_locks(home: &Home) -> Vec<KitLock> {
-    let below = |folder: PathBuf| {
-        let mut found: Vec<PathBuf> = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path()).collect();
-        found.retain(|path| path.is_dir());
+    let mut locks = Vec::new();
+    let below = |kit: &str, folder: PathBuf, locks: &mut Vec<KitLock>| {
+        let mut found = Vec::new();
+        let mut fail = |folder: PathBuf, why: String| locks.push(KitLock { kit: kit.to_owned(), folder, lock: Err(why) });
+        match std::fs::read_dir(&folder).and_then(Iterator::collect::<std::io::Result<Vec<_>>>) {
+            Ok(entries) => {
+                for path in entries.into_iter().map(|entry| entry.path()) {
+                    match std::fs::metadata(&path) {
+                        Ok(what) if what.is_dir() => found.push(path),
+                        Ok(_) => {}
+                        // A link to nothing, or a folder that went meanwhile.
+                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                        Err(error) => fail(path, format!("cannot be looked at: {error}")),
+                    }
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => fail(folder, format!("cannot be listed: {error}")),
+        }
         found.sort();
         found
     };
-    let mut locks = Vec::new();
-    for kit in below(home.kits()) {
+    for kit in below("", home.kits(), &mut locks) {
         let name = kit.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        for folder in below(kit.clone()).into_iter().chain(below(kit.join(crate::editors::UI_FOLDER))) {
+        let versions = below(&name, kit.clone(), &mut locks);
+        let editors = below(&name, kit.join(crate::editors::UI_FOLDER), &mut locks);
+        for folder in versions.into_iter().chain(editors) {
             if let Some(lock) = Lock::beside(&folder).transpose() {
                 locks.push(KitLock { kit: name.clone(), folder, lock });
             }
@@ -316,6 +334,39 @@ mod tests {
         std::thread::sleep(Duration::from_millis(2100));
         assert_eq!(gateway.get(&name), Resource::Here(kept.clone()));
         assert!(std::fs::symlink_metadata(&kept).unwrap().is_file());
+    }
+
+    /// What a kit's folder holds that cannot be listed may be any lock, so nothing is taken for unused.
+    #[test]
+    fn a_folder_that_cannot_be_listed_is_said() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = Home::at(dir.path().join("home"));
+        assert!(kit_locks(&home).is_empty(), "nothing is installed");
+        let note = home.kits().join("note");
+        std::fs::create_dir_all(note.join("0.1.0")).unwrap();
+        assert!(kit_locks(&home).is_empty(), "a version without a lock");
+        // A file where the editors' folder should be cannot be listed, with full permissions either.
+        std::fs::write(note.join(crate::editors::UI_FOLDER), b"").unwrap();
+        let [found] = &kit_locks(&home)[..] else { panic!("one folder") };
+        assert_eq!((found.kit.as_str(), &found.folder), ("note", &note.join(crate::editors::UI_FOLDER)));
+        assert!(found.lock.as_ref().is_err_and(|why| why.contains("cannot be listed")));
+    }
+
+    /// Nor while one of the folders in it cannot be looked at.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_cannot_be_looked_at_is_said() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = Home::at(dir.path().join("home"));
+        let note = home.kits().join("note");
+        std::fs::create_dir_all(&note).unwrap();
+        std::os::unix::fs::symlink("gone", note.join("0.1.0")).unwrap();
+        assert!(kit_locks(&home).is_empty(), "a link to nothing");
+        // A link to itself cannot be followed, with full permissions either.
+        std::os::unix::fs::symlink("0.2.0", note.join("0.2.0")).unwrap();
+        let [found] = &kit_locks(&home)[..] else { panic!("one folder") };
+        assert_eq!((found.kit.as_str(), &found.folder), ("note", &note.join("0.2.0")));
+        assert!(found.lock.as_ref().is_err_and(|why| why.contains("cannot be looked at")));
     }
 
     /// A home nobody may write: the page gets what the program was installed with.
