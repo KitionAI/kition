@@ -259,6 +259,12 @@ impl StateMirror {
                 for before in &elsewhere {
                     conn.execute(NAME_ROWS, [&workspace_id, before])?;
                 }
+                // The chats that it still waits for wait where it is now.
+                conn.execute(
+                    "UPDATE agent_sessions SET workspace_root = ?1 || ?2 \
+                     WHERE substr(workspace_root, 1, length(?1)) = ?1",
+                    [&waiting_root(&workspace_id), &path],
+                )?;
             }
             conn.execute(
                 "UPDATE agent_sessions SET workspace_root = ?2 \
