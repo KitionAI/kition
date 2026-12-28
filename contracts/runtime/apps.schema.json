@@ -102,15 +102,16 @@
       "type": "object",
       "additionalProperties": false,
       "description": "Whether Kition added the command to the PATH of the person's new terminals, after every other kition there. Absent when this build brings no command.",
-      "required": ["state", "file", "byHand"],
+      "required": ["state", "files", "byHand"],
       "properties": {
         "state": {
           "description": "unasked: the person did not say yet whether they want it. unknown: Kition does not know how to change this person's terminal.",
           "enum": ["unasked", "on", "off", "unknown"]
         },
-        "file": {
-          "type": ["string", "null"],
-          "description": "The settings file of the person's shell that has the line, or would; null on Windows, which keeps the PATH elsewhere."
+        "files": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "The settings files of the person's shell that have the line, or would: two for bash. None on Windows, which keeps the PATH elsewhere."
         },
         "byHand": {
           "type": "string",
@@ -149,7 +150,13 @@
       "additionalProperties": false,
       "description": "PUT /v1/apps/terminal: the person wants new terminals to find the command, or does not, which is also the answer of one who was asked and said no.",
       "required": ["enabled"],
-      "properties": { "enabled": { "type": "boolean" } }
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "first": {
+          "type": "boolean",
+          "description": "It answers Kition's question. An answer that was given before, in another window, stays, and nothing is changed."
+        }
+      }
     }
   }
 }

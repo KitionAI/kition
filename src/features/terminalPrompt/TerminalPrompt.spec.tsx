@@ -3,7 +3,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AppsInTerminal, AppsState } from '@/api/apps'
 
-const api = vi.hoisted(() => ({ aiApps: vi.fn(), setInTerminal: vi.fn() }))
+const api = vi.hoisted(() => ({ aiApps: vi.fn(), answerInTerminal: vi.fn() }))
 const notify = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
 const settings = vi.hoisted(() => ({ openSettings: vi.fn() }))
 vi.mock('@/api/apps', () => api)
@@ -29,7 +29,7 @@ function answer(inTerminal: AppsInTerminal['state'] = 'unasked', change: Partial
     command: { state: 'placed', path: PATH, version: '1.2.0', offBy: null, problem: null, other: null },
     typed: 'none',
     terminal: null,
-    inTerminal: { state: inTerminal, file: '/Users/ana/.zshrc', byHand: 'export PATH' },
+    inTerminal: { state: inTerminal, files: ['/Users/ana/.zshrc'], byHand: 'export PATH' },
     apps: [],
     ...change,
   }
@@ -61,7 +61,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   container = document.body.appendChild(document.createElement('div'))
   vi.stubGlobal('__KITION_DESKTOP__', { oneInstall: true })
-  api.setInTerminal.mockResolvedValue(answer('on', { typed: 'own' }))
+  api.answerInTerminal.mockResolvedValue(answer('on', { typed: 'own' }))
 })
 
 afterEach(async () => {
@@ -77,7 +77,7 @@ describe('the question whether a terminal is to find kition', () => {
     await start(answer())
     expect(card()!.textContent).toContain('No password is needed')
     await settle(() => button('Turn on').click())
-    expect(api.setInTerminal.mock.calls).toEqual([[true]])
+    expect(api.answerInTerminal.mock.calls).toEqual([[true]])
     expect(notify.success).toHaveBeenCalledWith('Done. Open a new terminal and type kition.')
     expect(card()).toBeNull()
   })
@@ -85,13 +85,20 @@ describe('the question whether a terminal is to find kition', () => {
   it('keeps a no, and says nothing more', async () => {
     await start(answer())
     await settle(() => button('No thanks').click())
-    expect(api.setInTerminal.mock.calls).toEqual([[false]])
+    expect(api.answerInTerminal.mock.calls).toEqual([[false]])
     expect(notify.success).not.toHaveBeenCalled()
     expect(card()).toBeNull()
   })
 
+  it('says nothing of a yes that came after a no in another window', async () => {
+    api.answerInTerminal.mockResolvedValue(answer('off'))
+    await start(answer())
+    await settle(() => button('Turn on').click())
+    expect(notify.success).not.toHaveBeenCalled()
+  })
+
   it('leads to Settings when the computer refused it', async () => {
-    api.setInTerminal.mockRejectedValue(new Error('409'))
+    api.answerInTerminal.mockRejectedValue(new Error('409'))
     await start(answer())
     await settle(() => button('Turn on').click())
     const [said, { action }] = notify.error.mock.calls[0]
@@ -132,6 +139,6 @@ describe('the question whether a terminal is to find kition', () => {
     api.aiApps.mockResolvedValue(answer('off'))
     await settle(() => { window.dispatchEvent(new Event('focus')) })
     expect(card()).toBeNull()
-    expect(api.setInTerminal).not.toHaveBeenCalled()
+    expect(api.answerInTerminal).not.toHaveBeenCalled()
   })
 })

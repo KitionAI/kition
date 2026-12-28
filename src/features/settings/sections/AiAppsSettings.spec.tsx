@@ -371,8 +371,8 @@ describe('Settings, AI apps', () => {
   describe('in a terminal', () => {
     const zshrc = '/Users/ana/.zshrc'
     const line = `case ":$PATH:" in *:'/Users/ana/.kition/desktop/bin':*) ;; esac`
-    const withTerminal = (state: 'unasked' | 'on' | 'off' | 'unknown', change: Partial<AppsState> = {}, file: string | null = zshrc) => {
-      const next = { ...answer(), inTerminal: { state, file, byHand: line }, ...change }
+    const withTerminal = (state: 'unasked' | 'on' | 'off' | 'unknown', change: Partial<AppsState> = {}, files: string[] = [zshrc]) => {
+      const next = { ...answer(), inTerminal: { state, files, byHand: line }, ...change }
       expectMatchesContract(next, 'apps')
       return next
     }
@@ -414,9 +414,9 @@ describe('Settings, AI apps', () => {
     })
 
     it('names no file on Windows, and the folder where Kition does not know the terminal', async () => {
-      await mount(withTerminal('off', {}, null))
+      await mount(withTerminal('off', {}, []))
       expect(text()).toContain('to the end of your own PATH')
-      api.aiApps.mockResolvedValue(withTerminal('unknown', {}, null))
+      api.aiApps.mockResolvedValue(withTerminal('unknown', {}, []))
       await settle(() => { window.dispatchEvent(new Event('focus')) })
       expect(find('ai-apps-in-terminal')).toBeNull()
       expect(find('ai-apps-by-hand')).not.toBeNull()

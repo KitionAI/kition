@@ -123,6 +123,16 @@ function upgradesWithNpms() {
   assert.equal(ran.status, 0, ran.stderr)
 }
 
+/** The person's own PATH in Windows, which becomes `next` when it is given. */
+function personsPath(next) {
+  const script = next === undefined
+    ? "[Console]::Out.Write((Get-Item HKCU:\\Environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames'))"
+    : "Set-ItemProperty HKCU:\\Environment Path $env:NEXT -Type ExpandString"
+  const ran = spawnSync('powershell', ['-NoProfile', '-Command', script], { encoding: 'utf8', env: { ...process.env, NEXT: next ?? '' }, timeout: 60_000 })
+  assert.equal(ran.status, 0, ran.stderr)
+  return ran.stdout
+}
+
 /** Ends the Kition `child`: the uninstaller can delete its files only once it is gone. */
 async function end(child) {
   if (child.exitCode !== null || child.signalCode !== null) return
@@ -175,8 +185,16 @@ try {
 
   if (windows) {
     await end(open)
+    // As Settings leaves it when the person turned it on.
+    const folder = path.dirname(entryIn(home))
+    const before = personsPath()
+    fs.writeFileSync(path.join(home, 'desktop', 'terminal'), JSON.stringify({ format: 1, entry: true }))
+    personsPath(`${before};${folder}`)
     silently(path.join(work, 'Kition', 'uninstall.exe'), `_?=${path.join(work, 'Kition')}`)
     for (const file of [entryIn(home), path.join(home, 'desktop', 'bin', 'current'), toldIn(home)]) assert.ok(!fs.existsSync(file), `the uninstaller left ${file}`)
+    const after = personsPath()
+    personsPath(before)
+    assert.equal(after, before, 'the uninstaller left another PATH')
   }
   console.log(`${answer}: kition ${version}, ${Object.keys(told.kits).length} kits`)
 } finally {

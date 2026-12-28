@@ -90,9 +90,9 @@ export type AppsInTerminal = {
    */
   state: "unasked" | "on" | "off" | "unknown"
   /**
-   * The settings file of the person's shell that has the line, or would; null on Windows, which keeps the PATH elsewhere.
+   * The settings files of the person's shell that have the line, or would: two for bash. None on Windows, which keeps the PATH elsewhere.
    */
-  file: string | null
+  files: string[]
   /**
    * What a person adds themselves where Kition cannot: the line for the file, or the folder for the PATH.
    */
@@ -124,6 +124,10 @@ export type AppsSetCommand = {
  */
 export type AppsSetTerminal = {
   enabled: boolean
+  /**
+   * It answers Kition's question. An answer that was given before, in another window, stays, and nothing is changed.
+   */
+  first?: boolean
 }
 
 /**

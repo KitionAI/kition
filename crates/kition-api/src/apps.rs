@@ -6,7 +6,8 @@
 //!   the apps.
 //! - `POST /apps/command/retry`: puts the command in place again after a refusal.
 //! - `PUT /apps/command` `{"enabled": bool}`: puts it in place, or takes it away and keeps it away.
-//! - `PUT /apps/terminal` `{"enabled": bool}`: new terminals of the person find the command, or do not.
+//! - `PUT /apps/terminal` `{"enabled": bool, "first": bool}`: new terminals of the person find the command,
+//!   or do not. `first`: it answers Kition's question, and changes no answer given before.
 //!
 //! Each answers the state after it (`contracts/runtime/apps.schema.json`). Only Kition's own window,
 //! with this launch's token, may ask. The desktop shell registers the command it puts in place
@@ -176,7 +177,7 @@ impl AppsState {
         state
     }
 
-    /// Whether new terminals find the command, the settings file that says so, and what a person adds
+    /// Whether new terminals find the command, the settings files that say so, and what a person adds
     /// themselves where Kition cannot.
     fn in_terminal(&self) -> Value {
         let terminal = self.shells();
@@ -188,35 +189,31 @@ impl AppsState {
         };
         json!({
             "state": state,
-            "file": terminal.file().as_deref().map(text),
+            "files": terminal.files().iter().map(|file| text(file)).collect::<Vec<_>>(),
             "byHand": terminal.by_hand(),
         })
     }
 
     /// The command in the person's terminals.
     fn shells(&self) -> Terminal {
-        let shell = self.shell.get().cloned().unwrap_or_else(|| {
-            let known = self.person.as_deref().and_then(person_shell);
-            // A shell that did not answer is asked again.
-            known.map_or(Shell::Other, |shell| {
-                self.shell.get_or_init(|| shell).clone()
-            })
-        });
-        Terminal::new(&self.home, shell)
+        // A shell that did not answer is not waited for each time the page is read.
+        let ask = || self.person.as_deref().and_then(person_shell);
+        let shell = self.shell.get_or_init(|| ask().unwrap_or(Shell::Other));
+        Terminal::new(&self.home, shell.clone())
     }
 
     /// New terminals find the command from now on, or do not; the state after it.
-    fn set_in_terminal(&self, enabled: bool) -> AppResult<Value> {
+    fn set_in_terminal(&self, SetTerminal { enabled, first }: SetTerminal) -> AppResult<Value> {
         let now = self.state();
         let command = &now["command"];
         if command["state"] == "absent" || (enabled && command["path"].is_null()) {
             return Err(AppError::conflict("the kition command is not in place"));
         }
         let terminal = self.shells();
-        let set = if enabled {
-            terminal.turn_on()
-        } else {
-            terminal.turn_off()
+        let set = match (first, enabled) {
+            (true, _) => terminal.answer_once(enabled),
+            (false, true) => terminal.turn_on(),
+            (false, false) => terminal.turn_off(),
         };
         set.map(|()| self.state())
             .map_err(|error| AppError::conflict(error.to_string()).with_data(problem(&error)))
@@ -316,14 +313,22 @@ async fn retry(_: Window, State(state): State<AppsState>) -> AppResult<Response>
 }
 
 #[derive(Deserialize)]
-struct Set {
+struct SetCommand {
     enabled: bool,
+}
+
+#[derive(Deserialize)]
+struct SetTerminal {
+    enabled: bool,
+    /// The answer to Kition's question: one that was given before stays.
+    #[serde(default)]
+    first: bool,
 }
 
 async fn set_command(
     _: Window,
     State(state): State<AppsState>,
-    JsonBody(wanted): JsonBody<Set>,
+    JsonBody(wanted): JsonBody<SetCommand>,
 ) -> AppResult<Response> {
     state
         .changed(move |command| command.set_enabled(wanted.enabled))
@@ -333,9 +338,9 @@ async fn set_command(
 async fn set_terminal(
     _: Window,
     State(state): State<AppsState>,
-    JsonBody(wanted): JsonBody<Set>,
+    JsonBody(wanted): JsonBody<SetTerminal>,
 ) -> AppResult<Response> {
-    on_disk(move || state.set_in_terminal(wanted.enabled))
+    on_disk(move || state.set_in_terminal(wanted))
         .await?
         .map(ok)
 }
@@ -352,10 +357,7 @@ fn person_shell(person: &Path) -> Option<Shell> {
             let folder = locate::zsh_folder(&shell).ok()?;
             Shell::Zsh(folder.unwrap_or_else(|| person.into()))
         }
-        "bash" => Shell::Bash {
-            person: person.into(),
-            login: cfg!(target_os = "macos"),
-        },
+        "bash" => Shell::Bash(person.into()),
         "fish" => {
             let settings = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
             let settings = settings.filter(|folder| folder.is_absolute());
@@ -846,7 +848,7 @@ mod tests {
             (&state["typed"], &state["inTerminal"]["state"]),
             (&json!("none"), &json!("unasked"))
         );
-        assert_eq!(state["inTerminal"]["file"], text(&file));
+        assert_eq!(state["inTerminal"]["files"], json!([text(&file)]));
 
         let state = desk.window(Method::PUT, "/apps/terminal", on.clone()).await;
         assert_eq!(

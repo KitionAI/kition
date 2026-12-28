@@ -550,7 +550,12 @@ impl DesktopCommand {
             if self.elsewhere(&path).as_deref() != ours.folder(&name) {
                 ours.forget(&name);
             } else if ours.next(&name).is_some() {
-                self.gone(&beside(&path))?;
+                let new = beside(&path);
+                // What was moved there to be deleted, when it is not what Kition had looked at.
+                if ours.is_deleting(&name) && there(&new)?.as_deref() != ours.next(&name) {
+                    self.set_aside(&new)?;
+                }
+                self.gone(&new)?;
                 ours.end(&name, there(&path)?.as_deref());
                 // Nothing came of a new version but its folder.
                 if !ours.has(&name) && version_in(&name).is_some() {
@@ -1001,6 +1006,12 @@ impl DesktopCommand {
             return Ok(());
         };
         let (name, aside) = (self.name(path), beside(path));
+        // It may have come after the caller looked. A line in `current` is nobody's own.
+        if !ours.wrote(&name, &has) && path != self.marker() {
+            return Err(PlaceError::NotOurs {
+                path: path.to_path_buf(),
+            });
+        }
         // The next start deletes what a Kition that is stopped leaves there.
         self.begin(ours, &[(path, has.as_str())])?;
         self.change();
@@ -1025,12 +1036,15 @@ impl DesktopCommand {
             },
         };
         if gone.is_err() {
-            // Not where something is by now: then it stays beside it, and is nobody's to delete.
             if itself(&aside).is_some() {
                 let _ = move_new(&aside, path);
             }
-            ours.end(&name, Some(&has));
-            let _ = self.keep(ours);
+            // Not where something is by now, and not while Windows holds it: the list still says that it is
+            // there, and the next start deletes it, or keeps it when it is not Kition's.
+            if itself(&aside).is_none() {
+                ours.end(&name, Some(&has));
+                let _ = self.keep(ours);
+            }
         }
         gone
     }
@@ -1950,13 +1964,39 @@ mod tests {
             command.end(&mut ours)?;
             let mut racing = command.clone();
             racing.comes = Some((path.clone(), "a person's"));
-            let refused = racing.discard(&mut ours, &path);
-            assert_eq!(refused, Err(PlaceError::NotOurs { path: path.clone() }));
+            for _ in 0..2 {
+                // Right before it is moved away, and then before it is looked at.
+                let refused = racing.discard(&mut ours, &path);
+                assert_eq!(refused, Err(PlaceError::NotOurs { path: path.clone() }));
+            }
             command.end(&mut ours)
         }));
         assert_eq!(good(fs::read_to_string(&path)), "a person's");
         assert_eq!(names(&command.home.join("kits")), ["host.json"]);
         assert!(command.stays().contains(&path));
+    }
+
+    /// The same when Kition was stopped right after it had moved that file: it is in `kept`.
+    #[test]
+    fn a_file_that_a_stopped_kition_had_moved_away_is_kept() {
+        let folder = good(tempfile::tempdir());
+        let command = DesktopCommand::in_home(folder.path());
+        let path = command.told();
+        good(command.with_lock(PATIENCE, || {
+            let mut ours = command.ours()?;
+            command.write(&mut ours, &path, b"Kition's")?;
+            command.end(&mut ours)?;
+            let has = there(&path)?.unwrap_or_default();
+            command.begin(&mut ours, &[(path.as_path(), has.as_str())])
+        }));
+        good(fs::write(&path, "a person's"));
+        good(fs::rename(&path, beside(&path)));
+        good(command.with_lock(PATIENCE, || command.ours().map(drop)));
+        assert!(!beside(&path).exists());
+        let kept = names(&command.kept());
+        assert_eq!(kept.len(), 1, "{kept:?}");
+        let kept = command.kept().join(&kept[0]);
+        assert_eq!(good(fs::read_to_string(kept)), "a person's");
     }
 
     /// Another window turned the command on when this Kition was about to take it away.

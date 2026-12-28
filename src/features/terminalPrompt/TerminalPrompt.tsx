@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { NoticeCard } from '@kition/tessera/ui'
-import { aiApps, setInTerminal, type AppsState } from '@/api/apps'
+import { aiApps, answerInTerminal, type AppsState } from '@/api/apps'
 import { requestReservedProactiveSurface, type ProactiveSurfaceHandle } from '@/features/proactive/public'
 import { openSettings } from '@/features/settings/public'
 import { useTranslation } from '@/i18n'
@@ -41,7 +41,7 @@ export function TerminalPrompt() {
     const look = async (left: number) => {
       const state = await aiApps().catch(() => null)
       if (!live) return
-      if (state?.command.state === 'placing' && left > 0) {
+      if ((!state || state.command.state === 'placing') && left > 0) {
         timer = setTimeout(() => void look(left - 1), LOOK_AGAIN_MS)
         return
       }
@@ -78,9 +78,10 @@ export function TerminalPrompt() {
   if (!open) return null
   const answer = (enabled: boolean) => {
     close()
-    setInTerminal(enabled).then(
-      () => {
-        if (enabled) notify.success(t('terminalPrompt.done'))
+    answerInTerminal(enabled).then(
+      ({ inTerminal }) => {
+        // Another window may have answered first.
+        if (enabled && inTerminal?.state === 'on') notify.success(t('terminalPrompt.done'))
       },
       () => {
         if (enabled) notify.error(t('terminalPrompt.failed'), { action: { label: t('terminalPrompt.settings'), onClick: () => openSettings({ page: 'apps' }) } })

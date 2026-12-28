@@ -72,14 +72,8 @@ type Tried = (&'static str, &'static [&'static str], fn(PathBuf) -> Shell);
 fn a_new_terminal_finds_kition_and_another_one_stays_first() {
     let shells: [Tried; 4] = [
         ("zsh", &["-i", "-c"], Shell::Zsh),
-        ("bash", &["-i", "-c"], |person| Shell::Bash {
-            person,
-            login: false,
-        }),
-        ("bash", &["-l", "-c"], |person| Shell::Bash {
-            person,
-            login: true,
-        }),
+        ("bash", &["-i", "-c"], Shell::Bash),
+        ("bash", &["-l", "-c"], Shell::Bash),
         ("fish", &["-c"], |person| {
             Shell::Fish(person.join(".config/fish"))
         }),
@@ -104,8 +98,10 @@ fn a_new_terminal_finds_kition_and_another_one_stays_first() {
         ok(terminal.turn_off());
         assert_eq!(terminal.state(), InTerminal::Off, "{name}");
         assert_eq!(typed(SYSTEM).as_deref(), Some(""), "{name}");
-        let file = terminal.file().unwrap_or_default();
-        assert!(!file.exists(), "Kition made {} and left it", file.display());
+        let files = terminal.files();
+        for file in &files {
+            assert!(!file.exists(), "Kition made {} and left it", file.display());
+        }
 
         // One the person installed comes first.
         let npm = person.0.path().join("npm");
@@ -114,8 +110,10 @@ fn a_new_terminal_finds_kition_and_another_one_stays_first() {
             "fish" => format!("set -gx PATH {} $PATH\n", npm.display()),
             _ => format!("export PATH={}:\"$PATH\"\n", npm.display()),
         };
-        ok(fs::create_dir_all(file.parent().unwrap_or(&file)));
-        ok(fs::write(&file, theirs));
+        for file in &files {
+            ok(fs::create_dir_all(file.parent().unwrap_or(file)));
+            ok(fs::write(file, &theirs));
+        }
         ok(terminal.turn_on());
         assert_eq!(typed(SYSTEM).as_deref(), Some("npm"), "{name}");
     }
@@ -229,20 +227,29 @@ fn a_line_that_the_person_changed_is_theirs() {
 #[test]
 fn bash_reads_the_profile_that_is_there() {
     let person = Person::new();
-    let login = person.terminal(Shell::Bash {
-        person: person.home(),
-        login: true,
-    });
-    assert_eq!(login.file(), Some(person.home().join(".bash_profile")));
-    ok(fs::write(person.home().join(".profile"), "export A=1\n"));
-    assert_eq!(login.file(), Some(person.home().join(".profile")));
-    ok(login.turn_on());
+    let bash = person.terminal(Shell::Bash(person.home()));
+    let files = |profile: &str| [".bashrc", profile].map(|name| person.home().join(name));
+    // A new `.bash_profile` would hide a `.profile` that comes later.
+    assert_eq!(bash.files(), files(".profile"));
+    ok(fs::write(files(".bash_login")[1].as_path(), "export A=1\n"));
+    assert_eq!(bash.files(), files(".bash_login"));
+    ok(bash.turn_on());
+    assert!(!person.home().join(".profile").exists());
     assert!(!person.home().join(".bash_profile").exists());
-    ok(login.turn_off());
-    assert_eq!(
-        ok(fs::read_to_string(person.home().join(".profile"))),
-        "export A=1\n"
-    );
+    ok(bash.turn_off());
+    let login = ok(fs::read_to_string(&files(".bash_login")[1]));
+    assert_eq!(login, "export A=1\n");
+}
+
+#[test]
+fn the_first_answer_of_two_windows_stays() {
+    let person = Person::new();
+    ok(person.zsh().answer_once(false));
+    ok(person.zsh().answer_once(true));
+    assert_eq!(person.zsh().state(), InTerminal::Off);
+    ok(person.zsh().turn_on());
+    ok(person.zsh().answer_once(false));
+    assert_eq!(person.zsh().state(), InTerminal::On);
 }
 
 #[test]
@@ -254,12 +261,7 @@ fn what_was_added_for_another_shell_goes_as_well() {
     ok(fish.turn_on());
     ok(fish.turn_off());
     assert!(!person.home().join(".zshrc").exists());
-    assert!(
-        !person
-            .home()
-            .join(".config/fish/conf.d/kition.fish")
-            .exists()
-    );
+    assert!(!person.home().join(".config/fish/config.fish").exists());
 }
 
 #[test]

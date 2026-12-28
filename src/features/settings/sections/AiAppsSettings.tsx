@@ -183,7 +183,7 @@ function TerminalSwitch({ state, store }: { state: AppsState; store: AiAppsStore
   }
   const on = inTerminal.state === 'on'
   const { wanted, refused } = store.terminal
-  const { file } = inTerminal
+  const file = inTerminal.files.join(', ')
   return (
     <>
       <SwitchRow
