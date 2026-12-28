@@ -9,6 +9,7 @@ import { marked, Renderer } from 'marked'
 import { copiedStrongLabels } from './markdownStrong'
 import { sanitizeRenderedHtml } from './htmlSanitizer'
 import { buildMermaidPlaceholderHtml } from './mermaid'
+import { isWorkspaceDocumentPath } from './workspaceDocumentPath'
 
 marked.use(copiedStrongLabels)
 
@@ -143,14 +144,6 @@ export function markdownToHtml(markdown: string): string {
   if (!markdown) return ''
   const renderedHtml = marked.parse(markdown) as string
   return stripEmptyParagraphs(applyAsyncImageAttributes(sanitizeRenderedHtml(renderedHtml)))
-}
-
-const workspacePathExtensionPattern = /\.(?:md|markdown|kitable|txt|html|htm|json|csv|tsv|docx|xlsx|xls|pptx|ppt|pdf|png|jpe?g|gif|webp|svg|mp4|mov|webm|mp3|wav|m4a)$/i
-
-/** Whether `path` (with `/`) reads as a document of the workspace: a relative path with an extension Kition opens. */
-export function isWorkspaceDocumentPath(path: string, isDocumentPath?: (path: string) => boolean) {
-  if (!path || path.startsWith('/') || path.includes('://') || /^[a-z]:\//i.test(path)) return false
-  return workspacePathExtensionPattern.test(path) || Boolean(isDocumentPath?.(path))
 }
 
 function isLikelyWorkspacePath(value: string, isDocumentPath?: (path: string) => boolean) {

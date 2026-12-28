@@ -1,5 +1,5 @@
 import { parseKitView, type KitView } from '@kition/sdk/protocol'
-import { isWorkspaceDocumentPath } from '@/lib/markdown/markdownRenderer'
+import { isWorkspaceDocumentPath } from '@/lib/markdown/workspaceDocumentPath'
 import { kitOwningWorkspacePath } from '@/services/workspaceFormats'
 
 /** A document a reply links to, and the place in it (KitLinks `view`) when the link names one. */
