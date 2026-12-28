@@ -49,6 +49,32 @@ describe('shortcutFromEvent', () => {
   })
 })
 
+describe('a keyboard that is not a US one', () => {
+  const at = (code: string, key: string, mods: Parameters<typeof press>[1] = { metaKey: true }) => ({ ...press(key, mods), code })
+
+  it('takes the Latin letter a key types, not the one at its place', () => {
+    // French: Z is at W, W at Z, A at Q, Q at A, M at the semicolon.
+    expect(shortcutFromEvent(at('KeyW', 'z'))).toBe('Mod+Z')
+    expect(shortcutFromEvent(at('KeyW', 'Z', { metaKey: true, shiftKey: true }))).toBe('Mod+Shift+Z')
+    for (const [code, key, other] of [['KeyW', 'z', 'W'], ['KeyZ', 'w', 'Z'], ['KeyQ', 'a', 'Q'], ['KeyA', 'q', 'A'], ['Semicolon', 'm', ';']]) {
+      expect(matchesShortcut(at(code, key), `Mod+${key}`)).toBe(true)
+      expect(matchesShortcut(at(code, key), `Mod+${other}`)).toBe(false)
+    }
+    // German: Y and Z change places.
+    expect(shortcutFromEvent(at('KeyY', 'z', { ctrlKey: true }))).toBe('Mod+Z')
+    expect(matchesShortcut(at('KeyY', 'z', { ctrlKey: true }), 'Mod+Y')).toBe(false)
+    expect(matchesShortcut(at('KeyZ', 'y', { ctrlKey: true }), 'Mod+Y')).toBe(true)
+  })
+
+  it('takes the place of a key that types no Latin letter', () => {
+    // Russian, an input method, and the digits of a French keyboard.
+    expect(shortcutFromEvent(at('KeyW', 'ц'))).toBe('Mod+W')
+    expect(matchesShortcut(at('KeyZ', 'я'), 'Mod+Z')).toBe(true)
+    expect(matchesShortcut(at('KeyZ', 'Process'), 'Mod+Z')).toBe(true)
+    expect(matchesShortcut(at('Digit1', '&'), 'Mod+1')).toBe(true)
+  })
+})
+
 describe('normalizeShortcut', () => {
   it('writes modifiers in one order and the key upper-case', () => {
     expect(normalizeShortcut('shift+mod+k')).toBe('Mod+Shift+K')

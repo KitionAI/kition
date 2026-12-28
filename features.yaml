@@ -456,6 +456,7 @@ features:
     cases:
       - kition.settings.shortcuts/rebind
       - regressions/issue-106
+      - regressions/issue-shortcut-letters-by-layout
     since: "2026-12-18"
   - id: kition.settings.notifications
     title: When an agent finishes or needs approval, Kition shows a system notification and plays a sound as Settings › Notifications says; the page also holds the Show tips switch
