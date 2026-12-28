@@ -38,11 +38,9 @@ pub struct Conversion {
     /// notes, and not one of several alternative keys or forms: what [`Conversion::required_schema`]
     /// marks required. In the notation's order.
     pub required: Vec<String>,
-    /// The top-level entries the notation gives no key the parser can read (`id?/ids?`, where
+    /// The entries at any depth the notation gives no key the parser can read (`id?/ids?`, where
     /// `id?, ids?` was meant), and an object after the first that `|` does not join (`+ {…}`), each
-    /// as written: the schema has no parameter for them, so
-    /// [`refuse_unknown`] refuses a call that passes one. [`crate::testing::check_commands`] names
-    /// each as a problem of its command.
+    /// as written. [`crate::testing::check_commands`] names each as a problem of its command.
     pub unreadable: Vec<String>,
 }
 
@@ -82,56 +80,67 @@ pub fn from_kit_params(text: &str) -> Result<Conversion, String> {
 /// `{"hidden":[label]}|{"color":label}`: a command that takes one of several whole forms. Every
 /// form's keys are parameters (none required, since each belongs to one form), so a call in any
 /// form passes `refuse_unknown`. A form may have a note after it (`{start, end} (bisect) | {id}`),
-/// and text after the last one (`=description`, `→ {index}`) is ignored. An object that follows with
-/// another sign or none (`{…} + {…}`) is no form: it is answered apart, as written, for
+/// and only the brackets in text after the last one (`=description`, `→ {index}`) are checked.
+/// An object that follows with another sign or none (`{…} + {…}`) is listed as written in
 /// [`Conversion::unreadable`].
 fn alternative_objects(text: &str) -> Result<(Vec<&str>, Option<&str>), String> {
-    let mut forms = vec![leading_object(text)?];
+    if text.is_empty() {
+        return Ok((vec![""], None));
+    }
+    if !text.starts_with('{') {
+        return Err("the parameters are not an object".into());
+    }
+    let mut forms = Vec::new();
     let mut rest = text;
-    while let Some(end) = rest.strip_prefix('{').and_then(|_| object_end(rest)) {
-        let after = after_notes(&rest[end..]);
+    loop {
+        let end = bracket_end(rest)?;
+        forms.push(&rest[1..end - 1]);
+        let mut after = rest[end..].trim_start();
+        while after.starts_with('(') {
+            after = after[bracket_end(after)?..].trim_start();
+        }
         let next = after.strip_prefix(['|', '+', '&', ',', ';']).unwrap_or(after).trim_start();
-        if !next.starts_with('{') {
-            break;
+        if next.starts_with('{') && after.starts_with('|') {
+            rest = next;
+            continue;
         }
-        if !after.starts_with('|') {
-            let before = after.len() - next.len();
-            return Ok((forms, Some(&after[..before + object_end(next).unwrap_or(next.len())])));
+        let mut dropped = None;
+        if next.starts_with('{') {
+            let end = after.len() - next.len() + bracket_end(next)?;
+            dropped = Some(&after[..end]);
+            after = &after[end..];
         }
-        forms.push(leading_object(next)?);
-        rest = next;
+        while !after.is_empty() {
+            after = &after[bracket_end(after)?..];
+        }
+        return Ok((forms, dropped));
     }
-    Ok((forms, None))
 }
 
-/// `text` after the notes in parentheses it starts with.
-fn after_notes(text: &str) -> &str {
-    let mut rest = text.trim_start();
-    while rest.starts_with('(') {
-        let Some(end) = object_end(rest) else { break };
-        rest = rest[end..].trim_start();
-    }
-    rest
-}
-
-/// The byte index just past the `}` closing the object `text` starts with.
-fn object_end(text: &str) -> Option<usize> {
-    let mut depth = 0i32;
+/// The byte index just past the first balanced group, or the end of text without brackets.
+fn bracket_end(text: &str) -> Result<usize, String> {
+    let unbalanced = || "unbalanced brackets in the parameters".to_owned();
+    let mut closing = Vec::new();
     let mut quoted = false;
     for (index, ch) in text.char_indices() {
         match ch {
             '"' => quoted = !quoted,
-            '{' | '[' | '(' if !quoted => depth += 1,
-            '}' | ']' | ')' if !quoted => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(index + ch.len_utf8());
+            _ if quoted => {}
+            '{' => closing.push('}'),
+            '[' => closing.push(']'),
+            '(' => closing.push(')'),
+            '}' | ']' | ')' => {
+                if closing.pop() != Some(ch) {
+                    return Err(unbalanced());
+                }
+                if closing.is_empty() {
+                    return Ok(index + ch.len_utf8());
                 }
             }
             _ => {}
         }
     }
-    None
+    if closing.is_empty() { Ok(text.len()) } else { Err(unbalanced()) }
 }
 
 /// Adds one object form's properties to `schema` (a key another form already gave keeps that
@@ -165,7 +174,7 @@ fn convert_object(
             } else if expression.starts_with('(') {
                 noted_key(&key, expression)
             } else {
-                property(expression)
+                property(expression, unreadable)
             };
             if typed {
                 precise += 1;
@@ -204,32 +213,6 @@ fn no_default_and_not_optional(part: &str, expression: &str, node: &Value) -> bo
     }
     let (bare, notes) = strip_notes(expression);
     notes.is_empty() && !bare.trim().ends_with('?') && split_default(bare.trim()).is_none() && node.get("default").is_none()
-}
-
-/// The text inside the first top-level `{…}`; `{}` and an empty text are no parameters.
-fn leading_object(text: &str) -> Result<&str, String> {
-    if text.is_empty() {
-        return Ok("");
-    }
-    if !text.starts_with('{') {
-        return Err("the parameters are not an object".into());
-    }
-    let mut depth = 0i32;
-    let mut quoted = false;
-    for (index, ch) in text.char_indices() {
-        match ch {
-            '"' => quoted = !quoted,
-            '{' | '[' | '(' if !quoted => depth += 1,
-            '}' | ']' | ')' if !quoted => {
-                depth -= 1;
-                if depth == 0 {
-                    return Ok(&text[1..index]);
-                }
-            }
-            _ => {}
-        }
-    }
-    Err("unbalanced brackets in the parameters".into())
 }
 
 /// Splits on `separator` outside quotes and brackets.
@@ -426,7 +409,7 @@ const FROM_ZERO: &str = "a position counted from 0 (the first is 0)";
 /// is often optional in the engine (paint.bucket's "angle"). A harness rejects calls that miss
 /// a required parameter, which would force the model to invent values, while a missing value
 /// only earns an engine error the model can act on. Kits that hand-write schemas may require.
-fn property(expression: &str) -> (Value, bool) {
+fn property(expression: &str, unreadable: &mut Vec<String>) -> (Value, bool) {
     let original = expression.trim();
     // Parenthetical notes become the description.
     let (expression, notes) = strip_notes(original);
@@ -439,7 +422,7 @@ fn property(expression: &str) -> (Value, bool) {
         default = Some(after.trim().to_owned());
         expression = before.trim().to_owned();
     }
-    let (mut node, typed) = value(&expression);
+    let (mut node, typed) = value(&expression, unreadable);
     if let Some(object) = node.as_object_mut() {
         let mut description = notes;
         if let Some(raw) = &default {
@@ -521,7 +504,7 @@ fn split_default(expression: &str) -> Option<(&str, &str)> {
 }
 
 /// The schema node for a type expression, and whether it is precise.
-fn value(expression: &str) -> (Value, bool) {
+fn value(expression: &str, unreadable: &mut Vec<String>) -> (Value, bool) {
     let expression = expression.trim();
     if expression.is_empty() {
         return (json!({ "type": "json" }), false);
@@ -545,7 +528,7 @@ fn value(expression: &str) -> (Value, bool) {
     // Top-level unions of different shapes are typed loosely.
     let alternatives = split_top(expression, '|');
     if alternatives.len() > 1 {
-        let nodes: Vec<(Value, bool)> = alternatives.iter().map(|part| value(part)).collect();
+        let nodes: Vec<(Value, bool)> = alternatives.iter().map(|part| value(part, unreadable)).collect();
         // `none|autoHeight|shrinkText`: bare words that are not type names are string choices.
         let identifier = |part: &&str| {
             let part = part.trim();
@@ -580,15 +563,16 @@ fn value(expression: &str) -> (Value, bool) {
         return (json!({ "type": "json" }), false);
     }
     if expression.starts_with('[') && expression.ends_with(']') {
-        return array(&expression[1..expression.len() - 1]);
+        return array(&expression[1..expression.len() - 1], unreadable);
     }
     if expression.starts_with('{') && expression.ends_with('}') {
-        return match from_kit_params(expression) {
-            Ok(inner) if inner.properties > 0 => {
-                (json!({ "type": "object", "properties": inner.schema, "additionalProperties": true }), inner.precise == inner.properties)
+        if let Ok(inner) = from_kit_params(expression) {
+            unreadable.extend(inner.unreadable);
+            if inner.properties > 0 {
+                return (json!({ "type": "object", "properties": inner.schema, "additionalProperties": true }), inner.precise == inner.properties);
             }
-            _ => (json!({ "type": "object", "additionalProperties": true }), true),
-        };
+        }
+        return (json!({ "type": "object", "additionalProperties": true }), true);
     }
     // A literal written as the type is its own type and its default: `convert?: true`, `steps?: 1`.
     match expression {
@@ -620,13 +604,17 @@ fn value(expression: &str) -> (Value, bool) {
 }
 
 /// `[T]` is a list of T; `[x,y]`, `[x,y,w,h]`, `[tl,tr,br,bl]` are fixed-length number lists.
-fn array(inner: &str) -> (Value, bool) {
+fn array(inner: &str, unreadable: &mut Vec<String>) -> (Value, bool) {
     let parts: Vec<&str> = split_top(inner, ',').into_iter().map(str::trim).filter(|part| !part.is_empty()).collect();
     match parts.as_slice() {
         [] => (json!({ "type": "array" }), true),
-        [one] if one.ends_with('…') || one.ends_with("...") => (json!({ "type": "array" }), true),
         [one] => {
-            let (items, typed) = value(one);
+            if let Some(item) = one.strip_suffix('…').or_else(|| one.strip_suffix("...")) {
+                // Check the example's keys but leave the array open.
+                value(item, unreadable);
+                return (json!({ "type": "array" }), true);
+            }
+            let (items, typed) = value(one, unreadable);
             (json!({ "type": "array", "items": items }), typed)
         }
         many => {
@@ -635,7 +623,7 @@ fn array(inner: &str) -> (Value, bool) {
             if named && names.iter().all(|name| word(name).is_none()) {
                 return (json!({ "type": "array", "items": { "type": "number" }, "description": format!("[{}]", names.join(", ")) }), true);
             }
-            let items: Vec<(Value, bool)> = many.iter().filter(|part| **part != "…" && **part != "...").map(|part| value(part)).collect();
+            let items: Vec<(Value, bool)> = many.iter().filter(|part| **part != "…" && **part != "...").map(|part| value(part, unreadable)).collect();
             let first = items.first().map(|(node, _)| node.clone()).unwrap_or_else(|| json!({ "type": "json" }));
             let same = items.iter().all(|(node, _)| node.get("type") == first.get("type"));
             if same && items.iter().all(|(_, typed)| *typed) {

@@ -24,7 +24,7 @@ use std::sync::{PoisonError, RwLock};
 use serde_json::Value;
 
 /// A kit, as its manifest declares it.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct KitDefinition {
     /// `kit.json` `id`, for example `kit.photo`.
     pub id: &'static str,
@@ -71,7 +71,7 @@ pub struct KitDefinition {
 
 /// The words the agent's tools for a kit use. The tools are `<prefix>_inspect`,
 /// `<prefix>_commands`, and `<prefix>_run` (KHP A3).
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct KitAgent {
     /// `kit.json` `agent.prefix`.
     pub prefix: &'static str,
@@ -136,7 +136,7 @@ pub struct KitAgent {
 }
 
 /// How `<prefix>_export` writes a new file through the kit's engine (`kit.json` `agent.export`).
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct KitExport {
     /// The command every format runs, with `format` set to the extension.
     pub command: &'static str,

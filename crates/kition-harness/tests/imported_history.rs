@@ -239,22 +239,27 @@ async fn anthropic_with_thinking_needs_no_thinking_blocks_for_ended_turns() {
         })
         .unwrap_or_default();
     assert_eq!(tool_use, ["c1", "c2"]);
-    let results: Vec<&str> = messages[2..4]
-        .iter()
-        .map(|message| {
-            message["content"][0]["tool_use_id"]
-                .as_str()
-                .unwrap_or_default()
+    let results: Vec<&str> = messages[2]["content"]
+        .as_array()
+        .map(|blocks| {
+            blocks
+                .iter()
+                .map(|block| block["tool_use_id"].as_str().unwrap_or_default())
+                .collect()
         })
-        .collect();
-    assert_eq!(results, ["c1", "c2"], "results follow the tool_use turn");
+        .unwrap_or_default();
+    assert_eq!(
+        results,
+        ["c1", "c2"],
+        "the one message after the tool_use turn has both results"
+    );
     // The request ends on the new user turn, not on an assistant tool_use
     // turn, so thinking is not required for any replayed assistant message.
     assert_eq!(
         messages.last().map(|message| message["role"].clone()),
         Some(json!("user"))
     );
-    assert_eq!(messages[4]["role"], "assistant");
+    assert_eq!(messages[3]["role"], "assistant");
 }
 
 #[tokio::test]

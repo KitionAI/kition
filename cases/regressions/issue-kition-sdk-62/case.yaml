@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-kition-sdk-62
+feature: kition.kits.unified-tools
+intent: >-
+  A kit tool the MCP server lists is never answered as an unknown one. Called without an argument it requires, or with
+  a value of another type, it answers a tool error with a published code; a `path` that picks no kit is
+  `invalid-params` and says what is wrong with it and which files the kits open.
+layer: gate
+dimension: ai
+source:
+  kind: issue
+  from: "KitionAI/kition-sdk#62"
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-kits, test: offered_tools }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+since: "2026-12-28"

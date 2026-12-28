@@ -128,8 +128,10 @@ export function WorkspaceTree({
   // though the sidebar itself is overflow-hidden.
   const [createMenuAnchorEl, setCreateMenuAnchorEl] = useState<HTMLElement | null>(null)
   const [actionMenuAnchorEl, setActionMenuAnchorEl] = useState<HTMLElement | null>(null)
-  const actionMenuCoords = useAnchoredMenuCoords(Boolean(currentActionMenuPath), actionMenuAnchorEl, { estimatedHeight: 300 })
-  const moveMenuCoords = useAnchoredMenuCoords(Boolean(moveMenuPath), actionMenuAnchorEl, { estimatedHeight: 300 })
+  // Where in the anchor a right-click opened the menu; null: beside the "more" button.
+  const [actionMenuPoint, setActionMenuPoint] = useState<{ x: number; y: number } | null>(null)
+  const actionMenuCoords = useAnchoredMenuCoords(Boolean(currentActionMenuPath), actionMenuAnchorEl, { estimatedHeight: 300, at: actionMenuPoint })
+  const moveMenuCoords = useAnchoredMenuCoords(Boolean(moveMenuPath), actionMenuAnchorEl, { estimatedHeight: 300, at: actionMenuPoint })
 
   // Depth 0 owns the drag state; recursive subtrees share it via props so every
   // level reads from a single source, avoiding mismatched drop indicators.
@@ -213,7 +215,7 @@ export function WorkspaceTree({
     items[(index + (forward ? 1 : -1) + items.length) % items.length]?.focus()
   }
 
-  function openActionMenu(path: string, trigger: HTMLElement) {
+  function openActionMenu(path: string, trigger: HTMLElement, pointer?: { clientX: number; clientY: number }) {
     setMoveMenuPath('')
     // Flip the menu above the trigger when the row sits near the viewport bottom.
     const rect = trigger.getBoundingClientRect()
@@ -223,6 +225,7 @@ export function WorkspaceTree({
     const spaceAbove = rect.top - margin
     setMenuPlacement(spaceBelow < estimatedMenuHeight && spaceAbove > spaceBelow ? 'top' : 'bottom')
     setActionMenuAnchorEl(trigger)
+    setActionMenuPoint(pointer ? { x: pointer.clientX - rect.left, y: pointer.clientY - rect.top } : null)
     setCurrentActionMenuPath(path)
   }
 
@@ -369,14 +372,17 @@ export function WorkspaceTree({
                 )}
                 style={{ paddingLeft: `${paddingLeft}px` }}
                 onContextMenu={(event) => {
-                  // Right-click opens the same menu as the row's "more" button.
-                  const trigger = event.currentTarget.querySelector<HTMLElement>('[data-tree-more-trigger]')
-                  if (!hasMenu || isRenaming || !trigger) {
+                  // Right-click opens the same menu as the row's "more" button, at the pointer.
+                  if (!hasMenu || isRenaming) {
                     return
                   }
                   event.preventDefault()
                   event.stopPropagation()
-                  openActionMenu(node.path, trigger)
+                  // One in a portaled menu of this row bubbles here through React, not the DOM.
+                  if (!event.currentTarget.contains(event.target as Node)) {
+                    return
+                  }
+                  openActionMenu(node.path, event.currentTarget, event)
                 }}
                 onClick={(event) => {
                   // A click in a portaled menu of this row (its create menu) bubbles here

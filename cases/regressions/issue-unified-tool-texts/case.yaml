@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-unified-tool-texts
+feature: kition.kits.unified-tools
+intent: >-
+  With `--unified` every tool text holds for every kit of the server, whichever kit comes first, and the server's
+  instructions name the `kit_<action>` tools alone. The texts were the first kit's with its words replaced, so a Doc
+  file read `.filex`.
+layer: gate
+dimension: ai
+source:
+  kind: issue
+  from: "KitionAI/kition-sdk#62"
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-kits, filter: unified_texts_ }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+since: "2026-12-28"
