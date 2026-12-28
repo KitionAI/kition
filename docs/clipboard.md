@@ -83,6 +83,13 @@ A kit loads nothing from the network: it asks Kition for the picture
 addresses only, never from a loopback, private or link-local address at any
 redirect. Only Kition's renderer, with the launch's token, may ask.
 
+A word processor's HTML names its pictures by the addresses of its own temporary
+files, which no page can read. When such a text is pasted into a kit in the
+desktop app on macOS or Windows, the shell takes the pictures from the RTF of the
+same text on the clipboard (`src-tauri/src/clipboard_pictures.rs`) and the kit
+gets the HTML with them in it (`src/features/kits/kition/kitClipboardPictures.ts`).
+No file the HTML names is read.
+
 ## Attachment folders and copied labels
 
 New note images use `attachments/<full-note-path>/`, preserving the note's

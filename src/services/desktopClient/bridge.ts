@@ -51,6 +51,8 @@ type KitionDesktopBridge = {
   CopyImage?: (request: { url: string }) => Promise<boolean>
   /** The image files the person copied in the file manager, read from the system clipboard. */
   CopiedImageFiles?: () => Promise<{ files: CopiedImageFile[] }>
+  /** The pictures of the text copied in another application, in the text's order; null for one no page shows. */
+  ClipboardPictures?: () => Promise<{ pictures: Array<ClipboardPicture | null> }>
   /** Prints a PDF with the system's print panel; answers whether the person printed. */
   PrintPdf?: (bytes: Uint8Array, title: string) => Promise<boolean>
   /** This computer's printers, for a kit's own print dialog (host action `print.printers`). */
@@ -209,6 +211,9 @@ export type DesktopScanRequest = { scanner?: string; source?: 'flatbed' | 'feede
 
 /** An image file copied in the file manager (`CopiedImageFiles`). */
 export type CopiedImageFile = { name: string; mime: string; bytes_base64: string }
+
+/** A picture of the text on the clipboard (`ClipboardPictures`). */
+export type ClipboardPicture = { mime: string; bytes_base64: string }
 
 export type DesktopInfo = {
   is_desktop: boolean

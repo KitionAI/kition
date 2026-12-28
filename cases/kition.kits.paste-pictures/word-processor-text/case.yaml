@@ -1,0 +1,28 @@
+format: 1
+id: kition.kits.paste-pictures/word-processor-text
+feature: kition.kits.paste-pictures
+intent: >-
+  A text copied in a word processor and pasted into a kit brings its pictures: the shell reads them
+  from the clipboard's RTF, once each and in the order of the text, and puts them into the HTML
+  whose own addresses no page can read. When the two do not count the same pictures, or the
+  clipboard cannot be read, the paste goes on as it was. Other pastes, and those in a text field,
+  are not touched, and no file the HTML names is read.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: Pictures of a text pasted from a word processor were lost (2026-12-27)
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/kitClipboardPictures.spec.ts]
+  - cargo-test:
+      package: kition-app
+      filter: clipboard_pictures
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-27"

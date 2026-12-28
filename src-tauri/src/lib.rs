@@ -3,6 +3,7 @@
 
 mod app_focus;
 mod bootstrap;
+mod clipboard_pictures;
 mod command;
 mod commands;
 mod copied_files;
@@ -491,6 +492,7 @@ pub fn run() {
             scanning::scan_images,
             commands::copy_image,
             commands::copied_image_files,
+            commands::clipboard_pictures,
             commands::list_workspace_documents,
             commands::read_workspace_document,
             commands::write_workspace_document,

@@ -5,8 +5,7 @@
  * kit as files, the way macOS and Windows paste them. When the clipboard holds no copied image
  * after all, the text is pasted as it was.
  */
-import { useEffect, type RefObject } from 'react'
-import { getDesktopBridge, type CopiedImageFile } from '@/services/desktopClient/bridge'
+import type { CopiedImageFile } from '@/services/desktopClient/bridge'
 
 const IMAGE = /\.(png|jpe?g|gif|webp|svg|avif|bmp)$/i
 
@@ -28,7 +27,7 @@ function bytesOf(base64: string): Uint8Array<ArrayBuffer> {
 }
 
 /** A field the person types in (not a kit's own text sink): a pasted path stays text there. */
-function isTextField(target: EventTarget | null): boolean {
+export function isTextField(target: EventTarget | null): boolean {
   const element = target as Element | null
   if (!element || typeof element.closest !== 'function') return false
   const field = element.closest('input, textarea, [contenteditable=""], [contenteditable="true"]')
@@ -67,24 +66,4 @@ export function watchCopiedImagePaste(frame: Window, read: () => Promise<{ files
   }
   kit.addEventListener('paste', paste, true)
   return () => kit.removeEventListener('paste', paste, true)
-}
-
-/** On Linux's desktop app, watches pastes in the kit `frame` shows (`reopened` counts its reloads). */
-export function useCopiedImagePaste(frame: RefObject<HTMLIFrameElement | null>, reopened: number) {
-  useEffect(() => {
-    const element = frame.current
-    const read = getDesktopBridge()?.CopiedImageFiles
-    if (!element || !read || window.__KITION_DESKTOP__?.platform !== 'linux') return undefined
-    let stop: (() => void) | null = null
-    const attach = () => {
-      stop?.()
-      stop = element.contentWindow ? watchCopiedImagePaste(element.contentWindow, read) : null
-    }
-    attach()
-    element.addEventListener('load', attach)
-    return () => {
-      element.removeEventListener('load', attach)
-      stop?.()
-    }
-  }, [frame, reopened])
 }

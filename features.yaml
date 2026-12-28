@@ -1225,6 +1225,22 @@ features:
       - regressions/issue-large-save-holds-the-host
       - regressions/issue-encrypted-save-keeps-a-plain-copy
     since: "2026-12-25"
+  - id: kition.kits.paste-pictures
+    title: A text copied in a word processor and pasted into a kit with the keys brings its pictures, on macOS and Windows
+    dimension: [function, security]
+    priority: P1
+    status: partial
+    paths:
+      - src-tauri/src/clipboard_pictures.rs
+      - src-tauri/src/commands.rs
+      - src/features/kits/kition/kitClipboardPictures.ts
+      - src/features/kits/kition/kitClipboardPictures.spec.ts
+      - src/features/kits/kition/kitDesktopPaste.ts
+      - src/features/kits/kition/KitFrame.tsx
+    gap: Not on Linux, whose shell does not read the clipboard's RTF. A paste from a kit's own menu or ribbon button reads the clipboard in the page, without the pictures. A kit whose text is an editable element of the page pastes as before. Pictures in a metafile format are left out.
+    cases:
+      - kition.kits.paste-pictures/word-processor-text
+    since: "2026-12-27"
   - id: kition.kits.file-menu
     title: A kit editor's File menu runs the workspace's New, Rename, Move to, Show in Finder and Delete for its document, and its Ask Agent replaces Open AI Chat in the topbar
     dimension: [function]

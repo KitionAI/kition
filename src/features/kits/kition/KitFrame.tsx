@@ -43,7 +43,7 @@ import { resolveKitResourcesURL } from '@/services/workspaceFiles'
 import { inferWorkspaceItemFormat, kitForWorkspaceFormat } from '@/services/workspaceFormats'
 import { kitSaveAs, SAVE_AS_EVENT } from './kitSaveAs'
 import { relayShortcut, useKitAppShortcuts } from './kitAppShortcuts'
-import { useCopiedImagePaste } from './kitCopiedFiles'
+import { useDesktopPaste } from './kitDesktopPaste'
 import { kitAssetServices, kitFileServices, type KitFileActions } from './kitFileServices'
 import { kitSendCopy, unpackBeforeOpening } from './kitPackages'
 import { forgetKitLinks, kitLinkPaths, setKitLinks } from './kitLinks'
@@ -700,7 +700,7 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
   useSaveAsMenu(saveAsMenu, active && !preview ? connection : null)
 
   useEffect(() => connection?.setLocale(i18n.language), [connection, i18n.language])
-  useCopiedImagePaste(frame, reopened)
+  useDesktopPaste(frame, reopened)
   useKitAppShortcuts(frame, reopened, kit.kitId, connection)
 
   // Kition asked the open editor to show somewhere else (`document/reveal`).

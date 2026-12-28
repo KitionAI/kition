@@ -263,6 +263,12 @@ pub async fn copied_image_files() -> CommandResult {
     blocking(|| Ok(crate::copied_files::read())).await
 }
 
+/// The pictures of the text copied in another application (`crate::clipboard_pictures`).
+#[tauri::command]
+pub async fn clipboard_pictures() -> CommandResult {
+    blocking(|| Ok(crate::clipboard_pictures::read())).await
+}
+
 // --- Workspace documents ------------------------------------------------
 
 macro_rules! workspace_command {
