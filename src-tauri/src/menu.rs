@@ -55,10 +55,20 @@ const COMMUNITY_ADDRESSES: &str = include_str!("../../src/features/community/com
 /// prompt (`src/features/starPrompt/`) takes it as an answer and never asks again.
 const STARRED_ON_GITHUB: (&str, &str) = ("community:github", "community.github");
 
+/// The Edit menu's steps on a document, each with its shortcut. macOS has rows of its own for them,
+/// which act on the text field with the keyboard, in a document the kit's hidden one; so these go
+/// to the page, which has the kit run them (`src-tauri/src/edit_menu.rs`, `src/lib/editMenu.ts`).
+/// Cut, Copy and Paste are macOS's: they reach a kit as the events of the clipboard.
+const EDIT_STEPS: [(&str, &str); 3] = [
+    ("edit.undo", "CmdOrCtrl+Z"),
+    ("edit.redo", "CmdOrCtrl+Shift+Z"),
+    ("edit.selectAll", "CmdOrCtrl+A"),
+];
+
 /// The menu's other rows a person reads: each row's id and its English label. The menu is built
 /// with these labels; the renderer then names every row in the interface language, and again when
 /// the language changes, through `set_menu_labels` (`src/services/desktopClient/nativeMenu.ts`
-/// lists the same ids). The rows macOS makes (About, Services, Hide, Undo, ...) have an id of
+/// lists the same ids). The rows macOS makes (About, Services, Hide, Copy, ...) have an id of
 /// their own, which `MenuRows` keeps.
 const ROWS: [(&str, &str); 24] = [
     (ABOUT, "About Kition Desktop"),
@@ -297,21 +307,23 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Option<Menu<R>>> {
             )
             .build()?,
     )?;
-    let undo = PredefinedMenuItem::undo(app, text("edit.undo"));
-    let redo = PredefinedMenuItem::redo(app, text("edit.redo"));
+    let [undo, redo, select_all] = EDIT_STEPS.map(|(row, shortcut)| {
+        MenuItemBuilder::with_id(row, row_label(row))
+            .accelerator(shortcut)
+            .build(app)
+    });
     let cut = PredefinedMenuItem::cut(app, text("edit.cut"));
     let copy = PredefinedMenuItem::copy(app, text("edit.copy"));
     let paste = PredefinedMenuItem::paste(app, text("edit.paste"));
-    let select_all = PredefinedMenuItem::select_all(app, text("edit.selectAll"));
     let edit = SubmenuBuilder::with_id(app, "edit", row_label("edit"))
-        .item(&system_row(&mut rows, "edit.undo", undo)?)
-        .item(&system_row(&mut rows, "edit.redo", redo)?)
+        .item(&undo?)
+        .item(&redo?)
         .separator()
         .item(&system_row(&mut rows, "edit.cut", cut)?)
         .item(&system_row(&mut rows, "edit.copy", copy)?)
         .item(&system_row(&mut rows, "edit.paste", paste)?)
         .separator()
-        .item(&system_row(&mut rows, "edit.selectAll", select_all)?);
+        .item(&select_all?);
     menu.append(&edit.build()?)?;
     let devtools = MenuItemBuilder::with_id(
         "window:toggle-devtools",
@@ -364,6 +376,9 @@ fn action_for(id: &str) -> Option<MenuAction> {
     }
     if id == SETTINGS.0 {
         return Some(MenuAction::Renderer(SETTINGS.0));
+    }
+    if let Some((row, _)) = EDIT_STEPS.iter().find(|(row, _)| *row == id) {
+        return Some(MenuAction::Renderer(row));
     }
     if let Some((row, _)) = HELP
         .iter()
@@ -571,18 +586,15 @@ mod tests {
     use super::*;
 
     /// The rows `build` gets from macOS (`system_row`): each has an id macOS gave it, not its row id.
-    const SYSTEM_ROWS: [&str; 11] = [
+    const SYSTEM_ROWS: [&str; 8] = [
         ABOUT,
         "app.services",
         "app.hide",
         "app.hideOthers",
         "app.showAll",
-        "edit.undo",
-        "edit.redo",
         "edit.cut",
         "edit.copy",
         "edit.paste",
-        "edit.selectAll",
     ];
 
     /// The menu as `build` makes it: its live rows by the id each has in the menu, each row's
@@ -674,7 +686,7 @@ mod tests {
         let named: Vec<_> = menu_rows()
             .map(|(row, _)| (row, format!("{row} in another language")))
             .collect();
-        // The rows macOS makes are found by the ids it gave them (`edit.cut` is `macos-7`).
+        // The rows macOS makes are found by the ids it gave them (`edit.cut` is `macos-5`).
         apply_labels(&mut menu, &rows, &labels(&named))?;
         for (row, label) in &named {
             assert_eq!(menu.read(row), label, "row {row}");
@@ -833,6 +845,51 @@ mod tests {
             Some(MenuAction::Renderer("settings.open"))
         );
         assert_eq!(action_for("navigate-settings"), None);
+    }
+
+    #[test]
+    fn undo_redo_and_select_all_go_to_the_page_with_their_shortcuts() {
+        assert_eq!(
+            EDIT_STEPS,
+            [
+                ("edit.undo", "CmdOrCtrl+Z"),
+                ("edit.redo", "CmdOrCtrl+Shift+Z"),
+                ("edit.selectAll", "CmdOrCtrl+A"),
+            ]
+        );
+        let page = include_str!("../../src/lib/editMenu.ts");
+        for (row, _) in EDIT_STEPS {
+            assert_eq!(action_for(row), Some(MenuAction::Renderer(row)));
+            assert!(
+                page.contains(&format!("'{row}'")),
+                "src/lib/editMenu.ts does not run the row {row}"
+            );
+            assert!(!opens_window(row), "{row}");
+        }
+        for row in ["edit.cut", "edit.copy", "edit.paste"] {
+            assert_eq!(action_for(row), None, "{row}");
+        }
+    }
+
+    #[test]
+    fn undo_redo_and_select_all_follow_the_language() -> Result<(), String> {
+        let (mut menu, rows) = BuiltMenu::new();
+        let french = [
+            ("edit.undo", "Annuler"),
+            ("edit.redo", "Rétablir"),
+            ("edit.selectAll", "Tout sélectionner"),
+        ];
+        apply_labels(
+            &mut menu,
+            &rows,
+            &labels(&french.map(|(row, label)| (row, label.to_owned()))),
+        )?;
+        for (row, label) in french {
+            assert_eq!(rows.menu_id(row), MenuId::new(row));
+            assert_eq!(menu.read(row), label);
+        }
+        assert_eq!(menu.read("edit.copy"), "Copy");
+        Ok(())
     }
 
     #[test]

@@ -456,6 +456,7 @@ features:
     cases:
       - kition.settings.shortcuts/rebind
       - regressions/issue-106
+      - regressions/issue-shortcut-letters-by-layout
     since: "2026-12-18"
   - id: kition.settings.notifications
     title: When an agent finishes or needs approval, Kition shows a system notification and plays a sound as Settings › Notifications says; the page also holds the Show tips switch
@@ -1727,6 +1728,20 @@ features:
     cases:
       - kition.shell.help-menu/rows-and-palette
     since: "2026-12-20"
+  - id: kition.shell.edit-menu
+    title: Undo, Redo and Select All of the macOS Edit menu, and their shortcuts, act on the document open in a kit, on a field of Kition's own, or on the macOS panel in front, whichever has the keyboard
+    dimension: [function, platform]
+    priority: P1
+    status: has
+    paths:
+      - src-tauri/src/menu.rs
+      - src-tauri/src/edit_menu.rs
+      - src/lib/editMenu.ts
+      - src/services/desktopClient/tauriBridge.ts
+    gap: "No test presses the native menu or its shortcuts (it needs a running app); the tests cover the rows, what each is called and what the page does with them, not which view of macOS has the keyboard."
+    cases:
+      - regressions/issue-edit-menu-in-documents
+    since: "2026-12-28"
   - id: kition.shell.window-menu
     title: The Window menu of macOS lists every open Kition window by its workspace, with this one checked; choosing another brings it to the front
     dimension: [function, platform]

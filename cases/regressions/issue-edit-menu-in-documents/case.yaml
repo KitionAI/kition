@@ -1,0 +1,27 @@
+format: 1
+id: regressions/issue-edit-menu-in-documents
+feature: kition.shell.edit-menu
+intent: >-
+  Undo, Redo and Select All of the macOS Edit menu, and their keys when a document left them alone,
+  did nothing in a document: they acted on the kit's hidden text field. Each now goes to the page,
+  which presses the key its row shows in the kit once, so the kit runs it on its document. Where the
+  kit leaves the key alone, and in a field of Kition's own, the web view runs the step once. A key a
+  document took never reaches the menu. The rows follow the interface language. While something else
+  of macOS's has the keyboard (the name field of a save panel, the developer tools), the step runs there.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: https://github.com/KitionAI/kition-note/issues/7
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-app, filter: "menu::tests" }
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/lib/editMenu.spec.ts, src/services/desktopClient/tauriBridge.spec.ts]
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-28"
+timeout_s: 900
