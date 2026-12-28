@@ -155,6 +155,23 @@ describe('WorkspaceSidebar', () => {
     expect(zone.className).not.toContain('ring-primary/40')
   })
 
+  it('opens and closes every folder with one button, named after what it does', async () => {
+    const onToggleAllFolders = vi.fn()
+    const named = () => container.querySelector<HTMLButtonElement>('[data-testid="toggle-all-folders"]')
+    await mount(defaultProps({ foldersOpen: false, onToggleAllFolders }))
+    expect(named()?.getAttribute('aria-label')).toBe('Expand all folders')
+    act(() => named()!.click())
+    expect(onToggleAllFolders).toHaveBeenCalledTimes(1)
+
+    await act(async () => root!.render(createElement(WorkspaceSidebar, defaultProps({ foldersOpen: true, onToggleAllFolders }))))
+    expect(named()?.getAttribute('aria-label')).toBe('Collapse all folders')
+    // A closed tree shows no folder: the button opens it.
+    await act(async () => root!.render(createElement(WorkspaceSidebar, defaultProps({ foldersOpen: true, privateExpanded: false, onToggleAllFolders }))))
+    expect(named()?.getAttribute('aria-label')).toBe('Expand all folders')
+    await act(async () => root!.render(createElement(WorkspaceSidebar, defaultProps())))
+    expect(named()).toBeNull()
+  })
+
   it('ignores drags that carry no files', async () => {
     const onPasteFiles = vi.fn()
     await mount(defaultProps({ onPasteFiles }))

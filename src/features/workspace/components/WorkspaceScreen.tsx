@@ -12,7 +12,9 @@ import { expandedOutlineFiles, withOutlineChildren } from '@/features/workspace/
 import { useKitOutlines } from '@/features/workspace/hooks/useKitOutlines'
 import {
   buildPrivateSectionTreeNodes,
+  EXPAND_ALL_MAX_ROWS,
 } from '@/features/workspace/lib/workspaceTree'
+import { getCurrentLocale } from '@/i18n'
 import { getKitionAccountLinks, isKitionAccountSessionUsable, useKitionAccount } from '@/features/account/public'
 import { sessionAgentId, useAgentChatIndex, useWorkspaceAgent } from '@/features/agent/public'
 import { showDocumentHistory } from '@/features/history/public'
@@ -519,6 +521,7 @@ export function WorkspaceScreen({
             desktop={isDesktopRuntime()}
             onOpen={openSidebarPath}
             onRefreshed={() => notify.success(t('feedback.refreshed'))}
+            onFoldersLeftClosed={() => notify.info(t('feedback.foldersLeftClosed', { limit: EXPAND_ALL_MAX_ROWS.toLocaleString(getCurrentLocale()) }))}
             preparing={preparing}
           />
         }

@@ -68,6 +68,8 @@
   "sidebar": {
     "collapseSection": "Contraer {{name}}",
     "expandSection": "Expandir {{name}}",
+    "expandAllFolders": "Expandir todas las carpetas",
+    "collapseAllFolders": "Contraer todas las carpetas",
     "newPage": "Nueva página",
     "newPageIn": "Nueva página en {{name}}",
     "refresh": "Actualizar espacio de trabajo",
@@ -247,7 +249,8 @@
     "documentCreated": "Documento creado",
     "folderCreated": "Carpeta creada",
     "renamed": "Renombrado",
-    "alreadyInLocation": "Ya está en esta ubicación"
+    "alreadyInLocation": "Ya está en esta ubicación",
+    "foldersLeftClosed": "Algunas carpetas siguen cerradas, porque así la lista muestra como máximo {{limit}} filas a la vez. Ábrelas una a una."
   },
   "kitEditor": {
     "editIn": "Editar en {{kit}}",

@@ -68,6 +68,8 @@
   "sidebar": {
     "collapseSection": "Collapse {{name}}",
     "expandSection": "Expand {{name}}",
+    "expandAllFolders": "Expand all folders",
+    "collapseAllFolders": "Collapse all folders",
     "newPage": "New page",
     "newPageIn": "New page in {{name}}",
     "refresh": "Refresh workspace",
@@ -247,7 +249,8 @@
     "documentCreated": "Document created",
     "folderCreated": "Folder created",
     "renamed": "Renamed",
-    "alreadyInLocation": "Already in this location"
+    "alreadyInLocation": "Already in this location",
+    "foldersLeftClosed": "Not every folder opened: this way the list shows at most {{limit}} rows. Open the others one at a time."
   },
   "kitEditor": {
     "editIn": "Edit in {{kit}}",

@@ -1,0 +1,25 @@
+format: 1
+id: kition.workspace.tree-folders/expand-collapse-all
+feature: kition.workspace.tree-folders
+intent: >-
+  One button above the file tree opens every folder, or closes every one while a folder shows open.
+  It is named after what it does and works from the keyboard, and the folders are found that way at
+  the next start. In a large workspace it opens the upper levels first and stops at 2,000 rows, so
+  the window goes on answering, and says that some folders stayed closed. It reads nothing from the
+  disk: a file whose kit lists its parts stays closed until the person opens it.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: https://github.com/KitionAI/kition/issues/118
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/workspace/lib/workspaceTree.spec.ts, src/features/workspace/hooks/useWorkspaceTreeState.spec.tsx, src/features/workspace/components/WorkspaceSidebar.spec.tsx, src/features/workspace/components/WorkspaceScreenSidebar.spec.tsx]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-27"
+timeout_s: 900

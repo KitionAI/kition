@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
+import { installKitCatalog } from '@/lib/kitCatalog'
+
 import {
   buildPrivateSectionTreeNodes,
+  EXPAND_ALL_MAX_ROWS,
+  foldersToExpand,
+  hasOpenFolder,
   insertWorkspaceTreeDocumentItem,
   renameWorkspaceTreeBranchMetadata,
   replaceWorkspaceTreeDocumentItem,
@@ -194,5 +199,51 @@ describe('renameWorkspaceTreeBranchMetadata', () => {
     )
 
     expect(nextMetadata.order['']).toEqual(['zulu.md', 'aardvark.md', 'alpha.md'])
+  })
+})
+
+describe('foldersToExpand', () => {
+  const folder = (path: string, children: WorkspaceDocumentTreeItem[]): WorkspaceDocumentTreeItem =>
+    ({ type: 'folder', path, name: path.split('/').pop()!, children } as WorkspaceDocumentTreeItem)
+  const files = (parent: string, count: number) =>
+    Array.from({ length: count }, (_, index) => file(`${parent}/${index}.md`, `${index}.md`))
+  const nodesOf = (items: WorkspaceDocumentTreeItem[]) => buildPrivateSectionTreeNodes(items, emptyMetadata)
+
+  it('names every folder at every depth, also one a note took its child pages from', () => {
+    const nodes = nodesOf([
+      folder('a', [folder('a/b', [folder('a/b/c', [file('a/b/c/x.md', 'x.md')])])]),
+      file('Trip.md'),
+      folder('Trip', [file('Trip/Packing.md', 'Packing.md')]),
+      folder('empty', []),
+    ])
+    expect(foldersToExpand(nodes)).toEqual({ folders: ['a', 'empty', 'Trip', 'a/b', 'a/b/c'], complete: true })
+    expect(hasOpenFolder(nodes, new Set(['Trip']))).toBe(true)
+    expect(hasOpenFolder(nodes, new Set(['a/b']))).toBe(false)
+  })
+
+  it('opens the upper levels first and stops at the rows the tree can show', () => {
+    // Two folders of 40 files and one of 500 that does not fit; the small one after it still opens.
+    const nodes = nodesOf([
+      folder('a', [...files('a', 40), folder('a/deep', files('a/deep', 40))]),
+      folder('big', files('big', 500)),
+      folder('small', files('small', 5)),
+    ])
+    expect(foldersToExpand(nodes, 100)).toEqual({ folders: ['a', 'small', 'a/deep'], complete: false })
+  })
+
+  it('keeps a workspace of a hundred thousand files within the limit', () => {
+    const nodes = nodesOf(Array.from({ length: 1_000 }, (_, index) => folder(`f${index}`, files(`f${index}`, 100))))
+    const { folders, complete } = foldersToExpand(nodes)
+    expect(complete).toBe(false)
+    expect(nodes.length + folders.length * 100).toBeLessThanOrEqual(EXPAND_ALL_MAX_ROWS)
+  })
+
+  it('leaves a file closed that its kit would have to read', () => {
+    installKitCatalog([{
+      id: 'kit.ink', name: 'Ink', engine: { module: 'ink_engine', class: 'InkFile' },
+      formats: [{ id: 'ink', extensions: ['kink'], role: 'edit' }], outline: { command: 'ink.outline.get' },
+    } as never])
+    const nodes = nodesOf([file('Plan.kink'), folder('Plan', [file('Plan/Notes.md', 'Notes.md')]), folder('a', [])])
+    expect(foldersToExpand(nodes)).toEqual({ folders: ['a'], complete: true })
   })
 })

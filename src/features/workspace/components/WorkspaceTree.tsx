@@ -286,7 +286,8 @@ export function WorkspaceTree({
         const paddingLeft = 8 + depth * 14
         const dropPosition = currentDropIndicator?.path === node.path ? currentDropIndicator.position : null
 
-        const moveOptions = getMoveDestinations(node, moveTargets)
+        // Only for the open menu: looked up for every row, a large tree would take the square of its rows.
+        const moveOptions = moveMenuOpen ? getMoveDestinations(node, moveTargets) : []
 
         function activateRow() {
           closeRowMenus()

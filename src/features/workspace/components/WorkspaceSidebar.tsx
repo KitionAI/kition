@@ -1,5 +1,5 @@
 import type { KitCreationItem } from '@/features/workspace/hooks/useKitCreations'
-import { ChevronDownIcon as ChevronDown, ChevronRightIcon as ChevronRight, LoaderCircleIcon as LoaderCircle, PanelLeftCloseIcon as PanelLeftClose, PlusIcon as Plus, RefreshCwIcon as RefreshCw } from '@kition/tessera/icons/react'
+import { ChevronDownIcon as ChevronDown, ChevronRightIcon as ChevronRight, ChevronsDownUpIcon as ChevronsDownUp, ChevronsUpDownIcon as ChevronsUpDown, LoaderCircleIcon as LoaderCircle, PanelLeftCloseIcon as PanelLeftClose, PlusIcon as Plus, RefreshCwIcon as RefreshCw } from '@kition/tessera/icons/react'
 import { type ClipboardEvent as ReactClipboardEvent, type DragEvent as ReactDragEvent, type ReactNode, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { WorkspaceCreateMenu } from '@/features/workspace/components/WorkspaceCreateMenu'
@@ -16,9 +16,11 @@ export function WorkspaceSidebar({
   privateExpanded,
   createMenuOpen,
   createMenuTriggerPath,
+  foldersOpen,
   treeContent,
   mediaSections,
   onTogglePrivate,
+  onToggleAllFolders,
   onOpenCreateMenu,
   onCloseCreateMenu,
   onCreateFolder,
@@ -33,9 +35,13 @@ export function WorkspaceSidebar({
   privateExpanded: boolean
   createMenuOpen: boolean
   createMenuTriggerPath: string
+  /** A folder of the tree is open, so the button closes them all; else it opens them. */
+  foldersOpen?: boolean
   treeContent: ReactNode
   mediaSections?: ReactNode
   onTogglePrivate: () => void
+  /** Opens every folder, or closes every one; left out while the workspace has none. */
+  onToggleAllFolders?: () => void
   onOpenCreateMenu: () => void
   onCloseCreateMenu: () => void
   onCreateFolder: () => void
@@ -77,6 +83,8 @@ export function WorkspaceSidebar({
     }
   }, [createMenuOpen, onCloseCreateMenu])
   const { t } = useTranslation('workspace')
+  const closesFolders = privateExpanded && foldersOpen === true
+  const toggleAllLabel = t(closesFolders ? 'sidebar.collapseAllFolders' : 'sidebar.expandAllFolders')
   // Callback ref into state so the menu re-renders once the button mounts and
   // computes its portal coords from the real bounding rect.
   const [headerCreateAnchor, setHeaderCreateAnchor] = useState<HTMLButtonElement | null>(null)
@@ -205,6 +213,18 @@ export function WorkspaceSidebar({
                   kitCreations={kitCreations}
                 />
               </span>
+              {onToggleAllFolders ? (
+                <button
+                  type="button"
+                  className="document-private-create"
+                  onClick={onToggleAllFolders}
+                  aria-label={toggleAllLabel}
+                  title={toggleAllLabel}
+                  data-testid="toggle-all-folders"
+                >
+                  {closesFolders ? <ChevronsDownUp className="size-3.5" /> : <ChevronsUpDown className="size-3.5" />}
+                </button>
+              ) : null}
               {onRefresh ? (
                 <button
                   type="button"

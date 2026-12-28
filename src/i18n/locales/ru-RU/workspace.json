@@ -68,6 +68,8 @@
   "sidebar": {
     "collapseSection": "Свернуть {{name}}",
     "expandSection": "Развернуть {{name}}",
+    "expandAllFolders": "Развернуть все папки",
+    "collapseAllFolders": "Свернуть все папки",
     "newPage": "Новая страница",
     "newPageIn": "Новая страница в {{name}}",
     "refresh": "Обновить рабочую область",
@@ -255,7 +257,8 @@
     "documentCreated": "Документ создан",
     "folderCreated": "Папка создана",
     "renamed": "Переименовано",
-    "alreadyInLocation": "Уже находится в этом месте"
+    "alreadyInLocation": "Уже находится в этом месте",
+    "foldersLeftClosed": "Некоторые папки остались закрытыми: так список показывает не больше {{limit}} строк сразу. Открывайте их по одной."
   },
   "kitEditor": {
     "editIn": "Изменить в {{kit}}",

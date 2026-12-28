@@ -68,6 +68,8 @@
   "sidebar": {
     "collapseSection": "Recolher {{name}}",
     "expandSection": "Expandir {{name}}",
+    "expandAllFolders": "Expandir todas as pastas",
+    "collapseAllFolders": "Recolher todas as pastas",
     "newPage": "Nova página",
     "newPageIn": "Nova página em {{name}}",
     "refresh": "Atualizar espaço de trabalho",
@@ -247,7 +249,8 @@
     "documentCreated": "Documento criado",
     "folderCreated": "Pasta criada",
     "renamed": "Renomeado",
-    "alreadyInLocation": "Já está neste local"
+    "alreadyInLocation": "Já está neste local",
+    "foldersLeftClosed": "Algumas pastas continuam fechadas, porque assim a lista mostra no máximo {{limit}} linhas de uma vez. Abra-as uma a uma."
   },
   "kitEditor": {
     "editIn": "Editar no {{kit}}",

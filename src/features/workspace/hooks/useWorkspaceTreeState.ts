@@ -16,18 +16,26 @@ import {
   collectAllFolderPaths,
   flattenWorkspaceDocumentItems,
   flattenWorkspaceTreeNodes,
+  foldersToExpand,
+  hasOpenFolder,
 } from '@/features/workspace/lib/workspaceTree'
 import type { WorkspaceTreeNode } from '@/features/workspace/lib/workspace'
 import type { WorkspaceDocumentTreeItem } from '@/services/desktop'
 
 export type UseWorkspaceTreeStateResult = {
+  collapseAllFolders: () => void
   createMenuFolder: string | undefined
   createMenuOpen: boolean
   createMenuTriggerPath: string
+  /** Opens every folder, or as many as the tree can show at once; false when some stayed closed. */
+  expandAllFolders: () => boolean
   expandFolders: (paths: string[]) => void
   expandedPaths: Set<string>
   files: WorkspaceDocumentTreeItem[]
   flatTreeNodes: WorkspaceTreeNode[]
+  /** Whether a folder is open at the workspace's first level. */
+  foldersOpen: boolean
+  hasFolders: boolean
   loading: boolean
   openCreateFormatMenu: (folder?: string, triggerPath?: string) => void
   recentWorkspacePaths: string[]
@@ -142,6 +150,18 @@ export function useWorkspaceTreeState(): UseWorkspaceTreeStateResult {
     })
   }, [updateTreeMetadata])
 
+  const foldersOpen = useMemo(() => hasOpenFolder(workspaceTreeNodes, expandedPaths), [workspaceTreeNodes, expandedPaths])
+
+  const expandAllFolders = useCallback(() => {
+    const { folders, complete } = foldersToExpand(workspaceTreeNodes)
+    updateTreeMetadata((current) => ({ ...current, expandedFolders: folders }))
+    return complete
+  }, [updateTreeMetadata, workspaceTreeNodes])
+
+  const collapseAllFolders = useCallback(() => {
+    updateTreeMetadata((current) => ({ ...current, expandedFolders: [] }))
+  }, [updateTreeMetadata])
+
   // A reload may name folders to show open (the first-run setup names the ones it wrote).
   useEffect(() => {
     const handler = (event: Event) => {
@@ -169,13 +189,17 @@ export function useWorkspaceTreeState(): UseWorkspaceTreeStateResult {
   }, [updateTreeMetadata])
 
   return {
+    collapseAllFolders,
     createMenuFolder,
     createMenuOpen,
     createMenuTriggerPath,
+    expandAllFolders,
     expandFolders,
     expandedPaths,
     files,
     flatTreeNodes,
+    foldersOpen,
+    hasFolders: allFolderPaths.size > 0,
     loading,
     openCreateFormatMenu,
     recentWorkspacePaths,

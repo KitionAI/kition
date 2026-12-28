@@ -25,8 +25,9 @@ type SidebarPanelProps = ComponentProps<typeof WorkspaceSidebarPanel>
 export type WorkspaceScreenSidebarInput = {
   tree: Pick<
     UseWorkspaceTreeStateResult,
-    'createMenuOpen' | 'createMenuTriggerPath' | 'expandedPaths' | 'loading' | 'rootPath'
-    | 'setWorkspaceItemIcon' | 'toggleFolder' | 'treeMetadata' | 'workspaceDisplayName'
+    'collapseAllFolders' | 'createMenuOpen' | 'createMenuTriggerPath' | 'expandAllFolders' | 'expandedPaths'
+    | 'foldersOpen' | 'hasFolders' | 'loading' | 'rootPath' | 'setWorkspaceItemIcon' | 'toggleFolder'
+    | 'treeMetadata' | 'workspaceDisplayName'
   >
   treeNodes: WorkspaceTreeNode[]
   moveTargets: WorkspaceTreeNode[]
@@ -45,8 +46,21 @@ export type WorkspaceScreenSidebarInput = {
   onOpen: SidebarPanelProps['onOpen']
   /** Called after a manual refresh succeeds. */
   onRefreshed: () => void
+  /** Called when "Expand all folders" left some closed: the workspace has too many files to show at once. */
+  onFoldersLeftClosed: () => void
   /** The workspace's first-run setup is still running (Shell): the sidebar shows it loading until then. */
   preparing?: boolean
+}
+
+/** "Expand all folders" and "Collapse all folders": one button, which closes while a folder shows open. */
+function toggleAllFolders({ tree, chrome, onFoldersLeftClosed }: WorkspaceScreenSidebarInput) {
+  if (chrome.privateExpanded && tree.foldersOpen) {
+    tree.collapseAllFolders()
+    return
+  }
+  // The tree itself may be closed: opening its folders shows it.
+  if (!chrome.privateExpanded) chrome.onTogglePrivate()
+  if (!tree.expandAllFolders()) onFoldersLeftClosed()
 }
 
 export function buildWorkspaceSidebarPanelProps(input: WorkspaceScreenSidebarInput): SidebarPanelProps {
@@ -55,6 +69,7 @@ export function buildWorkspaceSidebarPanelProps(input: WorkspaceScreenSidebarInp
     activePath: input.activePath,
     createMenuOpen: tree.createMenuOpen,
     createMenuTriggerPath: tree.createMenuTriggerPath,
+    foldersOpen: tree.foldersOpen,
     loading: tree.loading || input.preparing === true,
     modifiedPaths: input.modifiedPaths,
     ...input.createMenuActions,
@@ -72,6 +87,7 @@ export function buildWorkspaceSidebarPanelProps(input: WorkspaceScreenSidebarInp
     onRename: rowActions.handleTreeNodeRename,
     onSetIcon: tree.setWorkspaceItemIcon,
     onToggleFolder: tree.toggleFolder,
+    onToggleAllFolders: tree.hasFolders ? () => toggleAllFolders(input) : undefined,
     onTogglePrivate: chrome.onTogglePrivate,
     onToggleSidebar: chrome.onToggleSidebar,
     onTreeDrop: (draggedPath, targetPath, position) => void treeActions.dropWorkspaceNode(draggedPath, targetPath, position),

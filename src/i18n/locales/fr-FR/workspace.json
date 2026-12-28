@@ -68,6 +68,8 @@
   "sidebar": {
     "collapseSection": "Réduire {{name}}",
     "expandSection": "Développer {{name}}",
+    "expandAllFolders": "Développer tous les dossiers",
+    "collapseAllFolders": "Réduire tous les dossiers",
     "newPage": "Nouvelle page",
     "newPageIn": "Nouvelle page dans {{name}}",
     "refresh": "Actualiser l'espace de travail",
@@ -247,7 +249,8 @@
     "documentCreated": "Document créé",
     "folderCreated": "Dossier créé",
     "renamed": "Renommé",
-    "alreadyInLocation": "Déjà à cet emplacement"
+    "alreadyInLocation": "Déjà à cet emplacement",
+    "foldersLeftClosed": "Certains dossiers restent fermés, car la liste affiche ainsi au plus {{limit}} lignes à la fois. Ouvrez-les un par un."
   },
   "kitEditor": {
     "editIn": "Modifier dans {{kit}}",

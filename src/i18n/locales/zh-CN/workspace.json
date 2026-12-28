@@ -68,6 +68,8 @@
   "sidebar": {
     "collapseSection": "折叠 {{name}}",
     "expandSection": "展开 {{name}}",
+    "expandAllFolders": "展开所有文件夹",
+    "collapseAllFolders": "折叠所有文件夹",
     "newPage": "新建页面",
     "newPageIn": "在 {{name}} 中新建页面",
     "refresh": "刷新工作区",
@@ -247,7 +249,8 @@
     "documentCreated": "文档已创建",
     "folderCreated": "文件夹已创建",
     "renamed": "已重命名",
-    "alreadyInLocation": "已在当前位置"
+    "alreadyInLocation": "已在当前位置",
+    "foldersLeftClosed": "有些文件夹没有展开：一次全部展开时，列表最多显示 {{limit}} 行。请逐个打开它们。"
   },
   "kitEditor": {
     "editIn": "在 {{kit}} 中编辑",

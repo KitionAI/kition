@@ -7,6 +7,7 @@ import {
 } from '@/features/workspace/lib/workspace'
 import type { WorkspaceTreeMetadata } from '@/features/workspace/lib/workspacePersistence'
 import type { WorkspaceDocument, WorkspaceDocumentTreeItem } from '@/services/desktop'
+import { hasWorkspaceOutline } from '@/services/workspaceFormats'
 
 /** The folder holding `path` (empty at the workspace root). */
 export function getDocumentParentPath(path: string) {
@@ -419,4 +420,48 @@ export function collectAllFolderPaths(items: WorkspaceDocumentTreeItem[]) {
 
   visit(items)
   return paths
+}
+
+/** The folder a row opens: its own, or the one of the same name a file took its child pages from. */
+function rowFolderPath(node: WorkspaceTreeNode) {
+  return node.type === 'folder' ? node.path : node.folderPath
+}
+
+/** Whether a row of the workspace's first level is open, so that there is something to close. */
+export function hasOpenFolder(nodes: readonly WorkspaceTreeNode[], expanded: ReadonlySet<string>) {
+  return nodes.some((node) => expanded.has(rowFolderPath(node) ?? node.path))
+}
+
+/**
+ * The most rows "Expand all folders" shows. The tree draws every row that is open, so a workspace of
+ * tens of thousands of files opened at once would stop the window.
+ */
+export const EXPAND_ALL_MAX_ROWS = 2_000
+
+/**
+ * The folders "Expand all folders" opens: every folder, one level after another, while no more than
+ * `maxRows` rows show; a folder whose files do not fit stays closed (`complete` is then false). It
+ * reads nothing: a file that lists its own parts stays closed, as its kit has to read it first.
+ */
+export function foldersToExpand(nodes: readonly WorkspaceTreeNode[], maxRows = EXPAND_ALL_MAX_ROWS) {
+  const folders: string[] = []
+  let rows = nodes.length
+  let complete = true
+  let level: readonly WorkspaceTreeNode[] = nodes
+  while (level.length) {
+    const opened: WorkspaceTreeNode[][] = []
+    for (const node of level) {
+      const folder = rowFolderPath(node)
+      if (folder === undefined || (node.type === 'file' && hasWorkspaceOutline(node.path))) continue
+      if (rows + node.children.length > maxRows) {
+        complete = false
+        continue
+      }
+      rows += node.children.length
+      folders.push(folder)
+      opened.push(node.children)
+    }
+    level = opened.flat()
+  }
+  return { folders, complete }
 }

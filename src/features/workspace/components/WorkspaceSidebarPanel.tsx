@@ -9,6 +9,7 @@ type WorkspaceSidebarPanelProps = {
   activePath: string
   createMenuOpen: boolean
   createMenuTriggerPath: string
+  foldersOpen?: boolean
   loading: boolean
   modifiedPaths: Set<string>
   moveTargets: WorkspaceTreeNode[]
@@ -29,6 +30,7 @@ type WorkspaceSidebarPanelProps = {
   onRename: (node: WorkspaceTreeNode, nextTitle: string) => void
   onSetIcon: (path: string, icon: string | null) => void
   onToggleFolder: (path: string) => void
+  onToggleAllFolders?: () => void
   onTogglePrivate: () => void
   onToggleSidebar?: () => void
   onTreeDrop: (draggedPath: string, targetPath: string, position: WorkspaceTreeDropPosition) => void
@@ -46,6 +48,7 @@ export function WorkspaceSidebarPanel({
   activePath,
   createMenuOpen,
   createMenuTriggerPath,
+  foldersOpen,
   loading,
   modifiedPaths,
   moveTargets,
@@ -62,6 +65,7 @@ export function WorkspaceSidebarPanel({
   onRename,
   onSetIcon,
   onToggleFolder,
+  onToggleAllFolders,
   onTogglePrivate,
   onToggleSidebar,
   onTreeDrop,
@@ -85,6 +89,8 @@ export function WorkspaceSidebarPanel({
       privateExpanded={privateExpanded}
       createMenuOpen={createMenuOpen}
       createMenuTriggerPath={createMenuTriggerPath}
+      foldersOpen={foldersOpen}
+      onToggleAllFolders={onToggleAllFolders}
       onToggleSidebar={onToggleSidebar}
       onTogglePrivate={onTogglePrivate}
       onOpenCreateMenu={onOpenCreateMenu}

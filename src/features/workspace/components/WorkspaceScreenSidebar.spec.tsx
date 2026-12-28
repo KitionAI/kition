@@ -30,9 +30,13 @@ function buildInput(overrides: Partial<WorkspaceScreenSidebarInput> = {}) {
   }
   const input: WorkspaceScreenSidebarInput = {
     tree: {
+      collapseAllFolders: vi.fn(),
       createMenuOpen: false,
       createMenuTriggerPath: '',
+      expandAllFolders: vi.fn(() => true),
       expandedPaths: new Set(['docs']),
+      foldersOpen: true,
+      hasFolders: true,
       loading: false,
       rootPath: '/vault',
       setWorkspaceItemIcon: vi.fn(),
@@ -52,6 +56,7 @@ function buildInput(overrides: Partial<WorkspaceScreenSidebarInput> = {}) {
     desktop: true,
     onOpen: vi.fn(),
     onRefreshed: vi.fn(),
+    onFoldersLeftClosed: vi.fn(),
     ...overrides,
   }
   return { input, treeActions }
@@ -95,6 +100,32 @@ describe('buildWorkspaceSidebarPanelProps', () => {
     expect(props.workspaceDisplayName).toBe('Vault')
     props.onTogglePrivate()
     expect(input.chrome.onTogglePrivate).toHaveBeenCalled()
+  })
+
+  it('closes every folder while one is open, else opens them all, and says when some stayed closed', () => {
+    const { input } = buildInput()
+    buildWorkspaceSidebarPanelProps(input).onToggleAllFolders!()
+    expect(input.tree.collapseAllFolders).toHaveBeenCalledTimes(1)
+    expect(input.tree.expandAllFolders).not.toHaveBeenCalled()
+
+    const closed = buildInput({ tree: { ...input.tree, foldersOpen: false } }).input
+    buildWorkspaceSidebarPanelProps(closed).onToggleAllFolders!()
+    expect(closed.tree.expandAllFolders).toHaveBeenCalledTimes(1)
+    expect(closed.chrome.onTogglePrivate).not.toHaveBeenCalled()
+    expect(closed.onFoldersLeftClosed).not.toHaveBeenCalled()
+
+    const large = buildInput({ tree: { ...input.tree, foldersOpen: false, expandAllFolders: vi.fn(() => false) } }).input
+    buildWorkspaceSidebarPanelProps(large).onToggleAllFolders!()
+    expect(large.onFoldersLeftClosed).toHaveBeenCalledTimes(1)
+
+    expect(buildWorkspaceSidebarPanelProps(buildInput({ tree: { ...input.tree, hasFolders: false } }).input).onToggleAllFolders).toBeUndefined()
+  })
+
+  it('shows the tree itself when its folders are opened while it is closed', () => {
+    const { input } = buildInput({ chrome: { privateExpanded: false, onTogglePrivate: vi.fn(), onToggleSidebar: vi.fn() } })
+    buildWorkspaceSidebarPanelProps(input).onToggleAllFolders!()
+    expect(input.chrome.onTogglePrivate).toHaveBeenCalledTimes(1)
+    expect(input.tree.expandAllFolders).toHaveBeenCalledTimes(1)
   })
 
   it('shows the sidebar loading while the first-run setup of the workspace runs', () => {

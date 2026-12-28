@@ -85,6 +85,32 @@ describe('useWorkspaceTreeState folder expansion', () => {
   })
 
 
+  it('opens every folder at once and closes them again, and remembers both', () => {
+    loadTree(mountTreeState())
+    expect(treeState).toMatchObject({ hasFolders: true, foldersOpen: false })
+
+    act(() => { expect(treeState!.expandAllFolders()).toBe(true) })
+    expect(treeState!.expandedPaths).toEqual(new Set(['Articles', 'Articles/Drafts']))
+    expect(treeState!.foldersOpen).toBe(true)
+
+    const reopen = () => {
+      act(() => root?.unmount())
+      loadTree(mountTreeState())
+    }
+    reopen()
+    expect(treeState!.expandedPaths).toEqual(new Set(['Articles', 'Articles/Drafts']))
+
+    act(() => treeState!.collapseAllFolders())
+    reopen()
+    expect(treeState!.expandedPaths).toEqual(new Set())
+  })
+
+  it('has nothing to close while the only open folder is inside a closed one', () => {
+    loadTree(mountTreeState())
+    act(() => treeState!.expandFolders(['Articles/Drafts']))
+    expect(treeState!.foldersOpen).toBe(false)
+  })
+
   it('opens the folders a workspace reload names', () => {
     const state = mountTreeState()
     loadTree(state)

@@ -75,6 +75,19 @@ features:
       - regressions/issue-folder-that-does-not-open
       - regressions/issue-trash-takes-a-folder
     since: "2026-11-10"
+  - id: kition.workspace.tree-folders
+    title: One button opens or closes every folder of the file tree, remembered over a restart and bounded in a large workspace
+    dimension: [function, performance]
+    priority: P2
+    status: has
+    paths:
+      - src/features/workspace/lib/workspaceTree.ts
+      - src/features/workspace/hooks/useWorkspaceTreeState.ts
+      - src/features/workspace/components/WorkspaceSidebar.tsx
+      - src/features/workspace/components/WorkspaceScreenSidebar.tsx
+    cases:
+      - kition.workspace.tree-folders/expand-collapse-all
+    since: "2026-12-27"
   - id: kition.agent.kit-adaptation
     title: Every installed kit accepts agent edits while preserving saved files, drafts and read-only access
     dimension: [ai, function, data-safety, security]
