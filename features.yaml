@@ -244,6 +244,7 @@ features:
       - crates/kition-agent/src/external/turn.rs
       - crates/kition-agent/src/external/terminal.rs
       - crates/kition-agent/src/terminals.rs
+      - crates/kition-desktop/src/locale.rs
       - crates/kition-agent/src/context.rs
       - crates/kition-http/src/gate.rs
       - contracts/runtime/agent-terminal.schema.json
@@ -277,6 +278,7 @@ features:
       - kition.agent.local-agents/conversation-kept
       - kition.agent.local-agents/names-of-their-own
       - kition.agent.local-agents/login-shell
+      - regressions/issue-terminal-copies-garbled
     since: "2026-12-16"
   - id: kition.agent.kit-export
     title: The agent exports a kit document to a new file (KHP A41)

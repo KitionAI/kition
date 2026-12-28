@@ -375,6 +375,17 @@ fn apply_proxy_environment(desktop: &Desktop) {
     }
 }
 
+/// Gives the process a text encoding when it was started without one, for the programs Kition starts:
+/// the terminal's agents, the commands an agent runs, MCP servers. Runs where
+/// `apply_proxy_environment` does.
+fn apply_locale_environment() {
+    if let Some((key, value)) = kition_desktop::locale::utf8_locale(env_value) {
+        // SAFETY: called on the main thread before Tauri or the runtime spawn
+        // any threads that could read the environment concurrently.
+        unsafe { std::env::set_var(key, value) };
+    }
+}
+
 /// Runtime and shell logs go to `desktop-api.log` and stderr.
 fn init_logging(log_file: &std::path::Path) {
     use tracing_subscriber::layer::SubscriberExt;
@@ -438,6 +449,7 @@ pub fn run() {
     let app_version = context.package_info().version.to_string();
     let desktop = Desktop::new(env, shared_data_dir, workspace_request, &app_version);
     apply_proxy_environment(&desktop);
+    apply_locale_environment();
     init_logging(&desktop.env().log_file);
 
     let pending = open_files::OpenFiles::default();

@@ -3,6 +3,7 @@
 mod body;
 pub mod discover;
 pub mod instance;
+pub mod locale;
 pub mod portal;
 
 use std::sync::{Arc, PoisonError, RwLock};

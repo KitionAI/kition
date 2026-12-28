@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-terminal-copies-garbled
+feature: kition.agent.local-agents
+intent: >-
+  Text other than English copied in an agent's terminal was garbled wherever it was pasted. An app started
+  from Finder or the Dock has no locale, which a terminal always sets, and Kition gave its own on as it was:
+  the program that puts text on the clipboard then read UTF-8 as Mac Roman. Kition now gives itself, and so
+  every program it starts, a UTF-8 locale when the computer gave it none; the person's own stays.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: a copy of Chinese text in Claude Code's terminal, Kition Desktop 0.2.2026122611
+  license: owned
+input: []
+steps:
+  - exec: { cmd: [cargo, test, -p, kition-desktop, --test, locale] }
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-28"
+timeout_s: 900
