@@ -4,7 +4,7 @@ const requestMock = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(
 vi.mock('./request', () => ({ default: requestMock }))
 
 import { expectMatchesContract } from '@/test/contracts'
-import { aiApps, retryAppsCommand, setAppsCommand } from './apps'
+import { aiApps, retryAppsCommand, setAppsCommand, setInTerminal } from './apps'
 
 it('asks for the AI apps and changes the command, quietly', async () => {
   const quiet = { suppressErrorMessage: true }
@@ -25,4 +25,7 @@ it('asks for the AI apps and changes the command, quietly', async () => {
   const body = requestMock.put.mock.calls[0][1]
   expectMatchesContract(body, 'apps', 'setCommand')
   expect(requestMock.put).toHaveBeenCalledWith('/v1/apps/command', { enabled: false }, quiet)
+  await expect(setInTerminal(true)).resolves.toBe(state)
+  expectMatchesContract(requestMock.put.mock.calls[1][1], 'apps', 'setTerminal')
+  expect(requestMock.put).toHaveBeenLastCalledWith('/v1/apps/terminal', { enabled: true }, quiet)
 })

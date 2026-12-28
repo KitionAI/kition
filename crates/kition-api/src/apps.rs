@@ -6,6 +6,7 @@
 //!   the apps.
 //! - `POST /apps/command/retry`: puts the command in place again after a refusal.
 //! - `PUT /apps/command` `{"enabled": bool}`: puts it in place, or takes it away and keeps it away.
+//! - `PUT /apps/terminal` `{"enabled": bool}`: new terminals of the person find the command, or do not.
 //!
 //! Each answers the state after it (`contracts/runtime/apps.schema.json`). Only Kition's own window,
 //! with this launch's token, may ask. The desktop shell registers the command it puts in place
@@ -19,9 +20,12 @@ use axum::Router;
 use axum::extract::{FromRef, State};
 use axum::response::Response;
 use axum::routing::{get, post, put};
+use kition_agent::external::locate;
 use kition_cli::home::{Home, read_small};
 use kition_cli::host_pins::HostPins;
-use kition_command::{DesktopCommand, Off, PlaceError, line};
+use kition_command::{
+    DesktopCommand, InTerminal, Off, PlaceError, Shell, Terminal, WINDOWS_KEY, line,
+};
 use kition_core::{AppError, AppResult};
 use kition_http::{AuthConfig, JsonBody, ok};
 use semver::Version;
@@ -85,6 +89,8 @@ pub(crate) struct AppsState {
     find: Find,
     /// Finds what typing a name in a terminal starts, as far as that can be told from here.
     typed: Find,
+    /// What reads the person's PATH in a terminal, once it is known.
+    shell: Arc<OnceLock<Shell>>,
     /// The file this Kition is started from.
     own: Option<PathBuf>,
 }
@@ -102,8 +108,9 @@ impl AppsState {
             home: home.to_path_buf(),
             person: std::env::home_dir(),
             command: COMMAND.get().cloned(),
-            find: Arc::new(kition_agent::external::locate::find),
-            typed: Arc::new(kition_agent::external::locate::find_typed),
+            find: Arc::new(locate::find),
+            typed: Arc::new(locate::find_typed),
+            shell: Arc::default(),
             own: this_app(),
         }
     }
@@ -150,7 +157,7 @@ impl AppsState {
             })
             .collect();
         let (typed, terminal) = self.terminal(version.as_deref());
-        json!({
+        let mut state = json!({
             "command": {
                 "state": state,
                 "path": entry.as_deref().map(text),
@@ -162,7 +169,57 @@ impl AppsState {
             "typed": typed,
             "terminal": terminal,
             "apps": apps,
+        });
+        if state["command"]["state"] != "absent" {
+            state["inTerminal"] = self.in_terminal();
+        }
+        state
+    }
+
+    /// Whether new terminals find the command, the settings file that says so, and what a person adds
+    /// themselves where Kition cannot.
+    fn in_terminal(&self) -> Value {
+        let terminal = self.shells();
+        let state = match terminal.state() {
+            InTerminal::Unasked => "unasked",
+            InTerminal::On => "on",
+            InTerminal::Off => "off",
+            InTerminal::Unknown => "unknown",
+        };
+        json!({
+            "state": state,
+            "file": terminal.file().as_deref().map(text),
+            "byHand": terminal.by_hand(),
         })
+    }
+
+    /// The command in the person's terminals.
+    fn shells(&self) -> Terminal {
+        let shell = self.shell.get().cloned().unwrap_or_else(|| {
+            let known = self.person.as_deref().and_then(person_shell);
+            // A shell that did not answer is asked again.
+            known.map_or(Shell::Other, |shell| {
+                self.shell.get_or_init(|| shell).clone()
+            })
+        });
+        Terminal::new(&self.home, shell)
+    }
+
+    /// New terminals find the command from now on, or do not; the state after it.
+    fn set_in_terminal(&self, enabled: bool) -> AppResult<Value> {
+        let now = self.state();
+        let command = &now["command"];
+        if command["state"] == "absent" || (enabled && command["path"].is_null()) {
+            return Err(AppError::conflict("the kition command is not in place"));
+        }
+        let terminal = self.shells();
+        let set = if enabled {
+            terminal.turn_on()
+        } else {
+            terminal.turn_off()
+        };
+        set.map(|()| self.state())
+            .map_err(|error| AppError::conflict(error.to_string()).with_data(problem(&error)))
     }
 
     /// Whether the app is on this computer: its program is, or, for Cursor, whose program in the
@@ -201,10 +258,14 @@ impl AppsState {
             let mut own = own.iter().flatten();
             own.any(|own| path == own || real(path) == real(own))
         };
+        // What this Kition was started with, or a login shell says, may be from before the last change.
+        let new = self.shells().state();
+        let gone = cfg!(windows) && matches!(new, InTerminal::Off | InTerminal::Unasked);
         let (typed, path) = match ((self.typed)("kition"), (self.find)("kition")) {
-            (Some(path), _) if is_own(&path) => return ("own", None),
+            (Some(path), _) if is_own(&path) => return (if gone { "none" } else { "own" }, None),
             (Some(path), _) => ("other", path),
             (None, Some(path)) if !is_own(&path) => ("maybe", path),
+            _ if new == InTerminal::On && placed.is_some() => return ("own", None),
             _ => return ("none", None),
         };
         // It is another's program, and is not started to say its version.
@@ -242,6 +303,7 @@ pub(crate) fn router(state: AppsState) -> Router {
         .route("/apps", get(apps))
         .route("/apps/command/retry", post(retry))
         .route("/apps/command", put(set_command))
+        .route("/apps/terminal", put(set_terminal))
         .with_state(state)
 }
 
@@ -254,18 +316,54 @@ async fn retry(_: Window, State(state): State<AppsState>) -> AppResult<Response>
 }
 
 #[derive(Deserialize)]
-struct SetCommand {
+struct Set {
     enabled: bool,
 }
 
 async fn set_command(
     _: Window,
     State(state): State<AppsState>,
-    JsonBody(wanted): JsonBody<SetCommand>,
+    JsonBody(wanted): JsonBody<Set>,
 ) -> AppResult<Response> {
     state
         .changed(move |command| command.set_enabled(wanted.enabled))
         .await
+}
+
+async fn set_terminal(
+    _: Window,
+    State(state): State<AppsState>,
+    JsonBody(wanted): JsonBody<Set>,
+) -> AppResult<Response> {
+    on_disk(move || state.set_in_terminal(wanted.enabled))
+        .await?
+        .map(ok)
+}
+
+/// What reads the PATH of `person` when they open a terminal; `None` when their shell does not say it.
+fn person_shell(person: &Path) -> Option<Shell> {
+    if cfg!(windows) {
+        return Some(Shell::Windows(WINDOWS_KEY.into()));
+    }
+    let shell = locate::shell();
+    let name = Path::new(&shell).file_name()?.to_str()?;
+    Some(match name {
+        "zsh" => {
+            let folder = locate::zsh_folder(&shell).ok()?;
+            Shell::Zsh(folder.unwrap_or_else(|| person.into()))
+        }
+        "bash" => Shell::Bash {
+            person: person.into(),
+            login: cfg!(target_os = "macos"),
+        },
+        "fish" => {
+            let settings = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
+            let settings = settings.filter(|folder| folder.is_absolute());
+            let settings = settings.unwrap_or_else(|| person.join(".config"));
+            Shell::Fish(settings.join("fish"))
+        }
+        _ => Shell::Other,
+    })
 }
 
 /// Who turned the command off.
@@ -309,6 +407,7 @@ fn problem(error: &PlaceError) -> Value {
         PlaceError::Silent { program } => told("silent", Some(program), None),
         PlaceError::Wrong { program, why } => told("wrong", Some(program), Some(why)),
         PlaceError::NotOurs { path } => told("theirs", Some(path), None),
+        PlaceError::Edited { path } => told("edited", Some(path), None),
         PlaceError::Damaged { folder, told: also } => {
             let mut problem = told("damaged", Some(folder), None);
             problem["also"] = text(also).into();
@@ -524,6 +623,7 @@ mod tests {
                 command: Some(stand.clone()),
                 typed: find.clone(),
                 find,
+                shell: Arc::new(Shell::Other.into()),
                 own: Some(own),
             };
             Self {
@@ -726,10 +826,84 @@ mod tests {
         assert_eq!(desk.look().await["command"]["offBy"], "environment");
     }
 
+    /// A terminal finds the command once the person said so; the switch of the AI apps' command is another.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn the_command_is_put_in_new_terminals_and_taken_out() {
+        let mut desk = Desk::new(CommandState::Placed, &[]);
+        let person = desk.folder.path().join("Ana Li");
+        desk.state.shell = Arc::new(Shell::Zsh(person.clone()).into());
+        let file = person.join(".zshrc");
+
+        // There is no command to find yet.
+        let on = json!({ "enabled": true });
+        let set = desk.ask(Some(Access::Token), Method::PUT, "/apps/terminal", &on);
+        assert_eq!(set.await.0, StatusCode::CONFLICT);
+        assert!(!file.exists());
+        put(&desk.stand.command, "1.2.0");
+        let state = desk.look().await;
+        assert_eq!(
+            (&state["typed"], &state["inTerminal"]["state"]),
+            (&json!("none"), &json!("unasked"))
+        );
+        assert_eq!(state["inTerminal"]["file"], text(&file));
+
+        let state = desk.window(Method::PUT, "/apps/terminal", on.clone()).await;
+        assert_eq!(
+            (&state["typed"], &state["inTerminal"]["state"]),
+            (&json!("own"), &json!("on"))
+        );
+        let line = state["inTerminal"]["byHand"].as_str().unwrap_or_default();
+        assert!(good(fs::read_to_string(&file)).contains(line), "{line}");
+
+        let state = desk
+            .window(Method::PUT, "/apps/terminal", json!({ "enabled": false }))
+            .await;
+        assert_eq!(
+            (&state["typed"], &state["inTerminal"]["state"]),
+            (&json!("none"), &json!("off"))
+        );
+        assert_eq!(state["command"]["state"], "placed");
+        assert!(desk.stand.command.entry().exists());
+
+        // The system does not let the file be changed.
+        good(std::os::unix::fs::symlink("/dev/null", &file));
+        let (status, problem) = desk
+            .ask(Some(Access::Token), Method::PUT, "/apps/terminal", &on)
+            .await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(
+            (&problem["kind"], &problem["path"]),
+            (&json!("write"), &json!(text(&file)))
+        );
+    }
+
+    /// Another `kition` that a terminal finds stays the one that is named.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_kition_of_the_person_comes_before_the_one_in_new_terminals() {
+        let mut desk = Desk::new(
+            CommandState::Placed,
+            &[("kition", "/opt/npm/kition".into())],
+        );
+        let person = desk.folder.path().join("Ana Li");
+        desk.state.shell = Arc::new(Shell::Zsh(person).into());
+        put(&desk.stand.command, "1.2.0");
+        let on = json!({ "enabled": true });
+        let state = desk.window(Method::PUT, "/apps/terminal", on).await;
+        assert_eq!(state["inTerminal"]["state"], "on");
+        assert_eq!(
+            (&state["typed"], &state["terminal"]["path"]),
+            (&json!("other"), &json!("/opt/npm/kition"))
+        );
+    }
+
     #[tokio::test]
     async fn a_build_without_the_command_says_so() {
         let mut desk = Desk::new(CommandState::Off(Off::Build), &[]);
-        assert_eq!(desk.look().await["command"]["state"], "absent");
+        let state = desk.look().await;
+        assert_eq!(state["command"]["state"], "absent");
+        assert_eq!(state.get("inTerminal"), None);
         desk.state.command = None;
         assert_eq!(desk.look().await["command"]["state"], "absent");
         let (status, _) = desk

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { aiApps, retryAppsCommand, setAppsCommand, type AppsProblem, type AppsState } from '@/api/apps'
+import { aiApps, retryAppsCommand, setAppsCommand, setInTerminal, type AppsProblem, type AppsState } from '@/api/apps'
 import type { RequestError } from '@/api/request'
 
 /** How often the state is read while the command is being put in place (ms). */
@@ -20,9 +20,12 @@ export type AiAppsStore = {
   wanted: boolean | null
   /** Why the last change was refused; a text when no answer of the command says it. */
   refused: AppsProblem | string | null
+  /** The same of the command in the person's terminals. */
+  terminal: { wanted: boolean | null; refused: AppsProblem | string | null }
   refresh: () => void
   retry: () => Promise<void>
   setEnabled: (enabled: boolean) => Promise<void>
+  setTerminal: (enabled: boolean) => Promise<void>
 }
 
 /**
@@ -34,6 +37,7 @@ export function useAiApps(): AiAppsStore {
   const [failed, setFailed] = useState(false)
   const [wanted, setWanted] = useState<boolean | null>(null)
   const [refused, setRefused] = useState<AppsProblem | string | null>(null)
+  const [terminal, showTerminal] = useState<AiAppsStore['terminal']>({ wanted: null, refused: null })
   // Answers may come in another order than they were asked for: an older one never replaces a newer.
   const asked = useRef(0)
   const shown = useRef(0)
@@ -92,6 +96,21 @@ export function useAiApps(): AiAppsStore {
     }
   }, [refresh])
 
+  const setTerminal = useCallback(async (enabled: boolean) => {
+    if (changing.current) return
+    changing.current = true
+    showTerminal({ wanted: enabled, refused: null })
+    let refused: AiAppsStore['terminal']['refused'] = null
+    try {
+      await take(() => setInTerminal(enabled))
+    } catch (error) {
+      refused = refusalOf(error) ?? (error instanceof Error ? error.message : String(error))
+    } finally {
+      changing.current = false
+      if (mounted.current) showTerminal({ wanted: null, refused })
+    }
+  }, [take])
+
   const placing = state?.command.state === 'placing'
   useEffect(() => {
     if (!placing) return
@@ -99,5 +118,5 @@ export function useAiApps(): AiAppsStore {
     return () => window.clearInterval(timer)
   }, [placing, refresh])
 
-  return { state, failed, wanted, refused, refresh, retry, setEnabled }
+  return { state, failed, wanted, refused, terminal, refresh, retry, setEnabled, setTerminal }
 }

@@ -3,9 +3,9 @@
  * (`crates/kition-api/src/apps.rs`). Every answer is the state after the request.
  */
 import request from './request'
-import type { AppsApp, AppsCommand, AppsProblem, AppsState, AppsTerminal } from './generated/apps'
+import type { AppsApp, AppsCommand, AppsInTerminal, AppsProblem, AppsState, AppsTerminal } from './generated/apps'
 
-export type { AppsApp, AppsCommand, AppsProblem, AppsState, AppsTerminal }
+export type { AppsApp, AppsCommand, AppsInTerminal, AppsProblem, AppsState, AppsTerminal }
 
 const quiet = { suppressErrorMessage: true }
 
@@ -21,4 +21,9 @@ export function retryAppsCommand() {
 /** Puts the command in place, or takes it away and keeps it away. */
 export function setAppsCommand(enabled: boolean) {
   return request.put<AppsState>('/v1/apps/command', { enabled }, quiet)
+}
+
+/** Lets the person's new terminals find the command, or not; also the answer of one who was asked. */
+export function setInTerminal(enabled: boolean) {
+  return request.put<AppsState>('/v1/apps/terminal', { enabled }, quiet)
 }

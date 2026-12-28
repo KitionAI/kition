@@ -13,7 +13,7 @@ import { fileManagerContext } from '@/lib/fileManager'
 import { useDelayedFlag } from '@/lib/useDelayedFlag'
 import { useAiApps, type AiAppsStore } from './useAiApps'
 
-/** How a person puts a `kition` in the terminal; the page's own command is not on the PATH. */
+/** How a person puts a `kition` in the terminal of a Kition that brings none. */
 const NPM_COMMAND = 'npm install -g @kition/cli'
 /** How long "Copied" stays after a copy (ms). */
 const COPIED_MS = 2000
@@ -23,7 +23,8 @@ const HOUR_MS = 60 * MINUTE_MS
 /**
  * Settings > AI apps: where the `kition` command Kition brings is, or why the computer refused it, and
  * the AI apps on this computer, each with the line that connects it and when it last used the
- * command. The person runs the line; the page changes no other app.
+ * command. The person runs the line; the page changes no other app. A switch lets the person's own
+ * terminals find the command.
  */
 export function AiAppsSettings() {
   const { t } = useTranslation('settings')
@@ -62,6 +63,7 @@ export function AiAppsSettings() {
               : <p className="settings-pane-empty" data-testid="ai-apps-none">{t('apps.none')}</p>}
           </SettingsGroup>
           <SettingsGroup title={t('apps.terminal')}>
+            <TerminalSwitch state={state} store={store} />
             <TerminalRow state={state} />
           </SettingsGroup>
         </>
@@ -169,6 +171,37 @@ function AppRow({ app }: { app: AppsApp }) {
   )
 }
 
+/** Whether the person's new terminals find the command; what to add by hand where Kition cannot. */
+function TerminalSwitch({ state, store }: { state: AppsState; store: AiAppsStore }) {
+  const { t } = useTranslation('settings')
+  const { inTerminal, command } = state
+  if (!inTerminal) return null
+  const byHand = <CopyText text={inTerminal.byHand} label={t('apps.copyByHand')} testId="ai-apps-by-hand" />
+  if (inTerminal.state === 'unknown') {
+    if (!command.path) return null
+    return <SettingsRow title={t('apps.typing')} description={t('apps.inTerminalUnknown')}>{byHand}</SettingsRow>
+  }
+  const on = inTerminal.state === 'on'
+  const { wanted, refused } = store.terminal
+  const { file } = inTerminal
+  return (
+    <>
+      <SwitchRow
+        title={t('apps.inTerminal')}
+        description={file ? t('apps.inTerminalFile', { file }) : t('apps.inTerminalPath')}
+        checked={wanted ?? on}
+        onCheckedChange={(enabled) => void store.setTerminal(enabled)}
+        disabledReason={!on && !command.path ? t('apps.inTerminalAbsent') : undefined}
+        error={refused === null ? undefined : typeof refused === 'string' ? refused : problemText(t, refused)}
+        testId="ai-apps-in-terminal"
+      />
+      {refused !== null && !on ? (
+        <SettingsRow title={t('apps.byHand')} description={file ? t('apps.byHandFile', { file }) : t('apps.byHandPath')}>{byHand}</SettingsRow>
+      ) : null}
+    </>
+  )
+}
+
 /** What typing `kition` in a terminal starts, as far as Kition can tell without starting it. */
 function TerminalRow({ state }: { state: AppsState }) {
   const { t } = useTranslation('settings')
@@ -181,6 +214,8 @@ function TerminalRow({ state }: { state: AppsState }) {
     )
   }
   if (!terminal) {
+    // The switch says it.
+    if (state.inTerminal) return null
     return (
       <SettingsRow title={t('apps.typing')} description={t('apps.terminalNone')}>
         <CopyText text={NPM_COMMAND} label={t('apps.copyNpm')} testId="ai-apps-npm" />

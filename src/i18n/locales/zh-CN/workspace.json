@@ -570,6 +570,15 @@
       }
     }
   },
+  "terminalPrompt": {
+    "title": "在终端里启用 kition？",
+    "body": "启用后，在任何终端里输入 kition 就能处理你的文档。不需要密码，以后可以在设置里关掉。",
+    "enable": "启用",
+    "no": "不用了",
+    "done": "好了。新开一个终端，输入 kition 试试。",
+    "failed": "Kition 没能设置好你的终端。",
+    "settings": "打开设置"
+  },
   "starPrompt": {
     "title": "喜欢 Kition 吗？",
     "body": "Kition 是开源软件。如果它今天帮到了你，在 GitHub 上点个 Star，能让更多人发现它。",

@@ -8,7 +8,9 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use kition_cli::home::{Home, read_small};
-use kition_command::{Brought, DesktopCommand, Off, PlaceError, Placed, is_passing};
+use kition_command::{
+    Brought, DesktopCommand, Off, PlaceError, Placed, Shell, Terminal, WINDOWS_KEY, is_passing,
+};
 use kition_kits::KitDefinition;
 use serde::Deserialize;
 
@@ -119,7 +121,12 @@ impl KitionCommand {
             return Ok(false);
         }
         let _turn = held(&self.turn);
-        self.there.remove_when(patience, || self.is_own())
+        let gone = self.there.remove_when(patience, || self.is_own())?;
+        // Windows alone has an uninstaller.
+        if gone && cfg!(windows) {
+            Terminal::new(&self.home, Shell::Windows(WINDOWS_KEY.into())).forget()?;
+        }
+        Ok(gone)
     }
 
     /// The files of the command that are still there, for an app is using it.

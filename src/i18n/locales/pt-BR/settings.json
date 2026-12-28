@@ -686,7 +686,8 @@
       "damaged": "A lista dos arquivos que o Kition colocou ali está danificada, por isso ele não mudou nada. Exclua {{path}} e {{also}} e tente de novo.",
       "gone": "{{path}} não está mais lá; um programa de segurança pode tê-lo removido. Permita-o nesse programa e tente de novo.",
       "changed": "O programa em {{path}} não é o que o Kition colocou ali. Tente de novo para restaurar o do Kition; o outro será guardado em {{also}}.",
-      "busy": "Outro Kition estava fazendo o mesmo naquele momento. Tente de novo."
+      "busy": "Outro Kition estava fazendo o mesmo naquele momento. Tente de novo.",
+      "edited": "As linhas que o Kition adicionou a {{path}} foram alteradas depois, por isso o Kition as deixou. Se não precisar delas, apague-as você mesmo."
     },
     "earlier": "A versão {{version}} de antes ainda funciona",
     "absent": "Este Kition não traz o comando kition",
@@ -720,7 +721,16 @@
     "terminalUnknown": "O kition do seu terminal é outro: {{path}}",
     "terminalMaybe": "Há outro kition em {{path}}. Alguns terminais podem iniciar esse.",
     "both": "O Kition traz a versão {{version}}. As duas funcionam.",
-    "terminalOlder": "O do seu terminal é mais antigo. O “kition kit upgrade” dele pode remover o que o Kition baixou; o Kition baixa de novo quando for necessário."
+    "terminalOlder": "O do seu terminal é mais antigo. O “kition kit upgrade” dele pode remover o que o Kition baixou; o Kition baixa de novo quando for necessário.",
+    "inTerminal": "Usar kition em um terminal",
+    "inTerminalFile": "O Kition adiciona uma linha ao final de {{file}} e remove só essa linha quando você desativa. Funciona nos terminais que você abrir depois disso.",
+    "inTerminalPath": "O Kition adiciona a pasta dele ao final do seu próprio PATH e remove só isso quando você desativa. Funciona nos terminais que você abrir depois disso.",
+    "inTerminalAbsent": "O comando kition ainda não está no lugar.",
+    "inTerminalUnknown": "O Kition não sabe configurar o seu terminal. Para digitar kition nele, adicione esta pasta ao PATH dele:",
+    "byHand": "Adicionar você mesmo",
+    "byHandFile": "Cole esta linha no final de {{file}} e abra um novo terminal.",
+    "byHandPath": "Adicione esta pasta ao seu PATH nas configurações do Windows e abra um novo terminal.",
+    "copyByHand": "Copiar o que adicionar"
   },
   "updatesPage": {
     "paneTitle": "Atualizações",
