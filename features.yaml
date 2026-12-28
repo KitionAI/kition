@@ -70,6 +70,7 @@ features:
       - regressions/issue-rename-kit-files
       - regressions/issue-closed-tab-returns-sidebar
       - regressions/issue-104
+      - regressions/issue-136
       - regressions/issue-tree-keyboard
       - regressions/issue-duplicate-letter-case
       - regressions/issue-folder-that-does-not-open

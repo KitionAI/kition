@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-136
+feature: kition.workspace.organize-files
+intent: >-
+  A right-click on a row of the file tree opened the menu to the right of the row, beside its "more"
+  button, however far from the pointer that was. The menu now opens where the row was pressed, and
+  "Move to" in its place; near the bottom of the window it goes up as far as it needs to be whole.
+  The "more" button still opens it beside itself, and a right-click in the open menu does not move
+  it.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: https://github.com/KitionAI/kition/issues/136
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/workspace/components/WorkspaceTree.spec.tsx, -t, its place]
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-28"
+timeout_s: 120

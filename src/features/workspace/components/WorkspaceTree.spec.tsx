@@ -270,6 +270,63 @@ describe('WorkspaceTree context menu', () => {
     expect(row.querySelector('[data-tree-more-trigger]')?.getAttribute('aria-expanded')).toBe('true')
   })
 
+  describe('its place', () => {
+    const rect = (left: number, top: number, width: number, height: number) => new DOMRect(left, top, width, height)
+    const menuCorner = () => {
+      const menu = document.body.querySelector<HTMLElement>('.document-tree-menu')
+      return menu && [menu.style.left, menu.style.top]
+    }
+    const press = (target: Element, clientX: number, clientY: number) => act(async () => {
+      target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX, clientY }))
+    })
+
+    async function mountRow(top: number) {
+      const node = makeFileNode({ path: 'a.md', name: 'a.md', parentPath: '' })
+      await mount(createElement(WorkspaceTree, makeProps({ nodes: [node], onCreateInside: undefined })))
+      const row = findRow('a.md')
+      const more = row.querySelector<HTMLElement>('[data-tree-more-trigger]')!
+      row.getBoundingClientRect = () => rect(10, top, 240, 28)
+      more.getBoundingClientRect = () => rect(222, top + 4, 20, 20)
+      return { row, more }
+    }
+
+    it('a right-click opens the menu where it was pressed, the more button beside itself', async () => {
+      const { row, more } = await mountRow(100)
+      await press(row, 64, 112)
+      expect(menuCorner()).toEqual(['64px', '112px'])
+
+      // Pressed again elsewhere on the row, the menu goes there.
+      await press(row, 150, 120)
+      expect(menuCorner()).toEqual(['150px', '120px'])
+
+      await act(async () => more.click())
+      await act(async () => more.click())
+      expect(menuCorner()).toEqual(['250px', '128px'])
+    })
+
+    it('Move to opens where the right-click menu was', async () => {
+      const { row } = await mountRow(100)
+      await press(row, 64, 112)
+      const move = Array.from(document.querySelectorAll('button')).find((button) => button.textContent?.includes('Move to'))
+      await act(async () => move?.click())
+      expect(document.body.querySelector('.document-tree-move-menu')).not.toBeNull()
+      expect(menuCorner()).toEqual(['64px', '112px'])
+    })
+
+    it('near the bottom of the window the menu goes up as far as it needs to be whole', async () => {
+      const { row } = await mountRow(window.innerHeight - 40)
+      await press(row, 64, window.innerHeight - 30)
+      expect(menuCorner()).toEqual(['64px', `${window.innerHeight - 308}px`])
+    })
+
+    it('a right-click in the open menu leaves it where it is', async () => {
+      const { row } = await mountRow(100)
+      await press(row, 64, 112)
+      await press(document.body.querySelector('.document-tree-menu button')!, 90, 180)
+      expect(menuCorner()).toEqual(['64px', '112px'])
+    })
+  })
+
   it.each([
     ['Budget.xlsx', 'xlsx'],
     ['Deck.kslide', 'slide'],
