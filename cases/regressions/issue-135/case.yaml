@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-135
+feature: kition.agent.model-replies
+intent: >-
+  With DeepSeek, a chat stopped for good at the first step in which the model called two tools:
+  "`tool_use` ids were found without `tool_result` blocks immediately after". Each result went in a
+  message of its own, and DeepSeek looks for all of them in the one message after the calls, where
+  Claude's API joins such messages. The results of a step now go in one message, on every provider
+  of the Messages API. A chat that had stopped goes on, as its messages are made anew for each
+  request.
+layer: gate
+dimension: ai
+source:
+  kind: issue
+  from: https://github.com/KitionAI/kition/issues/135
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-ai, filter: the_results_of_one_step_go_in_the_message_after_its_calls }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+tags: [headless]
+since: "2026-12-28"

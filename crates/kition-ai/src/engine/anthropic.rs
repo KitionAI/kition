@@ -545,8 +545,24 @@ fn replay_raw_items_verbatim(message: &Message) -> Option<Vec<Value>> {
     }
 }
 
-/// System messages become the system prompt; tool results become user
-/// turns.
+/// Adds a tool's result to the message of results that ends `items`, or
+/// starts one. The results of all calls of an assistant message belong in the
+/// one message after it: Claude's API joins user messages in a row, but
+/// DeepSeek looks only at the next one and refuses the request for each call
+/// answered later.
+fn push_tool_result(items: &mut Vec<Value>, result: Value) {
+    if let Some(last) = items.last_mut()
+        && has_block(last, &["tool_result"])
+        && let Some(blocks) = last["content"].as_array_mut()
+    {
+        blocks.push(result);
+        return;
+    }
+    items.push(json!({ "role": "user", "content": [result] }));
+}
+
+/// System messages become the system prompt; the tool results of a step
+/// become one user turn.
 pub(crate) fn normalize_messages(messages: &[Message]) -> (String, Vec<Value>) {
     let mut system = Vec::new();
     let mut out = Vec::new();
@@ -572,10 +588,10 @@ pub(crate) fn normalize_messages(messages: &[Message]) -> (String, Vec<Value>) {
                 }
                 _ => Value::String(content.to_owned()),
             };
-            out.push(json!({
-                "role": "user",
-                "content": [{ "type": "tool_result", "tool_use_id": call_id, "content": result }],
-            }));
+            push_tool_result(
+                &mut out,
+                json!({ "type": "tool_result", "tool_use_id": call_id, "content": result }),
+            );
             continue;
         }
         if role == "assistant" && !message.tool_calls.is_empty() {
@@ -2216,6 +2232,50 @@ mod tests {
                 { "type": "image", "source": { "type": "base64", "media_type": "image/png", "data": "AAA=" } },
             ])
         );
+    }
+
+    /// DeepSeek looks for the results of a message's calls in the next message alone: a second
+    /// message of results is refused, and the chat could not go on.
+    #[test]
+    fn the_results_of_one_step_go_in_the_message_after_its_calls() {
+        let step = |ids: &[&str]| {
+            let calls = Message {
+                role: "assistant".into(),
+                tool_calls: ids
+                    .iter()
+                    .map(|id| ToolCall {
+                        id: (*id).into(),
+                        name: "read".into(),
+                        input: "{}".into(),
+                    })
+                    .collect(),
+                ..Message::default()
+            };
+            let results = ids.iter().map(|id| Message {
+                role: "tool".into(),
+                tool_call_id: (*id).into(),
+                content: format!("result of {id}"),
+                ..Message::default()
+            });
+            std::iter::once(calls).chain(results).collect::<Vec<_>>()
+        };
+        let mut messages = vec![Message::new("user", "Compare them")];
+        messages.extend(step(&["call_00", "call_01"]));
+        messages.extend(step(&["call_02"]));
+        messages.push(Message::new("user", "Go on"));
+
+        let (_, items) = normalize_messages(&messages);
+        let result = |id: &str| json!({ "type": "tool_result", "tool_use_id": id, "content": format!("result of {id}") });
+        assert_eq!(items.len(), 6, "{items:?}");
+        assert_eq!(
+            items[2],
+            json!({ "role": "user", "content": [result("call_00"), result("call_01")] })
+        );
+        assert_eq!(
+            items[4],
+            json!({ "role": "user", "content": [result("call_02")] })
+        );
+        assert_eq!(items[5], json!({ "role": "user", "content": "Go on" }));
     }
 
     #[test]
