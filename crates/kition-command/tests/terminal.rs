@@ -65,9 +65,12 @@ impl Person {
 
 const SYSTEM: &str = "/usr/bin:/bin";
 
+/// A shell, how a terminal starts it for one command, and what Kition takes it for.
+type Tried = (&'static str, &'static [&'static str], fn(PathBuf) -> Shell);
+
 #[test]
 fn a_new_terminal_finds_kition_and_another_one_stays_first() {
-    let shells: [(&str, &[&str], fn(PathBuf) -> Shell); 4] = [
+    let shells: [Tried; 4] = [
         ("zsh", &["-i", "-c"], Shell::Zsh),
         ("bash", &["-i", "-c"], |person| Shell::Bash {
             person,
