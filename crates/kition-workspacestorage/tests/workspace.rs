@@ -287,6 +287,36 @@ fn a_late_chat_folder_in_another_workspace_at_the_same_path_gets_only_its_files(
     assert_eq!(back.said(plan), ["first", "private"]);
 }
 
+/// The folder of a chat came, and the workspace was copied before it looked again.
+#[test]
+fn a_copy_of_a_workspace_that_waits_for_its_chats_gets_only_their_files() {
+    let disk = ok(tempfile::tempdir());
+    let (path, copied) = (disk.path().join("Notes"), disk.path().join("Copy"));
+    ok(std::fs::create_dir(&path));
+    let ann = Computer::start(ANN, &path);
+    let plan = ann.chat_with(1, "Plan", &["first"]);
+    let late = disk.path().join("Late");
+    move_to(&ann.path(&id(1)), &late);
+    ann.say(plan, &["private"]);
+    ok(std::fs::write(path.join(".kition/workspace.json"), "{"));
+    let again = ann.restart_on(&path);
+    again.look();
+    assert_eq!(again.history(), EMPTY);
+
+    move_to(&late, &again.path(&id(1)));
+    copy(&path, &copied);
+    let other = again.restart_on(&copied);
+    other.look();
+    assert_ne!(other.workspace_id(), again.workspace_id());
+    assert_eq!(other.history(), [shown("Plan", &["first"])]);
+
+    let back = other.restart_on(&path);
+    back.look();
+    assert_eq!(back.workspace_id(), again.workspace_id());
+    assert_eq!(back.number(&id(1)), plan);
+    assert_eq!(back.said(plan), ["first", "private"]);
+}
+
 #[test]
 fn a_workspace_opens_and_retries_listing_its_chats() {
     let disk = ok(tempfile::tempdir());

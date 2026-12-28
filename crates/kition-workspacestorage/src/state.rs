@@ -239,7 +239,15 @@ impl StateMirror {
                  WHERE workspace_id = ?1 AND COALESCE(workspace_root, '') NOT IN ('', ?2)",
                 [&workspace_id, &path],
             )?;
-            let original = elsewhere.iter().map(Path::new).find(|other| {
+            // Where the workspace was that chats still wait for ([`part_from_others`]).
+            let waited = text_rows(
+                &conn,
+                "SELECT DISTINCT substr(workspace_root, length(?1) + 1) FROM agent_sessions \
+                 WHERE substr(workspace_root, 1, length(?1)) = ?1",
+                [&waiting_root(&workspace_id)],
+            )?;
+            let mut others = elsewhere.iter().chain(&waited).map(Path::new);
+            let original = others.find(|other| {
                 workspace_id_in(other).as_ref() == Some(&workspace_id)
                     && !same_folder(other, &folder)
             });
@@ -936,12 +944,13 @@ fn part_from_others(
         }
         let folders = files::folders(&folder.join(AGENTS));
         // Keep each candidate off the path until its folder arrives. Only this
-        // manifest can claim it, and its old workspace can still take it back.
+        // manifest can claim it, and its old workspace can still take it back. The path
+        // tells a copy of the workspace from the one that waits.
         for ids in candidates.values() {
             if let [id] = ids.as_slice() {
                 tx.execute(
-                    "UPDATE agent_sessions SET workspace_root = 'workspace:' || ?2 WHERE id = ?1",
-                    params![id, workspace_id],
+                    "UPDATE agent_sessions SET workspace_root = ?2 WHERE id = ?1",
+                    params![id, waiting_root(workspace_id) + path],
                 )?;
             }
         }
@@ -962,6 +971,12 @@ fn part_from_others(
     Ok(())
 }
 
+/// What stands before the path of the workspace `workspace_id` in the rows that wait for the folders
+/// of their chats there.
+fn waiting_root(workspace_id: &str) -> String {
+    format!("workspace:{workspace_id}:")
+}
+
 /// Find a chat's row before reading its logs, even if its folder came after the
 /// manifest. A chat that already has a row here keeps it.
 fn take_waiting_rows(
@@ -973,12 +988,14 @@ fn take_waiting_rows(
     let waiting = conn
         .prepare(
             "SELECT chat_id, MIN(id) FROM agent_sessions \
-             WHERE workspace_root = 'workspace:' || ?1 AND workspace_id <> ?1 \
+             WHERE substr(workspace_root, 1, length(?2)) = ?2 AND workspace_id <> ?1 \
                AND chat_id NOT IN (SELECT chat_id FROM agent_sessions \
                  WHERE workspace_id = ?1 AND chat_id IS NOT NULL) \
              GROUP BY chat_id HAVING COUNT(*) = 1",
         )?
-        .query_map([workspace_id], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .query_map([workspace_id, &waiting_root(workspace_id)], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?
         .collect::<Result<HashMap<String, i64>, _>>()?;
     if waiting.is_empty() {
         return Ok(());

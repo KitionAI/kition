@@ -3,7 +3,7 @@ id: regressions/issue-late-chat-folders
 feature: kition.agent.chat-history
 intent: >-
   After a new workspace manifest, chats whose folders arrive later keep their latest
-  messages and deletions, even after a restart. Each folder counts only in its own workspace.
+  messages and deletions, even after a restart. Each folder counts only in its own workspace, a copy's too.
 layer: gate
 dimension: data-safety
 source:
@@ -13,6 +13,7 @@ source:
 input: []
 steps:
   - cargo-test: { package: kition-workspacestorage, test: workspace, filter: a_late_chat_folder_ }
+  - cargo-test: { package: kition-workspacestorage, test: workspace, filter: a_copy_of_a_workspace_that_waits_for_its_chats }
 expected:
   - actual: out:cargo-test
     compare: exit
