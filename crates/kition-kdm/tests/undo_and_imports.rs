@@ -113,6 +113,32 @@ fn a_kit_sets_how_many_undo_steps_are_kept() {
     assert_eq!(depths(&kdm_state), (1, 0), "the last step can always be undone");
 }
 
+#[test]
+fn a_shorter_limit_holds_when_a_group_is_cancelled() {
+    for repaired in [false, true] {
+        let mut state = kdm_state();
+        let (page, _) = page_with_shape(&mut state);
+        for title in ["one", "two", "three"] {
+            state.transact(&person(), |tx| tx.set(&page, "title", json!(title))).unwrap();
+        }
+        state.begin_undo_group().unwrap();
+        state.transact(&person(), |tx| tx.set(&page, "title", json!("four"))).unwrap();
+        if repaired {
+            let repair = Origin::system("repair");
+            let (_, kept) = state.transact_in_step(UndoScope::Person, &repair, |tx| tx.set(&page, "title", json!("three"))).unwrap();
+            assert_eq!(kept, None);
+        }
+        state.set_undo_limit(2);
+        state.cancel_undo_group().unwrap();
+        assert_eq!(state.undo_depth(UndoScope::Person), 2);
+        for title in ["two", "one"] {
+            assert!(state.undo().unwrap().is_done());
+            assert_eq!(state.get(&page, "title").unwrap(), json!(title));
+        }
+        assert!(!state.can_undo());
+    }
+}
+
 /// A register that someone else wrote since keeps its value: that undo wrote nothing, and leaves nothing to
 /// do again.
 #[test]

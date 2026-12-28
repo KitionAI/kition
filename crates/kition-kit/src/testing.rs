@@ -1080,6 +1080,58 @@ mod command_tests {
     }
 
     #[test]
+    fn nested_parameter_notes_and_mismatched_brackets_are_reported() {
+        let command = |params: &str| {
+            KitCommand {
+                id: "cell.set".into(),
+                description: "Sets the contents and style of the selected cell.".into(),
+                params: Some(params.into()),
+                mutates: true,
+                enabled: true,
+                ..Default::default()
+            }
+            .with_kit_schema()
+        };
+        let nested = command("{rows: [{style: {id?/ids?, name: str}, frame? bool}]}");
+        assert_eq!(nested.schema.as_ref().unwrap()["rows"]["items"]["properties"]["style"]["properties"]["name"]["type"], "string");
+        let errors = check_commands(&[nested], &[]).unwrap_err();
+        assert!(errors.iter().any(|e| e.contains("cell.set") && e.contains("id?/ids?") && e.contains("frame? bool")), "{errors:?}");
+        for params in ["{name: str (]", "{x: (]}", "{rows: [{x: str]}}", "{x} | {y: [str)}", "{x} (]"] {
+            let errors = check_commands(&[command(params)], &[]).unwrap_err();
+            assert!(errors.iter().any(|e| e.contains("unbalanced brackets")), "{params}: {errors:?}");
+        }
+        assert_eq!(check_commands(&[command(r#"{rows: [{name: "(]"}]} (a list)"#)], &[]), Ok(()));
+    }
+
+    #[test]
+    fn trailing_brackets_and_repeated_items_are_checked() {
+        let command = |params: &str| {
+            KitCommand {
+                id: "cell.set".into(),
+                description: "Sets the contents and style of the selected cell.".into(),
+                params: Some(params.into()),
+                mutates: true,
+                enabled: true,
+                ..Default::default()
+            }
+            .with_kit_schema()
+        };
+        for params in ["{x: str}]", "{x} | {y} (whole) }", "{x} + {y})", "{x}, y: str}", "{x} ["] {
+            let errors = check_commands(&[command(params)], &[]).unwrap_err();
+            assert!(errors.iter().any(|e| e.contains("cell.set") && e.contains("unbalanced brackets")), "{params}: {errors:?}");
+        }
+        for params in ["{rows: [{id?/ids?}...]}", "{rows: [[{id?/ids?} …]...]}"] {
+            let rows = command(params);
+            assert_eq!(rows.schema.as_ref().unwrap()["rows"], json!({ "type": "array" }));
+            let errors = check_commands(&[rows], &[]).unwrap_err();
+            assert!(errors.iter().any(|e| e.contains("cell.set") && e.contains("id?/ids?")), "{params}: {errors:?}");
+        }
+        for params in [r#"{x: str} → {name: "]"}"#, "{rows: [{id?, ids?}…]}", "{rows: [...]}"] {
+            assert_eq!(check_commands(&[command(params)], &[]), Ok(()), "{params}");
+        }
+    }
+
+    #[test]
     fn a_described_read_command_with_an_output_passes() {
         let mut command = read("cell.get", "Reads one cell's value and formula without changing the sheet.");
         command.output_schema = Some(json!({ "type": "object" }));

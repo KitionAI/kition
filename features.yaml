@@ -789,11 +789,23 @@ features:
     paths:
       - crates/kition-kit-conformance/**
       - crates/kition-kit-host/src/kit_home.rs
-      - scripts/kit-host-backports/kit-home-race.patch
     cases:
       - kition.kits.host-protocol/handles-only
       - regressions/issue-kit-home-race
     since: "2026-11-10"
+  - id: kition.kits.unified-tools
+    title: The unified kit tools (--unified) refuse a path that picks no kit with what is wrong with it, and their texts read right for every kit
+    dimension: [ai]
+    priority: P1
+    status: has
+    paths:
+      - crates/kition-kits/src/tools.rs
+      - crates/kition-kits/src/mcp.rs
+      - crates/kition-kits/tests/offered_tools.rs
+    cases:
+      - regressions/issue-kition-sdk-62
+      - regressions/issue-unified-tool-texts
+    since: "2026-12-28"
   - id: kition.kits.npm-packages
     title: Each kit's Package workflow publishes the kit version's editor package and its headless executable for every platform on npm, checked by kit.initialize, each version once; Kition pins the packages from the registry and fetches them from npm or a mirror, checked by integrity
     dimension: [platform, function, data-safety]

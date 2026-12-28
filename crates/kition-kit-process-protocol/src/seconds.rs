@@ -425,7 +425,8 @@ fn def_seconds_out(def: &Value, value: &mut Value) {
 /// shapes (`definitions`) a `type` names written out in place. Beside them, the fields that lead to
 /// objects holding times (a `ref`, `list` or `map` of such a type, `{kind, of}`): a receipt names
 /// a change of an owned object by a path through them (`sequence.duration`,
-/// `effects.1.params.opacity.keyframes`).
+/// `effects.1.params.opacity.keyframes`). A field of one of these names in another type is there too,
+/// though it holds no time: a write by its name is not one of a time ([`ops_in`]).
 pub fn timed_fields(described: &Value) -> HashMap<String, Map<String, Value>> {
     let definitions = described.get("definitions").and_then(Value::as_object);
     let mut out: HashMap<String, Map<String, Value>> = HashMap::new();
@@ -457,12 +458,19 @@ pub fn timed_fields(described: &Value) -> HashMap<String, Map<String, Value>> {
             }
         }
         if links.is_empty() {
-            return out;
+            break;
         }
         for (ty, name, link) in links {
             out.entry(ty).or_default().insert(name, link);
         }
     }
+    let names: std::collections::HashSet<String> = out.values().flat_map(|fields| fields.keys().cloned()).collect();
+    for (ty, def) in described["types"].as_object().into_iter().flatten() {
+        for (name, field) in def["fields"].as_object().into_iter().flatten().filter(|(name, _)| names.contains(*name)) {
+            out.entry(ty.clone()).or_default().entry(name.clone()).or_insert_with(|| field.clone());
+        }
+    }
+    out
 }
 
 /// `def` with every `type` that names one of the schema's own `definitions` written out in place
@@ -552,17 +560,75 @@ fn at_seconds_out(timed: &HashMap<String, Map<String, Value>>, at: &At, value: &
     }
 }
 
-/// Where `path` ends from an object of any type that has it: `None` unless every type where
-/// it leads to a time agrees (a footprint names no type).
+/// A footprint names no type. Every type with the first field must agree on the path.
 fn path_agreed(timed: &HashMap<String, Map<String, Value>>, types: &[&str], path: &str) -> Option<At> {
     // One time is one time, whatever else its description says (its limits, its display).
     let same = |a: &At, b: &At| match (a, b) {
         (At::Value(a), At::Value(b)) if def_is_time(a) || def_is_time(b) => Clock::of_def(a) == Clock::of_def(b),
         _ => a == b,
     };
-    let mut found = types.iter().filter_map(|ty| path_at(timed, ty, path));
-    let first = found.next()?;
-    found.all(|other| same(&other, &first)).then_some(first)
+    let head = path.split('.').next()?;
+    let mut found =
+        types.iter().copied().filter(|ty| timed.get(*ty).is_some_and(|fields| fields.contains_key(head))).map(|ty| path_at(timed, ty, path));
+    let first = found.next()??;
+    found.all(|other| other.is_some_and(|at| same(&at, &first))).then_some(first)
+}
+
+/// The description of a value with times in it that a write to `path` of an object writes, `at` answering
+/// it for a type. The object is of type `ty`; of one whose type is not known here, it is what every type
+/// with the field `head` has there. Where only some types have a time there, it is what they all make of
+/// `value`, as they do of one without that time; refused when they make different values of it: a number
+/// would be stored as another one.
+fn written(
+    timed: &HashMap<String, Map<String, Value>>,
+    ty: Option<&str>,
+    (head, path, target): (&str, &str, &str),
+    value: &Value,
+    at: impl Fn(&str) -> Option<Value>,
+) -> Result<Option<Value>, String> {
+    let at = |ty: &str| at(ty).filter(|def| link_of(def).is_none() && def_holds_time(def));
+    if let Some(ty) = ty {
+        return Ok(at(ty));
+    }
+    let found: Vec<Option<Value>> = timed.iter().filter(|(_, fields)| fields.contains_key(head)).map(|(ty, _)| at(ty)).collect();
+    let Some(first) = found.iter().flatten().next() else { return Ok(None) };
+    let same = |other: &Value| if def_is_time(first) || def_is_time(other) { Clock::of_def(first) == Clock::of_def(other) } else { first == other };
+    if found.iter().all(|def| def.as_ref().is_some_and(same)) {
+        return Ok(Some(first.clone()));
+    }
+    let made = |def: &Option<Value>| {
+        let mut made = value.clone();
+        def.as_ref().map_or(Ok(()), |def| def_ticks_in(def, &mut made, "", path)).ok().map(|()| made)
+    };
+    if let Some(one) = made(&found[0])
+        && found.iter().all(|def| made(def).as_ref() == Some(&one))
+    {
+        return Ok(Some(first.clone()));
+    }
+    let instead = if path == head { String::new() } else { format!("set the whole `{head}`, or ") };
+    Err(format!(
+        "`{path}` is a time in objects of some types and not of others, and the type of `{target}` is not known here: {instead}use one of the kit's commands"
+    ))
+}
+
+/// [`written`] for a `set` of `path`.
+fn written_path(
+    timed: &HashMap<String, Map<String, Value>>,
+    ty: Option<&str>,
+    path: &str,
+    target: &str,
+    value: &Value,
+) -> Result<Option<Value>, String> {
+    // A map key can contain a slash. Even a plain value at that key ends the search.
+    let literal = |ty: &str| matches!(path_at(timed, ty, path), Some(At::Value(_)));
+    let split = path.contains('/') && !ty.map_or_else(|| timed.keys().any(|ty| literal(ty)), literal);
+    let dotted = split.then(|| path.replace('/', "."));
+    let path = dotted.as_deref().unwrap_or(path);
+    let head = path.split('.').next().unwrap_or(path);
+    written(timed, ty, (head, path, target), value, |ty| match path_at(timed, ty, path) {
+        Some(At::Value(def)) => Some(def),
+        _ => None,
+    })
 }
 
 /// Whether a description in the description language is one time.
@@ -671,8 +737,8 @@ fn member_def(def: &Value, path: Option<&str>) -> Option<Value> {
         if let Some(shared) = at.get("type").and_then(Value::as_str).and_then(shared_definition) {
             at = shared;
         }
-        at = if part == "*" || part.parse::<usize>().is_ok() {
-            at.get("items")?.clone()
+        at = if let Some(items) = at.get("items").filter(|_| part == "*" || part.parse::<usize>().is_ok()) {
+            items.clone()
         } else if let Some(member) = at.get("members").and_then(|members| members.get(part)) {
             member.clone()
         } else {
@@ -683,16 +749,31 @@ fn member_def(def: &Value, path: Option<&str>) -> Option<Value> {
 }
 
 /// Seconds as ticks in a `<prefix>_batch`'s operations (`ops`, at `pointer`): a `create`'s
-/// `fields` by its type, a `set`'s `value` by its `field` where every type with that field holds a
-/// time there alike.
+/// `fields` by its type, a `set`'s `value` by its `field`, a path into a field or a held object
+/// included, and a `map.set`'s `value` by its `field` and `key`. The type of the object says which field
+/// it is. For an object the batch does not make, a write is refused where types make different values of it.
 pub fn ops_in(timed: &HashMap<String, Map<String, Value>>, ops: &mut Value, pointer: &str) -> Result<(), String> {
     if timed.is_empty() {
         return Ok(());
+    }
+    // The type of each object that an earlier operation makes, by the id and the name it is given.
+    let mut made: HashMap<String, String> = HashMap::new();
+    // A whole number names the object whose id has its digits, and `root` is the document's own, also
+    // when an object made here is called that.
+    let target_of = |op: &Value| match &op["target"] {
+        Value::Number(number) => number.to_string(),
+        target => target.as_str().unwrap_or_default().to_owned(),
+    };
+    fn type_of<'a>(made: &'a HashMap<String, String>, target: &str) -> Option<&'a str> {
+        made.get(target).filter(|_| target != "root").map(String::as_str)
     }
     for (index, op) in ops.as_array_mut().into_iter().flatten().enumerate() {
         let at = format!("{pointer}/{index}");
         match op["op"].as_str() {
             Some("create") => {
+                for name in ["ref", "id"].iter().filter_map(|key| op[*key].as_str()) {
+                    made.insert(name.to_owned(), op["type"].as_str().unwrap_or_default().to_owned());
+                }
                 let Some(fields) = op["type"].as_str().and_then(|ty| timed.get(ty)).cloned() else { continue };
                 if let Some(values) = op.get_mut("fields").and_then(Value::as_object_mut) {
                     for (name, field) in &fields {
@@ -704,11 +785,24 @@ pub fn ops_in(timed: &HashMap<String, Map<String, Value>>, ops: &mut Value, poin
             }
             Some("set") => {
                 let Some(name) = op["field"].as_str().map(str::to_owned) else { continue };
-                let mut found = timed.values().filter_map(|fields| fields.get(&name)).filter(|field| link_of(field).is_none());
-                if let Some(field) = found.next().cloned()
+                let target = target_of(op);
+                let ty = type_of(&made, &target);
+                if let Some(field) = written_path(timed, ty, &name, &target, &op["value"])?
                     && let Some(value) = op.get_mut("value")
                 {
                     def_ticks_in(&field, value, &format!("{at}/value"), &name)?;
+                }
+            }
+            Some("map.set") => {
+                let (Some(name), Some(key)) = (op["field"].as_str(), op["key"].as_str()) else { continue };
+                let (target, path) = (target_of(op), format!("{name}.{key}"));
+                let ty = type_of(&made, &target);
+                let entry = written(timed, ty, (name, &path, &target), &op["value"], |ty| described_member(timed.get(ty)?.get(name)?, key))?;
+                let name = path;
+                if let Some(entry) = entry
+                    && let Some(value) = op.get_mut("value")
+                {
+                    def_ticks_in(&entry, value, &format!("{at}/value"), &name)?;
                 }
             }
             _ => {}
@@ -1043,6 +1137,143 @@ mod tests {
         assert_eq!(checked["diagnostics"][0]["target"]["time"], json!(0.25));
     }
 
+    #[test]
+    fn a_plain_map_key_with_a_slash_keeps_its_value() {
+        let timed = timed_fields(&json!({ "types": {
+            "Clip": { "fields": { "cues": { "kind": "map", "entries": {
+                "intro/outro": { "kind": "number" },
+                "intro": { "members": { "outro": { "unit": "tick" }, "end": { "unit": "tick" } } }
+            } } } }
+        } }));
+        let mut ops = json!([
+            { "op": "create", "type": "Clip", "ref": "$clip" },
+            { "op": "set", "target": "$clip", "field": "cues.intro/outro", "value": 2 },
+            { "op": "set", "target": "clip:1", "field": "cues.intro/outro", "value": 2 },
+            { "op": "set", "target": "clip:1", "field": "cues.intro.outro", "value": 2 },
+            { "op": "set", "target": "$clip", "field": "cues.intro/end", "value": 2 }
+        ]);
+        ops_in(&timed, &mut ops, "/ops").unwrap();
+        assert_eq!(ops[1]["value"], 2);
+        assert_eq!(ops[2]["value"], 2);
+        assert_eq!(ops[3]["value"], 2 * TICKS);
+        assert_eq!(ops[4]["value"], 2 * TICKS);
+    }
+
+    /// regressions/issue-seconds-in-a-path: these were written as given, seconds as ticks.
+    #[test]
+    fn a_path_and_a_map_entry_are_written_in_seconds() {
+        let described = json!({ "types": {
+            "Clip": { "fields": {
+                "range": { "kind": "json", "type": "kdm.TimeRange" },
+                "cues": { "kind": "map", "entries": { "*": { "kind": "integer", "unit": "tick" } } },
+                "scale": { "kind": "json", "members": { "x": { "kind": "number" } } }
+            } },
+            "Sequence": { "fields": { "clips": { "kind": "list", "of": "Clip" } } }
+        } });
+        let timed = timed_fields(&described);
+        let mut ops = json!([
+            { "op": "set", "target": "clip:1", "field": "range.duration", "value": 2 },
+            { "op": "set", "target": "sequence:1", "field": "clips/0/range/start", "value": 0.5 },
+            { "op": "map.set", "target": "clip:1", "field": "cues", "key": "in.out", "value": 1.5 },
+            { "op": "set", "target": "clip:1", "field": "scale.x", "value": 2 },
+            { "op": "set", "target": "clip:1", "field": "cues.end", "value": 3 }
+        ]);
+        ops_in(&timed, &mut ops, "/ops").unwrap();
+        let values: Vec<&Value> = ops.as_array().unwrap().iter().map(|op| &op["value"]).collect();
+        assert_eq!(values, [&json!(2 * TICKS), &json!(TICKS / 2), &json!(TICKS / 2 * 3), &json!(2), &json!(3 * TICKS)]);
+    }
+
+    #[test]
+    fn a_whole_field_is_written_by_the_type_of_its_object() {
+        let timed = timed_fields(&json!({ "types": {
+            "Clip": { "fields": { "start": { "unit": "tick" }, "range": { "type": "kdm.TimeRange" } } },
+            "Word": { "fields": { "start": { "kind": "number" }, "range": { "kind": "json" } } }
+        } }));
+        for (field, plain, stored) in [("start", json!(2), json!(2 * TICKS)), ("range", json!({ "start": 2 }), json!({ "start": 2 * TICKS }))] {
+            let mut unknown = json!([{ "op": "set", "target": "one", "field": field, "value": plain }]);
+            let why = ops_in(&timed, &mut unknown, "/ops").unwrap_err();
+            assert_eq!(
+                why,
+                format!(
+                    "`{field}` is a time in objects of some types and not of others, and the type of `one` is not known here: use one of the kit's commands"
+                )
+            );
+            assert_eq!(unknown[0]["value"], plain);
+            let mut known = json!([
+                { "op": "create", "type": "Clip", "ref": "$clip" },
+                { "op": "create", "type": "Word", "id": "word:1" },
+                { "op": "set", "target": "$clip", "field": field, "value": plain },
+                { "op": "set", "target": "word:1", "field": field, "value": plain }
+            ]);
+            ops_in(&timed, &mut known, "/ops").unwrap();
+            assert_eq!(known[2]["value"], stored);
+            assert_eq!(known[3]["value"], plain);
+            // A number stands for its digits; `root` is no object made here, whatever that is called.
+            let written = |id: &str, target: Value| {
+                let mut ops = json!([
+                    { "op": "create", "type": "Clip", "id": id },
+                    { "op": "set", "target": target, "field": field, "value": plain }
+                ]);
+                ops_in(&timed, &mut ops, "/ops").map(|()| ops[1]["value"].clone())
+            };
+            assert_eq!(written("123", json!(123)).as_ref(), Ok(&stored));
+            assert_eq!(written("123", json!("123")).as_ref(), Ok(&stored));
+            assert!(written("root", json!("root")).unwrap_err().contains("`root` is not known here"));
+        }
+    }
+
+    /// A table's properties were refused because the field of that name holds a time in another type.
+    #[test]
+    fn a_whole_field_without_the_time_is_written_whatever_the_type() {
+        let timed = timed_fields(&json!({ "types": {
+            "Picture": { "fields": { "props": { "kind": "json", "members": { "delay": { "unit": "tick" }, "width": { "kind": "number" } } } } },
+            "Table": { "fields": { "props": { "kind": "json", "members": { "width": { "kind": "number" } } } } },
+            "Row": { "fields": { "props": { "kind": "json" } } }
+        } }));
+        let set = |value: Value| {
+            let mut ops = json!([{ "op": "set", "target": "one", "field": "props", "value": value }]);
+            ops_in(&timed, &mut ops, "/ops").map(|()| ops[0]["value"].clone())
+        };
+        for plain in [json!({ "width": 234, "style": "TableGrid" }), json!({}), json!(null)] {
+            assert_eq!(set(plain.clone()).as_ref(), Ok(&plain));
+        }
+        assert!(set(json!({ "width": 234, "delay": 2 })).unwrap_err().contains("the type of `one` is not known here"));
+        let entry = |key: &str, value: Value| {
+            let mut ops = json!([{ "op": "map.set", "target": "one", "field": "props", "key": key, "value": value }]);
+            ops_in(&timed, &mut ops, "/ops").map(|()| ops[0]["value"].clone())
+        };
+        assert_eq!(entry("width", json!(3)), Ok(json!(3)));
+        assert!(entry("delay", json!(3)).is_err());
+    }
+
+    /// A number that is no time in one type stayed one, or was taken for the time that another type has there.
+    #[test]
+    fn a_path_is_written_by_the_type_of_its_object() {
+        let tick = json!({ "kind": "integer", "unit": "tick" });
+        let timed = timed_fields(&json!({ "types": {
+            "Clip": { "fields": { "range": { "kind": "json", "type": "kdm.TimeRange" }, "cues": { "kind": "map", "entries": { "*": tick } }, "marks": { "kind": "map", "entries": { "*": tick } } } },
+            "Word": { "fields": { "range": { "kind": "json" }, "cues": { "kind": "map", "entries": { "*": { "kind": "number" } } } } }
+        } }));
+        let run = |target: Value| {
+            let mut ops = json!([
+                { "op": "create", "type": "Clip", "ref": "$clip" },
+                { "op": "create", "type": "Word", "id": "word:9" },
+                { "op": "set", "target": target, "field": "range.duration", "value": 2 },
+                { "op": "map.set", "target": target, "field": "cues", "key": "0", "value": 2 },
+                { "op": "set", "target": target, "field": "marks.0", "value": 2 },
+                { "op": "set", "target": target, "field": "marks.intro/outro", "value": 2 }
+            ]);
+            ops_in(&timed, &mut ops, "/ops").map(|()| ops.as_array().unwrap()[2..].iter().map(|op| op["value"].clone()).collect::<Vec<_>>())
+        };
+        assert_eq!(run(json!("$clip")).unwrap(), vec![json!(2 * TICKS); 4]);
+        assert_eq!(run(json!("word:9")).unwrap()[..2], [json!(2), json!(2)]);
+        let why = run(json!("clip:1")).unwrap_err();
+        assert!(why.contains("`range.duration`") && why.contains("`clip:1`"), "{why}");
+        let mut alike = json!([{ "op": "set", "target": "clip:1", "field": "marks.0", "value": 2 }]);
+        ops_in(&timed, &mut alike, "/ops").unwrap();
+        assert_eq!(alike[0]["value"], json!(2 * TICKS), "every type with that field has a time there");
+    }
+
     /// regressions (kition-film, second pass): a receipt names a change's fields as a list and
     /// tells its values in `edits` and a created object's `values`; open members, a map's entries,
     /// a diagnostic's `fix` and a conflict's place in time were all left in ticks.
@@ -1090,6 +1321,36 @@ mod tests {
         let mut refused = json!({ "conflicts": [{ "reason": "relocated", "place": { "within": [{ "parent": "track:1", "time": { "from": TICKS.to_string(), "to": 2 * TICKS } }] } }] });
         places_out(&mut refused);
         assert_eq!(refused["conflicts"][0]["place"]["within"][0]["time"], json!({ "from": 1, "to": 2 }));
+    }
+
+    #[test]
+    fn a_footprint_converts_only_times_the_types_agree_on() {
+        let timed = timed_fields(&json!({ "types": {
+            "Clip": { "fields": { "start": { "unit": "tick" }, "range": { "type": "kdm.TimeRange" }, "end": { "unit": "tick" } } },
+            "Word": { "fields": { "start": { "kind": "number" }, "range": { "kind": "json" } } },
+            "Track": { "fields": { "items": { "kind": "list", "of": "Clip" }, "clips": { "kind": "list", "of": "Clip" } } },
+            "Line": { "fields": { "items": { "kind": "list", "of": "Word" } } }
+        } }));
+        let mut receipt = json!({
+            "footprint": [
+                { "ids": ["a", "b"], "edits": [
+                    { "field": "start", "by": 2 }, { "field": "start", "after": TICKS },
+                    { "field": "range.start", "by": 2 }, { "field": "end", "after": TICKS }
+                ] },
+                { "field": "items", "shift": { "field": "start", "by": 2 } },
+                { "field": "clips", "shift": { "field": "start", "by": TICKS } }
+            ],
+            "changed": [{ "type": "Clip", "edits": [{ "field": "start", "after": TICKS }] }]
+        });
+        objects_out(&timed, &mut receipt);
+        let prints = &receipt["footprint"];
+        assert_eq!(prints[0]["edits"][0]["by"], 2);
+        assert_eq!(prints[0]["edits"][1]["after"], TICKS);
+        assert_eq!(prints[0]["edits"][2]["by"], 2);
+        assert_eq!(prints[0]["edits"][3]["after"], 1);
+        assert_eq!(prints[1]["shift"]["by"], 2);
+        assert_eq!(prints[2]["shift"]["by"], 1);
+        assert_eq!(receipt["changed"][0]["edits"][0]["after"], 1);
     }
 
     /// A description shaped as kition-film's: an item owns its sequence (`ref`), which lists
