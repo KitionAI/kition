@@ -67,6 +67,14 @@ describe('watchAppShortcuts', () => {
     expect(second.pressed).toEqual([])
   })
 
+  it("does not take a kit's Ctrl key for the person's Cmd key", async () => {
+    const { press, pressed } = kitWindow({ commands: [{ id: 'select.currentRegion', shortcut: 'Ctrl+Shift+8' }], bindings: { openWorkspace: 'Mod+Shift+8' } })
+    await press('*', 'Digit8', { ctrlKey: true, shiftKey: true })
+    expect(pressed).toEqual([])
+    await press('*', 'Digit8', { metaKey: true, shiftKey: true })
+    expect(pressed).toEqual(['Digit8'])
+  })
+
   it("keeps a kit's own key from Kition though its list of commands names no keys", async () => {
     // The list as a kit answers it (kit-editor's `matching`).
     const alignRight = { id: 'format.alignRight', title: 'Align Right', enabled: false, mutates: true, schema: null }
