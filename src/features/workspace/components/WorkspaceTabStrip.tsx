@@ -7,6 +7,7 @@ import { canShowDocumentHistory, canShowFileOriginals, requestDocumentHistory, r
 import { KitDraftTabMark, untitledDocument } from '@/features/kits/public'
 import { cn } from '@/lib/cn'
 import { shortcutLabel } from '@/lib/shortcutLabel'
+import { useMenuDismiss } from '@/lib/useMenuDismiss'
 import { useAppShortcuts } from '@/features/settings/public'
 
 /** The workspace file a tab edits (kit documents), for its version history. */
@@ -153,31 +154,7 @@ export function WorkspaceTabStrip({
     }
   }, [activeTabId, tabs])
 
-  useEffect(() => {
-    if (!overflowOpen) {
-      return
-    }
-
-    function handlePointerDown(event: MouseEvent) {
-      if (!barRef.current?.contains(event.target as Node)) {
-        setOverflowOpen(false)
-      }
-    }
-
-    function handleEscape(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        setOverflowOpen(false)
-      }
-    }
-
-    window.addEventListener('mousedown', handlePointerDown)
-    window.addEventListener('keydown', handleEscape)
-
-    return () => {
-      window.removeEventListener('mousedown', handlePointerDown)
-      window.removeEventListener('keydown', handleEscape)
-    }
-  }, [overflowOpen])
+  useMenuDismiss(overflowOpen, (target) => Boolean(barRef.current?.contains(target)), () => setOverflowOpen(false))
 
   const visibleTabIdSet = useMemo(
     () => new Set(visibleTabIds.length ? visibleTabIds : tabs.map((tab) => tab.id)),

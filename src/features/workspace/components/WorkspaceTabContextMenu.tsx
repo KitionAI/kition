@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { cn } from '@/lib/cn'
+import { useMenuDismiss } from '@/lib/useMenuDismiss'
 
 export type WorkspaceTabContextMenuItem = {
   key: string
@@ -23,19 +24,9 @@ export function WorkspaceTabContextMenu({
 }) {
   const rootRef = useRef<HTMLDivElement | null>(null)
 
+  useMenuDismiss(true, (target) => Boolean(rootRef.current?.contains(target)), onClose)
+
   useEffect(() => {
-    function handlePointerDown(event: MouseEvent) {
-      if (!rootRef.current?.contains(event.target as Node)) {
-        onClose()
-      }
-    }
-
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        onClose()
-      }
-    }
-
     // The page scrolling moves the tab away from the menu; the tab list itself scrolls as a tab is pressed (the
     // right-click that opens the menu), which must not close it.
     function handleScroll(event: Event) {
@@ -43,14 +34,8 @@ export function WorkspaceTabContextMenu({
       onClose()
     }
 
-    window.addEventListener('mousedown', handlePointerDown)
-    window.addEventListener('keydown', handleKeyDown)
     window.addEventListener('scroll', handleScroll, true)
-    return () => {
-      window.removeEventListener('mousedown', handlePointerDown)
-      window.removeEventListener('keydown', handleKeyDown)
-      window.removeEventListener('scroll', handleScroll, true)
-    }
+    return () => window.removeEventListener('scroll', handleScroll, true)
   }, [onClose])
 
   if (typeof document === 'undefined') {

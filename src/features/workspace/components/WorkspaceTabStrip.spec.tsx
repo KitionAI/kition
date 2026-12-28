@@ -47,4 +47,38 @@ describe('WorkspaceTabStrip', () => {
     expect(inactive).toBeDefined()
     expect(inactive?.querySelector('kbd')).toBeNull()
   })
+
+  // A press in a kit's editor (an iframe) never reaches this window by itself.
+  describe('a press in an open editor', () => {
+    const contextMenu = () => document.querySelector('.workspace-tab-context-menu')
+    const overflowMenu = () => container.querySelector('.document-tab-overflow-menu')
+    const openContextMenu = () => {
+      const tab = container.querySelector<HTMLElement>('.document-tab[data-tab-title="A"]')
+      act(() => void tab?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 10, clientY: 10 })))
+      expect(contextMenu()).not.toBeNull()
+    }
+    /** No tab but the one in front has room (nothing has a size here), so the other is in the list. */
+    const openOverflow = async () => {
+      await act(() => new Promise<void>((resolve) => { window.requestAnimationFrame(() => resolve()) }))
+      act(() => container.querySelector<HTMLButtonElement>('.document-tab-overflow-trigger')?.click())
+      expect(overflowMenu()).not.toBeNull()
+    }
+
+    it('reaches this window while the tab menu is open, which closes when the editor takes the focus', () => {
+      expect(document.documentElement.dataset.menuOpen).toBeUndefined()
+      openContextMenu()
+      expect(document.documentElement.dataset.menuOpen).toBe('true')
+      act(() => void window.dispatchEvent(new Event('blur')))
+      expect(contextMenu()).toBeNull()
+      expect(document.documentElement.dataset.menuOpen).toBeUndefined()
+    })
+
+    it('reaches this window while the list of the other tabs is open, which closes when the editor takes the focus', async () => {
+      await openOverflow()
+      expect(document.documentElement.dataset.menuOpen).toBe('true')
+      act(() => void window.dispatchEvent(new Event('blur')))
+      expect(overflowMenu()).toBeNull()
+      expect(document.documentElement.dataset.menuOpen).toBeUndefined()
+    })
+  })
 })

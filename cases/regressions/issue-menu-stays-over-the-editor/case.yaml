@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-menu-stays-over-the-editor
+feature: kition.workspace.organize-files
+intent: >-
+  A press in an open document left the menu of the file tree, "Move to", the icon picker, a tab's menu
+  and the list of the other tabs open over it: the document is in a frame of its own, whose presses this
+  window never sees. While one of them is open the frame lets the press through to this window, which
+  closes the menu; so does the window losing the focus. The New menu closes the same way.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: a press in the open note with the file tree's menu open, Kition Desktop 0.2.2026122611
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/workspace/components/WorkspaceTree.spec.tsx, src/features/workspace/components/WorkspaceTabStrip.spec.tsx, -t, open editor]
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-28"
+timeout_s: 120

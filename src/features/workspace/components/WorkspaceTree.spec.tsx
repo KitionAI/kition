@@ -270,6 +270,59 @@ describe('WorkspaceTree context menu', () => {
     expect(row.querySelector('[data-tree-more-trigger]')?.getAttribute('aria-expanded')).toBe('true')
   })
 
+  // A press in a kit's editor (an iframe) never reaches this window by itself.
+  describe('a press in an open editor', () => {
+    const openMenu = async () => {
+      const node = makeFileNode({ path: 'a.md', name: 'a.md', parentPath: '' })
+      const folder = makeFileNode({ type: 'folder', path: 'archive', name: 'archive', title: 'archive', format: undefined, parentPath: '' })
+      await mount(createElement(WorkspaceTree, makeProps({ nodes: [node], moveTargets: [folder] })))
+      await act(async () => {
+        findRow('a.md').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+      })
+      expect(document.body.querySelector('.document-tree-menu')).not.toBeNull()
+    }
+    const blurWindow = () => act(async () => void window.dispatchEvent(new Event('blur')))
+
+    it('reaches this window while the menu is open, and only then', async () => {
+      expect(document.documentElement.dataset.menuOpen).toBeUndefined()
+      await openMenu()
+      expect(document.documentElement.dataset.menuOpen).toBe('true')
+      await act(async () => void document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })))
+      expect(document.body.querySelector('.document-tree-menu')).toBeNull()
+      expect(document.documentElement.dataset.menuOpen).toBeUndefined()
+    })
+
+    it('closes the menu when the editor takes the focus', async () => {
+      await openMenu()
+      await blurWindow()
+      expect(document.body.querySelector('.document-tree-menu')).toBeNull()
+    })
+
+    it('closes Move to as well', async () => {
+      await openMenu()
+      const move = Array.from(document.querySelectorAll('button')).find((button) => button.textContent?.includes('Move to'))
+      await act(async () => move?.click())
+      expect(document.body.querySelector('.document-tree-move-menu')).not.toBeNull()
+      expect(document.documentElement.dataset.menuOpen).toBe('true')
+      await blurWindow()
+      expect(document.body.querySelector('.document-tree-move-menu')).toBeNull()
+    })
+  })
+
+  it('the icon picker closes too when an open editor takes the focus', async () => {
+    const node = makeFileNode({ path: 'a.md', name: 'a.md', parentPath: '' })
+    await mount(createElement(WorkspaceTree, makeProps({ nodes: [node] })))
+    await act(async () => {
+      findRow('a.md').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+    })
+    const change = Array.from(document.querySelectorAll('button')).find((button) => button.textContent?.includes('Change icon'))
+    await act(async () => change?.click())
+    expect(document.querySelector('.document-emoji-popover')).not.toBeNull()
+    expect(document.documentElement.dataset.menuOpen).toBe('true')
+    await act(async () => void window.dispatchEvent(new Event('blur')))
+    expect(document.querySelector('.document-emoji-popover')).toBeNull()
+  })
+
   describe('its place', () => {
     const rect = (left: number, top: number, width: number, height: number) => new DOMRect(left, top, width, height)
     const menuCorner = () => {

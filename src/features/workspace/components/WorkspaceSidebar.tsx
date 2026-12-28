@@ -1,12 +1,13 @@
 import type { KitCreationItem } from '@/features/workspace/hooks/useKitCreations'
 import { ChevronDownIcon as ChevronDown, ChevronRightIcon as ChevronRight, ChevronsDownUpIcon as ChevronsDownUp, ChevronsUpDownIcon as ChevronsUpDown, LoaderCircleIcon as LoaderCircle, PanelLeftCloseIcon as PanelLeftClose, PlusIcon as Plus, RefreshCwIcon as RefreshCw } from '@kition/tessera/icons/react'
-import { type ClipboardEvent as ReactClipboardEvent, type DragEvent as ReactDragEvent, type ReactNode, useEffect, useState } from 'react'
+import { type ClipboardEvent as ReactClipboardEvent, type DragEvent as ReactDragEvent, type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { WorkspaceCreateMenu } from '@/features/workspace/components/WorkspaceCreateMenu'
 import type { WorkspaceImportEntry } from '@/features/workspace/hooks/useWorkspaceTreeCreateActions'
 import { handleDesktopChromeDoubleClick } from '@/lib/windowChrome'
 import { carriesFiles } from '@/lib/fileDropGuard'
 import { cn } from '@/lib/cn'
+import { useMenuDismiss } from '@/lib/useMenuDismiss'
 import { CommunityLinks } from '@/features/community/public'
 
 export function WorkspaceSidebar({
@@ -54,34 +55,7 @@ export function WorkspaceSidebar({
   // The create menu can be triggered from two anchors: the sidebar header `+`
   // (createMenuTriggerPath === '') or any tree row's inline `+` (path !== '').
   // Each anchor carries the class below; a click outside any anchor closes.
-  useEffect(() => {
-    if (!createMenuOpen) return
-    const handlePointerDown = (event: MouseEvent) => {
-      const target = event.target
-      if (target instanceof Element && target.closest('.document-create-menu-anchor')) {
-        return
-      }
-      onCloseCreateMenu()
-    }
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        onCloseCreateMenu()
-      }
-    }
-    // A press inside a kit editor (an iframe: a kit's File ▸ New opens this menu) never reaches this
-    // window; it takes the focus instead, so the window's blur closes the menu too. A menu opened
-    // while the focus is in the kit's frame takes the focus back first, so that press blurs.
-    const handleBlur = () => onCloseCreateMenu()
-    if (document.activeElement instanceof HTMLIFrameElement) document.activeElement.blur()
-    window.addEventListener('mousedown', handlePointerDown)
-    window.addEventListener('keydown', handleKeyDown)
-    window.addEventListener('blur', handleBlur)
-    return () => {
-      window.removeEventListener('mousedown', handlePointerDown)
-      window.removeEventListener('keydown', handleKeyDown)
-      window.removeEventListener('blur', handleBlur)
-    }
-  }, [createMenuOpen, onCloseCreateMenu])
+  useMenuDismiss(createMenuOpen, (target) => Boolean(target.closest('.document-create-menu-anchor')), onCloseCreateMenu)
   const { t } = useTranslation('workspace')
   const closesFolders = privateExpanded && foldersOpen === true
   const toggleAllLabel = t(closesFolders ? 'sidebar.collapseAllFolders' : 'sidebar.expandAllFolders')

@@ -1,7 +1,7 @@
 import type { KitCreationItem } from '@/features/workspace/hooks/useKitCreations'
 import { ChevronRightIcon as ChevronRight, CopyIcon as Copy, CornerUpRightIcon as CornerUpRight, FilePlusCornerIcon as FilePlus2, FileTextIcon as FileText, FolderOpenIcon as FolderOpen, GripVerticalIcon as GripVertical, MessageSquareDashedIcon as MessageSquareDashed, MessageSquarePlusIcon as MessageSquarePlus, EllipsisIcon as MoreHorizontal, PencilIcon as Pencil, PlusIcon as Plus, FaceSlightlySmilingIcon as Smile, BookmarkIcon as Bookmark, TrashIcon as Trash2 } from '@kition/tessera/icons/react'
 import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { HeadlessDraftBadge } from '@/features/kits/public'
@@ -23,7 +23,7 @@ import { parseKitPartPath } from '@/features/workspace/lib/kitOutlineChildren'
 import { hasWorkspaceOutline } from '@/services/workspaceFormats'
 import { cn } from '@/lib/cn'
 import { fileManagerContext } from '@/lib/fileManager'
-import { useDismissableLayer } from '@kition/tessera/ui'
+import { useMenuDismiss } from '@/lib/useMenuDismiss'
 
 type WorkspaceTreeDropIndicator = { path: string; position: WorkspaceTreeDropPosition }
 
@@ -159,41 +159,14 @@ export function WorkspaceTree({
     setMoveMenuPath('')
   }
 
-  useEffect(() => {
-    if (!managesActionMenuState || !currentActionMenuPath) {
-      return
-    }
-
-    function handlePointerDown(event: MouseEvent) {
-      const target = event.target
-      if (!(target instanceof Element)) {
-        return
-      }
-      // Action and move menus are portaled to <body> for anchored positioning,
-      // so the clicked button no longer lives inside `.document-tree-menu-wrap`
-      // ancestor chain. Treat `.document-tree-menu` itself as the inside guard.
-      if (target.closest('.document-tree-menu-wrap, .document-tree-menu')) {
-        return
-      }
-      setCurrentActionMenuPath('')
-      setMoveMenuPath('')
-    }
-
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        setCurrentActionMenuPath('')
-        setMoveMenuPath('')
-      }
-    }
-
-    window.addEventListener('mousedown', handlePointerDown)
-    window.addEventListener('keydown', handleKeyDown)
-
-    return () => {
-      window.removeEventListener('mousedown', handlePointerDown)
-      window.removeEventListener('keydown', handleKeyDown)
-    }
-  }, [currentActionMenuPath, managesActionMenuState, setCurrentActionMenuPath])
+  // Action and move menus are portaled to <body> for anchored positioning, so the clicked button no
+  // longer lives inside the `.document-tree-menu-wrap` ancestor chain: `.document-tree-menu` itself
+  // counts as inside.
+  useMenuDismiss(
+    managesActionMenuState && Boolean(currentActionMenuPath || moveMenuPath),
+    (target) => Boolean(target.closest('.document-tree-menu-wrap, .document-tree-menu')),
+    closeRowMenus,
+  )
 
   // A row's menus hang off <body>: the keyboard stays in the open one until Escape or a choice
   // gives it back to the row.
@@ -758,7 +731,7 @@ function WorkspaceRowIconPicker({
       focusTreeRow(popoverRef.current)
     }
   }
-  useDismissableLayer(popoverRef, true, () => {
+  useMenuDismiss(true, (target) => Boolean(popoverRef.current?.contains(target)), () => {
     returnFocus()
     onClose()
   })

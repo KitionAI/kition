@@ -141,3 +141,26 @@ test('an image pasted into a note is kept in the workspace’s asset store and l
   await page.keyboard.press('ArrowUp')
   await expect.poll(() => notePictures(page), { timeout: 15_000 }).toEqual([expect.stringContaining(hash)])
 })
+
+test('a press in the open note closes a menu of the file tree or of a tab', async ({ page, baseURL }) => {
+  const { kit } = await openNote(page, baseURL!, 'Plan.md', '# Plan\n\nGoals for the quarter.\n')
+  await waitForNoteText(page, 'Goals for the quarter.')
+  const frame = (await page.locator('[data-testid="kit-frame"][data-active="true"] [data-testid="kit-frame-window"]').boundingBox())!
+  // Low in the page, clear of the menus.
+  const pressNote = () => page.mouse.click(frame.x + frame.width * 0.75, frame.y + frame.height * 0.85)
+
+  await page.locator('.document-tree-row', { hasText: 'Plan' }).first().click({ button: 'right' })
+  await expect(page.locator('.document-tree-menu')).toBeVisible()
+  await pressNote()
+  await expect(page.locator('.document-tree-menu')).toHaveCount(0)
+
+  await page.locator('.document-tab.is-active').click({ button: 'right' })
+  await expect(page.locator('.workspace-tab-context-menu')).toBeVisible()
+  await pressNote()
+  await expect(page.locator('.workspace-tab-context-menu')).toHaveCount(0)
+
+  // With no menu open the note has its presses again.
+  await caretAfter(page, kit, 'Goals for the quarter.')
+  await page.keyboard.type(' Then grow.')
+  await waitForNoteText(page, 'Goals for the quarter. Then grow.')
+})
