@@ -1007,12 +1007,14 @@ impl DesktopCommand {
         };
         let (name, aside) = (self.name(path), beside(path));
         // It may have come after the caller looked. A line in `current` is nobody's own.
-        if !ours.wrote(&name, &has) && path != self.marker() {
+        let is_line = path == self.marker() && self.marked().is_some();
+        if !ours.wrote(&name, &has) && !is_line {
             return Err(PlaceError::NotOurs {
                 path: path.to_path_buf(),
             });
         }
-        // The next start deletes what a Kition that is stopped leaves there.
+        // The next start deletes what a Kition that is stopped leaves there, when it is what the list has.
+        ours.end(&name, Some(&has));
         self.begin(ours, &[(path, has.as_str())])?;
         self.change();
         #[cfg(test)]
@@ -1060,7 +1062,9 @@ impl DesktopCommand {
         };
         // Windows keeps the file of a program that runs, as apps keep the path that stays.
         let other = self.take(ours, &other).or_else(|error| match versions {
-            Ok(Left::InUse) if cfg!(windows) => Ok(()),
+            Ok(Left::InUse) if cfg!(windows) && matches!(error, PlaceError::NotWritten { .. }) => {
+                Ok(())
+            }
             _ => Err(error),
         });
         versions.and(other)

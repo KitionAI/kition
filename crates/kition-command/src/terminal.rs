@@ -203,8 +203,14 @@ impl Terminal {
     fn take_away(&self, answer: &mut Answer) -> Result<(), PlaceError> {
         if let (Shell::Windows(key), Some(entry)) = (&self.shell, self.entry()) {
             if answer.entry {
-                change_windows_path(key, |path| without(path, &entry))?;
+                // Known before it goes: a Kition that is stopped in between never takes away another one that
+                // is the person's.
                 answer.entry = false;
+                self.keep(answer)?;
+                if let Err(error) = change_windows_path(key, |path| without(path, &entry)) {
+                    answer.entry = true;
+                    return Err(error);
+                }
             }
             // One that the person put there, or wrote in their own way.
             return if windows_path(key).is_ok_and(|path| has(&path, &entry)) {
@@ -444,7 +450,10 @@ fn replace(file: &Path, text: &[u8], rest: &[u8], made: bool) -> io::Result<bool
         Ok(true) => {
             // Back, and what the person saved is in its place again.
             exchange(&new, &file)?;
-            drop_new();
+            // Unless they saved it once more meanwhile: then both are there.
+            if plain(&new)?.as_deref() == Some(rest) {
+                drop_new();
+            }
             return Ok(false);
         }
         Ok(false) => false,

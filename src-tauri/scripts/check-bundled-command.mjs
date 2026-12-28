@@ -185,15 +185,18 @@ try {
 
   if (windows) {
     await end(open)
-    // As Settings leaves it when the person turned it on.
+    // As Settings leaves it when the person turned it on. Only a computer of the CI has nobody's PATH.
+    const changes = Boolean(process.env.CI)
     const folder = path.dirname(entryIn(home))
     const before = personsPath()
-    fs.writeFileSync(path.join(home, 'desktop', 'terminal'), JSON.stringify({ format: 1, entry: true }))
-    personsPath(`${before};${folder}`)
+    if (changes) {
+      fs.writeFileSync(path.join(home, 'desktop', 'terminal'), JSON.stringify({ format: 1, entry: true }))
+      personsPath(`${before};${folder}`)
+    }
     silently(path.join(work, 'Kition', 'uninstall.exe'), `_?=${path.join(work, 'Kition')}`)
     for (const file of [entryIn(home), path.join(home, 'desktop', 'bin', 'current'), toldIn(home)]) assert.ok(!fs.existsSync(file), `the uninstaller left ${file}`)
     const after = personsPath()
-    personsPath(before)
+    if (changes) personsPath(before)
     assert.equal(after, before, 'the uninstaller left another PATH')
   }
   console.log(`${answer}: kition ${version}, ${Object.keys(told.kits).length} kits`)
