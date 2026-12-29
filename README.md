@@ -120,31 +120,31 @@ engineering, and each has its own repository.
       <sub>Layered images<br /><code>.psd</code> <code>.psb</code></sub>
     </td>
     <td width="25%" valign="top">
-      <a href="https://github.com/KitionAI/kition-vector"><img src="docs/readme/kits/vector.webp" alt="A mountain lake illustration in Kition Vector." width="100%" /></a><br />
-      <a href="https://github.com/KitionAI/kition-vector"><strong>Vector</strong></a><br />
-      <sub>Vector graphics<br /><code>.svg</code> <code>.kvector</code><br />View <code>.ai</code> <code>.eps</code></sub>
-    </td>
-    <td width="25%" valign="top">
-      <a href="https://github.com/KitionAI/kition-layout"><img src="docs/readme/kits/layout.webp" alt="A community garden trifold in Kition Layout." width="100%" /></a><br />
-      <a href="https://github.com/KitionAI/kition-layout"><strong>Layout</strong></a><br />
-      <sub>Flyers, posters and books<br /><code>.klayout</code><br />View <code>.idml</code></sub>
+      <a href="https://github.com/KitionAI/kition-design"><img src="docs/readme/kits/design.webp" alt="A poster of a sailing boat in front of a setting sun in Kition Design." width="100%" /></a><br />
+      <a href="https://github.com/KitionAI/kition-design"><strong>Design</strong></a><br />
+      <sub>Posters, covers and social posts<br /><code>.kdesign</code> <code>.svg</code></sub>
     </td>
     <td width="25%" valign="top">
       <a href="https://github.com/KitionAI/kition-mockup"><img src="docs/readme/kits/mockup.webp" alt="A sales analytics dashboard design in Kition Mockup." width="100%" /></a><br />
       <a href="https://github.com/KitionAI/kition-mockup"><strong>Mockup</strong></a><br />
       <sub>Website and app designs<br /><code>.kmockup</code><br />View <code>.fig</code> <code>.sketch</code></sub>
     </td>
-  </tr>
-  <tr>
     <td width="25%" valign="top">
       <a href="https://github.com/KitionAI/kition-film"><img src="docs/readme/kits/film.webp" alt="An aurora title card on a video timeline in Kition Film." width="100%" /></a><br />
       <a href="https://github.com/KitionAI/kition-film"><strong>Film</strong></a><br />
       <sub>Video timelines<br /><code>.kfilm</code></sub>
     </td>
+  </tr>
+  <tr>
     <td width="25%" valign="top">
       <a href="https://github.com/KitionAI/kition-motion"><img src="docs/readme/kits/motion.webp" alt="A logo reveal animation in Kition Motion." width="100%" /></a><br />
       <a href="https://github.com/KitionAI/kition-motion"><strong>Motion</strong></a><br />
       <sub>Motion graphics with keyframes and effects<br /><code>.kmotion</code></sub>
+    </td>
+    <td width="25%" valign="top">
+      <a href="https://github.com/KitionAI/kition-music"><img src="docs/readme/kits/music.webp" alt="The five tracks of a song, with their notes, in Kition Music." width="100%" /></a><br />
+      <a href="https://github.com/KitionAI/kition-music"><strong>Music</strong></a><br />
+      <sub>Songs with tracks, instruments and notes<br /><code>.kmusic</code></sub>
     </td>
     <td width="25%" valign="top">
       <a href="https://github.com/KitionAI/kition-cad"><img src="docs/readme/kits/cad.webp" alt="A house lighting circuit drawing in Kition CAD." width="100%" /></a><br />

@@ -40,8 +40,8 @@ kit on the SDK the executable is the same `KitDocument` the page runs, served
 over the Kit Protocol by kition-base's `kition-headless`, so it is a few lines
 (`bindings/headless` in most kit repositories; section 2). The agent's tools for every kit are
 `<prefix>_inspect`, `<prefix>_commands`, and `<prefix>_run`, generated from
-the kit's definition (`photo_*`, `film_*`, `vector_*`, `motion_*`,
-`layout_*`, `cad_*`, `slide_*`, `doc_*`, `sheet_*`, `pdf_*`).
+the kit's definition (`photo_*`, `film_*`, `design_*`, `motion_*`,
+`music_*`, `cad_*`, `slide_*`, `doc_*`, `sheet_*`, `pdf_*`).
 
 When the file is open in a kit editor, those tools act on the editor itself
 through the **Kit AI bridge** (standard A7 to A10), not on a headless copy:
@@ -324,8 +324,8 @@ then the person's display mode: Menus (tabs open as drop-down menus or a
 drop-down ribbon panel) or Classic (the full ribbon). Kition allows only these
 two (`KitFrame` sends `ui.modes`): the mode menu lists them, Cmd+\ does
 nothing, and until the person chooses an editable document opens in the kit's
-own default (`kit.json` `ui.display`) when that is Menus (Board, Design, Film, HTML,
-Motion, Photo, Scene, Vector), else in Classic (also for a kit that says
+own default (`kit.json` `ui.display`) when that is Menus (Board, CAD, Design, Film,
+HTML, Mockup, Motion, Music, Note, Photo, Scene), else in Classic (also for a kit that says
 Single line or names none); a read-only document opens in Menus.
 `@kition/base/editor` keeps the choice per kit, steps a narrow Classic down to
 Menus, and sizes for touch. Canvas kits pass a tool rail of flyout slots; side
@@ -658,7 +658,7 @@ build menu tabs).
   `model/schema.json` with `@kition/sdk/script`. This keeps the schema on the
   same commit as the engine across SDK releases. `e2e/extensions.spec.ts`
   installs the example extension, runs its command and its panel, and runs
-  scripts on Slide, Doc, Sheet, and Design documents. Kition sends the
+  scripts on Slide, Doc, Sheet, and Mockup documents. Kition sends the
   registered schema with the agent's object-model calls to an open editor
   (`kitBridgeModel.ts`) and with draft review, since `@kition/base/editor` answers the
   object model of an engine that does not describe its own schema only with
@@ -921,37 +921,57 @@ agent's `scene_*` tools run on the headless `kition-scene`, with rotations in
 degrees and Z up. `e2e/scene-embedded.spec.ts` (in `make kit-e2e`) covers opening,
 editing, saving, and creating a scene through Kition.
 
+### The Mockup kit
+
+`kit.mockup` (`KitionAI/kition-mockup`, package `public/kits/mockup-ui`) is the
+interface design and prototyping kit: `.kmockup` files open in its own editor in
+`KitFrame`, on its Rust engine (`kition_mockup_kit`, `MockupDocument`) in the
+worker; `.fig` and `.sketch` files open there read-only. The create menu's Mockup item makes `Untitled mockup.kmockup`
+(one 1440 x 1024 frame) with the engine in the page, and the agent's `mockup_*`
+tools run on the headless `kition-mockup` (`view.describe`, `file.check`, and
+the object model's `model.*`). Mockup is on engine contract 2: a design is a
+KDM state of schema `kit.mockup`, whose root type is `Design` and which names the
+libraries a design uses as `Library` objects in `Design.libraries`, carried inside
+the `.kmockup` file under `kdm/`, and the
+editor lists the `kdm-state` capability (its KDM state also goes to Kition's
+store, below). Its object model, whose schema Kition registers from the package's
+`model/schema.json`, serves `mockup_query` and `mockup_batch`, in the open
+editor through the Kit AI bridge and headless; workspace scripts use it too.
+Through the headless kit a batch's model
+operations reach the engine as a collaborator's changes (kition-base
+`session::model::Exchange`), so the agent's undo takes back its commands but
+not those. `e2e/mockup-embedded.spec.ts` (in `make kit-e2e`) covers opening,
+editing, saving, and creating a design through Kition, and
+`e2e/mockup-object-model.spec.ts` (in the CI sweep) the agent's object model in the open editor, and undo by scope. A design uses team
+libraries from other `.kmockup` files: "Add library file…" asks Kition for a
+file to link (`links/pick`), the design names it relative to its folder
+(`../libraries/Design System.kmockup`), and the editor reads it and watches
+its stamp through `host/read` and `host/stamp`, so a library published again
+on disk shows as an update to accept; `e2e/mockup-embedded.spec.ts` covers
+that flow, and `sdk_kits.rs` reads a design's libraries headless. Build it locally
+with `scripts/build-kit-ui.sh mockup`.
+
 ### The Design kit
 
 `kit.design` (`KitionAI/kition-design`, package `public/kits/design-ui`) is the
-interface design and prototyping kit: `.kdesign` files open in its own editor in
-`KitFrame`, on its Rust engine (`kition_design_kit`, `DesignDocument`) in the
-worker. The engine also imports `.fig` and `.sketch` files; Kition opens only
-`.kdesign` in the kit. The create menu's Design item makes `Untitled design.kdesign`
-(one 1440 x 1024 frame) with the engine in the page, and the agent's `design_*`
-tools run on the headless `kition-design` (`view.describe`, `file.check`, and
-the object model's `model.*`). Design is on engine contract 2: a design is a
-KDM state of schema `kit.design` v2 (kition-design `docs/kdm.md`; v2 adds the
-libraries a design uses, `Library` objects in `Design.libraries`), carried inside
-the `.kdesign` file under `kdm/`, and the
-editor lists the `kdm-state` capability (its KDM state also goes to Kition's
-store, below). Its object model (namespace `Design`, registered in
-`@kition/sdk/script/kits/design`) serves `design_query` and `design_batch`, in the open
-editor through the Kit AI bridge and headless; workspace scripts use it too.
-Design claims no agent drafts. Through the headless kit a batch's model
-operations reach the engine as a collaborator's changes (kition-base
-`session::model::Exchange`), so the agent's undo takes back its commands but
-not those. `e2e/design-embedded.spec.ts` (in `make kit-e2e`) covers opening,
-editing, saving, and creating a design through Kition, and
-`e2e/design-object-model.spec.ts` (in the CI sweep) the agent's object model in the open editor, and undo by scope. A design uses team
-libraries from other `.kdesign` files: "Add library file…" asks Kition for a
-file to link (`links/pick`), the design names it relative to its folder
-(`../libraries/Design System.kdesign`), and the editor reads it and watches
-its stamp through `host/read` and `host/stamp`, so a library published again
-on disk shows as an update to accept; `e2e/design-embedded.spec.ts` covers
-that flow, and `sdk_kits.rs` reads a design's libraries headless. Build it locally
-with `scripts/build-kit-ui.sh design`; the SDK registry marks Design optional until
-its first package is published and pinned.
+graphic design kit, for posters, covers, social posts, banners and cards:
+`.kdesign` files open in its own editor in `KitFrame`, on its Rust engine
+(`kition_design_kit`, `DesignDocument`) in the worker; the engine edits SVG files
+too. A document is
+pages of any size with texts, shapes, pictures and frames; `page.adapt` makes the
+same design in another size, which follows the first. The create menu's Design
+item makes `Untitled design.kdesign` (one 1080 x 1440 page) with the engine in the
+page, and the agent's `design_*` tools run on the headless `kition-design`.
+
+### The Music kit
+
+`kit.music` (`KitionAI/kition-music`, package `public/kits/music-ui`) is the
+music kit: `.kmusic` files open in its own editor in `KitFrame`, on its Rust
+engine (`kition_music_kit`, `MusicDocument`) in the worker. A song is tracks with
+their instruments and effects, sections, patterns of notes, clips and recordings;
+it exports WAV and MIDI files. The create menu's Music item makes
+`Untitled music.kmusic` with the engine in the page, and the agent's `music_*`
+tools run on the headless `kition-music`.
 
 ### The Note kit
 
@@ -1688,22 +1708,22 @@ Product:
 - Status-bar timings (open, render, stroke) are part of the editor; keep them
   so performance can be checked in the real app.
 
-Engine tools (Vector):
+Engine tools:
 
 - The selection (outlines, anchors, the bounding box, the hover highlight)
-  is drawn by the kit's SDK crate and returned as engine overlays (Vector's `selection.rs`). Never redraw it in the
+  is drawn by the kit's SDK crate and returned as engine overlays. Never redraw it in the
   host: every host would have to, and it would drift from the engine.
 - Overlays are a `decorate` function, not the preview canvas, so they stay in
   place across pans, zooms, and repaints. Assert one in e2e by its pixel
-  colour (Vector checks the layer colour of a square's centre point).
+  colour (the layer colour of a square's centre point).
 - A resolution-independent engine renders sharp above 1:1: the viewport
   already asks `render` for `zoom × devicePixelRatio`, so the SDK draws at
   that scale instead of enlarging a 1:1 frame.
 - Keys pressed while the engine is still answering a click are decided when
   the click is answered: the click may have started a text frame. Deciding at
   once with the last answer sent a fast typist's first letters to tool
-  shortcuts (Layout's e2e types right after the drag that makes a frame).
-- An engine whose document holds pages (Layout) lays them out on one canvas;
+  shortcuts (type right after the drag that makes a frame to test it).
+- An engine whose document holds pages lays them out on one canvas;
   the document pixels are that canvas, so the host's viewport, overlays, and
   damage work unchanged. Open on the first spread with `initialArea`, not the
   whole canvas shrunk to fit.
@@ -1851,8 +1871,7 @@ or the adapter's `large()` fixture. Run it from the kit repository with
 | Doc | 173, 59 KB | 2.3 ms | 11.8 s (7 ms a change when idle) | 9.0 / 25 ms | 2.2 MB |
 | Slide | 354, 167 KB | 6.0 ms | 2.5 s (an import re-reads only the slides it touched) | 4.8 / 6.0 ms (one slide shown, as in the editor) | 4.1 MB |
 | Sheet | 369, 141 KB | 2.4 ms | 3.5 s | 5.7 / 6.0 ms | 1.5 MB |
-| Vector | 153, 67 KB | 2.5 ms | 4.1 s | 22.2 / 35.3 ms | 1.5 MB |
-| Design | 285, 160 KB | 9.2 ms | 2.4 s | 4.4 / 6.0 ms (a 1440 × 900 view) | 3.4 MB |
+| Mockup | 285, 160 KB | 9.2 ms | 2.4 s | 4.4 / 6.0 ms (a 1440 × 900 view) | 3.4 MB |
 
 Doc is over the remote-change budget only while other builds load the
 machine. A kit over
