@@ -3,9 +3,10 @@ import { useTranslation } from 'react-i18next'
 import { WORKSPACE_RELOAD_EVENT } from '@/api/invalidation'
 import { notify } from '@/lib/notify'
 import { renewWorkspaceDocument } from '@/services/desktop'
+import earlier from '../../../../../kits/earlier-files.json'
 
 /** The only kind of file that may be another editor's now: the earlier Design wrote `.kdesign` too. */
-const mayBeEarlier = (path: string) => /\.kdesign$/i.test(path)
+const mayBeEarlier = (path: string) => path.toLowerCase().endsWith(`.${earlier.written.extension}`)
 
 const renewing = new Map<string, Promise<string>>()
 

@@ -1,20 +1,43 @@
 //! A `.kdesign` file of the earlier Design, the editor that is Kition Mockup now. The Design of
 //! today writes `.kdesign` too, says the same in `mimetype` and `meta.json`, and would show such a
 //! file as an empty page: only the content tells them apart. It becomes the `.kmockup` file it is,
-//! with the content as it was.
+//! with the content as it was. `kits/earlier-files.json` names the two editors and their files.
 
 use std::fs;
 use std::io::{self, Cursor, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
+use serde::Deserialize;
 use serde_json::{Value, json};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use super::safety::create_atomically;
 
-const DESIGN_TYPE: &[u8] = b"application/vnd.kition.design+zip";
-const MOCKUP_TYPE: &[u8] = b"application/vnd.kition.mockup+zip";
+/// What a file says of itself: its extension, its editor and its format.
+#[derive(Deserialize)]
+struct Named {
+    extension: String,
+    kit: String,
+    format: String,
+    mimetype: String,
+}
+
+#[derive(Deserialize)]
+struct EarlierFiles {
+    written: Named,
+    is: Named,
+    /// The type of an object only the earlier editor's files hold.
+    with: String,
+    /// The type of an object only today's hold.
+    without: String,
+}
+
+static EARLIER: LazyLock<EarlierFiles> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../kits/earlier-files.json"))
+        .expect("kits/earlier-files.json")
+});
 
 /// Makes `path`, when it is a file of the earlier Design, a `.kmockup` file beside it, and moves the
 /// `.kdesign` file to the system Trash. Answers the new file; `None` for any other file, which stays
@@ -34,7 +57,7 @@ pub fn to_mockup(path: &Path) -> io::Result<Option<PathBuf>> {
 
 fn named_design(path: &Path) -> bool {
     path.extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("kdesign"))
+        .is_some_and(|extension| extension.eq_ignore_ascii_case(&EARLIER.written.extension))
 }
 
 /// Writes `bytes` beside `path` under its name with `.kmockup`, a number after it when that is taken.
@@ -46,7 +69,7 @@ fn create_beside(path: &Path, bytes: &[u8]) -> io::Result<PathBuf> {
         } else {
             format!(" {number}")
         };
-        let target = path.with_file_name(format!("{stem}{count}.kmockup"));
+        let target = path.with_file_name(format!("{stem}{count}.{}", EARLIER.is.extension));
         match create_atomically(&target, &mut Cursor::new(bytes)) {
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             Err(error) => return Err(error),
@@ -62,7 +85,7 @@ fn converted(bytes: &[u8]) -> io::Result<Option<Vec<u8>>> {
     let Ok(mut archive) = ZipArchive::new(Cursor::new(bytes)) else {
         return Ok(None);
     };
-    if entry(&mut archive, "mimetype").as_deref() != Some(DESIGN_TYPE)
+    if entry(&mut archive, "mimetype").as_deref() != Some(EARLIER.written.mimetype.as_bytes())
         || !entry(&mut archive, "content.json").is_some_and(|content| of_earlier_design(&content))
     {
         return Ok(None);
@@ -77,7 +100,7 @@ fn converted(bytes: &[u8]) -> io::Result<Option<Vec<u8>>> {
         // `mimetype` comes first and is stored, so that a file's kind is read without unzipping it.
         let method = file.compression();
         let data = match name.as_str() {
-            "mimetype" => MOCKUP_TYPE.to_vec(),
+            "mimetype" => EARLIER.is.mimetype.clone().into_bytes(),
             name if name.ends_with(".json") => renamed(data),
             _ => data,
         };
@@ -108,10 +131,14 @@ fn of_earlier_design(content: &[u8]) -> bool {
     let Ok(content) = serde_json::from_slice::<Value>(content) else {
         return false;
     };
-    content["kit"] == "kit.design"
+    content["kit"] == EARLIER.written.kit
         && content["objects"].as_object().is_some_and(|objects| {
-            objects.values().any(|object| object["$type"] == "Node")
-                && !objects.values().any(|object| object["$type"] == "Page")
+            objects
+                .values()
+                .any(|object| object["$type"] == EARLIER.with)
+                && !objects
+                    .values()
+                    .any(|object| object["$type"] == EARLIER.without)
         })
 }
 
@@ -122,8 +149,8 @@ fn renamed(data: Vec<u8>) -> Vec<u8> {
     };
     let mut changed = false;
     for (key, from, to) in [
-        ("kit", "kit.design", "kit.mockup"),
-        ("format", "kition.design", "kition.mockup"),
+        ("kit", &EARLIER.written.kit, &EARLIER.is.kit),
+        ("format", &EARLIER.written.format, &EARLIER.is.format),
     ] {
         if part.get(key).is_some_and(|value| value == from) {
             part[key] = json!(to);
@@ -145,7 +172,7 @@ mod tests {
         let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
         let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
         for (name, data) in [
-            ("mimetype", String::from_utf8_lossy(DESIGN_TYPE).into_owned()),
+            ("mimetype", "application/vnd.kition.design+zip".to_owned()),
             (
                 "meta.json",
                 json!({ "format": "kition.design", "formatVersion": 1, "kit": "kit.design", "docId": "d" }).to_string(),
@@ -169,7 +196,10 @@ mod tests {
     #[test]
     fn a_file_of_the_earlier_design_is_a_mockup_file_with_the_same_content() {
         let converted = converted(&file("Node")).unwrap().unwrap();
-        assert_eq!(part(&converted, "mimetype"), MOCKUP_TYPE);
+        assert_eq!(
+            part(&converted, "mimetype"),
+            b"application/vnd.kition.mockup+zip"
+        );
         let meta: Value = serde_json::from_slice(&part(&converted, "meta.json")).unwrap();
         assert_eq!(
             meta,
