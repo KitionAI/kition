@@ -155,6 +155,20 @@
         }
       },
       "design": {
+        "poster": {
+          "label": "Design an event poster",
+          "change": "Fills the page with a title, shapes and the details"
+        },
+        "sizes": {
+          "label": "Make a square and a story version",
+          "change": "Adds two pages, 1080×1080 and 1080×1920"
+        },
+        "colors": {
+          "label": "Try another color palette",
+          "change": "Changes the design’s colors; the text and layout stay"
+        }
+      },
+      "mockup": {
         "screen": {
           "label": "Design a sign-in screen",
           "change": "Adds a new frame with fields and a button"
@@ -210,20 +224,6 @@
           "change": "Adds alt text and labels and fixes the heading order"
         }
       },
-      "layout": {
-        "flyer": {
-          "label": "Lay out a one-page flyer",
-          "change": "Adds a page with a headline, a picture frame and text"
-        },
-        "styles": {
-          "label": "Make the text styles consistent",
-          "change": "Applies one paragraph style to each kind of text"
-        },
-        "overflow": {
-          "label": "Fix text that overflows its frame",
-          "change": "Resizes frames or threads the text into the next one"
-        }
-      },
       "motion": {
         "intro": {
           "label": "Animate a title intro",
@@ -236,6 +236,20 @@
         "loop": {
           "label": "Make it loop",
           "change": "Makes the last frame match the first"
+        }
+      },
+      "music": {
+        "song": {
+          "label": "Write a relaxed 16-bar song",
+          "change": "Adds tracks for chords, bass, drums and a melody"
+        },
+        "beat": {
+          "label": "Add a drum beat",
+          "change": "Adds a drum track with a four-bar pattern"
+        },
+        "balance": {
+          "label": "Balance the tracks",
+          "change": "Changes each track’s volume; the notes stay"
         }
       },
       "note": {
@@ -334,20 +348,6 @@
         "duplicates": {
           "label": "Find duplicate records",
           "change": "Lists them in the chat; deletes nothing"
-        }
-      },
-      "vector": {
-        "palette": {
-          "label": "Recolor with a calmer palette",
-          "change": "Changes the fill and stroke colors"
-        },
-        "icon": {
-          "label": "Draw a simple icon",
-          "change": "Adds a new group of shapes on the artboard"
-        },
-        "align": {
-          "label": "Align and space the shapes evenly",
-          "change": "Moves the shapes into an even layout"
         }
       }
     }

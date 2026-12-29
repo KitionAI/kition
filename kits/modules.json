@@ -50,22 +50,6 @@
       }
     ]
   },
-  "vector": {
-    "repository": "KitionAI/kition-vector",
-    "crate": "kition-vector-kit",
-    "module": "kition_vector_kit",
-    "class": "VectorDocument",
-    "name": "Drawing.kvector",
-    "edit": {
-      "command": "shape.rectangle",
-      "params": {
-        "x": 20,
-        "y": 10,
-        "width": 50,
-        "height": 30
-      }
-    }
-  },
   "motion": {
     "repository": "KitionAI/kition-motion",
     "crate": "kition-motion-kit",
@@ -79,36 +63,6 @@
         "color": { "rgb": "#ff0000" }
       }
     }
-  },
-  "layout": {
-    "repository": "KitionAI/kition-layout",
-    "crate": "kition-layout-kit",
-    "module": "kition_layout_kit",
-    "class": "LayoutDocument",
-    "name": "Flyer.klayout",
-    "edit": [
-      {
-        "command": "frame.add",
-        "params": {
-          "frame": {
-            "x": 10,
-            "y": 10,
-            "width": 40,
-            "height": 30
-          },
-          "content": "unassigned"
-        }
-      },
-      {
-        "command": "object.fill",
-        "params": {
-          "swatch": "Black",
-          "ids": [
-            "$0.id"
-          ]
-        }
-      }
-    ]
   },
   "cad": {
     "repository": "KitionAI/kition-cad",
@@ -264,21 +218,22 @@
     "class": "SceneDocument",
     "name": "Room.kscene",
     "edit": [
-      { "command": "object.addUvSphere", "params": { "location": [2, 0, 1], "radius": 0.5 } },
-      { "command": "edit.deselectAll", "params": {} }
+      {
+        "command": "object.addUvSphere",
+        "params": {
+          "location": [
+            2,
+            0,
+            1
+          ],
+          "radius": 0.5
+        }
+      },
+      {
+        "command": "edit.deselectAll",
+        "params": {}
+      }
     ]
-  },
-  "design": {
-    "repository": "KitionAI/kition-design",
-    "crate": "kition-design-kit",
-    "module": "kition_design_kit",
-    "class": "DesignDocument",
-    "name": "Screen.kdesign",
-    "optional": true,
-    "edit": {
-      "command": "shape.rectangle",
-      "params": { "x": 0, "y": 0, "width": 40, "height": 40 }
-    }
   },
   "mockup": {
     "repository": "KitionAI/kition-mockup",
@@ -286,10 +241,69 @@
     "module": "kition_mockup_kit",
     "class": "MockupDocument",
     "name": "Screen.kmockup",
-    "optional": true,
     "edit": {
       "command": "shape.rectangle",
-      "params": { "x": 0, "y": 0, "width": 40, "height": 40 }
+      "params": {
+        "x": 0,
+        "y": 0,
+        "width": 40,
+        "height": 40
+      }
     }
+  },
+  "design": {
+    "repository": "KitionAI/kition-design",
+    "crate": "kition-design-kit",
+    "module": "kition_design_kit",
+    "class": "DesignDocument",
+    "name": "Poster.kdesign",
+    "edit": {
+      "command": "text.add",
+      "params": {
+        "parent": "page:page",
+        "text": "Poster"
+      }
+    }
+  },
+  "music": {
+    "repository": "KitionAI/kition-music",
+    "crate": "kition-music-kit",
+    "module": "kition_music_kit",
+    "class": "MusicDocument",
+    "name": "Song.kmusic",
+    "edit": [
+      {
+        "command": "track.add",
+        "params": {
+          "name": "Piano",
+          "instrument": {
+            "kind": "piano"
+          }
+        }
+      },
+      {
+        "command": "pattern.add",
+        "params": {
+          "name": "Chord",
+          "duration": 40320,
+          "notes": [
+            {
+              "start": 0,
+              "duration": 40320,
+              "pitch": 60
+            }
+          ]
+        }
+      },
+      {
+        "command": "clip.add",
+        "params": {
+          "track": "$0.id",
+          "pattern": "$1.id",
+          "start": 0,
+          "duration": 40320
+        }
+      }
+    ]
   }
 }

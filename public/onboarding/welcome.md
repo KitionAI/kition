@@ -32,11 +32,10 @@ Open the deck and look at the notes under the first slide: they hold the cover l
 ## Design for print and screen
 
 - [[Getting Started/Examples/Neon type.psd]] — Change the words SUNSET DRIVE and keep the layered shadow effect.
-- [[Getting Started/Examples/Corner bookshop.kvector]] — Select the storefront and explore its grouped paths.
-- [[Getting Started/Examples/Tideline magazine.klayout]] — Follow the feature from one text frame to the next.
-- [[Getting Started/Examples/Sales dashboard.kdesign]] — Change a KPI label and inspect the layout of its card.
+- [[Getting Started/Examples/Harbor jazz.kdesign]] — A concert poster in three sizes. Change the date on the first page and see the square post and the story follow.
+- [[Getting Started/Examples/Sales dashboard.kmockup]] — Change a KPI label and inspect the layout of its card.
 
-## 3D, video and motion
+## 3D, video, motion and music
 
 - [[Getting Started/Examples/FLUX recorder.kscene]] — A 3D product animation. Choose **Material** (the globe icon) in the viewport, then enter **183** in the Frame box to see the reels lift apart.
 
@@ -44,6 +43,7 @@ Open the deck and look at the notes under the first slide: they hold the cover l
 
 - [[Getting Started/Examples/Six places.kfilm]] — Play the travel montage and compare the cuts with the beat markers.
 - [[Getting Started/Examples/Ringed planet.kmotion]] — Scrub the timeline and inspect the planet’s rotation keys.
+- [[Getting Started/Examples/Friday at the pier.kmusic]] — Play the song, then mute the flute to hear the piano, bass and drums under it.
 
 ## Read a drawing
 

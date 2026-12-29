@@ -1,0 +1,1240 @@
+kit: music
+file: Friday at the pier.kmusic
+size:
+  width: 0
+  height: 0
+steps:
+  # A quarter note is 10080 ticks, a bar of 4/4 is 40320.
+  - command: song.setTempo
+    params:
+      tempos: [{ start: 0, bpm: 88 }]
+  - command: song.set
+    params:
+      tonic: f
+      scale: major
+      swing: 0.55
+      swingGrid: eighth
+  - command: section.add
+    params:
+      name: Intro
+      start: 0
+      duration: 161280
+      phrase: 161280
+      fit: fixed
+  - command: section.add
+    params:
+      name: Tune
+      start: 161280
+      duration: 322560
+      phrase: 161280
+      fit: fixed
+  - command: section.add
+    params:
+      name: Bridge
+      start: 483840
+      duration: 322560
+      phrase: 161280
+      fit: fixed
+  - command: section.add
+    params:
+      name: Tune again
+      start: 806400
+      duration: 322560
+      phrase: 161280
+      fit: fixed
+  - command: section.add
+    params:
+      name: Ending
+      start: 1128960
+      duration: 161280
+      phrase: 161280
+      fit: fixed
+  - command: track.add
+    params:
+      name: Flute
+      instrument: { kind: flute, preset: soloFlute }
+      volume: -5
+      pan: 0.12
+    as: flute
+  - command: track.add
+    params:
+      name: Piano
+      instrument: { kind: piano, preset: warmPiano }
+      volume: 5
+      pan: -0.18
+    as: piano
+  - command: track.add
+    params:
+      name: Strings
+      instrument: { kind: strings, preset: slowStrings }
+      volume: -2
+      pan: 0.25
+    as: strings
+  - command: track.add
+    params:
+      name: Bass
+      instrument: { kind: electricBass, preset: warmBass }
+      volume: 2
+      pan: 0
+    as: bass
+  - command: track.add
+    params:
+      name: Drums
+      instrument: { kind: acousticDrums, preset: acousticKit }
+      volume: 6
+      pan: 0
+    as: drums
+  - command: track.add
+    params:
+      name: Room
+      kind: submix
+      volume: 0
+    as: room
+  - command: effect.apply
+    params:
+      id: "$room.id"
+      effect: { kind: reverb, params: { mix: 100, decay: 1.9, size: 55, damping: 45 } }
+  - command: send.add
+    params:
+      track: "$flute.id"
+      submix: "$room.id"
+      level: -9
+  - command: send.add
+    params:
+      track: "$piano.id"
+      submix: "$room.id"
+      level: -13
+  - command: send.add
+    params:
+      track: "$strings.id"
+      submix: "$room.id"
+      level: -10
+  - command: send.add
+    params:
+      track: "$drums.id"
+      submix: "$room.id"
+      level: -17
+  - command: effect.apply
+    params:
+      id: "track:master"
+      effect: { kind: compressor, params: { threshold: -18, ratio: 2, attack: 25, release: 180 } }
+  - command: effect.apply
+    params:
+      id: "track:master"
+      effect: { kind: limiter, params: { inputGain: 2, ceiling: -1 } }
+  - command: pattern.add
+    params:
+      name: Piano alone
+      duration: 161280
+      notes:
+        - { start: 0, duration: 38304, pitch: 43, velocity: 0.5 }
+        - { start: 0, duration: 13608, pitch: 53, velocity: 0.5 }
+        - { start: 252, duration: 13608, pitch: 58, velocity: 0.52 }
+        - { start: 504, duration: 13608, pitch: 62, velocity: 0.54 }
+        - { start: 756, duration: 13608, pitch: 69, velocity: 0.56 }
+        - { start: 15120, duration: 23184, pitch: 53, velocity: 0.42 }
+        - { start: 15120, duration: 23184, pitch: 58, velocity: 0.44 }
+        - { start: 15120, duration: 23184, pitch: 62, velocity: 0.46 }
+        - { start: 15120, duration: 23184, pitch: 69, velocity: 0.48 }
+        - { start: 30240, duration: 5040, pitch: 74, velocity: 0.52 }
+        - { start: 35280, duration: 5040, pitch: 77, velocity: 0.52 }
+        - { start: 40320, duration: 38304, pitch: 36, velocity: 0.5 }
+        - { start: 40320, duration: 13608, pitch: 52, velocity: 0.5 }
+        - { start: 40572, duration: 13608, pitch: 58, velocity: 0.52 }
+        - { start: 40824, duration: 13608, pitch: 62, velocity: 0.54 }
+        - { start: 41076, duration: 13608, pitch: 69, velocity: 0.56 }
+        - { start: 55440, duration: 23184, pitch: 52, velocity: 0.42 }
+        - { start: 55440, duration: 23184, pitch: 58, velocity: 0.44 }
+        - { start: 55440, duration: 23184, pitch: 62, velocity: 0.46 }
+        - { start: 55440, duration: 23184, pitch: 69, velocity: 0.48 }
+        - { start: 70560, duration: 10080, pitch: 72, velocity: 0.52 }
+        - { start: 80640, duration: 38304, pitch: 41, velocity: 0.5 }
+        - { start: 80640, duration: 13608, pitch: 52, velocity: 0.5 }
+        - { start: 80892, duration: 13608, pitch: 57, velocity: 0.52 }
+        - { start: 81144, duration: 13608, pitch: 60, velocity: 0.54 }
+        - { start: 81396, duration: 13608, pitch: 67, velocity: 0.56 }
+        - { start: 95760, duration: 23184, pitch: 52, velocity: 0.42 }
+        - { start: 95760, duration: 23184, pitch: 57, velocity: 0.44 }
+        - { start: 95760, duration: 23184, pitch: 60, velocity: 0.46 }
+        - { start: 95760, duration: 23184, pitch: 67, velocity: 0.48 }
+        - { start: 100800, duration: 18144, pitch: 48, velocity: 0.4 }
+        - { start: 110880, duration: 5040, pitch: 72, velocity: 0.52 }
+        - { start: 115920, duration: 5040, pitch: 76, velocity: 0.52 }
+        - { start: 120960, duration: 38304, pitch: 38, velocity: 0.5 }
+        - { start: 120960, duration: 13608, pitch: 54, velocity: 0.5 }
+        - { start: 121212, duration: 13608, pitch: 60, velocity: 0.52 }
+        - { start: 121464, duration: 13608, pitch: 63, velocity: 0.54 }
+        - { start: 121716, duration: 13608, pitch: 69, velocity: 0.56 }
+        - { start: 136080, duration: 23184, pitch: 54, velocity: 0.42 }
+        - { start: 136080, duration: 23184, pitch: 60, velocity: 0.44 }
+        - { start: 136080, duration: 23184, pitch: 63, velocity: 0.46 }
+        - { start: 136080, duration: 23184, pitch: 69, velocity: 0.48 }
+        - { start: 141120, duration: 7560, pitch: 75, velocity: 0.52 }
+        - { start: 151200, duration: 7560, pitch: 72, velocity: 0.52 }
+    as: introChords
+  - command: note.humanize
+    params:
+      pattern: "$introChords.id"
+      seed: 11
+      time: 110
+      velocity: 0.05
+  - command: pattern.add
+    params:
+      name: Chords
+      duration: 161280
+      notes:
+        - { start: 0, duration: 15120, pitch: 53, velocity: 0.49 }
+        - { start: 0, duration: 15120, pitch: 58, velocity: 0.52 }
+        - { start: 0, duration: 15120, pitch: 62, velocity: 0.55 }
+        - { start: 0, duration: 15120, pitch: 69, velocity: 0.58 }
+        - { start: 15120, duration: 23184, pitch: 53, velocity: 0.41 }
+        - { start: 15120, duration: 23184, pitch: 58, velocity: 0.44 }
+        - { start: 15120, duration: 23184, pitch: 62, velocity: 0.47 }
+        - { start: 15120, duration: 23184, pitch: 69, velocity: 0.5 }
+        - { start: 40320, duration: 13104, pitch: 52, velocity: 0.46 }
+        - { start: 40320, duration: 13104, pitch: 58, velocity: 0.49 }
+        - { start: 40320, duration: 13104, pitch: 62, velocity: 0.52 }
+        - { start: 40320, duration: 13104, pitch: 69, velocity: 0.55 }
+        - { start: 55440, duration: 4032, pitch: 52, velocity: 0.33 }
+        - { start: 55440, duration: 4032, pitch: 58, velocity: 0.36 }
+        - { start: 55440, duration: 4032, pitch: 62, velocity: 0.39 }
+        - { start: 55440, duration: 4032, pitch: 69, velocity: 0.42 }
+        - { start: 70560, duration: 9072, pitch: 52, velocity: 0.41 }
+        - { start: 70560, duration: 9072, pitch: 58, velocity: 0.44 }
+        - { start: 70560, duration: 9072, pitch: 62, velocity: 0.47 }
+        - { start: 70560, duration: 9072, pitch: 69, velocity: 0.5 }
+        - { start: 80640, duration: 15120, pitch: 52, velocity: 0.49 }
+        - { start: 80640, duration: 15120, pitch: 57, velocity: 0.52 }
+        - { start: 80640, duration: 15120, pitch: 60, velocity: 0.55 }
+        - { start: 80640, duration: 15120, pitch: 67, velocity: 0.58 }
+        - { start: 95760, duration: 23184, pitch: 52, velocity: 0.41 }
+        - { start: 95760, duration: 23184, pitch: 57, velocity: 0.44 }
+        - { start: 95760, duration: 23184, pitch: 60, velocity: 0.47 }
+        - { start: 95760, duration: 23184, pitch: 67, velocity: 0.5 }
+        - { start: 120960, duration: 13104, pitch: 54, velocity: 0.46 }
+        - { start: 120960, duration: 13104, pitch: 60, velocity: 0.49 }
+        - { start: 120960, duration: 13104, pitch: 63, velocity: 0.52 }
+        - { start: 120960, duration: 13104, pitch: 69, velocity: 0.55 }
+        - { start: 136080, duration: 4032, pitch: 54, velocity: 0.33 }
+        - { start: 136080, duration: 4032, pitch: 60, velocity: 0.36 }
+        - { start: 136080, duration: 4032, pitch: 63, velocity: 0.39 }
+        - { start: 136080, duration: 4032, pitch: 69, velocity: 0.42 }
+        - { start: 151200, duration: 9072, pitch: 54, velocity: 0.41 }
+        - { start: 151200, duration: 9072, pitch: 60, velocity: 0.44 }
+        - { start: 151200, duration: 9072, pitch: 63, velocity: 0.47 }
+        - { start: 151200, duration: 9072, pitch: 69, velocity: 0.5 }
+    as: chords
+  - command: note.humanize
+    params:
+      pattern: "$chords.id"
+      seed: 12
+      time: 110
+      velocity: 0.05
+  - command: pattern.add
+    params:
+      name: Bridge chords
+      duration: 322560
+      notes:
+        - { start: 0, duration: 7056, pitch: 53, velocity: 0.53 }
+        - { start: 0, duration: 7056, pitch: 57, velocity: 0.56 }
+        - { start: 0, duration: 7056, pitch: 60, velocity: 0.59 }
+        - { start: 0, duration: 7056, pitch: 62, velocity: 0.62 }
+        - { start: 15120, duration: 15120, pitch: 53, velocity: 0.47 }
+        - { start: 15120, duration: 15120, pitch: 57, velocity: 0.5 }
+        - { start: 15120, duration: 15120, pitch: 60, velocity: 0.53 }
+        - { start: 15120, duration: 15120, pitch: 62, velocity: 0.56 }
+        - { start: 35280, duration: 4536, pitch: 53, velocity: 0.39 }
+        - { start: 35280, duration: 4536, pitch: 57, velocity: 0.42 }
+        - { start: 35280, duration: 4536, pitch: 60, velocity: 0.45 }
+        - { start: 35280, duration: 4536, pitch: 62, velocity: 0.48 }
+        - { start: 45360, duration: 4032, pitch: 52, velocity: 0.37 }
+        - { start: 45360, duration: 4032, pitch: 55, velocity: 0.4 }
+        - { start: 45360, duration: 4032, pitch: 60, velocity: 0.43 }
+        - { start: 45360, duration: 4032, pitch: 62, velocity: 0.46 }
+        - { start: 55440, duration: 13104, pitch: 52, velocity: 0.49 }
+        - { start: 55440, duration: 13104, pitch: 55, velocity: 0.52 }
+        - { start: 55440, duration: 13104, pitch: 60, velocity: 0.55 }
+        - { start: 55440, duration: 13104, pitch: 62, velocity: 0.58 }
+        - { start: 70560, duration: 8064, pitch: 52, velocity: 0.41 }
+        - { start: 70560, duration: 8064, pitch: 55, velocity: 0.44 }
+        - { start: 70560, duration: 8064, pitch: 60, velocity: 0.47 }
+        - { start: 70560, duration: 8064, pitch: 62, velocity: 0.5 }
+        - { start: 80640, duration: 7056, pitch: 53, velocity: 0.53 }
+        - { start: 80640, duration: 7056, pitch: 57, velocity: 0.56 }
+        - { start: 80640, duration: 7056, pitch: 58, velocity: 0.59 }
+        - { start: 80640, duration: 7056, pitch: 62, velocity: 0.62 }
+        - { start: 95760, duration: 15120, pitch: 53, velocity: 0.47 }
+        - { start: 95760, duration: 15120, pitch: 57, velocity: 0.5 }
+        - { start: 95760, duration: 15120, pitch: 58, velocity: 0.53 }
+        - { start: 95760, duration: 15120, pitch: 62, velocity: 0.56 }
+        - { start: 115920, duration: 4536, pitch: 53, velocity: 0.39 }
+        - { start: 115920, duration: 4536, pitch: 57, velocity: 0.42 }
+        - { start: 115920, duration: 4536, pitch: 58, velocity: 0.45 }
+        - { start: 115920, duration: 4536, pitch: 62, velocity: 0.48 }
+        - { start: 126000, duration: 4032, pitch: 52, velocity: 0.37 }
+        - { start: 126000, duration: 4032, pitch: 57, velocity: 0.4 }
+        - { start: 126000, duration: 4032, pitch: 58, velocity: 0.43 }
+        - { start: 126000, duration: 4032, pitch: 62, velocity: 0.46 }
+        - { start: 136080, duration: 13104, pitch: 52, velocity: 0.49 }
+        - { start: 136080, duration: 13104, pitch: 57, velocity: 0.52 }
+        - { start: 136080, duration: 13104, pitch: 58, velocity: 0.55 }
+        - { start: 136080, duration: 13104, pitch: 62, velocity: 0.58 }
+        - { start: 151200, duration: 8064, pitch: 52, velocity: 0.41 }
+        - { start: 151200, duration: 8064, pitch: 57, velocity: 0.44 }
+        - { start: 151200, duration: 8064, pitch: 58, velocity: 0.47 }
+        - { start: 151200, duration: 8064, pitch: 62, velocity: 0.5 }
+        - { start: 161280, duration: 7056, pitch: 52, velocity: 0.53 }
+        - { start: 161280, duration: 7056, pitch: 55, velocity: 0.56 }
+        - { start: 161280, duration: 7056, pitch: 57, velocity: 0.59 }
+        - { start: 161280, duration: 7056, pitch: 60, velocity: 0.62 }
+        - { start: 176400, duration: 15120, pitch: 52, velocity: 0.47 }
+        - { start: 176400, duration: 15120, pitch: 55, velocity: 0.5 }
+        - { start: 176400, duration: 15120, pitch: 57, velocity: 0.53 }
+        - { start: 176400, duration: 15120, pitch: 60, velocity: 0.56 }
+        - { start: 196560, duration: 4536, pitch: 52, velocity: 0.39 }
+        - { start: 196560, duration: 4536, pitch: 55, velocity: 0.42 }
+        - { start: 196560, duration: 4536, pitch: 57, velocity: 0.45 }
+        - { start: 196560, duration: 4536, pitch: 60, velocity: 0.48 }
+        - { start: 206640, duration: 4032, pitch: 50, velocity: 0.37 }
+        - { start: 206640, duration: 4032, pitch: 53, velocity: 0.4 }
+        - { start: 206640, duration: 4032, pitch: 57, velocity: 0.43 }
+        - { start: 206640, duration: 4032, pitch: 60, velocity: 0.46 }
+        - { start: 216720, duration: 13104, pitch: 50, velocity: 0.49 }
+        - { start: 216720, duration: 13104, pitch: 53, velocity: 0.52 }
+        - { start: 216720, duration: 13104, pitch: 57, velocity: 0.55 }
+        - { start: 216720, duration: 13104, pitch: 60, velocity: 0.58 }
+        - { start: 231840, duration: 8064, pitch: 50, velocity: 0.41 }
+        - { start: 231840, duration: 8064, pitch: 53, velocity: 0.44 }
+        - { start: 231840, duration: 8064, pitch: 57, velocity: 0.47 }
+        - { start: 231840, duration: 8064, pitch: 60, velocity: 0.5 }
+        - { start: 241920, duration: 7056, pitch: 52, velocity: 0.53 }
+        - { start: 241920, duration: 7056, pitch: 55, velocity: 0.56 }
+        - { start: 241920, duration: 7056, pitch: 60, velocity: 0.59 }
+        - { start: 241920, duration: 7056, pitch: 62, velocity: 0.62 }
+        - { start: 257040, duration: 15120, pitch: 52, velocity: 0.47 }
+        - { start: 257040, duration: 15120, pitch: 55, velocity: 0.5 }
+        - { start: 257040, duration: 15120, pitch: 60, velocity: 0.53 }
+        - { start: 257040, duration: 15120, pitch: 62, velocity: 0.56 }
+        - { start: 277200, duration: 4536, pitch: 52, velocity: 0.39 }
+        - { start: 277200, duration: 4536, pitch: 55, velocity: 0.42 }
+        - { start: 277200, duration: 4536, pitch: 60, velocity: 0.45 }
+        - { start: 277200, duration: 4536, pitch: 62, velocity: 0.48 }
+        - { start: 287280, duration: 4032, pitch: 54, velocity: 0.37 }
+        - { start: 287280, duration: 4032, pitch: 57, velocity: 0.4 }
+        - { start: 287280, duration: 4032, pitch: 60, velocity: 0.43 }
+        - { start: 287280, duration: 4032, pitch: 63, velocity: 0.46 }
+        - { start: 297360, duration: 13104, pitch: 54, velocity: 0.49 }
+        - { start: 297360, duration: 13104, pitch: 57, velocity: 0.52 }
+        - { start: 297360, duration: 13104, pitch: 60, velocity: 0.55 }
+        - { start: 297360, duration: 13104, pitch: 63, velocity: 0.58 }
+        - { start: 312480, duration: 8064, pitch: 54, velocity: 0.41 }
+        - { start: 312480, duration: 8064, pitch: 57, velocity: 0.44 }
+        - { start: 312480, duration: 8064, pitch: 60, velocity: 0.47 }
+        - { start: 312480, duration: 8064, pitch: 63, velocity: 0.5 }
+    as: bridgeChords
+  - command: note.humanize
+    params:
+      pattern: "$bridgeChords.id"
+      seed: 13
+      time: 110
+      velocity: 0.05
+  - command: pattern.add
+    params:
+      name: Last chords
+      duration: 161280
+      notes:
+        - { start: 0, duration: 15120, pitch: 53, velocity: 0.49 }
+        - { start: 0, duration: 15120, pitch: 58, velocity: 0.52 }
+        - { start: 0, duration: 15120, pitch: 62, velocity: 0.55 }
+        - { start: 0, duration: 15120, pitch: 69, velocity: 0.58 }
+        - { start: 15120, duration: 23184, pitch: 53, velocity: 0.41 }
+        - { start: 15120, duration: 23184, pitch: 58, velocity: 0.44 }
+        - { start: 15120, duration: 23184, pitch: 62, velocity: 0.47 }
+        - { start: 15120, duration: 23184, pitch: 69, velocity: 0.5 }
+        - { start: 40320, duration: 13104, pitch: 52, velocity: 0.46 }
+        - { start: 40320, duration: 13104, pitch: 58, velocity: 0.49 }
+        - { start: 40320, duration: 13104, pitch: 62, velocity: 0.52 }
+        - { start: 40320, duration: 13104, pitch: 69, velocity: 0.55 }
+        - { start: 55440, duration: 4032, pitch: 52, velocity: 0.33 }
+        - { start: 55440, duration: 4032, pitch: 58, velocity: 0.36 }
+        - { start: 55440, duration: 4032, pitch: 62, velocity: 0.39 }
+        - { start: 55440, duration: 4032, pitch: 69, velocity: 0.42 }
+        - { start: 70560, duration: 9072, pitch: 52, velocity: 0.41 }
+        - { start: 70560, duration: 9072, pitch: 58, velocity: 0.44 }
+        - { start: 70560, duration: 9072, pitch: 62, velocity: 0.47 }
+        - { start: 70560, duration: 9072, pitch: 69, velocity: 0.5 }
+        - { start: 80640, duration: 75600, pitch: 41, velocity: 0.5 }
+        - { start: 81245, duration: 75600, pitch: 52, velocity: 0.5 }
+        - { start: 81850, duration: 75600, pitch: 57, velocity: 0.5 }
+        - { start: 82454, duration: 75600, pitch: 60, velocity: 0.5 }
+        - { start: 83059, duration: 75600, pitch: 67, velocity: 0.5 }
+        - { start: 110880, duration: 40320, pitch: 76, velocity: 0.34 }
+        - { start: 115920, duration: 35280, pitch: 79, velocity: 0.34 }
+        - { start: 120960, duration: 30240, pitch: 84, velocity: 0.34 }
+    as: endChords
+  - command: note.humanize
+    params:
+      pattern: "$endChords.id"
+      seed: 14
+      time: 110
+      velocity: 0.05
+  - command: pattern.add
+    params:
+      name: Bass in two
+      duration: 161280
+      notes:
+        - { start: 0, duration: 14112, pitch: 31, velocity: 0.78 }
+        - { start: 15120, duration: 4032, pitch: 31, velocity: 0.5 }
+        - { start: 20160, duration: 14112, pitch: 38, velocity: 0.7 }
+        - { start: 35280, duration: 4536, pitch: 35, velocity: 0.55 }
+        - { start: 40320, duration: 14112, pitch: 36, velocity: 0.78 }
+        - { start: 55440, duration: 4032, pitch: 36, velocity: 0.5 }
+        - { start: 60480, duration: 14112, pitch: 31, velocity: 0.7 }
+        - { start: 75600, duration: 4536, pitch: 28, velocity: 0.55 }
+        - { start: 80640, duration: 14112, pitch: 29, velocity: 0.78 }
+        - { start: 95760, duration: 4032, pitch: 29, velocity: 0.5 }
+        - { start: 100800, duration: 14112, pitch: 36, velocity: 0.7 }
+        - { start: 115920, duration: 4536, pitch: 37, velocity: 0.55 }
+        - { start: 120960, duration: 14112, pitch: 38, velocity: 0.78 }
+        - { start: 136080, duration: 4032, pitch: 38, velocity: 0.5 }
+        - { start: 141120, duration: 14112, pitch: 33, velocity: 0.7 }
+        - { start: 156240, duration: 4536, pitch: 30, velocity: 0.55 }
+    as: bassTwo
+  - command: note.humanize
+    params:
+      pattern: "$bassTwo.id"
+      seed: 21
+      time: 80
+      velocity: 0.05
+  - command: pattern.add
+    params:
+      name: "Walking bass, bridge"
+      duration: 322560
+      notes:
+        - { start: 0, duration: 9324, pitch: 34, velocity: 0.78 }
+        - { start: 10080, duration: 9324, pitch: 38, velocity: 0.66 }
+        - { start: 20160, duration: 9324, pitch: 41, velocity: 0.74 }
+        - { start: 30240, duration: 9324, pitch: 34, velocity: 0.64 }
+        - { start: 40320, duration: 9324, pitch: 33, velocity: 0.78 }
+        - { start: 50400, duration: 9324, pitch: 36, velocity: 0.66 }
+        - { start: 60480, duration: 9324, pitch: 40, velocity: 0.74 }
+        - { start: 70560, duration: 9324, pitch: 32, velocity: 0.64 }
+        - { start: 80640, duration: 9324, pitch: 31, velocity: 0.78 }
+        - { start: 90720, duration: 9324, pitch: 34, velocity: 0.66 }
+        - { start: 100800, duration: 9324, pitch: 38, velocity: 0.74 }
+        - { start: 110880, duration: 9324, pitch: 37, velocity: 0.64 }
+        - { start: 120960, duration: 9324, pitch: 36, velocity: 0.78 }
+        - { start: 131040, duration: 9324, pitch: 40, velocity: 0.66 }
+        - { start: 141120, duration: 9324, pitch: 34, velocity: 0.74 }
+        - { start: 151200, duration: 9324, pitch: 30, velocity: 0.64 }
+        - { start: 161280, duration: 9324, pitch: 29, velocity: 0.78 }
+        - { start: 171360, duration: 9324, pitch: 33, velocity: 0.66 }
+        - { start: 181440, duration: 9324, pitch: 36, velocity: 0.74 }
+        - { start: 191520, duration: 9324, pitch: 33, velocity: 0.64 }
+        - { start: 201600, duration: 9324, pitch: 34, velocity: 0.78 }
+        - { start: 211680, duration: 9324, pitch: 38, velocity: 0.66 }
+        - { start: 221760, duration: 9324, pitch: 41, velocity: 0.74 }
+        - { start: 231840, duration: 9324, pitch: 34, velocity: 0.64 }
+        - { start: 241920, duration: 9324, pitch: 33, velocity: 0.78 }
+        - { start: 252000, duration: 9324, pitch: 36, velocity: 0.66 }
+        - { start: 262080, duration: 9324, pitch: 40, velocity: 0.74 }
+        - { start: 272160, duration: 9324, pitch: 39, velocity: 0.64 }
+        - { start: 282240, duration: 9324, pitch: 38, velocity: 0.78 }
+        - { start: 292320, duration: 9324, pitch: 42, velocity: 0.66 }
+        - { start: 302400, duration: 9324, pitch: 36, velocity: 0.74 }
+        - { start: 312480, duration: 9324, pitch: 30, velocity: 0.64 }
+    as: bassWalk
+  - command: note.humanize
+    params:
+      pattern: "$bassWalk.id"
+      seed: 22
+      time: 80
+      velocity: 0.05
+  - command: pattern.add
+    params:
+      name: "Walking bass, tune"
+      duration: 161280
+      notes:
+        - { start: 0, duration: 9324, pitch: 31, velocity: 0.78 }
+        - { start: 10080, duration: 9324, pitch: 34, velocity: 0.66 }
+        - { start: 20160, duration: 9324, pitch: 38, velocity: 0.74 }
+        - { start: 30240, duration: 9324, pitch: 37, velocity: 0.64 }
+        - { start: 40320, duration: 9324, pitch: 36, velocity: 0.78 }
+        - { start: 50400, duration: 9324, pitch: 40, velocity: 0.66 }
+        - { start: 60480, duration: 9324, pitch: 34, velocity: 0.74 }
+        - { start: 70560, duration: 9324, pitch: 30, velocity: 0.64 }
+        - { start: 80640, duration: 9324, pitch: 29, velocity: 0.78 }
+        - { start: 90720, duration: 9324, pitch: 33, velocity: 0.66 }
+        - { start: 100800, duration: 9324, pitch: 36, velocity: 0.74 }
+        - { start: 110880, duration: 9324, pitch: 39, velocity: 0.64 }
+        - { start: 120960, duration: 9324, pitch: 38, velocity: 0.78 }
+        - { start: 131040, duration: 9324, pitch: 42, velocity: 0.66 }
+        - { start: 141120, duration: 9324, pitch: 36, velocity: 0.74 }
+        - { start: 151200, duration: 9324, pitch: 30, velocity: 0.64 }
+    as: bassWalkTune
+  - command: note.humanize
+    params:
+      pattern: "$bassWalkTune.id"
+      seed: 23
+      time: 80
+      velocity: 0.05
+  - command: pattern.add
+    params:
+      name: "Bass, last bars"
+      duration: 161280
+      notes:
+        - { start: 0, duration: 14112, pitch: 31, velocity: 0.78 }
+        - { start: 15120, duration: 4032, pitch: 31, velocity: 0.5 }
+        - { start: 20160, duration: 14112, pitch: 38, velocity: 0.7 }
+        - { start: 35280, duration: 4536, pitch: 35, velocity: 0.55 }
+        - { start: 40320, duration: 14112, pitch: 36, velocity: 0.78 }
+        - { start: 55440, duration: 4032, pitch: 36, velocity: 0.5 }
+        - { start: 60480, duration: 14112, pitch: 31, velocity: 0.7 }
+        - { start: 75600, duration: 4536, pitch: 28, velocity: 0.55 }
+        - { start: 80640, duration: 75600, pitch: 29, velocity: 0.7 }
+    as: bassEnd
+  - command: note.humanize
+    params:
+      pattern: "$bassEnd.id"
+      seed: 24
+      time: 80
+      velocity: 0.05
+  - command: pattern.add
+    params:
+      name: Beat
+      duration: 161280
+      notes:
+        - { start: 0, duration: 2520, pitch: 36, velocity: 0.5 }
+        - { start: 0, duration: 2520, pitch: 42, velocity: 0.62 }
+        - { start: 5040, duration: 2520, pitch: 42, velocity: 0.36 }
+        - { start: 10080, duration: 2520, pitch: 37, velocity: 0.62 }
+        - { start: 10080, duration: 2520, pitch: 42, velocity: 0.7 }
+        - { start: 15120, duration: 2520, pitch: 36, velocity: 0.36 }
+        - { start: 15120, duration: 2520, pitch: 42, velocity: 0.38 }
+        - { start: 20160, duration: 2520, pitch: 36, velocity: 0.42 }
+        - { start: 20160, duration: 2520, pitch: 42, velocity: 0.62 }
+        - { start: 25200, duration: 2520, pitch: 38, velocity: 0.22 }
+        - { start: 25200, duration: 2520, pitch: 42, velocity: 0.36 }
+        - { start: 30240, duration: 2520, pitch: 37, velocity: 0.66 }
+        - { start: 30240, duration: 2520, pitch: 42, velocity: 0.7 }
+        - { start: 35280, duration: 2520, pitch: 38, velocity: 0.2 }
+        - { start: 35280, duration: 2520, pitch: 42, velocity: 0.38 }
+        - { start: 40320, duration: 2520, pitch: 36, velocity: 0.5 }
+        - { start: 40320, duration: 2520, pitch: 42, velocity: 0.62 }
+        - { start: 45360, duration: 2520, pitch: 38, velocity: 0.22 }
+        - { start: 45360, duration: 2520, pitch: 42, velocity: 0.36 }
+        - { start: 50400, duration: 2520, pitch: 37, velocity: 0.62 }
+        - { start: 50400, duration: 2520, pitch: 42, velocity: 0.7 }
+        - { start: 55440, duration: 2520, pitch: 42, velocity: 0.38 }
+        - { start: 60480, duration: 2520, pitch: 36, velocity: 0.42 }
+        - { start: 60480, duration: 2520, pitch: 42, velocity: 0.62 }
+        - { start: 65520, duration: 2520, pitch: 36, velocity: 0.36 }
+        - { start: 65520, duration: 2520, pitch: 42, velocity: 0.36 }
+        - { start: 70560, duration: 2520, pitch: 37, velocity: 0.66 }
+        - { start: 70560, duration: 2520, pitch: 42, velocity: 0.7 }
+        - { start: 75600, duration: 2520, pitch: 38, velocity: 0.2 }
+        - { start: 75600, duration: 2520, pitch: 42, velocity: 0.38 }
+        - { start: 80640, duration: 2520, pitch: 36, velocity: 0.5 }
+        - { start: 80640, duration: 2520, pitch: 42, velocity: 0.62 }
+        - { start: 85680, duration: 2520, pitch: 42, velocity: 0.36 }
+        - { start: 90720, duration: 2520, pitch: 37, velocity: 0.62 }
+        - { start: 90720, duration: 2520, pitch: 42, velocity: 0.7 }
+        - { start: 95760, duration: 2520, pitch: 36, velocity: 0.36 }
+        - { start: 95760, duration: 2520, pitch: 42, velocity: 0.38 }
+        - { start: 100800, duration: 2520, pitch: 36, velocity: 0.42 }
+        - { start: 100800, duration: 2520, pitch: 42, velocity: 0.62 }
+        - { start: 105840, duration: 2520, pitch: 38, velocity: 0.22 }
+        - { start: 105840, duration: 2520, pitch: 42, velocity: 0.36 }
+        - { start: 110880, duration: 2520, pitch: 37, velocity: 0.66 }
+        - { start: 110880, duration: 2520, pitch: 42, velocity: 0.7 }
+        - { start: 115920, duration: 2520, pitch: 38, velocity: 0.2 }
+        - { start: 115920, duration: 2520, pitch: 42, velocity: 0.38 }
+        - { start: 120960, duration: 2520, pitch: 36, velocity: 0.5 }
+        - { start: 120960, duration: 2520, pitch: 42, velocity: 0.62 }
+        - { start: 126000, duration: 2520, pitch: 38, velocity: 0.22 }
+        - { start: 126000, duration: 2520, pitch: 42, velocity: 0.36 }
+        - { start: 131040, duration: 2520, pitch: 37, velocity: 0.62 }
+        - { start: 131040, duration: 2520, pitch: 42, velocity: 0.7 }
+        - { start: 136080, duration: 2520, pitch: 42, velocity: 0.38 }
+        - { start: 141120, duration: 2520, pitch: 36, velocity: 0.42 }
+        - { start: 141120, duration: 2520, pitch: 42, velocity: 0.62 }
+        - { start: 146160, duration: 2520, pitch: 36, velocity: 0.36 }
+        - { start: 146160, duration: 2520, pitch: 42, velocity: 0.36 }
+        - { start: 151200, duration: 2520, pitch: 37, velocity: 0.66 }
+        - { start: 151200, duration: 2520, pitch: 42, velocity: 0.7 }
+        - { start: 156240, duration: 2520, pitch: 38, velocity: 0.2 }
+        - { start: 156240, duration: 2520, pitch: 42, velocity: 0.38 }
+    as: beat
+  - command: note.humanize
+    params:
+      pattern: "$beat.id"
+      seed: 31
+      time: 70
+      velocity: 0.05
+  - command: pattern.add
+    params:
+      name: Beat with a fill
+      duration: 161280
+      notes:
+        - { start: 0, duration: 2520, pitch: 36, velocity: 0.5 }
+        - { start: 0, duration: 2520, pitch: 42, velocity: 0.62 }
+        - { start: 5040, duration: 2520, pitch: 42, velocity: 0.36 }
+        - { start: 10080, duration: 2520, pitch: 37, velocity: 0.62 }
+        - { start: 10080, duration: 2520, pitch: 42, velocity: 0.7 }
+        - { start: 15120, duration: 2520, pitch: 36, velocity: 0.36 }
+        - { start: 15120, duration: 2520, pitch: 42, velocity: 0.38 }
+        - { start: 20160, duration: 2520, pitch: 36, velocity: 0.42 }
+        - { start: 20160, duration: 2520, pitch: 42, velocity: 0.62 }
+        - { start: 25200, duration: 2520, pitch: 38, velocity: 0.22 }
+        - { start: 25200, duration: 2520, pitch: 42, velocity: 0.36 }
+        - { start: 30240, duration: 2520, pitch: 37, velocity: 0.66 }
+        - { start: 30240, duration: 2520, pitch: 42, velocity: 0.7 }
+        - { start: 35280, duration: 2520, pitch: 38, velocity: 0.2 }
+        - { start: 35280, duration: 2520, pitch: 42, velocity: 0.38 }
+        - { start: 40320, duration: 2520, pitch: 36, velocity: 0.5 }
+        - { start: 40320, duration: 2520, pitch: 42, velocity: 0.62 }
+        - { start: 45360, duration: 2520, pitch: 38, velocity: 0.22 }
+        - { start: 45360, duration: 2520, pitch: 42, velocity: 0.36 }
+        - { start: 50400, duration: 2520, pitch: 37, velocity: 0.62 }
+        - { start: 50400, duration: 2520, pitch: 42, velocity: 0.7 }
+        - { start: 55440, duration: 2520, pitch: 42, velocity: 0.38 }
+        - { start: 60480, duration: 2520, pitch: 36, velocity: 0.42 }
+        - { start: 60480, duration: 2520, pitch: 42, velocity: 0.62 }
+        - { start: 65520, duration: 2520, pitch: 36, velocity: 0.36 }
+        - { start: 65520, duration: 2520, pitch: 42, velocity: 0.36 }
+        - { start: 70560, duration: 2520, pitch: 37, velocity: 0.66 }
+        - { start: 70560, duration: 2520, pitch: 42, velocity: 0.7 }
+        - { start: 75600, duration: 2520, pitch: 38, velocity: 0.2 }
+        - { start: 75600, duration: 2520, pitch: 42, velocity: 0.38 }
+        - { start: 80640, duration: 2520, pitch: 36, velocity: 0.5 }
+        - { start: 80640, duration: 2520, pitch: 42, velocity: 0.62 }
+        - { start: 85680, duration: 2520, pitch: 42, velocity: 0.36 }
+        - { start: 90720, duration: 2520, pitch: 37, velocity: 0.62 }
+        - { start: 90720, duration: 2520, pitch: 42, velocity: 0.7 }
+        - { start: 95760, duration: 2520, pitch: 36, velocity: 0.36 }
+        - { start: 95760, duration: 2520, pitch: 42, velocity: 0.38 }
+        - { start: 100800, duration: 2520, pitch: 36, velocity: 0.42 }
+        - { start: 100800, duration: 2520, pitch: 42, velocity: 0.62 }
+        - { start: 105840, duration: 2520, pitch: 38, velocity: 0.22 }
+        - { start: 105840, duration: 2520, pitch: 42, velocity: 0.36 }
+        - { start: 110880, duration: 2520, pitch: 37, velocity: 0.66 }
+        - { start: 110880, duration: 2520, pitch: 42, velocity: 0.7 }
+        - { start: 115920, duration: 2520, pitch: 38, velocity: 0.2 }
+        - { start: 115920, duration: 2520, pitch: 42, velocity: 0.38 }
+        - { start: 120960, duration: 2520, pitch: 36, velocity: 0.5 }
+        - { start: 120960, duration: 2520, pitch: 42, velocity: 0.62 }
+        - { start: 126000, duration: 2520, pitch: 42, velocity: 0.36 }
+        - { start: 131040, duration: 2520, pitch: 42, velocity: 0.7 }
+        - { start: 136080, duration: 2520, pitch: 42, velocity: 0.38 }
+        - { start: 141120, duration: 2520, pitch: 36, velocity: 0.42 }
+        - { start: 141120, duration: 2520, pitch: 42, velocity: 0.62 }
+        - { start: 146160, duration: 2520, pitch: 36, velocity: 0.36 }
+        - { start: 146160, duration: 2520, pitch: 38, velocity: 0.4 }
+        - { start: 148680, duration: 2520, pitch: 38, velocity: 0.45 }
+        - { start: 151200, duration: 2520, pitch: 48, velocity: 0.55 }
+        - { start: 153720, duration: 2520, pitch: 48, velocity: 0.5 }
+        - { start: 156240, duration: 2520, pitch: 45, velocity: 0.6 }
+        - { start: 158760, duration: 2520, pitch: 41, velocity: 0.65 }
+    as: beatFill
+  - command: note.humanize
+    params:
+      pattern: "$beatFill.id"
+      seed: 32
+      time: 70
+      velocity: 0.05
+  - command: pattern.add
+    params:
+      name: Ride
+      duration: 161280
+      notes:
+        - { start: 0, duration: 2520, pitch: 36, velocity: 0.5 }
+        - { start: 0, duration: 20160, pitch: 49, velocity: 0.5 }
+        - { start: 0, duration: 4536, pitch: 51, velocity: 0.7 }
+        - { start: 10080, duration: 2520, pitch: 37, velocity: 0.62 }
+        - { start: 10080, duration: 2520, pitch: 44, velocity: 0.5 }
+        - { start: 10080, duration: 4536, pitch: 51, velocity: 0.8 }
+        - { start: 15120, duration: 2520, pitch: 36, velocity: 0.36 }
+        - { start: 15120, duration: 4536, pitch: 51, velocity: 0.5 }
+        - { start: 20160, duration: 2520, pitch: 36, velocity: 0.42 }
+        - { start: 20160, duration: 4536, pitch: 51, velocity: 0.7 }
+        - { start: 25200, duration: 2520, pitch: 38, velocity: 0.22 }
+        - { start: 30240, duration: 2520, pitch: 37, velocity: 0.66 }
+        - { start: 30240, duration: 2520, pitch: 44, velocity: 0.5 }
+        - { start: 30240, duration: 4536, pitch: 51, velocity: 0.8 }
+        - { start: 35280, duration: 2520, pitch: 38, velocity: 0.2 }
+        - { start: 35280, duration: 4536, pitch: 51, velocity: 0.5 }
+        - { start: 40320, duration: 2520, pitch: 36, velocity: 0.5 }
+        - { start: 40320, duration: 4536, pitch: 51, velocity: 0.7 }
+        - { start: 45360, duration: 2520, pitch: 38, velocity: 0.22 }
+        - { start: 50400, duration: 2520, pitch: 37, velocity: 0.62 }
+        - { start: 50400, duration: 2520, pitch: 44, velocity: 0.5 }
+        - { start: 50400, duration: 4536, pitch: 51, velocity: 0.8 }
+        - { start: 55440, duration: 4536, pitch: 51, velocity: 0.5 }
+        - { start: 60480, duration: 2520, pitch: 36, velocity: 0.42 }
+        - { start: 60480, duration: 4536, pitch: 51, velocity: 0.7 }
+        - { start: 65520, duration: 2520, pitch: 36, velocity: 0.36 }
+        - { start: 70560, duration: 2520, pitch: 37, velocity: 0.66 }
+        - { start: 70560, duration: 2520, pitch: 44, velocity: 0.5 }
+        - { start: 70560, duration: 4536, pitch: 51, velocity: 0.8 }
+        - { start: 75600, duration: 2520, pitch: 38, velocity: 0.2 }
+        - { start: 75600, duration: 4536, pitch: 51, velocity: 0.5 }
+        - { start: 80640, duration: 2520, pitch: 36, velocity: 0.5 }
+        - { start: 80640, duration: 4536, pitch: 51, velocity: 0.7 }
+        - { start: 90720, duration: 2520, pitch: 37, velocity: 0.62 }
+        - { start: 90720, duration: 2520, pitch: 44, velocity: 0.5 }
+        - { start: 90720, duration: 4536, pitch: 51, velocity: 0.8 }
+        - { start: 95760, duration: 2520, pitch: 36, velocity: 0.36 }
+        - { start: 95760, duration: 4536, pitch: 51, velocity: 0.5 }
+        - { start: 100800, duration: 2520, pitch: 36, velocity: 0.42 }
+        - { start: 100800, duration: 4536, pitch: 51, velocity: 0.7 }
+        - { start: 105840, duration: 2520, pitch: 38, velocity: 0.22 }
+        - { start: 110880, duration: 2520, pitch: 37, velocity: 0.66 }
+        - { start: 110880, duration: 2520, pitch: 44, velocity: 0.5 }
+        - { start: 110880, duration: 4536, pitch: 51, velocity: 0.8 }
+        - { start: 115920, duration: 2520, pitch: 38, velocity: 0.2 }
+        - { start: 115920, duration: 4536, pitch: 51, velocity: 0.5 }
+        - { start: 120960, duration: 2520, pitch: 36, velocity: 0.5 }
+        - { start: 120960, duration: 4536, pitch: 51, velocity: 0.7 }
+        - { start: 126000, duration: 2520, pitch: 38, velocity: 0.22 }
+        - { start: 131040, duration: 2520, pitch: 37, velocity: 0.62 }
+        - { start: 131040, duration: 2520, pitch: 44, velocity: 0.5 }
+        - { start: 131040, duration: 4536, pitch: 51, velocity: 0.8 }
+        - { start: 136080, duration: 4536, pitch: 51, velocity: 0.5 }
+        - { start: 141120, duration: 2520, pitch: 36, velocity: 0.42 }
+        - { start: 141120, duration: 4536, pitch: 51, velocity: 0.7 }
+        - { start: 146160, duration: 2520, pitch: 36, velocity: 0.36 }
+        - { start: 151200, duration: 2520, pitch: 37, velocity: 0.66 }
+        - { start: 151200, duration: 2520, pitch: 44, velocity: 0.5 }
+        - { start: 151200, duration: 4536, pitch: 51, velocity: 0.8 }
+        - { start: 156240, duration: 2520, pitch: 38, velocity: 0.2 }
+        - { start: 156240, duration: 4536, pitch: 51, velocity: 0.5 }
+    as: ride
+  - command: note.humanize
+    params:
+      pattern: "$ride.id"
+      seed: 33
+      time: 70
+      velocity: 0.05
+  - command: pattern.add
+    params:
+      name: Ride with a fill
+      duration: 161280
+      notes:
+        - { start: 0, duration: 2520, pitch: 36, velocity: 0.5 }
+        - { start: 0, duration: 4536, pitch: 51, velocity: 0.7 }
+        - { start: 10080, duration: 2520, pitch: 37, velocity: 0.62 }
+        - { start: 10080, duration: 2520, pitch: 44, velocity: 0.5 }
+        - { start: 10080, duration: 4536, pitch: 51, velocity: 0.8 }
+        - { start: 15120, duration: 2520, pitch: 36, velocity: 0.36 }
+        - { start: 15120, duration: 4536, pitch: 51, velocity: 0.5 }
+        - { start: 20160, duration: 2520, pitch: 36, velocity: 0.42 }
+        - { start: 20160, duration: 4536, pitch: 51, velocity: 0.7 }
+        - { start: 25200, duration: 2520, pitch: 38, velocity: 0.22 }
+        - { start: 30240, duration: 2520, pitch: 37, velocity: 0.66 }
+        - { start: 30240, duration: 2520, pitch: 44, velocity: 0.5 }
+        - { start: 30240, duration: 4536, pitch: 51, velocity: 0.8 }
+        - { start: 35280, duration: 2520, pitch: 38, velocity: 0.2 }
+        - { start: 35280, duration: 4536, pitch: 51, velocity: 0.5 }
+        - { start: 40320, duration: 2520, pitch: 36, velocity: 0.5 }
+        - { start: 40320, duration: 4536, pitch: 51, velocity: 0.7 }
+        - { start: 45360, duration: 2520, pitch: 38, velocity: 0.22 }
+        - { start: 50400, duration: 2520, pitch: 37, velocity: 0.62 }
+        - { start: 50400, duration: 2520, pitch: 44, velocity: 0.5 }
+        - { start: 50400, duration: 4536, pitch: 51, velocity: 0.8 }
+        - { start: 55440, duration: 4536, pitch: 51, velocity: 0.5 }
+        - { start: 60480, duration: 2520, pitch: 36, velocity: 0.42 }
+        - { start: 60480, duration: 4536, pitch: 51, velocity: 0.7 }
+        - { start: 65520, duration: 2520, pitch: 36, velocity: 0.36 }
+        - { start: 70560, duration: 2520, pitch: 37, velocity: 0.66 }
+        - { start: 70560, duration: 2520, pitch: 44, velocity: 0.5 }
+        - { start: 70560, duration: 4536, pitch: 51, velocity: 0.8 }
+        - { start: 75600, duration: 2520, pitch: 38, velocity: 0.2 }
+        - { start: 75600, duration: 4536, pitch: 51, velocity: 0.5 }
+        - { start: 80640, duration: 2520, pitch: 36, velocity: 0.5 }
+        - { start: 80640, duration: 4536, pitch: 51, velocity: 0.7 }
+        - { start: 90720, duration: 2520, pitch: 37, velocity: 0.62 }
+        - { start: 90720, duration: 2520, pitch: 44, velocity: 0.5 }
+        - { start: 90720, duration: 4536, pitch: 51, velocity: 0.8 }
+        - { start: 95760, duration: 2520, pitch: 36, velocity: 0.36 }
+        - { start: 95760, duration: 4536, pitch: 51, velocity: 0.5 }
+        - { start: 100800, duration: 2520, pitch: 36, velocity: 0.42 }
+        - { start: 100800, duration: 4536, pitch: 51, velocity: 0.7 }
+        - { start: 105840, duration: 2520, pitch: 38, velocity: 0.22 }
+        - { start: 110880, duration: 2520, pitch: 37, velocity: 0.66 }
+        - { start: 110880, duration: 2520, pitch: 44, velocity: 0.5 }
+        - { start: 110880, duration: 4536, pitch: 51, velocity: 0.8 }
+        - { start: 115920, duration: 2520, pitch: 38, velocity: 0.2 }
+        - { start: 115920, duration: 4536, pitch: 51, velocity: 0.5 }
+        - { start: 120960, duration: 2520, pitch: 36, velocity: 0.5 }
+        - { start: 120960, duration: 4536, pitch: 51, velocity: 0.7 }
+        - { start: 131040, duration: 2520, pitch: 37, velocity: 0.62 }
+        - { start: 131040, duration: 2520, pitch: 44, velocity: 0.5 }
+        - { start: 131040, duration: 4536, pitch: 51, velocity: 0.8 }
+        - { start: 136080, duration: 4536, pitch: 51, velocity: 0.5 }
+        - { start: 141120, duration: 2520, pitch: 36, velocity: 0.42 }
+        - { start: 141120, duration: 4536, pitch: 51, velocity: 0.7 }
+        - { start: 146160, duration: 2520, pitch: 36, velocity: 0.36 }
+        - { start: 146160, duration: 2520, pitch: 38, velocity: 0.4 }
+        - { start: 148680, duration: 2520, pitch: 38, velocity: 0.45 }
+        - { start: 151200, duration: 2520, pitch: 44, velocity: 0.5 }
+        - { start: 151200, duration: 2520, pitch: 48, velocity: 0.55 }
+        - { start: 151200, duration: 4536, pitch: 51, velocity: 0.8 }
+        - { start: 153720, duration: 2520, pitch: 48, velocity: 0.5 }
+        - { start: 156240, duration: 2520, pitch: 45, velocity: 0.6 }
+        - { start: 156240, duration: 4536, pitch: 51, velocity: 0.5 }
+        - { start: 158760, duration: 2520, pitch: 41, velocity: 0.65 }
+    as: rideFill
+  - command: note.humanize
+    params:
+      pattern: "$rideFill.id"
+      seed: 34
+      time: 70
+      velocity: 0.05
+  - command: pattern.add
+    params:
+      name: Ride and snare
+      duration: 161280
+      notes:
+        - { start: 0, duration: 2520, pitch: 36, velocity: 0.5 }
+        - { start: 0, duration: 20160, pitch: 49, velocity: 0.5 }
+        - { start: 0, duration: 4536, pitch: 51, velocity: 0.7 }
+        - { start: 10080, duration: 2520, pitch: 38, velocity: 0.5 }
+        - { start: 10080, duration: 2520, pitch: 44, velocity: 0.5 }
+        - { start: 10080, duration: 4536, pitch: 51, velocity: 0.8 }
+        - { start: 15120, duration: 2520, pitch: 36, velocity: 0.36 }
+        - { start: 15120, duration: 4536, pitch: 51, velocity: 0.5 }
+        - { start: 20160, duration: 2520, pitch: 36, velocity: 0.42 }
+        - { start: 20160, duration: 4536, pitch: 51, velocity: 0.7 }
+        - { start: 25200, duration: 2520, pitch: 38, velocity: 0.22 }
+        - { start: 30240, duration: 2520, pitch: 38, velocity: 0.55 }
+        - { start: 30240, duration: 2520, pitch: 44, velocity: 0.5 }
+        - { start: 30240, duration: 4536, pitch: 51, velocity: 0.8 }
+        - { start: 35280, duration: 2520, pitch: 38, velocity: 0.2 }
+        - { start: 35280, duration: 4536, pitch: 51, velocity: 0.5 }
+        - { start: 40320, duration: 2520, pitch: 36, velocity: 0.5 }
+        - { start: 40320, duration: 4536, pitch: 51, velocity: 0.7 }
+        - { start: 45360, duration: 2520, pitch: 38, velocity: 0.22 }
+        - { start: 50400, duration: 2520, pitch: 38, velocity: 0.5 }
+        - { start: 50400, duration: 2520, pitch: 44, velocity: 0.5 }
+        - { start: 50400, duration: 4536, pitch: 51, velocity: 0.8 }
+        - { start: 55440, duration: 4536, pitch: 51, velocity: 0.5 }
+        - { start: 60480, duration: 2520, pitch: 36, velocity: 0.42 }
+        - { start: 60480, duration: 4536, pitch: 51, velocity: 0.7 }
+        - { start: 65520, duration: 2520, pitch: 36, velocity: 0.36 }
+        - { start: 70560, duration: 2520, pitch: 38, velocity: 0.55 }
+        - { start: 70560, duration: 2520, pitch: 44, velocity: 0.5 }
+        - { start: 70560, duration: 4536, pitch: 51, velocity: 0.8 }
+        - { start: 75600, duration: 2520, pitch: 38, velocity: 0.2 }
+        - { start: 75600, duration: 4536, pitch: 51, velocity: 0.5 }
+        - { start: 80640, duration: 2520, pitch: 36, velocity: 0.5 }
+        - { start: 80640, duration: 4536, pitch: 51, velocity: 0.7 }
+        - { start: 90720, duration: 2520, pitch: 38, velocity: 0.5 }
+        - { start: 90720, duration: 2520, pitch: 44, velocity: 0.5 }
+        - { start: 90720, duration: 4536, pitch: 51, velocity: 0.8 }
+        - { start: 95760, duration: 2520, pitch: 36, velocity: 0.36 }
+        - { start: 95760, duration: 4536, pitch: 51, velocity: 0.5 }
+        - { start: 100800, duration: 2520, pitch: 36, velocity: 0.42 }
+        - { start: 100800, duration: 4536, pitch: 51, velocity: 0.7 }
+        - { start: 105840, duration: 2520, pitch: 38, velocity: 0.22 }
+        - { start: 110880, duration: 2520, pitch: 38, velocity: 0.55 }
+        - { start: 110880, duration: 2520, pitch: 44, velocity: 0.5 }
+        - { start: 110880, duration: 4536, pitch: 51, velocity: 0.8 }
+        - { start: 115920, duration: 2520, pitch: 38, velocity: 0.2 }
+        - { start: 115920, duration: 4536, pitch: 51, velocity: 0.5 }
+        - { start: 120960, duration: 2520, pitch: 36, velocity: 0.5 }
+        - { start: 120960, duration: 4536, pitch: 51, velocity: 0.7 }
+        - { start: 126000, duration: 2520, pitch: 38, velocity: 0.22 }
+        - { start: 131040, duration: 2520, pitch: 38, velocity: 0.5 }
+        - { start: 131040, duration: 2520, pitch: 44, velocity: 0.5 }
+        - { start: 131040, duration: 4536, pitch: 51, velocity: 0.8 }
+        - { start: 136080, duration: 4536, pitch: 51, velocity: 0.5 }
+        - { start: 141120, duration: 2520, pitch: 36, velocity: 0.42 }
+        - { start: 141120, duration: 4536, pitch: 51, velocity: 0.7 }
+        - { start: 146160, duration: 2520, pitch: 36, velocity: 0.36 }
+        - { start: 151200, duration: 2520, pitch: 38, velocity: 0.55 }
+        - { start: 151200, duration: 2520, pitch: 44, velocity: 0.5 }
+        - { start: 151200, duration: 4536, pitch: 51, velocity: 0.8 }
+        - { start: 156240, duration: 2520, pitch: 38, velocity: 0.2 }
+        - { start: 156240, duration: 4536, pitch: 51, velocity: 0.5 }
+    as: rideBack
+  - command: note.humanize
+    params:
+      pattern: "$rideBack.id"
+      seed: 35
+      time: 70
+      velocity: 0.05
+  - command: pattern.add
+    params:
+      name: Last beat
+      duration: 161280
+      notes:
+        - { start: 0, duration: 2520, pitch: 36, velocity: 0.5 }
+        - { start: 0, duration: 2520, pitch: 42, velocity: 0.62 }
+        - { start: 5040, duration: 2520, pitch: 42, velocity: 0.36 }
+        - { start: 10080, duration: 2520, pitch: 37, velocity: 0.62 }
+        - { start: 10080, duration: 2520, pitch: 42, velocity: 0.7 }
+        - { start: 15120, duration: 2520, pitch: 36, velocity: 0.36 }
+        - { start: 15120, duration: 2520, pitch: 42, velocity: 0.38 }
+        - { start: 20160, duration: 2520, pitch: 36, velocity: 0.42 }
+        - { start: 20160, duration: 2520, pitch: 42, velocity: 0.62 }
+        - { start: 25200, duration: 2520, pitch: 38, velocity: 0.22 }
+        - { start: 25200, duration: 2520, pitch: 42, velocity: 0.36 }
+        - { start: 30240, duration: 2520, pitch: 37, velocity: 0.66 }
+        - { start: 30240, duration: 2520, pitch: 42, velocity: 0.7 }
+        - { start: 35280, duration: 2520, pitch: 38, velocity: 0.2 }
+        - { start: 35280, duration: 2520, pitch: 42, velocity: 0.38 }
+        - { start: 40320, duration: 2520, pitch: 36, velocity: 0.5 }
+        - { start: 40320, duration: 2520, pitch: 42, velocity: 0.62 }
+        - { start: 45360, duration: 2520, pitch: 38, velocity: 0.22 }
+        - { start: 45360, duration: 2520, pitch: 42, velocity: 0.36 }
+        - { start: 50400, duration: 2520, pitch: 37, velocity: 0.62 }
+        - { start: 50400, duration: 2520, pitch: 42, velocity: 0.7 }
+        - { start: 55440, duration: 2520, pitch: 42, velocity: 0.38 }
+        - { start: 60480, duration: 2520, pitch: 36, velocity: 0.42 }
+        - { start: 60480, duration: 2520, pitch: 42, velocity: 0.62 }
+        - { start: 65520, duration: 2520, pitch: 36, velocity: 0.36 }
+        - { start: 65520, duration: 2520, pitch: 42, velocity: 0.36 }
+        - { start: 70560, duration: 2520, pitch: 37, velocity: 0.66 }
+        - { start: 70560, duration: 2520, pitch: 42, velocity: 0.7 }
+        - { start: 75600, duration: 2520, pitch: 38, velocity: 0.2 }
+        - { start: 75600, duration: 2520, pitch: 42, velocity: 0.38 }
+        - { start: 80640, duration: 2520, pitch: 36, velocity: 0.5 }
+        - { start: 80640, duration: 40320, pitch: 51, velocity: 0.5 }
+        - { start: 100800, duration: 20160, pitch: 49, velocity: 0.28 }
+    as: beatEnd
+  - command: note.humanize
+    params:
+      pattern: "$beatEnd.id"
+      seed: 36
+      time: 70
+      velocity: 0.05
+  - command: pattern.add
+    params:
+      name: Hats and pickup
+      duration: 40320
+      notes:
+        - { start: 0, duration: 2520, pitch: 42, velocity: 0.35 }
+        - { start: 10080, duration: 2520, pitch: 42, velocity: 0.45 }
+        - { start: 15120, duration: 2520, pitch: 42, velocity: 0.28 }
+        - { start: 20160, duration: 2520, pitch: 42, velocity: 0.4 }
+        - { start: 25200, duration: 2520, pitch: 38, velocity: 0.35 }
+        - { start: 30240, duration: 2520, pitch: 38, velocity: 0.45 }
+        - { start: 35280, duration: 2520, pitch: 48, velocity: 0.45 }
+    as: pickup
+  - command: note.humanize
+    params:
+      pattern: "$pickup.id"
+      seed: 37
+      time: 70
+      velocity: 0.05
+  - command: pattern.add
+    params:
+      name: "Strings, bridge"
+      duration: 322560
+      notes:
+        - { start: 0, duration: 40320, pitch: 62, velocity: 0.5 }
+        - { start: 0, duration: 40320, pitch: 69, velocity: 0.5 }
+        - { start: 40320, duration: 40320, pitch: 60, velocity: 0.5 }
+        - { start: 40320, duration: 40320, pitch: 67, velocity: 0.5 }
+        - { start: 80640, duration: 40320, pitch: 58, velocity: 0.5 }
+        - { start: 80640, duration: 40320, pitch: 65, velocity: 0.5 }
+        - { start: 120960, duration: 40320, pitch: 58, velocity: 0.5 }
+        - { start: 120960, duration: 40320, pitch: 64, velocity: 0.5 }
+        - { start: 161280, duration: 40320, pitch: 57, velocity: 0.5 }
+        - { start: 161280, duration: 40320, pitch: 64, velocity: 0.5 }
+        - { start: 201600, duration: 40320, pitch: 57, velocity: 0.5 }
+        - { start: 201600, duration: 40320, pitch: 62, velocity: 0.5 }
+        - { start: 241920, duration: 40320, pitch: 55, velocity: 0.5 }
+        - { start: 241920, duration: 40320, pitch: 60, velocity: 0.5 }
+        - { start: 282240, duration: 40320, pitch: 54, velocity: 0.5 }
+        - { start: 282240, duration: 40320, pitch: 60, velocity: 0.5 }
+    as: padBridge
+  - command: note.humanize
+    params:
+      pattern: "$padBridge.id"
+      seed: 41
+      time: 40
+      velocity: 0.03
+  - command: pattern.add
+    params:
+      name: "Strings, tune"
+      duration: 161280
+      notes:
+        - { start: 0, duration: 40320, pitch: 65, velocity: 0.46 }
+        - { start: 0, duration: 40320, pitch: 70, velocity: 0.46 }
+        - { start: 40320, duration: 40320, pitch: 64, velocity: 0.46 }
+        - { start: 40320, duration: 40320, pitch: 70, velocity: 0.46 }
+        - { start: 80640, duration: 40320, pitch: 64, velocity: 0.46 }
+        - { start: 80640, duration: 40320, pitch: 69, velocity: 0.46 }
+        - { start: 120960, duration: 40320, pitch: 63, velocity: 0.46 }
+        - { start: 120960, duration: 40320, pitch: 66, velocity: 0.46 }
+    as: padTune
+  - command: note.humanize
+    params:
+      pattern: "$padTune.id"
+      seed: 42
+      time: 40
+      velocity: 0.03
+  - command: pattern.add
+    params:
+      name: "Strings, last bars"
+      duration: 161280
+      notes:
+        - { start: 0, duration: 40320, pitch: 65, velocity: 0.46 }
+        - { start: 0, duration: 40320, pitch: 70, velocity: 0.46 }
+        - { start: 40320, duration: 40320, pitch: 64, velocity: 0.46 }
+        - { start: 40320, duration: 40320, pitch: 70, velocity: 0.46 }
+        - { start: 80640, duration: 75600, pitch: 57, velocity: 0.45 }
+        - { start: 80640, duration: 75600, pitch: 64, velocity: 0.45 }
+    as: padEnd
+  - command: note.humanize
+    params:
+      pattern: "$padEnd.id"
+      seed: 43
+      time: 40
+      velocity: 0.03
+  - command: pattern.add
+    params:
+      name: Tune
+      duration: 322560
+      notes:
+        - { start: 10080, duration: 5040, pitch: 74, velocity: 0.58 }
+        - { start: 15120, duration: 5040, pitch: 77, velocity: 0.64 }
+        - { start: 20160, duration: 15120, pitch: 81, velocity: 0.78 }
+        - { start: 35280, duration: 5040, pitch: 79, velocity: 0.66 }
+        - { start: 40320, duration: 15120, pitch: 76, velocity: 0.7 }
+        - { start: 55440, duration: 5040, pitch: 74, velocity: 0.6 }
+        - { start: 60480, duration: 13104, pitch: 72, velocity: 0.56 }
+        - { start: 85680, duration: 5040, pitch: 69, velocity: 0.55 }
+        - { start: 90720, duration: 5040, pitch: 72, velocity: 0.62 }
+        - { start: 95760, duration: 15120, pitch: 76, velocity: 0.74 }
+        - { start: 110880, duration: 10080, pitch: 79, velocity: 0.76 }
+        - { start: 120960, duration: 15120, pitch: 78, velocity: 0.74 }
+        - { start: 136080, duration: 5040, pitch: 75, velocity: 0.64 }
+        - { start: 141120, duration: 12600, pitch: 72, velocity: 0.55 }
+        - { start: 171360, duration: 5040, pitch: 74, velocity: 0.6 }
+        - { start: 176400, duration: 5040, pitch: 77, velocity: 0.68 }
+        - { start: 181440, duration: 10080, pitch: 81, velocity: 0.78 }
+        - { start: 191520, duration: 10080, pitch: 84, velocity: 0.84 }
+        - { start: 201600, duration: 15120, pitch: 82, velocity: 0.82 }
+        - { start: 216720, duration: 5040, pitch: 81, velocity: 0.72 }
+        - { start: 221760, duration: 10080, pitch: 79, velocity: 0.7 }
+        - { start: 231840, duration: 7056, pitch: 76, velocity: 0.6 }
+        - { start: 241920, duration: 20160, pitch: 81, velocity: 0.76 }
+        - { start: 262080, duration: 10080, pitch: 79, velocity: 0.68 }
+        - { start: 272160, duration: 7056, pitch: 72, velocity: 0.56 }
+        - { start: 282240, duration: 10080, pitch: 75, velocity: 0.66 }
+        - { start: 292320, duration: 20160, pitch: 74, velocity: 0.56 }
+    as: tune
+  - command: note.humanize
+    params:
+      pattern: "$tune.id"
+      seed: 51
+      time: 90
+      velocity: 0.03
+  - command: pattern.add
+    params:
+      name: Bridge
+      duration: 322560
+      notes:
+        - { start: 0, duration: 15120, pitch: 84, velocity: 0.8 }
+        - { start: 15120, duration: 5040, pitch: 82, velocity: 0.72 }
+        - { start: 20160, duration: 17136, pitch: 81, velocity: 0.74 }
+        - { start: 40320, duration: 15120, pitch: 79, velocity: 0.72 }
+        - { start: 55440, duration: 5040, pitch: 76, velocity: 0.64 }
+        - { start: 60480, duration: 14112, pitch: 74, velocity: 0.58 }
+        - { start: 80640, duration: 10080, pitch: 77, velocity: 0.66 }
+        - { start: 90720, duration: 5040, pitch: 79, velocity: 0.7 }
+        - { start: 95760, duration: 15120, pitch: 82, velocity: 0.8 }
+        - { start: 110880, duration: 5040, pitch: 81, velocity: 0.72 }
+        - { start: 115920, duration: 5040, pitch: 79, velocity: 0.68 }
+        - { start: 120960, duration: 25200, pitch: 81, velocity: 0.7 }
+        - { start: 166320, duration: 5040, pitch: 72, velocity: 0.58 }
+        - { start: 171360, duration: 5040, pitch: 76, velocity: 0.66 }
+        - { start: 176400, duration: 5040, pitch: 79, velocity: 0.74 }
+        - { start: 181440, duration: 20160, pitch: 84, velocity: 0.84 }
+        - { start: 201600, duration: 15120, pitch: 86, velocity: 0.88 }
+        - { start: 216720, duration: 5040, pitch: 84, velocity: 0.8 }
+        - { start: 221760, duration: 15120, pitch: 81, velocity: 0.7 }
+        - { start: 241920, duration: 10080, pitch: 79, velocity: 0.7 }
+        - { start: 252000, duration: 10080, pitch: 76, velocity: 0.64 }
+        - { start: 262080, duration: 5040, pitch: 72, velocity: 0.58 }
+        - { start: 267120, duration: 5040, pitch: 74, velocity: 0.6 }
+        - { start: 272160, duration: 10080, pitch: 76, velocity: 0.66 }
+        - { start: 282240, duration: 15120, pitch: 78, velocity: 0.72 }
+        - { start: 297360, duration: 5040, pitch: 75, velocity: 0.62 }
+        - { start: 302400, duration: 15120, pitch: 74, velocity: 0.56 }
+    as: bridgeTune
+  - command: note.humanize
+    params:
+      pattern: "$bridgeTune.id"
+      seed: 52
+      time: 90
+      velocity: 0.03
+  - command: pattern.add
+    params:
+      name: Last phrase
+      duration: 161280
+      notes:
+        - { start: 10080, duration: 5040, pitch: 74, velocity: 0.56 }
+        - { start: 15120, duration: 5040, pitch: 77, velocity: 0.62 }
+        - { start: 20160, duration: 15120, pitch: 81, velocity: 0.74 }
+        - { start: 35280, duration: 5040, pitch: 79, velocity: 0.62 }
+        - { start: 40320, duration: 15120, pitch: 76, velocity: 0.64 }
+        - { start: 55440, duration: 5040, pitch: 74, velocity: 0.56 }
+        - { start: 60480, duration: 13104, pitch: 72, velocity: 0.52 }
+        - { start: 85680, duration: 5040, pitch: 69, velocity: 0.5 }
+        - { start: 90720, duration: 5040, pitch: 72, velocity: 0.54 }
+        - { start: 95760, duration: 5040, pitch: 76, velocity: 0.6 }
+        - { start: 100800, duration: 50400, pitch: 79, velocity: 0.58 }
+    as: lastTune
+  - command: note.humanize
+    params:
+      pattern: "$lastTune.id"
+      seed: 53
+      time: 90
+      velocity: 0.03
+  - command: clip.add
+    params:
+      track: "$flute.id"
+      pattern: "$tune.id"
+      start: 161280
+      duration: 322560
+  - command: clip.add
+    params:
+      track: "$flute.id"
+      pattern: "$bridgeTune.id"
+      start: 483840
+      duration: 322560
+  - command: clip.add
+    params:
+      track: "$flute.id"
+      pattern: "$tune.id"
+      start: 806400
+      duration: 322560
+  - command: clip.add
+    params:
+      track: "$flute.id"
+      pattern: "$lastTune.id"
+      start: 1128960
+      duration: 161280
+  - command: clip.add
+    params:
+      track: "$piano.id"
+      pattern: "$introChords.id"
+      start: 0
+      duration: 161280
+  - command: clip.add
+    params:
+      track: "$piano.id"
+      pattern: "$chords.id"
+      start: 161280
+      duration: 322560
+  - command: clip.add
+    params:
+      track: "$piano.id"
+      pattern: "$bridgeChords.id"
+      start: 483840
+      duration: 322560
+  - command: clip.add
+    params:
+      track: "$piano.id"
+      pattern: "$chords.id"
+      start: 806400
+      duration: 322560
+  - command: clip.add
+    params:
+      track: "$piano.id"
+      pattern: "$endChords.id"
+      start: 1128960
+      duration: 161280
+  - command: clip.add
+    params:
+      track: "$strings.id"
+      pattern: "$padBridge.id"
+      start: 483840
+      duration: 322560
+  - command: clip.add
+    params:
+      track: "$strings.id"
+      pattern: "$padTune.id"
+      start: 806400
+      duration: 322560
+  - command: clip.add
+    params:
+      track: "$strings.id"
+      pattern: "$padEnd.id"
+      start: 1128960
+      duration: 161280
+  - command: clip.add
+    params:
+      track: "$bass.id"
+      pattern: "$bassTwo.id"
+      start: 161280
+      duration: 322560
+  - command: clip.add
+    params:
+      track: "$bass.id"
+      pattern: "$bassWalk.id"
+      start: 483840
+      duration: 322560
+  - command: clip.add
+    params:
+      track: "$bass.id"
+      pattern: "$bassWalkTune.id"
+      start: 806400
+      duration: 322560
+  - command: clip.add
+    params:
+      track: "$bass.id"
+      pattern: "$bassEnd.id"
+      start: 1128960
+      duration: 161280
+  - command: clip.add
+    params:
+      track: "$drums.id"
+      pattern: "$pickup.id"
+      start: 120960
+      duration: 40320
+  - command: clip.add
+    params:
+      track: "$drums.id"
+      pattern: "$beat.id"
+      start: 161280
+      duration: 161280
+  - command: clip.add
+    params:
+      track: "$drums.id"
+      pattern: "$beatFill.id"
+      start: 322560
+      duration: 161280
+  - command: clip.add
+    params:
+      track: "$drums.id"
+      pattern: "$ride.id"
+      start: 483840
+      duration: 161280
+  - command: clip.add
+    params:
+      track: "$drums.id"
+      pattern: "$rideFill.id"
+      start: 645120
+      duration: 161280
+  - command: clip.add
+    params:
+      track: "$drums.id"
+      pattern: "$rideBack.id"
+      start: 806400
+      duration: 161280
+  - command: clip.add
+    params:
+      track: "$drums.id"
+      pattern: "$rideFill.id"
+      start: 967680
+      duration: 161280
+  - command: clip.add
+    params:
+      track: "$drums.id"
+      pattern: "$beatEnd.id"
+      start: 1128960
+      duration: 161280

@@ -24,11 +24,11 @@ Use the same filename in the manifest, the welcome note and the editor.
 
 ## Sources
 
-The FLUX recording deck and its cover are original Kition artwork. The other examples
-come from [Kition Showcase](https://github.com/KitionAI/kition-showcase/tree/ed9b7ef335a2c967b125d9c7cfe8a32660c3b12c)
+The FLUX recording deck and its cover, the poster `Harbor jazz.kdesign` ([design.yaml](design.yaml))
+and the song `Friday at the pier.kmusic` ([music.yaml](music.yaml)) are original Kition work. The
+other examples come from [Kition Showcase](https://github.com/KitionAI/kition-showcase/tree/ed9b7ef335a2c967b125d9c7cfe8a32660c3b12c)
 under the [Apache License 2.0](../../LICENSE). The recipes adapt the commands to the
-current document formats, including the editable bookshop sign, magazine fonts, sales
-filters, film markers and animation timing.
+current document formats, including the sales filters, film markers and animation timing.
 
 | Example | Showcase source | Maintained as |
 | --- | --- | --- |
@@ -41,9 +41,7 @@ filters, film markers and animation timing.
 | Review notes.pdf | `pdf/reviewed-quarterly-report` | Document |
 | Home energy.html | `html/home-energy-dashboard` | Document |
 | Neon type.psd | `photo/retro-80s-extruded-title` | Document |
-| Corner bookshop.kvector | `vector/isometric-corner-bookshop` | [vector.yaml](vector.yaml) |
-| Tideline magazine.klayout | `layout/tideline-magazine-feature` | [layout.yaml](layout.yaml) |
-| Sales dashboard.kdesign | `design/sales-analytics-dashboard` | [design.yaml](design.yaml) |
+| Sales dashboard.kmockup | `design/sales-analytics-dashboard` | [mockup.yaml](mockup.yaml) |
 | Six places.kfilm | `film/six-places-beat-montage` | [film.yaml](film.yaml) |
 | Ringed planet.kmotion | `motion/ringed-planet-3d-title` | [motion.yaml](motion.yaml) |
 | Apartment plan.dxf | `cad/two-bedroom-apartment-plan` | Document |

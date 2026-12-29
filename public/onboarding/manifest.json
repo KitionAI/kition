@@ -1,5 +1,5 @@
 {
-  "version": 21,
+  "version": 22,
   "folder": "Getting Started",
   "welcome": {
     "filename": "Welcome to Kition.md",
@@ -28,11 +28,11 @@
         { "asset": "project/Review notes.pdf", "filename": "Review notes.pdf" },
         { "asset": "project/Home energy.html", "filename": "Home energy.html" },
         { "asset": "project/Neon type.psd", "filename": "Neon type.psd" },
-        { "asset": "project/Corner bookshop.kvector", "filename": "Corner bookshop.kvector" },
-        { "asset": "project/Tideline magazine.klayout", "filename": "Tideline magazine.klayout" },
-        { "asset": "project/Sales dashboard.kdesign", "filename": "Sales dashboard.kdesign" },
+        { "asset": "project/Harbor jazz.kdesign", "filename": "Harbor jazz.kdesign" },
+        { "asset": "project/Sales dashboard.kmockup", "filename": "Sales dashboard.kmockup" },
         { "asset": "project/Six places.kfilm", "filename": "Six places.kfilm" },
         { "asset": "project/Ringed planet.kmotion", "filename": "Ringed planet.kmotion" },
+        { "asset": "project/Friday at the pier.kmusic", "filename": "Friday at the pier.kmusic" },
         { "asset": "project/Apartment plan.dxf", "filename": "Apartment plan.dxf" },
         { "asset": "project/FLUX recorder.kscene", "filename": "FLUX recorder.kscene" }
       ]

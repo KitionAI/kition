@@ -1,7 +1,7 @@
 """The Kition mark: a mosaic K on a tile (docs/design.md, Brand marks and kit icons).
 
-A K on a 3x3 grid: a full-height stem in Kition purple, three keys in kit hues (Layout pink,
-Photo cyan, Slide orange) and the three unused cells as faint purple slots, which make the mosaic.
+A K on a 3x3 grid: a full-height stem in Kition purple, three keys (pink, and in kit hues Photo
+cyan and Slide orange) and the three unused cells as faint purple slots, which make the mosaic.
 """
 import json
 from dataclasses import dataclass
@@ -13,8 +13,9 @@ from wordmark import outline
 
 PRIMARY = '#5645d4'
 _KITS = {kit.id: kit for kit in kit_icons.KITS}
-# (column, row) of each key and the kit whose hue it wears, top to bottom.
-KEYS = [((2, 0), 'layout'), ((1, 1), 'photo'), ((2, 2), 'slide')]
+# (column, row) of each key and its hue on light and dark surfaces, top to bottom.
+KEYS = [((2, 0), ('#d63e95', '#f57bbd'))] + [
+    (cell, (_KITS[kit].hue, _KITS[kit].brand_dark)) for cell, kit in [((1, 1), 'photo'), ((2, 2), 'slide')]]
 SLOTS = [(1, 0), (2, 1), (1, 2)]
 
 # The 256 master: 44-unit cells with 10-unit gaps. The K sits 6 units right of centre so the
@@ -31,11 +32,11 @@ class Palette:
 
 
 # On the pastel tile (the in-app mark).
-ICON = Palette(PRIMARY, tuple(_KITS[k].hue for _, k in KEYS), PRIMARY, .16)
+ICON = Palette(PRIMARY, tuple(hues[0] for _, hues in KEYS), PRIMARY, .16)
 # Without a tile on white and light surfaces.
 LIGHT = Palette(PRIMARY, ICON.keys, PRIMARY, .14)
 # Without a tile on dark surfaces: Kition purple and the kits' dark-theme hues.
-DARK = Palette(_KITS['note'].brand_dark, tuple(_KITS[k].brand_dark for _, k in KEYS), _KITS['note'].brand_dark, .2)
+DARK = Palette(_KITS['note'].brand_dark, tuple(hues[1] for _, hues in KEYS), _KITS['note'].brand_dark, .2)
 TILE = kit_icons.tint(PRIMARY, kit_icons.TILE_TINT)
 
 

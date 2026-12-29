@@ -23,16 +23,16 @@ KITS = [
     Kit('sheet', 'Sheet', '#1f9d4c', '#1a8641', '#4fd17b'),
     Kit('board', 'Board', '#f2b200', '#966e00', '#ffd04d'),
     Kit('slide', 'Slide', '#f0701a', '#c0550d', '#ff9a55'),
-    Kit('layout', 'Layout', '#d63e95', '#d32f8d', '#f57bbd'),
-    Kit('vector', 'Vector', '#6fa313', '#58810f', '#a6d64a'),
+    Kit('design', 'Design', '#be185d', '#be185d', '#f9a8d4'),
+    Kit('mockup', 'Mockup', '#00a676', '#00875f', '#02da96'),
     Kit('photo', 'Photo', '#0aa3cf', '#087fa1', '#4ccbf0'),
     Kit('motion', 'Motion', '#b03fd6', '#b03fd6', '#d27cf0'),
+    Kit('music', 'Music', '#0f766e', '#0f766e', '#5eead4'),
     Kit('film', 'Film', '#2d2f3a', '#2d2f3a', '#a3a7b8'),
     Kit('pdf', 'PDF', '#dc3b2e', '#db3527', '#ff7a6b'),
     Kit('cad', 'CAD', '#4f6d8a', '#4f6d8a', '#8eabc8'),
     Kit('html', 'HTML', '#c65b32', '#b64b22', '#ff986b'),
     Kit('scene', 'Scene', '#c47a32', '#9a5a22', '#e3a46b'),
-    Kit('design', 'Design', '#00a676', '#00875f', '#02da96'),
 ]
 
 # The kit that declares each palette entry as its `ui.brand`.
@@ -91,17 +91,13 @@ def glyph(kit):
                 + f'<rect x="32" y="88" width="176" height="116" rx="16" {full}/>'
                 + _line('M56 120H124', ac, 12) + f'<rect x="56" y="140" width="68" height="40" rx="8" fill="{ac}" opacity=".45"/>'
                 + f'<circle cx="164" cy="156" r="24" fill="{ac}" opacity=".7"/>')
-    if kit.id == 'layout':
-        return (f'<rect x="56" y="36" width="144" height="184" rx="14" {full}/>'
-                + f'<rect x="70" y="50" width="116" height="156" fill="none" stroke="{ac}" stroke-width="2.5" stroke-dasharray="6 6" opacity=".6"/>'
-                + f'<rect x="78" y="60" width="100" height="46" rx="8" fill="{ac}" opacity=".55"/>'
-                + _line('M80 126H120M80 146H120M80 166H120M80 186H110', ac, 8, .6)
-                + _line('M136 126H176M136 146H176M136 166H176M136 186H162', ac, 8, .6))
-    if kit.id == 'vector':
-        return (_line('M52 196C68 92 180 164 204 60', fg, 16) + _line('M204 60L148 48', fg, 6, .8)
-                + f'<circle cx="148" cy="48" r="12" fill="{fg}"/>'
-                + f'<rect x="38" y="182" width="28" height="28" rx="6" {full}/>'
-                + f'<rect x="190" y="46" width="28" height="28" rx="6" fill="{ac}" stroke="{fg}" stroke-width="6"/>')
+    if kit.id == 'design':
+        # A poster of plain shapes, and the same design on a square page behind it.
+        return (f'<rect x="112" y="92" width="108" height="108" rx="16" {back}/>'
+                + f'<rect x="40" y="36" width="124" height="184" rx="16" {full}/>'
+                + f'<circle cx="102" cy="86" r="32" fill="{ac}" opacity=".9"/>'
+                + f'<path d="M40 134Q71 116 102 134T164 134V154Q133 136 102 154T40 154Z" fill="{ac}" opacity=".45"/>'
+                + _line('M62 178H142', ac, 12, .9) + _line('M62 200H112', ac, 8, .6))
     if kit.id == 'photo':
         return (f'<rect x="72" y="36" width="144" height="120" rx="18" {back}/>'
                 + f'<rect x="40" y="76" width="160" height="136" rx="20" {full}/>'
@@ -115,6 +111,13 @@ def glyph(kit):
         return (g + f'<circle cx="184" cy="82" r="30" {full}/>'
                 + f'<rect x="40" y="184" width="24" height="24" rx="4" fill="{fg}" transform="rotate(45 52 196)"/>'
                 + f'<rect x="40" y="184" width="24" height="24" rx="4" fill="none" stroke="{ac}" stroke-width="4" transform="rotate(45 52 196)"/>')
+    if kit.id == 'music':
+        # Two beamed notes.
+        def head(x, y):
+            return f'<ellipse cx="{x}" cy="{y}" rx="29" ry="23" {full} transform="rotate(-20 {x} {y})"/>'
+        return (f'<path d="M88 72L208 44V88L104 112V190H88Z" {full}/><path d="M192 60H208V166H192Z" {full}/>'
+                + head(78, 190) + head(182, 166) + _line('M106 88L190 68', ac, 8, .75)
+                + _line('M62 186Q68 175 80 174M166 162Q172 151 184 150', ac, 6, .6))
     if kit.id == 'film':
         g = (f'<rect x="44" y="104" width="168" height="108" rx="18" {full}/>'
              f'<path d="M48 72L200 44Q210 42 212 52L216 74L52 104Z" {full}/>')
@@ -141,7 +144,7 @@ def glyph(kit):
                 + f'<path d="M56 82L128 124V208L56 166Z" {full}/>'
                 + f'<path d="M200 82V166L128 208V124Z" fill="{fg}" fill-opacity=".72"/>'
                 + _line('M56 82L128 124L200 82M128 124V208', ac, 5, .7) + ring('M32 160C32 208 224 208 224 160'))
-    if kit.id == 'design':
+    if kit.id == 'mockup':
         # Two screens of an interface, a prototype link running from a button on one to the other.
         return (f'<rect x="146" y="88" width="76" height="120" rx="14" {back}/>'
                 + _line('M162 112H206', fg, 9, .7) + f'<rect x="162" y="128" width="44" height="32" rx="6" {back}/>'
@@ -194,10 +197,9 @@ def small_glyph(kit):
         return page + _p('M4 7H5.4L6 10.2L6.9 7H8.1L9 10.2L9.6 7H11L9.7 12H8.4L7.5 9L6.6 12H5.3Z', w)
     if kit.id == 'pdf':
         return page + _r(4, 8, 8, 4, w) + _r(5, 9, 6, 2, d)
-    if kit.id == 'layout':
-        # A laid-out page: a headline, a picture across the top, and two columns of text.
-        return (page + _r(4, 3, 5, 1, w) + _r(4, 6, 8, 3, w)
-                + _r(4, 10, 3, 1, w) + _r(9, 10, 3, 1, w) + _r(4, 12, 3, 1, w) + _r(9, 12, 3, 1, w))
+    if kit.id == 'design':
+        # A poster: a round shape over two lines of words.
+        return (_r(2, 1, 12, 14, c, rx=1.5) + _p('M8 3A3 3 0 1 1 7.99 3Z', w) + _r(4, 10, 8, 2, w) + _r(4, 13, 5, 1, w, '.7'))
     if kit.id == 'table':
         return (_r(1, 2, 14, 12, c, rx=2) + _r(2, 6, 12, 7, w) + _r(2, 8, 12, 1, c) + _r(2, 10, 12, 1, c)
                 + _r(5, 6, 1, 7, c))
@@ -210,14 +212,14 @@ def small_glyph(kit):
     if kit.id == 'slide':
         return (_r(1, 2, 14, 9, c, rx=1.5) + _r(3, 4, 5, 2, w) + _r(10, 6, 3, 3, w)
                 + _r(7, 11, 2, 3, c) + _r(4, 14, 8, 1, c))
-    if kit.id == 'vector':
-        return (_p('M2.8 12.4C4.2 5.6 9.4 10.4 12.2 3.2L14.8 4.3C11 14 5.8 9.4 5.4 13.4Z', c) + _r(1, 11, 4, 4, c)
-                + _r(11, 1, 4, 4, w) + _p('M11 1H15V5H11ZM12 2V4H14V2Z', c))
     if kit.id == 'photo':
         return _r(1, 2, 14, 12, c, rx=2) + _p('M3 12L6.5 7.5L9 10.5L10.5 9L13 12Z', w) + _r(10, 4, 2, 2, w)
     if kit.id == 'motion':
         return (_p('M10.5 1A4.5 4.5 0 1 1 10.49 1Z', c) + _p('M5.5 7A3 3 0 1 1 5.49 7Z', c, '.7')
                 + _p('M2.5 11.5A2 2 0 1 1 2.49 11.5Z', c, '.45'))
+    if kit.id == 'music':
+        return (_r(5, 1, 10, 4, c, rx=1) + _r(5, 2, 2, 11, c) + _r(13, 2, 2, 9, c) + _r(1, 11, 6, 4, c, rx=2)
+                + _r(9, 9, 6, 4, c, rx=2))
     if kit.id == 'film':
         return (_r(1, 6, 14, 9, c, rx=1.5) + _p('M1 2H15V5H1Z', c) + _p('M4 2H6L5 5H3ZM9 2H11L10 5H8Z', w)
                 + _p('M6 8L11 10.5L6 13Z', w))
@@ -228,7 +230,7 @@ def small_glyph(kit):
     if kit.id == 'scene':
         return (_p('M8 1L14 4.5V11.5L8 15L2 11.5V4.5Z', c) + _p('M8 1L14 4.5L8 8L2 4.5Z', w, '.5')
                 + _p('M8 8L14 4.5V11.5L8 15Z', w, '.25'))
-    if kit.id == 'design':
+    if kit.id == 'mockup':
         # The screen with its button, the link, and the second screen behind.
         return (_r(10, 5, 5, 9, c, '.55', rx=1) + _r(1, 2, 8, 12, c, rx=1.5) + _r(3, 4, 4, 1, w)
                 + _r(3, 10, 4, 2, w) + _r(9, 9, 2, 1, c))

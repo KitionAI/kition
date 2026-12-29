@@ -30,15 +30,15 @@
     "light": "#c0550d",
     "dark": "#ff9a55"
   },
-  "layout": {
-    "kitId": "kit.layout",
-    "light": "#d32f8d",
-    "dark": "#f57bbd"
+  "design": {
+    "kitId": "kit.design",
+    "light": "#be185d",
+    "dark": "#f9a8d4"
   },
-  "vector": {
-    "kitId": "kit.vector",
-    "light": "#58810f",
-    "dark": "#a6d64a"
+  "mockup": {
+    "kitId": "kit.mockup",
+    "light": "#00875f",
+    "dark": "#02da96"
   },
   "photo": {
     "kitId": "kit.photo",
@@ -49,6 +49,11 @@
     "kitId": "kit.motion",
     "light": "#b03fd6",
     "dark": "#d27cf0"
+  },
+  "music": {
+    "kitId": "kit.music",
+    "light": "#0f766e",
+    "dark": "#5eead4"
   },
   "film": {
     "kitId": "kit.film",
@@ -74,10 +79,5 @@
     "kitId": "kit.scene",
     "light": "#9a5a22",
     "dark": "#e3a46b"
-  },
-  "design": {
-    "kitId": "kit.design",
-    "light": "#00875f",
-    "dark": "#02da96"
   }
 }

@@ -40,9 +40,9 @@ class MarkTests(unittest.TestCase):
         kits = {kit.id: kit for kit in kit_icons.KITS}
         self.assertEqual(mark.ICON.stem, '#5645d4')
         self.assertEqual(mark.ICON.keys, ('#d63e95', '#0aa3cf', '#f0701a'))
-        self.assertEqual(mark.ICON.keys, tuple(kits[k].hue for _, k in mark.KEYS))
+        self.assertEqual(mark.ICON.keys[1:], (kits['photo'].hue, kits['slide'].hue))
         self.assertEqual(mark.DARK.stem, kits['note'].brand_dark)
-        self.assertEqual(mark.DARK.keys, tuple(kits[k].brand_dark for _, k in mark.KEYS))
+        self.assertEqual(mark.DARK.keys, ('#f57bbd', kits['photo'].brand_dark, kits['slide'].brand_dark))
         for palette in (mark.ICON, mark.LIGHT, mark.DARK):
             for colour in (palette.stem, palette.slot, *palette.keys):
                 self.assertRegex(colour, HEX)
@@ -134,8 +134,8 @@ class MarkTests(unittest.TestCase):
 class KitIconTests(unittest.TestCase):
     def test_kits_in_spec_order(self):
         self.assertEqual([k.id for k in kit_icons.KITS], [
-            'note', 'doc', 'table', 'sheet', 'board', 'slide', 'layout',
-            'vector', 'photo', 'motion', 'film', 'pdf', 'cad', 'html', 'scene', 'design'])
+            'note', 'doc', 'table', 'sheet', 'board', 'slide', 'design',
+            'mockup', 'photo', 'motion', 'music', 'film', 'pdf', 'cad', 'html', 'scene'])
 
     def test_each_icon_is_a_flat_soft_tile(self):
         for kit in kit_icons.KITS:
@@ -158,7 +158,7 @@ class KitIconTests(unittest.TestCase):
 
     def test_colors_json_names_each_kit(self):
         palette = json.loads(kit_icons.colors_json())
-        self.assertEqual(palette['layout']['kitId'], 'kit.layout')
+        self.assertEqual(palette['mockup']['kitId'], 'kit.mockup')
         self.assertEqual(palette['photo'], {'kitId': 'kit.photo', 'light': '#087fa1', 'dark': '#4ccbf0'})
 
     def test_small_icons_are_flat_and_bold(self):

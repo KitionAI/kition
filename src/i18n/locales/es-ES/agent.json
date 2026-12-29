@@ -155,6 +155,20 @@
         }
       },
       "design": {
+        "poster": {
+          "label": "Diseñar un cartel para un evento",
+          "change": "Coloca en la página un título, formas y los datos"
+        },
+        "sizes": {
+          "label": "Hacer una versión cuadrada y otra vertical",
+          "change": "Añade dos páginas: 1080×1080 y 1080×1920"
+        },
+        "colors": {
+          "label": "Probar otra paleta de colores",
+          "change": "Cambia los colores del diseño; el texto y la composición se mantienen"
+        }
+      },
+      "mockup": {
         "screen": {
           "label": "Diseñar una pantalla de inicio de sesión",
           "change": "Añade un marco nuevo con campos y un botón"
@@ -210,20 +224,6 @@
           "change": "Añade texto alternativo y etiquetas, y ordena los títulos"
         }
       },
-      "layout": {
-        "flyer": {
-          "label": "Maquetar un folleto de una página",
-          "change": "Añade una página con titular, marco de imagen y texto"
-        },
-        "styles": {
-          "label": "Unificar los estilos de texto",
-          "change": "Aplica un estilo de párrafo a cada tipo de texto"
-        },
-        "overflow": {
-          "label": "Arreglar el texto que desborda su marco",
-          "change": "Ajusta los marcos o enlaza el texto al siguiente"
-        }
-      },
       "motion": {
         "intro": {
           "label": "Animar una entrada de título",
@@ -236,6 +236,20 @@
         "loop": {
           "label": "Hacer que se repita en bucle",
           "change": "Hace que el último fotograma coincida con el primero"
+        }
+      },
+      "music": {
+        "song": {
+          "label": "Escribir una canción tranquila de 16 compases",
+          "change": "Añade pistas de acordes, bajo, batería y melodía"
+        },
+        "beat": {
+          "label": "Añadir un ritmo de batería",
+          "change": "Añade una pista de batería con un patrón de cuatro compases"
+        },
+        "balance": {
+          "label": "Equilibrar las pistas",
+          "change": "Cambia el volumen de cada pista; las notas se mantienen"
         }
       },
       "note": {
@@ -334,20 +348,6 @@
         "duplicates": {
           "label": "Buscar registros duplicados",
           "change": "Los enumera en el chat; no borra nada"
-        }
-      },
-      "vector": {
-        "palette": {
-          "label": "Cambiar a una paleta más suave",
-          "change": "Cambia los colores de relleno y trazo"
-        },
-        "icon": {
-          "label": "Dibujar un icono sencillo",
-          "change": "Añade un grupo nuevo de formas en la mesa de trabajo"
-        },
-        "align": {
-          "label": "Alinear y repartir las formas",
-          "change": "Mueve las formas a una disposición uniforme"
         }
       }
     }

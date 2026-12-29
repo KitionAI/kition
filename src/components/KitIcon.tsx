@@ -4,8 +4,8 @@ import { resolveBundledAssetURL } from '@/lib/bundledAssets'
 import { cn } from '@/lib/cn'
 
 export const KIT_ICON_IDS = [
-  'note', 'doc', 'table', 'sheet', 'board', 'slide', 'layout',
-  'vector', 'photo', 'motion', 'film', 'pdf', 'cad', 'html', 'scene', 'design',
+  'note', 'doc', 'table', 'sheet', 'board', 'slide', 'design',
+  'mockup', 'photo', 'motion', 'music', 'film', 'pdf', 'cad', 'html', 'scene',
 ] as const
 
 /** A kit's name (its id without `kit.`): its icons are `kit-icons/<name>.svg` and `<name>-small.svg`. */

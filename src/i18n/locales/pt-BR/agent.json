@@ -155,6 +155,20 @@
         }
       },
       "design": {
+        "poster": {
+          "label": "Criar um pôster de evento",
+          "change": "Coloca na página um título, formas e as informações"
+        },
+        "sizes": {
+          "label": "Fazer uma versão quadrada e uma para stories",
+          "change": "Adiciona duas páginas: 1080×1080 e 1080×1920"
+        },
+        "colors": {
+          "label": "Testar outra paleta de cores",
+          "change": "Muda as cores do design; o texto e o layout permanecem"
+        }
+      },
+      "mockup": {
         "screen": {
           "label": "Projetar uma tela de login",
           "change": "Adiciona um novo quadro com campos e um botão"
@@ -210,20 +224,6 @@
           "change": "Adiciona texto alternativo e rótulos e ordena os títulos"
         }
       },
-      "layout": {
-        "flyer": {
-          "label": "Diagramar um folheto de uma página",
-          "change": "Adiciona uma página com título, quadro de imagem e texto"
-        },
-        "styles": {
-          "label": "Padronizar os estilos de texto",
-          "change": "Aplica um estilo de parágrafo a cada tipo de texto"
-        },
-        "overflow": {
-          "label": "Corrigir texto que transborda da caixa",
-          "change": "Ajusta as caixas ou encadeia o texto na próxima"
-        }
-      },
       "motion": {
         "intro": {
           "label": "Animar uma abertura de título",
@@ -236,6 +236,20 @@
         "loop": {
           "label": "Fazer repetir em loop",
           "change": "Faz o último quadro coincidir com o primeiro"
+        }
+      },
+      "music": {
+        "song": {
+          "label": "Escrever uma música calma de 16 compassos",
+          "change": "Adiciona faixas de acordes, baixo, bateria e melodia"
+        },
+        "beat": {
+          "label": "Adicionar uma batida de bateria",
+          "change": "Adiciona uma faixa de bateria com um padrão de quatro compassos"
+        },
+        "balance": {
+          "label": "Equilibrar as faixas",
+          "change": "Muda o volume de cada faixa; as notas permanecem"
         }
       },
       "note": {
@@ -334,20 +348,6 @@
         "duplicates": {
           "label": "Encontrar registros duplicados",
           "change": "Lista-os no chat; não apaga nada"
-        }
-      },
-      "vector": {
-        "palette": {
-          "label": "Recolorir com uma paleta mais suave",
-          "change": "Muda as cores de preenchimento e contorno"
-        },
-        "icon": {
-          "label": "Desenhar um ícone simples",
-          "change": "Adiciona um novo grupo de formas na prancheta"
-        },
-        "align": {
-          "label": "Alinhar e distribuir as formas",
-          "change": "Move as formas para um layout uniforme"
         }
       }
     }

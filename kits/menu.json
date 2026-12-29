@@ -18,16 +18,16 @@
       "group": "design",
       "kits": [
         "photo",
-        "vector",
-        "layout",
-        "design"
+        "design",
+        "mockup"
       ]
     },
     {
       "group": "media",
       "kits": [
         "film",
-        "motion"
+        "motion",
+        "music"
       ]
     },
     {
