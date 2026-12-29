@@ -1,5 +1,5 @@
 {
-  "$schema": "https://github.com/KitionAI/kition-sdk/schemas/kit.schema.json",
+  "$schema": "https://github.com/KitionPkg/kition-base/schemas/kit.schema.json",
   "khp": "202612",
   "level": "agent-ready",
   "id": "kit.design",
@@ -83,10 +83,10 @@
       "noun": "design",
       "fileTypes": ".kdesign and SVG",
       "reports": "its pages with their layers from back to front, each with its kind, name, box and words, and the brand's colors and text styles",
-      "covers": "posters, covers, social posts, banners and cards: pages of any size, texts, shapes, pictures, QR codes, frames that lay out their layers, brand colors and text styles; `page.adapt` makes the same design in another size, which follows the first",
+      "covers": "posters, covers, social posts, banners, cards and logos: `page.compose` makes a finished page of words by an arrangement and a look; pages of any size, texts, shapes, pictures, QR codes, frames that lay out their layers, brand colors and text styles; `page.adapt` makes the same design in another size, which follows the first",
       "queries": "`text`, `image`, `page`, `layout`, or `brand`",
       "example": "text.add",
-      "use": "a poster, a cover, a social post, a banner or a card"
+      "use": "a poster, a logo, a cover, a social post, a banner or a card"
     }
   },
   "headless": {

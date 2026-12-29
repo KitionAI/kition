@@ -177,7 +177,7 @@ fn only_the_writer_writes_the_hosts_parts() {
 fn serves_checkpoints() {
     let (_dir, root) = workspace();
     let store = DocumentStore::new(&root);
-    let meta = meta(FILE, "a.kdesign");
+    let meta = meta(FILE, "a.kmockup");
     let input =
         |origin: &str, label: Option<&str>| CheckpointInput { origin: origin.into(), label: label.map(str::to_owned), ..CheckpointInput::default() };
     let saved = ok(store.write_entry(W, FILE, save(&meta, b"first", "Cgs=", Some(input("save", None)))));

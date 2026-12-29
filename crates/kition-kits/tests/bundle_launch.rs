@@ -24,7 +24,7 @@ use binary::mock_binary;
 /// and, unless `without_kit`, the example kit's executable beside it.
 fn bundle(dir: &Path, mock: &Path, without_kit: bool) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
-    let root = dir.join("kition-sdk");
+    let root = dir.join("kition-base");
     let bin = root.join("bin").join(bundle_platform());
     std::fs::create_dir_all(root.join("kits/example")).unwrap();
     std::fs::create_dir_all(&bin).unwrap();

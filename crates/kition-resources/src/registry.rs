@@ -1,6 +1,6 @@
 // Copied from kition-sdk crates/kition-resources/src/registry.rs by scripts/sync-kit-host.mjs; change it there, not here.
 //! Where kits, their editors and the kit index are downloaded from: npm registries. Every kit
-//! version is published as npm packages (`@kition/<kit>-<platform>`, `@kition/<kit>`, kition-sdk's
+//! version is published as npm packages (`@kition/<kit>-<platform>`, `@kition/<kit>`, kition-base's
 //! `tools/kit-npm.mjs`), and the kit index as `@kition/kits`; npm has mirrors where GitHub is slow
 //! or out of reach. `KITION_NPM_SCOPE` names another scope ([`Scope`]), whose packages have the
 //! same names: `<scope>/<kit>-<platform>`, `<scope>/<kit>`, `<scope>/kits`.

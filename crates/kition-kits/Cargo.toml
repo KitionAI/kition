@@ -41,7 +41,7 @@ tracing = "0.1"
 tempfile = "3"
 
 [features]
-# The manifests of Kition's kits as fixtures (`definitions::fixture_kits`), for tests.
+# The manifests of Kition's kits and of the Example kit as fixtures (`definitions::fixture_kits`), for tests.
 test-kits = []
 
 [[bin]]

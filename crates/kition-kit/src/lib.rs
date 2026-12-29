@@ -1,6 +1,6 @@
 // Copied from kition-sdk crates/kition-kit/src/lib.rs by scripts/sync-kit-host.mjs; change it there, not here.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
-//! # kition-sdk
+//! # kition-base
 //!
 //! The Kition SDK makes an engine editable inside Kition. A kit compiles its engine to
 //! WebAssembly: the engine runs in a Web Worker and renders pixels, and Kition draws the editor

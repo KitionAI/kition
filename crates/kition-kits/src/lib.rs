@@ -34,6 +34,19 @@ pub fn runtime() -> std::io::Result<tokio::runtime::Runtime> {
     tokio::runtime::Builder::new_multi_thread().thread_stack_size(WORKER_STACK).enable_all().build()
 }
 
+/// What [`set_version`] set.
+static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// Names the version of the program that serves the kits, such as `kition`'s, to the clients and
+/// kits it speaks with. Without it they are told this crate's. The first call stands.
+pub fn set_version(version: &str) {
+    let _ = VERSION.set(version.to_owned());
+}
+
+pub(crate) fn version() -> &'static str {
+    VERSION.get().map_or(env!("CARGO_PKG_VERSION"), String::as_str)
+}
+
 /// Ends the runtime of a server on standard input and output, whose work is done. An answer that its
 /// client does not take is still being written by a thread that nothing can stop, so it is not waited for.
 pub fn end(runtime: tokio::runtime::Runtime) {

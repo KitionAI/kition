@@ -1455,7 +1455,7 @@ impl KitManager {
             protocol_version: PROTOCOL_VERSION,
             token: process.token().to_owned(),
             role,
-            client: ClientInfo { name: "Kition".into(), version: env!("CARGO_PKG_VERSION").into() },
+            client: ClientInfo { name: "Kition".into(), version: crate::version().into() },
             locale: (role == Role::Host).then(|| "en-US".to_owned()),
             appearance: (role == Role::Host).then_some(Appearance::Light),
             host_services: if role == Role::Host { services.services() } else { Vec::new() },

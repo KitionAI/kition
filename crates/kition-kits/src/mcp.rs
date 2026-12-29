@@ -44,8 +44,8 @@ pub fn on_tool_call(heard: impl Fn() + Send + Sync + 'static) {
 fn server_version(kits: &KitManager) -> String {
     let installed: Vec<&str> = kits.statuses().into_iter().filter(|status| status.installed).map(|status| status.id).collect();
     match installed.as_slice() {
-        [only] => kits.definitions().find(|kit| kit.id == *only).map_or_else(|| env!("CARGO_PKG_VERSION").to_owned(), |kit| kit.version.to_owned()),
-        _ => env!("CARGO_PKG_VERSION").to_owned(),
+        [only] => kits.definitions().find(|kit| kit.id == *only).map_or_else(|| crate::version().to_owned(), |kit| kit.version.to_owned()),
+        _ => crate::version().to_owned(),
     }
 }
 

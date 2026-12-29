@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://kition.ai/contracts/kit/kits-service.schema.json",
   "title": "Kition Kits Service API v1",
-  "description": "Parameters and answers of `kition-kits serve`, the API a host in any language uses: JSON-RPC 2.0, one message per line, on the process's standard input and output, files named by workspace paths. See kition-sdk's docs/sdk/hosts.md.",
+  "description": "Parameters and answers of `kition-kits serve`, the API a host in any language uses: JSON-RPC 2.0, one message per line, on the process's standard input and output, files named by workspace paths. See kition-base's docs/sdk/hosts.md.",
   "$defs": {
     "workspacePath": { "type": "string", "minLength": 1, "description": "Relative to the workspace folder, `/`-separated." },
     "kitId": { "type": "string", "pattern": "^[a-z][a-z0-9]*(\\.[a-z][a-z0-9-]*)+$" },

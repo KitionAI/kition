@@ -202,7 +202,7 @@ fn document_shapes_match_the_schema() {
 }
 
 /// cases/regressions/issue-command-output: a command may say what it answers (`output`, the
-/// engine's `outputSchema` as JSON Schema, KHP A1), as kition-sdk's kit server lists it in
+/// engine's `outputSchema` as JSON Schema, KHP A1), as kition-base's kit server lists it in
 /// `command.list`; the host keeps it.
 #[test]
 fn a_command_may_say_what_it_answers() {

@@ -9430,10 +9430,10 @@ mod tests {
         // Every kit's tools offered.
         let every: Vec<String> = specs().into_iter().map(|spec| spec.name).collect();
         let prompt = |path: &str| linked_file_prompt(path, &every).unwrap_or_else(|| panic!("{path} opens in a kit"));
-        let vector = prompt("art/Logo.kvector");
-        assert!(vector.contains("vector_inspect") && vector.contains("vector_run") && vector.contains("in Vector"), "{vector}");
+        let design = prompt("art/Poster.kdesign");
+        assert!(design.contains("design_inspect") && design.contains("design_run") && design.contains("in Design"), "{design}");
         assert!(prompt("motion/Intro.kmotion").contains("motion_commands"));
-        assert!(prompt("print/Flyer.klayout").contains("layout_run"));
+        assert!(prompt("songs/Theme.kmusic").contains("music_run"));
         assert!(prompt("plans/Floor.dxf").contains("cad_run"));
         assert!(prompt("talks/Launch.pptx").contains("slide_run"));
         assert!(prompt("talks/Launch.pptx").contains("document_read extracts its text"), "PowerPoint text stays readable");
@@ -9451,15 +9451,18 @@ mod tests {
             "a note is text the agent may read: {note}"
         );
         assert!(linked_file_prompt("notes/plan.txt", &every).is_none());
-        let vector_kit = kit("kit.vector");
-        let wrong = kit_path(&json!({ "path": "art/Cover.psd" }), vector_kit)
+        let design_kit = kit("kit.design");
+        let wrong = kit_path(&json!({ "path": "art/Cover.psd" }), design_kit)
             .err()
             .map(|error| (error.code, error.message))
             .unwrap_or((ErrorCode::Failed, String::new()));
         assert_eq!(wrong.0, ErrorCode::InvalidParams);
         let wrong = wrong.1;
         assert!(wrong.contains("photo_*"), "{wrong}");
-        assert_eq!(kit_path(&json!({ "path": "art/Logo.kvector" }), vector_kit).unwrap_or_else(|err| panic!("{}", err.message)), "art/Logo.kvector");
+        assert_eq!(
+            kit_path(&json!({ "path": "art/Poster.kdesign" }), design_kit).unwrap_or_else(|err| panic!("{}", err.message)),
+            "art/Poster.kdesign"
+        );
     }
 
     /// The linked file's instructions name only the tools the turn offers (issue-editor-only-kit-tools).

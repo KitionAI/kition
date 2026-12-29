@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://kition.ai/contracts/kit/kit-process-protocol.schema.json",
   "title": "Kition Kit Process Protocol",
-  "description": "Parameter and result shapes for Kit Process Protocol methods, version 1: the requests clients send to a kit, and the host services (files.*) a kit sends to its host. Messages are JSON-RPC 2.0; see kition-sdk's docs/platform/reference/kit-process-protocol.md.",
+  "description": "Parameter and result shapes for Kit Process Protocol methods, version 1: the requests clients send to a kit, and the host services (files.*) a kit sends to its host. Messages are JSON-RPC 2.0; see kition-base's docs/platform/reference/kit-process-protocol.md.",
   "$defs": {
     "historyBlobReadParams": {
       "type": "object", "additionalProperties": false,
@@ -723,11 +723,6 @@
       "required": ["fontFamily"],
       "properties": {
         "fontFamily": { "type": "string", "minLength": 1 },
-        "localName": {
-          "description": "The first of localNames, for a kit that reads one name.",
-          "type": "string",
-          "minLength": 1
-        },
         "localNames": {
           "description": "The family's names in other languages, every one the font gives it.",
           "type": "array",

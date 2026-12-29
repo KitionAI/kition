@@ -1166,7 +1166,7 @@ mod command_tests {
         assert_eq!(check_commands(&[unoffered], &[]), Ok(()), "a command no agent is offered needs no output schema");
     }
 
-    // regressions/issue-unreadable-param-notes: kition-design's `id?/ids?` was read as no key at
+    // regressions/issue-unreadable-param-notes: kition-mockup's `id?/ids?` was read as no key at
     // all, so the commands had no `ids` and refused what the editor sent. An entry the notation
     // cannot read is a problem that names the command and the entry; a hand-written schema is the
     // kit's own and is not compared with the notation.

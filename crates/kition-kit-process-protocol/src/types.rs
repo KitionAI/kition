@@ -767,31 +767,13 @@ pub enum ResourceStatus {
 
 /// One family the host can lend (`fonts.list`): what a font picker offers.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", into = "FontFamilyAnswer")]
+#[serde(rename_all = "camelCase")]
 pub struct FontFamilyEntry {
     pub font_family: String,
     /// The family's names in other languages, every one the font gives it ("宋體-簡" and "宋体-简"
     /// for Songti SC): a document may name it by any of them.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub local_names: Vec<String>,
-}
-
-/// [`FontFamilyEntry`] as a kit is told it: also with the first name alone, which is all that a kit
-/// built before `localNames` reads.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct FontFamilyAnswer {
-    font_family: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    local_name: Option<String>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    local_names: Vec<String>,
-}
-
-impl From<FontFamilyEntry> for FontFamilyAnswer {
-    fn from(FontFamilyEntry { font_family, local_names }: FontFamilyEntry) -> Self {
-        Self { font_family, local_name: local_names.first().cloned(), local_names }
-    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

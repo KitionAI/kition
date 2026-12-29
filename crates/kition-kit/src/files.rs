@@ -8,7 +8,7 @@
 //!
 //! ```ignore
 //! const FILES: &[FileParam] = &[
-//!     FileParam::read("file.open", "path", &["kvector", "svg"]),
+//!     FileParam::read("file.open", "path", &["kmockup", "svg"]),
 //!     FileParam::write("file.save", "path", &[]),
 //!     FileParam::create("file.export", "path", &[]),
 //!     FileParam::folder("file.package", "folder"),
@@ -177,7 +177,7 @@ mod tests {
             command("path.reverse", json!({ "path": { "type": "integer" } })),
         ];
         let files = [
-            FileParam::read("file.open", "path", &["kvector"]),
+            FileParam::read("file.open", "path", &["kmockup"]),
             FileParam::read("file.import", "paths", &[]),
             FileParam::folder("file.package", "folder"),
         ];
@@ -189,7 +189,7 @@ mod tests {
         }
         assert_eq!(
             commands[0].schema,
-            Some(json!({ "path": { "type": "file", "access": "read", "accept": ["kvector"], "description": "the file", "required": true } }))
+            Some(json!({ "path": { "type": "file", "access": "read", "accept": ["kmockup"], "description": "the file", "required": true } }))
         );
         assert!(check(&commands, &files, &[("path.reverse", "path")]).is_empty());
     }

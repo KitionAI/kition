@@ -1,9 +1,10 @@
 // Copied from kition-sdk crates/kition-office-core/src/chart/trend.rs by scripts/sync-kit-host.mjs; change it there, not here.
 //! Trendlines and error bars computed from a series' points: the regressions Office fits
 //! (`ST_TrendlineType`) and the error amounts it draws (`ST_ErrValType`), so every kit draws the
-//! same curve and the same bars.
+//! same curve and the same bars. Kinds are the words a chart stores ([`super::TRENDLINES`],
+//! [`super::ERROR_BARS`]), not DrawingML's codes.
 
-use super::{ErrorBars, Trendline};
+use super::{DEFAULT_PERCENTAGE, ErrorBars, Trendline};
 
 /// Least squares of `ys` on the columns of `rows` (each a point's regressors): the
 /// coefficients, or `None` when the system is singular or the points too few.
@@ -57,13 +58,13 @@ pub fn fit(t: &Trendline, points: &[(f64, f64)]) -> Option<Box<dyn Fn(f64) -> f6
             let c = least_squares(&xs.iter().map(|x| vec![1.0, *x]).collect::<Vec<_>>(), &ys)?;
             Some(Box::new(move |x| c[0] + c[1] * x))
         }
-        "poly" => {
+        "polynomial" => {
             let order = t.order.unwrap_or(2).clamp(2, 6) as i32;
             let c = least_squares(&xs.iter().map(|x| (0..=order).map(|k| x.powi(k)).collect()).collect::<Vec<_>>(), &ys)?;
             Some(Box::new(move |x| c.iter().enumerate().map(|(k, a)| a * x.powi(k as i32)).sum()))
         }
         // y = a·e^(bx): ln y on x.
-        "exp" => {
+        "exponential" => {
             if ys.iter().any(|y| *y <= 0.0) {
                 return None;
             }
@@ -71,7 +72,7 @@ pub fn fit(t: &Trendline, points: &[(f64, f64)]) -> Option<Box<dyn Fn(f64) -> f6
             Some(Box::new(move |x| (c[0] + c[1] * x).exp()))
         }
         // y = a + b·ln x.
-        "log" => {
+        "logarithmic" => {
             if xs.iter().any(|x| *x <= 0.0) {
                 return None;
             }
@@ -100,7 +101,7 @@ pub fn moving_average(points: &[(f64, f64)], period: u32) -> Vec<(f64, f64)> {
 /// Trendline `t` through `points` as a polyline to draw: the fitted curve sampled from the
 /// first x less `backward` to the last plus `forward` (`steps` segments), or the moving average.
 pub fn polyline(t: &Trendline, points: &[(f64, f64)], steps: usize) -> Vec<(f64, f64)> {
-    if t.kind == "movingAvg" {
+    if t.kind == "movingAverage" {
         return moving_average(points, t.period.unwrap_or(2));
     }
     let Some(f) = fit(t, points) else { return Vec::new() };
@@ -123,19 +124,19 @@ pub fn error_ends(e: &ErrorBars, values: &[Option<f64>]) -> Vec<Option<(f64, f64
         .map(|v| {
             let v = (*v).filter(|v| v.is_finite())?;
             Some(match e.kind.as_str() {
-                "fixedVal" => {
+                "fixedValue" => {
                     let d = e.value.unwrap_or(1.0);
                     (v - d, v + d)
                 }
                 "percentage" => {
-                    let d = v.abs() * e.value.unwrap_or(5.0) / 100.0;
+                    let d = v.abs() * e.value.unwrap_or(DEFAULT_PERCENTAGE);
                     (v - d, v + d)
                 }
-                "stdDev" => {
+                "standardDeviation" => {
                     let d = sd * e.value.unwrap_or(1.0);
                     (mean - d, mean + d)
                 }
-                "stdErr" => {
+                "standardError" => {
                     let d = if n > 0.0 { sd / n.sqrt() } else { 0.0 };
                     (v - d, v + d)
                 }
@@ -159,16 +160,16 @@ mod tests {
         let f = fit(&t("linear"), &line).unwrap();
         assert!((f(10.0) - 21.0).abs() < 1e-9);
         let quad: Vec<(f64, f64)> = (1..=6).map(|x| (x as f64, (x * x) as f64 - 3.0)).collect();
-        let f = fit(&Trendline { order: Some(2), ..t("poly") }, &quad).unwrap();
+        let f = fit(&Trendline { order: Some(2), ..t("polynomial") }, &quad).unwrap();
         assert!((f(7.0) - 46.0).abs() < 1e-6);
         let exp: Vec<(f64, f64)> = (0..5).map(|x| (x as f64, 3.0 * (0.5 * x as f64).exp())).collect();
-        assert!((fit(&t("exp"), &exp).unwrap()(6.0) - 3.0 * 3.0f64.exp()).abs() < 1e-6);
+        assert!((fit(&t("exponential"), &exp).unwrap()(6.0) - 3.0 * 3.0f64.exp()).abs() < 1e-6);
         let pow: Vec<(f64, f64)> = (1..6).map(|x| (x as f64, 2.0 * (x as f64).powf(1.5))).collect();
         assert!((fit(&t("power"), &pow).unwrap()(9.0) - 54.0).abs() < 1e-6);
         let log: Vec<(f64, f64)> = (1..6).map(|x| (x as f64, 1.0 + 2.0 * (x as f64).ln())).collect();
-        assert!((fit(&t("log"), &log).unwrap()(std::f64::consts::E) - 3.0).abs() < 1e-9);
+        assert!((fit(&t("logarithmic"), &log).unwrap()(std::f64::consts::E) - 3.0).abs() < 1e-9);
         // Logarithms of values at or below zero do not fit; one point does not either.
-        assert!(fit(&t("exp"), &[(1.0, -1.0), (2.0, 3.0)]).is_none());
+        assert!(fit(&t("exponential"), &[(1.0, -1.0), (2.0, 3.0)]).is_none());
         assert!(fit(&t("linear"), &[(1.0, 1.0)]).is_none());
     }
 
@@ -178,23 +179,38 @@ mod tests {
         let p = polyline(&Trendline { forward: Some(2.0), backward: Some(0.5), ..t("linear") }, &pts, 20);
         assert_eq!(p.len(), 2);
         assert!((p[0].0 - 0.5).abs() < 1e-9 && (p[1].0 - 6.0).abs() < 1e-9 && (p[1].1 - 6.0).abs() < 1e-9);
-        assert_eq!(polyline(&Trendline { order: Some(3), ..t("poly") }, &pts, 20).len(), 21);
-        let ma = polyline(&Trendline { period: Some(2), ..t("movingAvg") }, &[(1.0, 2.0), (2.0, 4.0), (3.0, 8.0)], 20);
+        assert_eq!(polyline(&Trendline { order: Some(3), ..t("polynomial") }, &pts, 20).len(), 21);
+        let ma = polyline(&Trendline { period: Some(2), ..t("movingAverage") }, &[(1.0, 2.0), (2.0, 4.0), (3.0, 8.0)], 20);
         assert_eq!(ma, vec![(2.0, 3.0), (3.0, 6.0)]);
+    }
+
+    /// The kinds a chart stores are the ones drawn here: a kind this module did not know drew no
+    /// trendline, and error bars without a length.
+    #[test]
+    fn every_stored_kind_is_drawn() {
+        let pts = [(1.0, 2.0), (2.0, 3.0), (3.0, 5.0), (4.0, 9.0)];
+        for kind in crate::chart::TRENDLINES {
+            assert!(polyline(&t(kind), &pts, 20).len() >= 2, "a trendline of kind {kind}");
+        }
+        for kind in crate::chart::ERROR_BARS {
+            let ends = error_ends(&ErrorBars { kind: kind.into(), value: None }, &[Some(2.0), Some(5.0)]);
+            assert_eq!(ends.len(), 2, "error bars of kind {kind}");
+            assert!(ends.iter().all(|e| e.is_some_and(|(lo, hi)| lo < hi)), "error bars of kind {kind}: {ends:?}");
+        }
     }
 
     #[test]
     fn error_bars_measure_as_office_does() {
         let v = [Some(2.0), None, Some(4.0), Some(6.0)];
         let ends = |kind: &str, value: Option<f64>| error_ends(&ErrorBars { kind: kind.into(), value }, &v);
-        assert_eq!(ends("fixedVal", Some(0.5))[0], Some((1.5, 2.5)));
-        assert_eq!(ends("fixedVal", None)[1], None, "a gap has none");
-        let (lo, hi) = ends("percentage", Some(10.0))[3].unwrap();
+        assert_eq!(ends("fixedValue", Some(0.5))[0], Some((1.5, 2.5)));
+        assert_eq!(ends("fixedValue", None)[1], None, "a gap has none");
+        let (lo, hi) = ends("percentage", Some(0.1))[3].unwrap();
         assert!((lo - 5.4).abs() < 1e-12 && (hi - 6.6).abs() < 1e-12);
         // Mean 4, sample deviation 2: standard deviation bars stand around the mean.
-        assert_eq!(ends("stdDev", None)[0], Some((2.0, 6.0)));
+        assert_eq!(ends("standardDeviation", None)[0], Some((2.0, 6.0)));
         let se = 2.0 / 3f64.sqrt();
-        let (lo, hi) = ends("stdErr", None)[2].unwrap();
+        let (lo, hi) = ends("standardError", None)[2].unwrap();
         assert!((lo - (4.0 - se)).abs() < 1e-12 && (hi - (4.0 + se)).abs() < 1e-12);
     }
 }

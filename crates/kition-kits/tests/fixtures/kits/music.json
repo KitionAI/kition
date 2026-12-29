@@ -1,5 +1,5 @@
 {
-  "$schema": "https://github.com/KitionAI/kition-sdk/schemas/kit.schema.json",
+  "$schema": "https://github.com/KitionPkg/kition-base/schemas/kit.schema.json",
   "khp": "202612",
   "level": "agent-ready",
   "id": "kit.music",

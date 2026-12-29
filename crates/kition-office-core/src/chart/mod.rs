@@ -262,6 +262,25 @@ pub fn error_bars_from_ooxml(code: &str) -> Option<&'static str> {
     ERROR_BAR_WORDS.iter().find(|(_, c)| *c == code).map(|(word, _)| *word)
 }
 
+/// The ratio of `percentage` error bars that give none: 5%.
+const DEFAULT_PERCENTAGE: f64 = 0.05;
+
+/// The amount DrawingML writes (`c:val`) for error bars of type `kind`, in words: a `percentage`
+/// as a percent (5 for 0.05), any other amount as it is, and the type's default for none.
+pub fn error_amount_ooxml(kind: &str, value: Option<f64>) -> f64 {
+    let value = value.filter(|v| v.is_finite());
+    match kind {
+        "percentage" => crate::stored::quant::fraction(value.unwrap_or(DEFAULT_PERCENTAGE) * 100.0),
+        _ => value.unwrap_or(1.0),
+    }
+}
+
+/// The amount a chart stores for a DrawingML `c:val` of error bars of type `kind`, in words: a
+/// `percentage` as a ratio (0.05 for 5), any other amount as it is.
+pub fn error_amount_from_ooxml(kind: &str, val: f64) -> f64 {
+    if kind == "percentage" { crate::stored::quant::fraction(val / 100.0) } else { val }
+}
+
 /// A series' trendline (`c:trendline`).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -1539,6 +1558,13 @@ mod tests {
         assert_eq!(lines.series[0].trendline, None);
         assert!(ChartChange::parse(&json!({ "seriesFormat": [{ "index": 0, "trendline": { "kind": "spline" } }] })).is_err());
         assert!(ChartChange::parse(&json!({ "seriesFormat": [{ "index": 0, "trendline": { "kind": "polynomial", "order": 9 } }] })).is_err());
+        // A percentage is a ratio in a chart and a percent in a DrawingML part.
+        for (ratio, percent) in [(0.05, 5.0), (0.07, 7.0), (0.125, 12.5), (1.5, 150.0)] {
+            assert_eq!(error_amount_ooxml("percentage", Some(ratio)), percent);
+            assert_eq!(error_amount_from_ooxml("percentage", percent), ratio);
+        }
+        assert_eq!((error_amount_ooxml("fixedValue", Some(0.05)), error_amount_from_ooxml("fixedValue", 5.0)), (0.05, 5.0));
+        assert_eq!((error_amount_ooxml("percentage", None), error_amount_ooxml("standardDeviation", None)), (5.0, 1.0));
         let mut pie = ChartSpec::sample(ChartKind::Pie);
         let e =
             ChartChange::parse(&json!({ "seriesFormat": [{ "index": 0, "trendline": { "kind": "linear" } }] })).unwrap().apply(&mut pie).unwrap_err();

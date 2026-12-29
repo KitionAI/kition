@@ -1,11 +1,11 @@
 {
-  "$schema": "https://github.com/KitionAI/kition-sdk/schemas/kit.schema.json",
+  "$schema": "https://github.com/KitionPkg/kition-base/schemas/kit.schema.json",
   "khp": "202612",
   "level": "agent-ready",
   "common": "1.0",
   "id": "kit.doc",
   "name": "Doc",
-  "version": "0.2.2026122601",
+  "version": "0.2.2026122821",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {

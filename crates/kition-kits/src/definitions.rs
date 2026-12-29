@@ -965,6 +965,17 @@ pub fn fixture_kit(id: &str) -> &'static KitDefinition {
     }
 }
 
+/// The manifest of the fixture kit `name` (`photo`) as its kit commits it.
+#[cfg(any(test, feature = "test-kits"))]
+pub fn fixture_manifest(name: &str) -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/fixtures/kits/{name}.json"));
+    std::fs::read_to_string(&path).unwrap_or_else(|err| panic!("{}: {err}", path.display()))
+}
+
+/// The manifest of the Example kit, which the mock kit stands in for in tests.
+#[cfg(any(test, feature = "test-kits"))]
+pub const EXAMPLE_MANIFEST: &str = include_str!("../tests/support/example.json");
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -798,7 +798,7 @@ fn error_bars_of(ser: &Element) -> Option<ErrorBars> {
     let kind = super::error_bars_from_ooxml(e.val("errValType").unwrap_or("fixedVal"))?;
     // DrawingML writes a percentage as a percent (5); the description holds a ratio (0.05).
     let value = e.val("val").and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| v.is_finite());
-    let value = if kind == "percentage" { value.map(|v| crate::stored::quant::fraction(v / 100.0)) } else { value };
+    let value = value.map(|v| super::error_amount_from_ooxml(kind, v));
     let bars = ErrorBars { kind: kind.to_string(), value };
     bars.check().is_ok().then_some(bars)
 }
@@ -829,10 +829,7 @@ fn error_bars_el(b: &ErrorBars, scatter: bool) -> Element {
     e = e.with_child(val("c:errBarType", "both")).with_child(val("c:errValType", code)).with_child(val("c:noEndCap", "0"));
     if b.kind != "standardError" {
         // A percentage is a ratio here and a percent in the part.
-        let v = match b.kind.as_str() {
-            "percentage" => b.value.unwrap_or(0.05) * 100.0,
-            _ => b.value.unwrap_or(1.0),
-        };
+        let v = super::error_amount_ooxml(&b.kind, b.value);
         e = e.with_child(val("c:val", &crate::stored::quant::fraction(v).to_string()));
     }
     e

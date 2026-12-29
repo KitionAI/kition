@@ -66,25 +66,11 @@ const checkout = process.env.KITION_SDK || path.join(repo, '..', 'kition-sdk')
 // person's own by that name; OwnComments), phases 6 and 7 (links name their target by fileId; one
 // comment permission rule by role) and phases 3 to 5A (KDM state names, the document store, the
 // comments part).
-const revision = '098527a0ceb47e4cbe947a8d2fa7d22f528062aa'
+const revision = '6f3bf192627a3a3043da5220a63e39c07de929d6'
 // What Kition carries on top of `revision`: patches in scripts/kit-host-backports/, made on
 // `revision`'s sources and applied in this order before anything is copied. One whose name starts with
 // a kition-sdk commit is that commit, and goes when Kition copies a revision that has it.
-//
-// pinned-kits-font-local-name: fonts.list also has `localName`, the first of a family's other names, for
-// a kit's program and its page. The kits that kits/kits.lock.json pins are built on a kition-sdk that
-// reads this one name and not `localNames`. It goes once every pinned kit reads `localNames`, which a
-// kit built on kition-sdk 6ce3a189 or later does.
-//
-// unseen-opener: a call on a file no editor has open opens it out of the person's sight, when the host does
-// that (`KitManager::with_unseen_opener`), and a window's documents say which of them the person sees. It is
-// kition-base's own change (its case regressions/issue-agent-read-opens-a-tab), and goes when Kition copies a
-// revision whose shared crates have it.
-//
-// new-kits: the kit of websites and apps is Mockup (`kit.mockup`), as kition-base's commits d9814948 and 20d7b3bb
-// have it in the kits' MCP server (the sound of a prototype's MP4 among it), and the manifests of Design and Music,
-// which are kits now. It goes when Kition copies a revision whose shared crates know the three.
-const backports = ['pinned-kits-font-local-name.patch', 'unseen-opener.patch', 'new-kits.patch']
+const backports = []
 let sdk = checkout
 if (fs.existsSync(path.join(checkout, '.git'))) {
   sdk = fs.mkdtempSync(path.join(os.tmpdir(), 'kition-sdk-snapshot-'))
