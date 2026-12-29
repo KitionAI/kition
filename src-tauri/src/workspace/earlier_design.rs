@@ -34,6 +34,7 @@ struct EarlierFiles {
     without: String,
 }
 
+#[allow(clippy::expect_used)] // the file is in the program, and the tests read it
 static EARLIER: LazyLock<EarlierFiles> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../../../kits/earlier-files.json"))
         .expect("kits/earlier-files.json")
@@ -166,6 +167,7 @@ fn renamed(data: Vec<u8>) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
     use super::*;
 
     fn file(kind: &str) -> Vec<u8> {
