@@ -2,7 +2,8 @@
 // Pins kit packages published on npm in kits/kits.lock.json (docs/kits.md, section 4b).
 //
 //   node scripts/pin-kits.mjs board cad@0.1.0   pin these kits: the version given, else the latest
-//   node scripts/pin-kits.mjs --all             pin the latest of every kit in kits/modules.json
+//   node scripts/pin-kits.mjs --all             pin the latest of every kit in kits/modules.json, and
+//                                               drop the pin of a kit that is no longer there
 //   node scripts/pin-kits.mjs cli[@<version>]   pin the kition command line Kition ships, alone, in
 //                                               kits/cli.lock.json (scripts/lib/kitionCommand.mjs)
 //   ... --dry-run                               print the entries instead of writing them
@@ -55,7 +56,8 @@ if (kitArgs.length === 1 && kitArgs[0].split('@')[0] === 'cli') {
     process.exit(1)
   }
 }
-const asked = args.includes('--all') ? Object.keys(registry).map((kit) => ({ kit })) : kitArgs.map((arg) => ({ kit: arg.split('@')[0], version: arg.includes('@') ? arg.split('@')[1] : undefined }))
+const all = args.includes('--all')
+const asked = all ? Object.keys(registry).map((kit) => ({ kit })) : kitArgs.map((arg) => ({ kit: arg.split('@')[0], version: arg.includes('@') ? arg.split('@')[1] : undefined }))
 const unknown = asked.filter(({ kit }) => !registry[kit]).map(({ kit }) => kit)
 if (!asked.length || unknown.length || (lockAt >= 0 && !args[lockAt + 1])) {
   console.error(unknown.length ? `kits/modules.json has no kit ${unknown.join(', ')}` : 'usage: node scripts/pin-kits.mjs <kit>[@<version>]... | --all | cli[@<version>] [--dry-run] [--lock <file>]')
@@ -80,7 +82,9 @@ if (dryRun) {
   console.error(`dry run: ${Object.keys(entries).length} kit(s) pinned, nothing written${failed ? `; ${failed} failed` : ''}`)
   process.exit(failed ? 1 : 0)
 }
-writeKitLockFile(lockFile, entries)
+// A kit whose pin failed keeps the one it has; a kit Kition no longer ships has none.
+const dropped = writeKitLockFile(lockFile, entries, all ? { shipped: Object.keys(registry) } : {})
+if (dropped.length) console.log(`dropped ${dropped.join(', ')}: not in kits/modules.json`)
 console.log(`pinned ${Object.keys(entries).length} kit(s) in ${lockFile.startsWith(`${repoRoot}${path.sep}`) ? path.relative(repoRoot, lockFile) : lockFile}${failed ? `; ${failed} failed` : ''}`)
 try {
   readKitLockFile(lockFile)

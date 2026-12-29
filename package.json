@@ -79,7 +79,7 @@
     "test:api-token:e2e": "bash scripts/inspect-api-token.sh",
     "check:kit-host": "node scripts/sync-kit-host.mjs --check",
     "check:workflows": "node scripts/check-workflows.mjs",
-    "eval": "node ../kition-sdk/tools/eval-cases.mjs --repo .",
+    "eval": "node ../kition-base/tools/eval-cases.mjs --repo .",
     "check:tessera": "node scripts/pin-tessera.mjs --check"
   },
   "dependencies": {

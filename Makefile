@@ -1,7 +1,6 @@
-# Kit (Photo, Film, Vector, Motion, Layout, CAD, Slide, Doc, Sheet, PDF, Table, Board, Note, HTML, Scene, Design) shortcuts for building, trying, and testing the kits.
-# See docs/kits.md. Kit repositories are sibling checkouts (../kition-photo,
-# ../kition-film, ../kition-vector, ../kition-motion, ../kition-layout, ../kition-cad, ../kition-slide, ../kition-doc, ../kition-sheet, ../kition-pdf, ../kition-table, ../kition-board, ../kition-note, ../kition-html, ../kition-scene, ../kition-design); set KIT_<KIT>_REPO, for example KIT_FILM_REPO,
-# to use other paths.
+# Kit (Note, Table, Board, Doc, Sheet, Slide, PDF, HTML, Photo, Design, Mockup, Film, Motion, Music, CAD, Scene) shortcuts for building, trying, and testing the kits.
+# See docs/kits.md. Kit repositories are sibling checkouts (../kition-photo, ../kition-film, ...); set
+# KIT_<KIT>_REPO, for example KIT_FILM_REPO, to use other paths.
 #
 #   make kit-dev        build every kit, then run Kition with the kits
 #   make kit-dev-cache  build only the kits that changed since their last build, then run Kition
@@ -12,9 +11,7 @@ SHELL := /bin/bash
 REPO_ROOT := $(shell git rev-parse --show-toplevel)
 KIT_PHOTO_REPO ?= $(REPO_ROOT)/../kition-photo
 KIT_FILM_REPO ?= $(REPO_ROOT)/../kition-film
-KIT_VECTOR_REPO ?= $(REPO_ROOT)/../kition-vector
 KIT_MOTION_REPO ?= $(REPO_ROOT)/../kition-motion
-KIT_LAYOUT_REPO ?= $(REPO_ROOT)/../kition-layout
 KIT_CAD_REPO ?= $(REPO_ROOT)/../kition-cad
 KIT_SLIDE_REPO ?= $(REPO_ROOT)/../kition-slide
 KIT_DOC_REPO ?= $(REPO_ROOT)/../kition-doc
@@ -26,8 +23,10 @@ KIT_NOTE_REPO ?= $(REPO_ROOT)/../kition-note
 KIT_HTML_REPO ?= $(REPO_ROOT)/../kition-html
 KIT_SCENE_REPO ?= $(REPO_ROOT)/../kition-scene
 KIT_DESIGN_REPO ?= $(REPO_ROOT)/../kition-design
+KIT_MOCKUP_REPO ?= $(REPO_ROOT)/../kition-mockup
+KIT_MUSIC_REPO ?= $(REPO_ROOT)/../kition-music
 # Each kit's package (its own editor and its engine, Kit UI protocol), built into public/kits/<kit>-ui.
-KIT_UIS := photo film vector motion layout cad slide doc sheet pdf table board note html scene design
+KIT_UIS := photo film motion cad slide doc sheet pdf table board note html scene design mockup music
 
 # The kits need a newer Rust than some system installs; prefer rustup's stable toolchain.
 STABLE_BIN := $(patsubst %/,%,$(dir $(shell rustup which --toolchain stable cargo 2>/dev/null)))
@@ -35,10 +34,10 @@ TOOLCHAIN_PATH := $(if $(STABLE_BIN),$(STABLE_BIN):,)$(PATH)
 # The e2e web server is probed through any HTTP proxy; run without one.
 NO_PROXY_ENV := env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy
 E2E_PORT ?= 3123
-KIT_E2E := e2e/html-embedded.spec.ts e2e/slide-embedded.spec.ts e2e/doc-embedded.spec.ts e2e/sheet-embedded.spec.ts e2e/pdf-embedded.spec.ts e2e/cad-embedded.spec.ts e2e/vector-embedded.spec.ts e2e/layout-embedded.spec.ts e2e/photo-embedded.spec.ts e2e/motion-embedded.spec.ts e2e/film-embedded.spec.ts e2e/table-kit.spec.ts e2e/board-embedded.spec.ts e2e/note-embedded.spec.ts e2e/note-history.spec.ts e2e/scene-embedded.spec.ts e2e/design-embedded.spec.ts e2e/kit-bridge.spec.ts e2e/kit-create.spec.ts e2e/kit-files.spec.ts e2e/kit-print.spec.ts
+KIT_E2E := e2e/html-embedded.spec.ts e2e/slide-embedded.spec.ts e2e/doc-embedded.spec.ts e2e/sheet-embedded.spec.ts e2e/pdf-embedded.spec.ts e2e/cad-embedded.spec.ts e2e/photo-embedded.spec.ts e2e/motion-embedded.spec.ts e2e/film-embedded.spec.ts e2e/table-kit.spec.ts e2e/board-embedded.spec.ts e2e/note-embedded.spec.ts e2e/note-history.spec.ts e2e/scene-embedded.spec.ts e2e/mockup-embedded.spec.ts e2e/kit-bridge.spec.ts e2e/kit-create.spec.ts e2e/kit-files.spec.ts e2e/kit-print.spec.ts
 PHOTO_BINARY := $(KIT_PHOTO_REPO)/target/debug/kition-photo
-# The SDK kits' headless executables for the agent (kition-film, kition-vector, ...), from kition-headless.
-SDK_KITS := film vector motion layout cad slide doc sheet pdf table board note html scene design
+# The SDK kits' headless executables for the agent (kition-film, kition-motion, ...), from kition-headless.
+SDK_KITS := film motion cad slide doc sheet pdf table board note html scene design mockup music
 kit_binary = $(KIT_$(shell echo $(1) | tr a-z A-Z)_REPO)/target/debug/kition-$(1)
 SDK_BINARIES := $(foreach kit,$(SDK_KITS),$(call kit_binary,$(kit)))
 # Points the runtime at every kit executable (KITION_KIT_<KIT>_BINARY).
@@ -79,7 +78,7 @@ $(PHOTO_BINARY):
 
 kit-photo-binary: $(PHOTO_BINARY)
 
-# kition-film, kition-vector, kition-motion, kition-layout, kition-cad, kition-slide, kition-doc, kition-sheet, kition-pdf, kition-table, kition-board, kition-note, kition-html, kition-scene, kition-design: the kit's own document over the Kit Protocol.
+# kition-film, kition-motion, and the others of SDK_KITS: the kit's own document over the Kit Protocol.
 $(SDK_BINARIES):
 	@cd "$(abspath $(dir $@)/../..)" && PATH="$(TOOLCHAIN_PATH)" cargo build -p $(notdir $@)
 
@@ -101,7 +100,7 @@ kit-dev-cache:
 	@$(MAKE) --no-print-directory kit-dev-run
 
 kit-dev-run:
-	@echo "Kition with Photo, Film, Vector, Motion, Layout, CAD, Slide, Doc, Sheet, PDF, Table, Board, Note, HTML, Scene, and Design: open a .psd, .kfilm, .kvector, .kmotion, .klayout, .dxf, .kslide, .pptx, .docx, .xlsx, .pdf, .ktable, .kboard, .md, .html, .kscene, or .kdesign, or use the New menu."
+	@echo "Kition with Photo, Film, Motion, CAD, Slide, Doc, Sheet, PDF, Table, Board, Note, HTML, Scene, Design, Mockup, and Music: open a .psd, .kfilm, .kmotion, .dxf, .kslide, .pptx, .docx, .xlsx, .pdf, .ktable, .kboard, .md, .html, .kscene, .kdesign, .kmockup, or .kmusic, or use the New menu."
 	$(NO_PROXY_ENV) $(KIT_BINARY_ENV) pnpm dev
 
 kit-check: $(addprefix public/kits/,$(addsuffix -ui/kit-ui.json,$(KIT_UIS)))

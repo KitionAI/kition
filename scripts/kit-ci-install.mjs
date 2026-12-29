@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Writes each named kit's .github/workflows/ci.yml, which runs Kition's reusable kit CI
 // (.github/workflows/kit-ci.yml) on pushes to ci/** branches (scripts/kit-ci.sh), on pull
-// requests, by hand, and nightly on main. The nightly runs start 3 minutes apart in KITS order so
-// the kits do not all queue for the organization's concurrent jobs at once; a new kit goes last, so the
-// others keep their time.
+// requests, by hand, and nightly on main. The nightly runs start 3 minutes apart (NIGHTLY) so the
+// kits do not all queue for the organization's concurrent jobs at once; a new kit takes a free slot,
+// so the others keep their time.
 //
 //   node scripts/kit-ci-install.mjs <kit>...   (kit checkouts next to this Kition checkout,
 //                                              or under KITION_WORKSPACE)
@@ -11,12 +11,17 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-export const KITS = ['board', 'cad', 'mockup', 'doc', 'film', 'html', 'layout', 'motion', 'note', 'pdf', 'photo', 'scene', 'sheet', 'slide', 'table', 'vector', 'music']
+/** Each kit's nightly start, in steps of 3 minutes after 18:00 UTC. */
+const NIGHTLY = {
+  board: 0, cad: 1, mockup: 2, doc: 3, film: 4, html: 5, design: 6, motion: 7, note: 8,
+  pdf: 9, photo: 10, scene: 11, sheet: 12, slide: 13, table: 14, music: 16,
+}
+
+export const KITS = Object.keys(NIGHTLY)
 
 export function ciWorkflow(kit) {
-  const index = KITS.indexOf(kit)
-  if (index < 0) throw new Error(`unknown kit ${kit}; the kits are ${KITS.join(', ')}`)
-  const minutes = 18 * 60 + index * 3
+  if (!KITS.includes(kit)) throw new Error(`unknown kit ${kit}; the kits are ${KITS.join(', ')}`)
+  const minutes = 18 * 60 + NIGHTLY[kit] * 3
   return `name: CI
 
 # Kition's kit CI (KitionAI/kition .github/workflows/kit-ci.yml): the engine build, the Rust

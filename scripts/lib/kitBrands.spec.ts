@@ -5,7 +5,7 @@ import { kitBrandProblems } from './kitBrands.mjs'
 const palette = {
   $comment: 'generated',
   photo: { kitId: 'kit.photo', light: '#087fa1', dark: '#4ccbf0' },
-  layout: { kitId: 'kit.layout', light: '#d32f8d', dark: '#f57bbd' },
+  design: { kitId: 'kit.design', light: '#be185d', dark: '#f9a8d4' },
 }
 
 describe('kitBrandProblems', () => {
@@ -18,16 +18,16 @@ describe('kitBrandProblems', () => {
   })
 
   it('finds a kit by its kit id', () => {
-    expect(kitBrandProblems(palette, [{ source: 'layout-ui', kitId: 'kit.layout', brand: { light: '#d32f8d', dark: '#f57bbd' } }])).toEqual([])
+    expect(kitBrandProblems(palette, [{ source: 'design-ui', kitId: 'kit.design', brand: { light: '#be185d', dark: '#f9a8d4' } }])).toEqual([])
   })
 
   it('reports a missing or different brand', () => {
     expect(kitBrandProblems(palette, [
       { source: 'photo-ui', kitId: 'kit.photo', brand: undefined },
-      { source: 'layout-ui', kitId: 'kit.layout', brand: { light: '#000000', dark: '#f57bbd' } },
+      { source: 'design-ui', kitId: 'kit.design', brand: { light: '#000000', dark: '#f9a8d4' } },
     ])).toEqual([
       'photo-ui: kit.photo declares no ui.brand; the palette has {"light":"#087fa1","dark":"#4ccbf0"}',
-      'layout-ui: kit.layout declares {"light":"#000000","dark":"#f57bbd"}; the palette has {"light":"#d32f8d","dark":"#f57bbd"}',
+      'design-ui: kit.design declares {"light":"#000000","dark":"#f9a8d4"}; the palette has {"light":"#be185d","dark":"#f9a8d4"}',
     ])
   })
 

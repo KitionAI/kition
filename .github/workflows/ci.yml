@@ -169,7 +169,7 @@ jobs:
 
   # The tests that open real kit files skip a kit whose executable they do not find, and no other
   # job has one. This job fetches the headless executables kits/kits.lock.json pins (checked against
-  # their integrity and size) and the editor packages (whose check catalogues the Design test
+  # their integrity and size) and the editor packages (whose check catalogues the Mockup test
   # compares), and KITION_REQUIRE_KITS=1 turns every skip into a failure.
   kit-tests:
     name: Pinned kits through their headless executables (linux-x64)

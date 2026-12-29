@@ -152,6 +152,13 @@ if (args[0] === 'merge-base') console.log('${BASE}')
 if (args[0] === 'diff') process.stdout.write(state.diff ?? '')
 `
 
+// kition-base's check of what a kit depends on: refuses when FAKE_DEPS names a dependency.
+const FAKE_CHECK = `import path from 'node:path'
+const repo = process.argv[process.argv.indexOf('--repo') + 1]
+if (process.env.FAKE_DEPS) { console.error(path.basename(repo) + ' depends on ' + process.env.FAKE_DEPS + ' (' + path.basename(process.env.GIT) + ')'); process.exit(1) }
+console.log('nothing above kition-base')
+`
+
 const roots: string[] = []
 
 afterEach(async () => {
@@ -164,6 +171,8 @@ async function setup(state: Partial<State>) {
   await mkdir(join(root, 'kition-demo', '.git'), { recursive: true })
   await mkdir(join(root, 'kition-demo', '.github', 'workflows'), { recursive: true })
   await writeFile(join(root, 'kition-demo', '.github', 'workflows', 'ci.yml'), 'name: CI\n')
+  await mkdir(join(root, 'kition-base', 'tools'), { recursive: true })
+  await writeFile(join(root, 'kition-base', 'tools', 'check-kit-deps.mjs'), FAKE_CHECK)
   await mkdir(join(root, 'bin'))
   await writeFile(join(root, 'bin', 'gh'), FAKE_GH)
   await writeFile(join(root, 'bin', 'git'), FAKE_GIT)
@@ -237,6 +246,20 @@ describe('kit-ci.sh', () => {
     expect(pushed.status).toBe(0)
     expect(pushed.out).toBe(`pushed ${SHA.slice(0, 12)} to ${SLUG} ci/agent\n`)
     expect((await state()).log).toEqual(['push'])
+  })
+
+  it('pushes nothing when the kit depends on more than kition-base, or when that cannot be checked', async () => {
+    const { root, sh, withEnv, state } = await setup({ onPush: [run(501, 'push', 1, FULL_JOBS)] })
+    for (const args of [['push', 'demo'], ['push', 'demo', '--full']]) {
+      const refused = withEnv({ FAKE_DEPS: '@kition/sdk' }, ...args)
+      expect(refused.status).toBe(1)
+      expect(refused.out).toBe('kition-demo depends on @kition/sdk (git)\nnot pushed: kition-demo depends on more than kition-base\n')
+    }
+    await rm(join(root, 'kition-base'), { recursive: true })
+    const unchecked = sh('push', 'demo')
+    expect(unchecked.status).toBe(2)
+    expect(unchecked.out).toContain('not pushed: no ')
+    expect((await state()).log).toEqual([])
   })
 
   it('push --full waits for the push run, and when it is text-only starts the full run, which wait then reads', async () => {

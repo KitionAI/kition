@@ -12,6 +12,9 @@
 #                                     delete ci/agent (land <kit> --dry-run: check only, push nothing)
 #   scripts/kit-ci.sh status <kit>    print the latest run of HEAD
 #
+# push first runs kition-base's tools/check-kit-deps.mjs on the kit (the kition-base checkout beside
+# it) and pushes nothing when the kit depends on another kit or on kition-sdk.
+#
 # failures: a failed test job of kit-ci.yml prints runner diagnostics, lines starting `kit-ci-diag`
 # (peak memory from its 5-second sampler, the kernel's out-of-memory and crash lines, how
 # Playwright's browsers exited); the summary repeats them under each failed job, and the job's
@@ -172,6 +175,14 @@ text_only() {
   ' "$repo" "$base" "$sha" || echo false
 }
 
+# Stops the push when the kit depends on another kit or on kition-sdk: a kit is built on kition-base
+# alone, and its CI would only say the same later.
+check_layers() {
+  local check="$workspace/kition-base/tools/check-kit-deps.mjs" said
+  [ -f "$check" ] || { echo "not pushed: no $check (a kition-base checkout beside kition-$kit checks what the kit depends on)" >&2; exit 2; }
+  said="$(GIT="$GIT" node "$check" --repo "$repo" 2>&1)" || { printf '%s\nnot pushed: kition-%s depends on more than kition-base\n' "$said" "$kit" >&2; exit 1; }
+}
+
 # Queued and running runs of a repository (one request), or nothing when GitHub does not answer.
 active_runs() {
   gh run list -R "$1" --limit 50 --json status -q 'map(select(.status != "completed")) | length' 2>/dev/null || true
@@ -251,6 +262,7 @@ pool_push() {
 
 case "$command" in
   push)
+    check_layers
     pools="$(read_pools)"
     if [ -n "$pools" ]; then
       previous="${recorded_repo:-} ${recorded_id:-}"

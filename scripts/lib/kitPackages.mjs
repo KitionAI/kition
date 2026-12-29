@@ -207,17 +207,21 @@ export async function pinKit(kit, version, list, { scope = npmScope(), fetchImpl
 
 /**
  * Writes the lock file `file` (made when missing) with `entries` replacing or adding kits: the
- * lock's comment first, kits sorted.
+ * lock's comment first, kits sorted. With `shipped`, the names of the kits Kition ships, a kit of
+ * the lock that is not one of them is dropped. Answers the kits it dropped.
  */
-export function writeKitLockFile(file, entries) {
+export function writeKitLockFile(file, entries, { shipped } = {}) {
   const current = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {}
   const { $comment: _comment, ...kits } = { ...current, ...entries }
+  const dropped = shipped ? Object.keys(kits).filter((kit) => !shipped.includes(kit)) : []
   const sorted = Object.fromEntries(
     Object.keys(kits)
+      .filter((kit) => !dropped.includes(kit))
       .sort()
       .map((key) => [key, kits[key]]),
   )
   fs.writeFileSync(file, `${JSON.stringify({ $comment: LOCK_COMMENT, ...sorted }, null, 2)}\n`)
+  return dropped
 }
 
 /** What a kit package's `kit-ui.json` in `kitsDir` says, or null when it is not there. */

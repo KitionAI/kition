@@ -126,6 +126,16 @@ describe('the lock entries', () => {
     expect(JSON.parse(text).note.version).toBe('0.1.1')
     expect(text.endsWith('}\n')).toBe(true)
   })
+
+  it('drops a kit Kition no longer ships only when told which it ships, and keeps an old pin of one it does', () => {
+    writeKitLockFile(lockFile(), { cad: notePin, note: notePin, retired: notePin })
+    expect(writeKitLockFile(lockFile(), { note: { ...notePin, version: '0.1.1' } })).toEqual([])
+    const kits = () => Object.fromEntries(Object.entries(JSON.parse(fs.readFileSync(lockFile(), 'utf8'))).filter(([name]) => name !== '$comment').map(([name, pin]) => [name, (pin as { version: string }).version]))
+    expect(kits()).toEqual({ cad: '0.1.0', note: '0.1.1', retired: '0.1.0' })
+    // cad's new pin failed, so there is no entry of it: the one it has stays.
+    expect(writeKitLockFile(lockFile(), { note: { ...notePin, version: '0.1.2' } }, { shipped: ['cad', 'music', 'note'] })).toEqual(['retired'])
+    expect(kits()).toEqual({ cad: '0.1.0', note: '0.1.2' })
+  })
 })
 
 describe('registry metadata', () => {
