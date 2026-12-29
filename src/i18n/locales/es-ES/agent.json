@@ -160,12 +160,12 @@
           "change": "Coloca en la página un título, formas y los datos"
         },
         "sizes": {
-          "label": "Hacer una versión cuadrada y otra vertical",
+          "label": "Crear una versión cuadrada y otra para historias",
           "change": "Añade dos páginas: 1080×1080 y 1080×1920"
         },
         "colors": {
           "label": "Probar otra paleta de colores",
-          "change": "Cambia los colores del diseño; el texto y la composición se mantienen"
+          "change": "Cambia los colores sin alterar el texto ni la composición"
         }
       },
       "mockup": {
@@ -241,15 +241,15 @@
       "music": {
         "song": {
           "label": "Escribir una canción tranquila de 16 compases",
-          "change": "Añade pistas de acordes, bajo, batería y melodía"
+          "change": "Añade pistas de instrumentos con sus notas"
         },
         "beat": {
-          "label": "Añadir un ritmo de batería",
-          "change": "Añade una pista de batería con un patrón de cuatro compases"
+          "label": "Añadir un ritmo de batería de 4 compases",
+          "change": "Añade una pista de batería que se repite"
         },
         "balance": {
           "label": "Equilibrar las pistas",
-          "change": "Cambia el volumen de cada pista; las notas se mantienen"
+          "change": "Ajusta los volúmenes sin cambiar las notas"
         }
       },
       "note": {

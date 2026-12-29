@@ -24,9 +24,9 @@ Use the same filename in the manifest, the welcome note and the editor.
 
 ## Sources
 
-The FLUX recording deck and its cover, the poster `Harbor jazz.kdesign` ([design.yaml](design.yaml))
-and the song `Friday at the pier.kmusic` ([music.yaml](music.yaml)) are original Kition work. The
-other examples come from [Kition Showcase](https://github.com/KitionAI/kition-showcase/tree/ed9b7ef335a2c967b125d9c7cfe8a32660c3b12c)
+The FLUX recording deck and its cover, the slides `Introducing Kition.pptx`, the poster
+`Harbor jazz.kdesign` ([design.yaml](design.yaml)) and the song `Friday at the pier.kmusic`
+([music.yaml](music.yaml)) are original Kition work. The other examples come from [Kition Showcase](https://github.com/KitionAI/kition-showcase/tree/ed9b7ef335a2c967b125d9c7cfe8a32660c3b12c)
 under the [Apache License 2.0](../../LICENSE). The recipes adapt the commands to the
 current document formats, including the sales filters, film markers and animation timing.
 

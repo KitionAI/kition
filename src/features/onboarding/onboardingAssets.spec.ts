@@ -18,11 +18,11 @@ const SAMPLE_PROJECT_FILES = [
   'Review notes.pdf',
   'Home energy.html',
   'Neon type.psd',
-  'Corner bookshop.kvector',
-  'Tideline magazine.klayout',
-  'Sales dashboard.kdesign',
+  'Harbor jazz.kdesign',
+  'Sales dashboard.kmockup',
   'Six places.kfilm',
   'Ringed planet.kmotion',
+  'Friday at the pier.kmusic',
   'Apartment plan.dxf',
   'FLUX recorder.kscene',
 ]
@@ -89,7 +89,7 @@ function extension(filename: string) {
 describe('onboarding static assets', () => {
   it('manifest references files that all exist on disk', () => {
     const manifest = readManifest()
-    expect(manifest.version).toBe(21)
+    expect(manifest.version).toBe(22)
     expect(manifest.folder).toBe('Getting Started')
     expect(typeof manifest.welcome.filename).toBe('string')
     expect(manifest.welcome.asset).toBe('welcome.md')
@@ -153,7 +153,7 @@ describe('onboarding static assets', () => {
   })
 
   it('opens the sales dashboard with a full-size frame', () => {
-    const bytes = readFileSync(resolve(dir, 'project/Sales dashboard.kdesign'))
+    const bytes = readFileSync(resolve(dir, 'project/Sales dashboard.kmockup'))
     const content = JSON.parse(containerEntry(bytes, 'content.json').toString('utf8'))
     expect(Object.values(content.objects)).toContainEqual(expect.objectContaining({
       name: 'Dashboard',

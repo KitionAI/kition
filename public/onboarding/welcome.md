@@ -43,10 +43,10 @@ Open the deck and look at the notes under the first slide: they hold the cover l
 
 - [[Getting Started/Examples/Six places.kfilm]] — Play the travel montage and compare the cuts with the beat markers.
 - [[Getting Started/Examples/Ringed planet.kmotion]] — Scrub the timeline and inspect the planet’s rotation keys.
-- [[Getting Started/Examples/Friday at the pier.kmusic]] — Play the song, then mute the flute to hear the piano, bass and drums under it.
+- [[Getting Started/Examples/Friday at the pier.kmusic]] — Play from bar 5, where the flute comes in, then mute it to hear the piano, bass and drums under it.
 
 ## Read a drawing
 
 - [[Getting Started/Examples/Apartment plan.dxf]] — Zoom in on a door swing and check the room dimensions.
 
-Your edits stay in this workspace. To bring back missing examples, add **Examples** under **Settings → General → Sample data**. Existing files are kept.
+Your edits stay in this workspace. To bring back missing examples, add **Examples** under **Settings → Files & data → Sample data**. Existing files are kept.

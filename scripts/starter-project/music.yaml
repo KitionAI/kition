@@ -437,8 +437,8 @@ steps:
         - { start: 231840, duration: 9324, pitch: 34, velocity: 0.64 }
         - { start: 241920, duration: 9324, pitch: 33, velocity: 0.78 }
         - { start: 252000, duration: 9324, pitch: 36, velocity: 0.66 }
-        - { start: 262080, duration: 9324, pitch: 40, velocity: 0.74 }
-        - { start: 272160, duration: 9324, pitch: 39, velocity: 0.64 }
+        - { start: 262080, duration: 9324, pitch: 43, velocity: 0.74 }
+        - { start: 272160, duration: 9324, pitch: 40, velocity: 0.64 }
         - { start: 282240, duration: 9324, pitch: 38, velocity: 0.78 }
         - { start: 292320, duration: 9324, pitch: 42, velocity: 0.66 }
         - { start: 302400, duration: 9324, pitch: 36, velocity: 0.74 }
@@ -466,7 +466,7 @@ steps:
         - { start: 80640, duration: 9324, pitch: 29, velocity: 0.78 }
         - { start: 90720, duration: 9324, pitch: 33, velocity: 0.66 }
         - { start: 100800, duration: 9324, pitch: 36, velocity: 0.74 }
-        - { start: 110880, duration: 9324, pitch: 39, velocity: 0.64 }
+        - { start: 110880, duration: 9324, pitch: 40, velocity: 0.64 }
         - { start: 120960, duration: 9324, pitch: 38, velocity: 0.78 }
         - { start: 131040, duration: 9324, pitch: 42, velocity: 0.66 }
         - { start: 141120, duration: 9324, pitch: 36, velocity: 0.74 }
@@ -960,14 +960,14 @@ steps:
       name: "Strings, tune"
       duration: 161280
       notes:
+        - { start: 0, duration: 40320, pitch: 58, velocity: 0.46 }
         - { start: 0, duration: 40320, pitch: 65, velocity: 0.46 }
-        - { start: 0, duration: 40320, pitch: 70, velocity: 0.46 }
+        - { start: 40320, duration: 40320, pitch: 58, velocity: 0.46 }
         - { start: 40320, duration: 40320, pitch: 64, velocity: 0.46 }
-        - { start: 40320, duration: 40320, pitch: 70, velocity: 0.46 }
+        - { start: 80640, duration: 40320, pitch: 57, velocity: 0.46 }
         - { start: 80640, duration: 40320, pitch: 64, velocity: 0.46 }
-        - { start: 80640, duration: 40320, pitch: 69, velocity: 0.46 }
-        - { start: 120960, duration: 40320, pitch: 63, velocity: 0.46 }
-        - { start: 120960, duration: 40320, pitch: 66, velocity: 0.46 }
+        - { start: 120960, duration: 40320, pitch: 54, velocity: 0.46 }
+        - { start: 120960, duration: 40320, pitch: 60, velocity: 0.46 }
     as: padTune
   - command: note.humanize
     params:
@@ -980,10 +980,10 @@ steps:
       name: "Strings, last bars"
       duration: 161280
       notes:
+        - { start: 0, duration: 40320, pitch: 58, velocity: 0.46 }
         - { start: 0, duration: 40320, pitch: 65, velocity: 0.46 }
-        - { start: 0, duration: 40320, pitch: 70, velocity: 0.46 }
+        - { start: 40320, duration: 40320, pitch: 58, velocity: 0.46 }
         - { start: 40320, duration: 40320, pitch: 64, velocity: 0.46 }
-        - { start: 40320, duration: 40320, pitch: 70, velocity: 0.46 }
         - { start: 80640, duration: 75600, pitch: 57, velocity: 0.45 }
         - { start: 80640, duration: 75600, pitch: 64, velocity: 0.45 }
     as: padEnd
@@ -1016,10 +1016,10 @@ steps:
         - { start: 176400, duration: 5040, pitch: 77, velocity: 0.68 }
         - { start: 181440, duration: 10080, pitch: 81, velocity: 0.78 }
         - { start: 191520, duration: 10080, pitch: 84, velocity: 0.84 }
-        - { start: 201600, duration: 15120, pitch: 82, velocity: 0.82 }
-        - { start: 216720, duration: 5040, pitch: 81, velocity: 0.72 }
-        - { start: 221760, duration: 10080, pitch: 79, velocity: 0.7 }
-        - { start: 231840, duration: 7056, pitch: 76, velocity: 0.6 }
+        - { start: 201600, duration: 15120, pitch: 81, velocity: 0.8 }
+        - { start: 216720, duration: 5040, pitch: 79, velocity: 0.7 }
+        - { start: 221760, duration: 10080, pitch: 76, velocity: 0.68 }
+        - { start: 231840, duration: 7056, pitch: 72, velocity: 0.58 }
         - { start: 241920, duration: 20160, pitch: 81, velocity: 0.76 }
         - { start: 262080, duration: 10080, pitch: 79, velocity: 0.68 }
         - { start: 272160, duration: 7056, pitch: 72, velocity: 0.56 }
@@ -1030,7 +1030,7 @@ steps:
     params:
       pattern: "$tune.id"
       seed: 51
-      time: 90
+      time: 0
       velocity: 0.03
   - command: pattern.add
     params:
@@ -1069,7 +1069,7 @@ steps:
     params:
       pattern: "$bridgeTune.id"
       seed: 52
-      time: 90
+      time: 0
       velocity: 0.03
   - command: pattern.add
     params:
@@ -1092,7 +1092,7 @@ steps:
     params:
       pattern: "$lastTune.id"
       seed: 53
-      time: 90
+      time: 0
       velocity: 0.03
   - command: clip.add
     params:

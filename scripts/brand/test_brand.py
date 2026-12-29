@@ -41,8 +41,10 @@ class MarkTests(unittest.TestCase):
         self.assertEqual(mark.ICON.stem, '#5645d4')
         self.assertEqual(mark.ICON.keys, ('#d63e95', '#0aa3cf', '#f0701a'))
         self.assertEqual(mark.ICON.keys[1:], (kits['photo'].hue, kits['slide'].hue))
+        self.assertEqual(mark.ICON.keys, tuple(hues[0] for _, hues in mark.KEYS))
         self.assertEqual(mark.DARK.stem, kits['note'].brand_dark)
         self.assertEqual(mark.DARK.keys, ('#f57bbd', kits['photo'].brand_dark, kits['slide'].brand_dark))
+        self.assertEqual(mark.DARK.keys, tuple(hues[1] for _, hues in mark.KEYS))
         for palette in (mark.ICON, mark.LIGHT, mark.DARK):
             for colour in (palette.stem, palette.slot, *palette.keys):
                 self.assertRegex(colour, HEX)

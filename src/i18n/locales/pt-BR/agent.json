@@ -160,12 +160,12 @@
           "change": "Coloca na página um título, formas e as informações"
         },
         "sizes": {
-          "label": "Fazer uma versão quadrada e uma para stories",
+          "label": "Criar uma versão quadrada e uma para stories",
           "change": "Adiciona duas páginas: 1080×1080 e 1080×1920"
         },
         "colors": {
           "label": "Testar outra paleta de cores",
-          "change": "Muda as cores do design; o texto e o layout permanecem"
+          "change": "Muda as cores sem alterar o texto nem o layout"
         }
       },
       "mockup": {
@@ -241,15 +241,15 @@
       "music": {
         "song": {
           "label": "Escrever uma música calma de 16 compassos",
-          "change": "Adiciona faixas de acordes, baixo, bateria e melodia"
+          "change": "Adiciona faixas de instrumentos com suas notas"
         },
         "beat": {
-          "label": "Adicionar uma batida de bateria",
-          "change": "Adiciona uma faixa de bateria com um padrão de quatro compassos"
+          "label": "Adicionar uma batida de 4 compassos",
+          "change": "Adiciona uma faixa de bateria que se repete"
         },
         "balance": {
           "label": "Equilibrar as faixas",
-          "change": "Muda o volume de cada faixa; as notas permanecem"
+          "change": "Ajusta os volumes sem mudar as notas"
         }
       },
       "note": {

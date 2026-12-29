@@ -94,7 +94,7 @@ describe('watchAppShortcuts', () => {
     await slide.press('o', 'KeyO', { metaKey: true, shiftKey: true })
     expect(slide.pressed).toEqual(['KeyO'])
     stop?.()
-    const drawing = kitWindow({ kitId: 'kit.vector', commands: [{ id: 'text.convertToOutlines', title: 'Create Outlines', enabled: false, mutates: true, schema: null }] })
+    const drawing = kitWindow({ kitId: 'kit.mockup', commands: [{ id: 'view.outlines', title: 'Show outlines', enabled: false, mutates: true, schema: null }] })
     await drawing.press('O', 'KeyO', { metaKey: true, shiftKey: true })
     expect(drawing.pressed).toEqual([])
   })

@@ -160,12 +160,12 @@
           "change": "Place sur la page un titre, des formes et les informations"
         },
         "sizes": {
-          "label": "Faire une version carrée et une version story",
+          "label": "Créer un format carré et une story",
           "change": "Ajoute deux pages : 1080×1080 et 1080×1920"
         },
         "colors": {
           "label": "Essayer une autre palette de couleurs",
-          "change": "Change les couleurs du design ; le texte et la mise en page restent"
+          "change": "Change les couleurs sans modifier le texte ni la mise en page"
         }
       },
       "mockup": {
@@ -241,15 +241,15 @@
       "music": {
         "song": {
           "label": "Écrire un morceau calme de 16 mesures",
-          "change": "Ajoute des pistes d’accords, de basse, de batterie et de mélodie"
+          "change": "Ajoute des pistes d’instruments avec leurs notes"
         },
         "beat": {
-          "label": "Ajouter un rythme de batterie",
-          "change": "Ajoute une piste de batterie avec un motif de quatre mesures"
+          "label": "Ajouter un rythme de batterie de 4 mesures",
+          "change": "Ajoute une piste de batterie qui se répète"
         },
         "balance": {
           "label": "Équilibrer les pistes",
-          "change": "Change le volume de chaque piste ; les notes restent"
+          "change": "Ajuste les volumes sans modifier les notes"
         }
       },
       "note": {
