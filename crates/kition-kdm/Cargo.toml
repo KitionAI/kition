@@ -2,7 +2,7 @@
 [package]
 name = "kition-kdm"
 description = "Kit Data Model: the typed, replicated document model every Kition kit declares its document in."
-version = "0.2.2026122801"
+version = "0.2.2026122901"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

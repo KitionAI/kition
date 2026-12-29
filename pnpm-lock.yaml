@@ -35,8 +35,8 @@ importers:
   .:
     dependencies:
       '@kition/sdk':
-        specifier: 0.2.2026122801
-        version: 0.2.2026122801(@kition/tessera@0.2.2026122817(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 0.2.2026122901
+        version: 0.2.2026122901(@kition/tessera@0.2.2026122817(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@kition/tessera':
         specifier: 0.2.2026122817
         version: 0.2.2026122817(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -361,8 +361,8 @@ packages:
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
 
-  '@kition/sdk@0.2.2026122801':
-    resolution: {integrity: sha512-yHDnHQwKxD3Hf2f7kwKo8Ft1DRRKGhQI544Z5qjb45xNgO5Z4Z/zqRMIU22Ddrcs3HmiUGLuOEAnvtj1Aj1EJw==}
+  '@kition/sdk@0.2.2026122901':
+    resolution: {integrity: sha512-sMg3W5kwqFnGVvWCPn+iyNuj6+ef/LISJ18w0usS1X9hrfC7fS4V3miTrfXluaBa0UQF6JDJSqaKpSx9DQe4Xg==}
     hasBin: true
     peerDependencies:
       '@kition/tessera': ^0.2.0
@@ -4261,7 +4261,7 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  '@kition/sdk@0.2.2026122801(@kition/tessera@0.2.2026122817(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@kition/sdk@0.2.2026122901(@kition/tessera@0.2.2026122817(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     optionalDependencies:
       '@kition/tessera': 0.2.2026122817(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       react: 19.3.1
