@@ -1,7 +1,7 @@
 //! A `.kdesign` file of the earlier Design, the editor that is Kition Mockup now. The Design of
 //! today writes `.kdesign` too, says the same in `mimetype` and `meta.json`, and would show such a
 //! file as an empty page: only the content tells them apart. It becomes the `.kmockup` file it is,
-//! with the content as it was. `kits/earlier-files.json` names the two editors and their files.
+//! with the content as it was but for the name of its root. `kits/earlier-files.json` names the two editors and their files.
 
 use std::fs;
 use std::io::{self, Cursor, Read, Write};
@@ -9,19 +9,28 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use super::safety::create_atomically;
 
-/// What a file says of itself: its extension, its editor and its format.
+/// The object that holds a document.
+#[derive(Deserialize)]
+struct Root {
+    id: String,
+    #[serde(rename = "type")]
+    kind: String,
+}
+
+/// What a file says of itself: its extension, its editor, its format and its root.
 #[derive(Deserialize)]
 struct Named {
     extension: String,
     kit: String,
     format: String,
     mimetype: String,
+    root: Root,
 }
 
 #[derive(Deserialize)]
@@ -143,6 +152,36 @@ fn of_earlier_design(content: &[u8]) -> bool {
         })
 }
 
+/// Gives the root of a document the id and the type it has today, where the objects are sorted by id,
+/// and comments that are on the root its new id. Answers whether there was one.
+fn root_renamed(objects: &mut Map<String, Value>) -> bool {
+    let (was, is) = (&EARLIER.written.root, &EARLIER.is.root);
+    if objects
+        .get(&was.id)
+        .is_none_or(|root| root["$type"] != was.kind)
+    {
+        return false;
+    }
+    let mut sorted: Vec<(String, Value)> = std::mem::take(objects).into_iter().collect();
+    for (id, object) in &mut sorted {
+        if *id == was.id {
+            id.clone_from(&is.id);
+            object["$type"] = json!(is.kind);
+        }
+        if let Some(ids) = object
+            .pointer_mut("/anchor/ids")
+            .and_then(Value::as_array_mut)
+        {
+            for id in ids.iter_mut().filter(|id| **id == was.id) {
+                *id = json!(is.id);
+            }
+        }
+    }
+    sorted.sort_by(|(one, _), (other, _)| one.cmp(other));
+    objects.extend(sorted);
+    true
+}
+
 /// A part of the file with the editor's name of today, where the part says one.
 fn renamed(data: Vec<u8>) -> Vec<u8> {
     let Ok(mut part) = serde_json::from_slice::<Value>(&data) else {
@@ -157,6 +196,9 @@ fn renamed(data: Vec<u8>) -> Vec<u8> {
             part[key] = json!(to);
             changed = true;
         }
+    }
+    if let Some(objects) = part.get_mut("objects").and_then(Value::as_object_mut) {
+        changed |= root_renamed(objects);
     }
     if changed {
         part.to_string().into_bytes()
@@ -217,6 +259,28 @@ mod tests {
         let first = archive.by_index(0).unwrap();
         assert_eq!(first.name(), "mimetype");
         assert_eq!(first.compression(), CompressionMethod::Stored);
+    }
+
+    #[test]
+    fn the_root_of_an_earlier_design_is_the_root_of_a_mockup() {
+        let content = json!({ "kdm": 1, "kit": "kit.design", "objects": {
+            "7a": { "$type": "Node", "name": "design" },
+            "design": { "$type": "Design", "settings": { "kind": "design" } },
+            "e1": { "$type": "CommentThread", "anchor": { "ids": ["design"] } },
+            "z9": { "$type": "CommentThread", "anchor": { "ids": ["7a"] } },
+        } });
+        let renamed: Value =
+            serde_json::from_slice(&renamed(content.to_string().into_bytes())).unwrap();
+        assert_eq!(
+            renamed.to_string(),
+            json!({ "kdm": 1, "kit": "kit.mockup", "objects": {
+                "7a": { "$type": "Node", "name": "design" },
+                "e1": { "$type": "CommentThread", "anchor": { "ids": ["mockup"] } },
+                "mockup": { "$type": "Mockup", "settings": { "kind": "design" } },
+                "z9": { "$type": "CommentThread", "anchor": { "ids": ["7a"] } },
+            } })
+            .to_string()
+        );
     }
 
     #[test]

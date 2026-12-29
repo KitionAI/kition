@@ -457,15 +457,15 @@ async fn the_agent_reads_and_edits_a_mockup_through_its_object_model() {
         async move { kition_kits::tools::call(kits, name, &input).await.unwrap_or_else(|| panic!("{name} is a kit tool")) }
     };
 
-    // The schema: the root `Design`, its layer tree of `Node` objects (`describe: "types"`, with
+    // The schema: the root `Mockup`, its layer tree of `Node` objects (`describe: "types"`, with
     // the root read beside it).
     let described = call("mockup_query", json!({ "path": path, "describe": "types", "objects": ["root"] }))
         .await
         .unwrap_or_else(|err| panic!("mockup_query: {}", err.message));
-    assert_eq!(described.output["objects"][0]["id"], "design");
-    assert_eq!(described.output["objects"][0]["type"], "Design");
+    assert_eq!(described.output["objects"][0]["id"], "mockup");
+    assert_eq!(described.output["objects"][0]["type"], "Mockup");
     let types = described.output["types"].as_str().unwrap_or_default();
-    assert!(types.contains("Design (root)") && types.contains("nodes: tree of Node"), "{types}");
+    assert!(types.contains("Mockup (root)") && types.contains("nodes: tree of Node"), "{types}");
     assert_eq!(
         kits.described("kit.mockup").map(|schema| schema["kit"].clone()),
         Some(json!("kit.mockup")),

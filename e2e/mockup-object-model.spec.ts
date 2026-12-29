@@ -109,7 +109,7 @@ test("the agent reads and edits an open design through its object model, and eac
     agent.send([call(1, file, 'describe', {}), call(2, file, 'batch', { ops: [], load: [{ target: 'root', fields: ['nodes'] }] })])
     const described = await agent.answer(1)
     expect(described.error).toBeUndefined()
-    expect(described.result).toMatchObject({ kit: 'kit.mockup', root: 'Design', types: expect.objectContaining({ Node: expect.anything() }) })
+    expect(described.result).toMatchObject({ kit: 'kit.mockup', root: 'Mockup', types: expect.objectContaining({ Node: expect.anything() }) })
     const read = await agent.answer(2)
     expect(read.error).toBeUndefined()
     const nodes = ((read.result?.loaded as Array<{ fields: { nodes: Array<{ object: string; parent: string | null }> } }>)[0]?.fields.nodes) ?? []
