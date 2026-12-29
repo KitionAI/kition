@@ -23,7 +23,9 @@ export function RenewalFailure({ path, error, isEarlier, retry }: { path: string
   const openCopy = async () => {
     setOpening(true)
     try {
-      openUntitledDocument({ bytes: await readRenewedDocument(path), name: copyName(path) })
+      // Its first save goes to a place nobody knows yet: the person hears then that the versions stayed here.
+      const opened = openUntitledDocument({ bytes: await readRenewedDocument(path), name: copyName(path), whenSaved: t('kitEditor.earlierVersionsStay', { name }) })
+      if (!opened) throw new Error(t('kitEditor.earlierCopyNoEditor', { name: copyName(path) }))
     } catch (reason) {
       notify.error(t('kitEditor.openFailedTitle', { name: copyName(path) }), { description: reason instanceof Error ? reason.message : String(reason) })
     } finally {

@@ -1,14 +1,17 @@
+import { notify } from '@/lib/notify'
 import { inferWorkspaceItemFormat, kitForWorkspaceFormat } from '@/services/workspaceFormats'
 import { getDesktopBridge, type WorkspaceDocumentFormat } from '@/services/desktop'
 
 /**
  * A document a kit made and asked Kition to open (KitFiles 1.2 FA19, `files/openDocument` with
  * bytes): it lives only in this window's memory, in a tab of its own, until the person saves it.
- * Its first save asks where, as Save As does; then the tab becomes the saved file's tab.
+ * Its first save asks where, as Save As does; then the tab becomes the saved file's tab: another one for a file
+ * of the workspace, the same one for a file outside it, which it saves to from then on (`external`). `title` is
+ * that file's name, `name` stays the one its editor opened; `whenSaved` is told once the person knows the place.
  */
-export type UntitledKitDocument = { id: string; name: string; format: WorkspaceDocumentFormat; bytes: ArrayBuffer; external?: string; version?: string | null }
+export type UntitledKitDocument = { id: string; name: string; title?: string; format: WorkspaceDocumentFormat; bytes: ArrayBuffer; external?: string; version?: string | null; whenSaved?: string }
 
-/** Asks the workspace to show an untitled document in a new tab: `detail` is the document's `{ id, name, format }`. */
+/** Asks the workspace to show an untitled document in its tab, a new one unless it has one: `detail` is the document's `{ id, name, title, format }`. */
 export const UNTITLED_OPEN_EVENT = 'kition:workspace:open-untitled'
 /** The untitled document `detail.id` was saved as the workspace file `detail.path`: its tab becomes that file's. */
 export const UNTITLED_SAVED_EVENT = 'kition:workspace:untitled-saved'
@@ -71,17 +74,35 @@ export function untitledDocument(id: string) {
 /**
  * Opens `bytes` as a new, unsaved document named `name` in a new tab, in the kit of this build that
  * opens its extension (another kit than the one that made it, when that is the one: a page exported
- * as a PNG opens in the image editor). Answers whether a kit opens it. Nothing is written until the
- * person saves it.
+ * as a PNG opens in the image editor). Answers whether a kit opens it: with `false` nothing opened. Nothing is
+ * written until the person saves it, and `whenSaved` is what they are told then.
  */
-export function openUntitledDocument({ bytes, name }: { bytes: Uint8Array; name: string }) {
+export function openUntitledDocument({ bytes, name, whenSaved }: { bytes: Uint8Array; name: string; whenSaved?: string }) {
   const format = inferWorkspaceItemFormat(name)
   if (!kitForWorkspaceFormat(format, { views: true })) return false
   const id = crypto.randomUUID()
   const copy = bytes.slice().buffer as ArrayBuffer
-  documents.set(id, { id, name, format, bytes: copy })
+  documents.set(id, { id, name, format, bytes: copy, ...(whenSaved ? { whenSaved } : {}) })
   window.dispatchEvent(new CustomEvent(UNTITLED_OPEN_EVENT, { detail: { id, name, format } }))
   return true
+}
+
+/** Says what was to be said once the untitled document has a place, once. */
+function tellSaved(document: UntitledKitDocument | undefined) {
+  if (!document?.whenSaved) return
+  notify.info(document.whenSaved, { duration: 10_000 })
+  delete document.whenSaved
+}
+
+/**
+ * The first save of `document` went to the file `title` outside the workspace: it is that file from now on, by the token
+ * and version `file` names, as if the person had opened it from there.
+ */
+export function untitledDocumentPlaced(document: UntitledKitDocument, title: string, bytes: ArrayBuffer, file: { external: string; version: string | null }) {
+  Object.assign(document, { external: file.external, version: file.version, title, bytes })
+  const { id, name, format } = document
+  window.dispatchEvent(new CustomEvent(UNTITLED_OPEN_EVENT, { detail: { id, name, title, format } }))
+  tellSaved(document)
 }
 
 /**
@@ -93,10 +114,11 @@ export function openUntitledDocument({ bytes, name }: { bytes: Uint8Array; name:
  * Answers the tab's untitled document id and the file's format.
  */
 export function openExternalDocument({ token, name, bytes, version }: { token: string; name: string; bytes: ArrayBuffer; version?: string | null }) {
-  const id = `external-${token}`
-  if (!documents.has(id)) documents.set(id, { id, name, format: inferWorkspaceItemFormat(name), bytes, external: token, version })
-  const { format } = documents.get(id)!
-  window.dispatchEvent(new CustomEvent(UNTITLED_OPEN_EVENT, { detail: { id, name, format } }))
+  const known = [...documents.values()].find((document) => document.external === token)
+  const document = known ?? { id: `external-${token}`, name, format: inferWorkspaceItemFormat(name), bytes, external: token, version }
+  documents.set(document.id, document)
+  const { id, format, title } = document
+  window.dispatchEvent(new CustomEvent(UNTITLED_OPEN_EVENT, { detail: { id, name: document.name, format, ...(title ? { title } : {}) } }))
   return { id, format }
 }
 
@@ -163,6 +185,7 @@ export function forgetUntitledDocument(id: string) {
 
 /** The person saved the untitled document `id` as the workspace file `path`: it now opens from there. */
 export function untitledDocumentSaved(id: string, path: string) {
+  tellSaved(documents.get(id))
   documents.delete(id)
   window.dispatchEvent(new CustomEvent(UNTITLED_SAVED_EVENT, { detail: { id, path } }))
 }

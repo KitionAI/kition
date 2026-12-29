@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import i18next from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { getCurrentLocale } from '@/i18n'
@@ -32,8 +32,8 @@ import { followKitFileChanges } from './kitFileChanges'
 import { registerKitTestFrame } from './kitTestBridge'
 import { kitionTheme, watchKitionTheme } from './kitionTheme'
 import { openingView, useKitReveal } from './kitViews'
-import { chosenPlaceToken, pickWorkspaceFile, writeChosenPlace } from './pickWorkspaceFile'
-import { readExternalDocument, registerUntitledSave, saveExternalDocument, stampExternalDocument, untitledDocument, type UntitledKitDocument } from './untitledDocuments'
+import { chosenPlace, pickWorkspaceFile, writeChosenPlace } from './pickWorkspaceFile'
+import { readExternalDocument, registerUntitledSave, saveExternalDocument, stampExternalDocument, untitledDocument, untitledDocumentPlaced, type UntitledKitDocument } from './untitledDocuments'
 import { holdReplacedData } from './replacedDocumentData'
 import { untitledFirstSave } from './untitledFirstSave'
 import { openConfirmedUrl, useOpenUrlConfirmation } from './KitOpenUrlDialog'
@@ -230,8 +230,12 @@ function KitOpenFailure({ path, kitName, failure, onRetry }: { path: string; kit
   )
 }
 
-/** The open failure over the frame; trying again opens the kit again in a new page. */
-function KitOpenFailureCover(props: { path: string; kitName: string; failure: string; onRetry: () => void }) {
+/**
+ * The open failure over the frame; trying again opens the kit again in a new page. When the kit cannot open the
+ * file itself, `refused` shows the file instead, if there is a way to.
+ */
+function KitOpenFailureCover({ refused, ...props }: { path: string; kitName: string; failure: string; onRetry: () => void; refused?: ReactNode }) {
+  if (refused && ['damaged', 'tooLarge'].includes(openFailureKind(props.failure))) return <div className="absolute inset-0 bg-background">{refused}</div>
   return (
     <div className="absolute inset-0 flex items-center justify-center bg-background p-8">
       <KitOpenFailure {...props} />
@@ -379,17 +383,18 @@ function fileHandlers({ path, kitId, made, readOnly, exports, saveAs, firstSave,
       return written
     }
     documentPath(params.path, path)
-    return saveUntitled(path, kitId, params.bytes, pick, notSaved(), firstSave.fileWritten)
+    return saveUntitled(made, kitId, params.bytes, pick, notSaved(), firstSave.fileWritten)
   }
 }
 
 /**
  * The first save of a document a kit made (KitFiles 1.2 FA19): it asks where, as Save As does, in
  * Kition's picker (the workspace, or anywhere on this computer through the system's dialog). Saved
- * in the workspace, its tab becomes the file's tab (`untitledFirstSave`); saved outside it, the tab stays a new document,
- * and the next save asks again. Nothing chosen: not saved, `notSaved` says why.
+ * in the workspace, its tab becomes the file's tab (`untitledFirstSave`); saved outside it, the tab is that file's
+ * (`saveOutside`). Nothing chosen: not saved, `notSaved` says why.
  */
-async function saveUntitled(name: string, kitId: string, bytes: ArrayBuffer, pick: (request: WorkspacePickRequest) => Promise<string[]>, notSaved: string, fileWritten: ReturnType<typeof untitledFirstSave>['fileWritten']) {
+async function saveUntitled(made: UntitledKitDocument, kitId: string, bytes: ArrayBuffer, pick: (request: WorkspacePickRequest) => Promise<string[]>, notSaved: string, fileWritten: ReturnType<typeof untitledFirstSave>['fileWritten']) {
+  const { name } = made
   const extension = /\.([^./]+)$/.exec(name)?.[1]?.toLowerCase()
   let replacement: string | undefined
   const [target] = await pick({
@@ -397,11 +402,8 @@ async function saveUntitled(name: string, kitId: string, bytes: ArrayBuffer, pic
     confirmReplacement: (selected) => { replacement = selected },
   })
   if (!target) throw new Error(notSaved)
-  const token = chosenPlaceToken(target)
-  if (token) {
-    await writeChosenPlace(token, new Uint8Array(bytes))
-    return { path: name, version: '' }
-  }
+  const outside = chosenPlace(target)
+  if (outside) return { path: name, version: await saveOutside(made, outside, bytes) }
   const checked = workspacePath(target)
   // The version of the file the person chose to replace, as the picker asked about it. Any other file that is there by
   // then is not theirs to lose: a new file is written, and the runtime writes one over nothing.
@@ -423,6 +425,19 @@ async function saveUntitled(name: string, kitId: string, bytes: ArrayBuffer, pic
   const version = (await KITION_KIT_HOST.stamp(checked)) ?? ''
   fileWritten(checked, held)
   return { path: checked, version }
+}
+
+/** Saves the new document `made` outside the workspace, where the person chose; its next save goes there too. Answers the file's version. */
+async function saveOutside(made: UntitledKitDocument, { token, name }: { token: string; name: string }, bytes: ArrayBuffer) {
+  try {
+    await writeChosenPlace(token, new Uint8Array(bytes), true)
+  } catch (error) {
+    throw new Error(saveFailureText(error))
+  }
+  // The file is saved whatever happens now; without its token the next save asks where again.
+  const file = await getDesktopBridge()?.KeepWrittenFile?.(token).catch(() => null)
+  if (file) untitledDocumentPlaced(made, name, bytes, file)
+  return file?.version ?? ''
 }
 
 /**
@@ -492,9 +507,9 @@ function linkHandlers(latest: { current: { onOpenLink?: (params: KitOpenParams) 
  *
  * `fileActions` are the workspace's flows for the document (New, Rename, Move, Show in Finder,
  * Delete), which the kit's File menu offers as host services; never for a preview or an untitled
- * document.
+ * document. `refused` shows a file the kit cannot open some other way.
  */
-export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActions, preview, untitled }: { kit: EmbeddedKit; path: string; active: boolean; onOpenAgent?: () => void; onOpenLink?: (params: KitOpenParams) => Promise<KitOpenResult>; fileActions?: KitFileActions; preview?: KitPreview; untitled?: { id: string } }) {
+export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActions, preview, untitled, refused }: { refused?: ReactNode; kit: EmbeddedKit; path: string; active: boolean; onOpenAgent?: () => void; onOpenLink?: (params: KitOpenParams) => Promise<KitOpenResult>; fileActions?: KitFileActions; preview?: KitPreview; untitled?: { id: string } }) {
   const { t, i18n } = useTranslation('workspace')
   const frame = useRef<HTMLIFrameElement>(null)
   const saveAsMenu = useRef<(() => Promise<unknown>) | null>(null)
@@ -549,7 +564,7 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
     // The document data this editor read: its writes go over nothing committed since.
     const held = conflict.opening()
     const firstSave = untitledFirstSave(untitledId, () => mounted?.capabilities.includes('kdm-state') ?? false)
-    const history = kitHistoryHandlers({ held, refused: (destination) => conflict.refused(mounted?.capabilities, destination), replaced: () => (saveAs.destination() ? saveAs.destination()?.held : firstSave.held()), path, kitId: kit.kitId, preview: detached, outside: Boolean(made?.external), lastBy: () => lastBy, checkPath: documentPath, saveDestination: () => saveAs.destination()?.path ?? firstSave.destination() })
+    const history = kitHistoryHandlers({ held, refused: (destination) => conflict.refused(mounted?.capabilities, destination), replaced: () => (saveAs.destination() ? saveAs.destination()?.held : firstSave.held()), path, kitId: kit.kitId, preview: detached, outside: () => Boolean(made?.external), lastBy: () => lastBy, checkPath: documentPath, saveDestination: () => saveAs.destination()?.path ?? firstSave.destination() })
     const saves = checkpointedSaves((params) => firstSave.dataWrite(async () => history.kdmStateWrite!(params)), () => saveAs.destination()?.path ?? firstSave.destination() ?? path, () => lastBy)
     const start = async () => {
       try {
@@ -726,7 +741,7 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
       <KitDraftControls connection={connection} kitId={kit.kitId} path={path} active={active} />
       <iframe key={reopened} ref={frame} src={src} title={path} className="min-h-0 w-full flex-1 border-0" allow="fullscreen; clipboard-read; clipboard-write; microphone" data-testid="kit-frame-window" />
       {failure ? (
-        <KitOpenFailureCover path={path} kitName={kitName} failure={failure} onRetry={reopen} />
+        <KitOpenFailureCover path={path} kitName={kitName} failure={failure} onRetry={reopen} refused={refused} />
       ) : connection ? null : <KitOpening label={t('kitEditor.opening')} />}
       {openUrl.dialog}
       {picker.dialog}

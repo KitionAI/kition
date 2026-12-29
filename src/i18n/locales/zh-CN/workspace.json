@@ -182,6 +182,8 @@
     "actualSize": "实际大小",
     "loading": "加载中…",
     "textTruncated": "文件较大，只显示前 512 KB。用系统应用打开可查看全部内容。",
+    "editorRefused": "编辑器无法打开这张图片，因此在这里以只读方式显示。",
+    "gone": "“{{name}}”已不在原处，可能被移动、重命名或删除了。",
     "clipboardRefused": "系统剪贴板没有接收这张图片。"
   },
   "folderDialog": {
@@ -389,11 +391,13 @@
     "receivedCopy": "{{name}} 自带图片和文件，已复制到工作区。修改会保存在这份副本里：{{path}}",
     "earlierDesign": "“{{name}}”是旧版 Design 的文件，旧版 Design 现在叫 Mockup。已打开它的 Mockup 副本 {{path}}，“{{name}}”本身没有改动。",
     "earlierVersionsLeft": "有些历史版本没能复制过来，它们仍保留在原文件那里。",
-    "earlierDesignFailed": "这个文件是旧版 Design 创建的，旧版 Design 现在叫 Mockup，但没能在它旁边保存 Mockup 副本。原文件没有改动。请在所在文件夹可以写入后重试，或者打开副本并自己选择保存位置。",
+    "earlierDesignFailed": "这个文件是旧版 Design 创建的，旧版 Design 现在叫 Mockup，但没能在它旁边保存 Mockup 副本。原文件没有改动。请在所在文件夹可以写入后重试，或者打开副本并自己选择保存位置；这样历史版本会留在这个文件这里。",
     "earlierDesignTooLarge": "这个文件是旧版 Kition 创建的，超出了 Kition 能为现在的编辑器复制的大小。原文件没有改动。",
     "earlierDesignUnread": "Kition 无法读取这个文件，因此不知道它属于哪个编辑器。文件没有改动。",
     "earlierDesignUnsaved": "“{{name}}”是旧版 Design 的文件，旧版 Design 现在叫 Mockup。原文件没有改动，但没能在它旁边保存副本。副本已打开，请把 {{path}} 保存到你想要的位置。",
     "openEarlierCopy": "打开副本",
+    "earlierVersionsStay": "这个副本没有历史版本。“{{name}}”的历史版本仍保留在原文件那里。",
+    "earlierCopyNoEditor": "这个 Kition 没有能打开 {{name}} 的编辑器，因此没有打开副本。没有任何改动。",
     "linkedAside_one": "{{name}} 链接的 {{count}} 个文件没能放到文档要找的位置，现在在“{{folder}}”里，请在文档中重新选择。",
     "linkedAside_other": "{{name}} 链接的 {{count}} 个文件没能放到文档要找的位置，现在在“{{folder}}”里，请在文档中重新选择。",
     "dataLeft": "{{name}} 带来的批注和历史版本没能一起导入，它们仍在你导入的那份文件里。"

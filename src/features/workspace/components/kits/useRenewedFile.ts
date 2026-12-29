@@ -16,6 +16,8 @@ export const copyName = (path: string) => `${fileName(path).replace(/\.[^.]*$/, 
 type Made = Awaited<ReturnType<typeof renewWorkspaceDocument>>
 
 const making = new Map<string, Promise<Made>>()
+/** The copies made without some of their versions, until the person was told: their tab may be out of sight by then. */
+const versionsLeft = new Set<string>()
 
 /** The copy of the earlier design `path`. Asked again while it is being made, it answers the same one. */
 function makeCopy(path: string) {
@@ -24,7 +26,10 @@ function makeCopy(path: string) {
   const made = renewWorkspaceDocument(path, { make: true })
   making.set(path, made)
   const done = () => making.delete(path)
-  void made.then(done, done)
+  void made.then((copy) => {
+    if (copy.versions_left) versionsLeft.add(copy.path)
+    done()
+  }, done)
   return made
 }
 
@@ -61,7 +66,7 @@ export function useRenewedFile(path: string, active: boolean): Renewal {
       window.dispatchEvent(new CustomEvent('kition:workspace:open-path', { detail: { path: made.path, savedFrom: path } }))
       notify.info(t('kitEditor.earlierDesign', { name: fileName(path), path: fileName(made.path) }), {
         duration: 10_000,
-        ...(made.versions_left ? { description: t('kitEditor.earlierVersionsLeft') } : {}),
+        ...(versionsLeft.delete(made.path) ? { description: t('kitEditor.earlierVersionsLeft') } : {}),
       })
     }
     renew().catch((error: unknown) => {

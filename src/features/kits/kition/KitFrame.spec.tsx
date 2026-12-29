@@ -430,6 +430,18 @@ describe('KitFrame', () => {
     expect(container.querySelector('[data-testid="kit-opening"]')).toBeNull()
   })
 
+  it('shows a file its kit cannot open the way Kition can, and the failure when the file is not at fault', async () => {
+    const refused = createElement('p', { 'data-testid': 'shown-otherwise' })
+    vi.mocked(mountKit).mockRejectedValueOnce(new Error('too-large: the SVG is larger than 64 MB'))
+    await mount({ refused })
+    expect(container.querySelector('[data-testid="shown-otherwise"]')).not.toBeNull()
+    await act(async () => root?.unmount())
+    vi.mocked(mountKit).mockRejectedValueOnce(new Error('Failed to fetch'))
+    await mount({ refused })
+    expect(container.querySelector('[data-testid="shown-otherwise"]')).toBeNull()
+    expect(container.textContent).toContain('Poster.test')
+  })
+
   it('names the file it could not open, says it was not changed, and opens it again on request', async () => {
     vi.mocked(mountKit).mockRejectedValueOnce(new Error('codec: unrecognized image format'))
     await mount()
@@ -1003,6 +1015,44 @@ describe('KitCommon host', () => {
     } finally {
       Object.defineProperty(fileState, 'stamp', stamp)
       existing.delete('taken.ktest')
+    }
+  })
+
+  it('saves a new document where the person put it outside the workspace, from then on without asking', async () => {
+    const { forgetUntitledDocument, openExternalDocument, openUntitledDocument, untitledHasEdits, UNTITLED_OPEN_EVENT } = await import('./untitledDocuments')
+    const tabs: Array<{ id: string; title?: string }> = []
+    const tab = (event: Event) => void tabs.push((event as CustomEvent<{ id: string; title?: string }>).detail)
+    window.addEventListener(UNTITLED_OPEN_EVENT, tab)
+    const disk: string[] = []
+    const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes)
+    const choose = vi.fn(async () => ({ canceled: false, chosen: [{ token: 'place-1', name: 'My shop.ktest' }] }))
+    window.kitionDesktop = {
+      ChooseKitFiles: choose,
+      WriteChosenFile: async (token, bytes, keep) => { disk.push(`${token} ${text(bytes)} ${keep}`); return true },
+      KeepWrittenFile: async () => ({ external: 'file-1', version: 'v1' }),
+      WriteExternalFile: async (token, bytes, expected) => { disk.push(`${token} ${text(bytes)} over ${expected}`); return 'v2' },
+      ForgetExternalFile: async () => {},
+    }
+    openUntitledDocument({ bytes: new Uint8Array(encode('made')), name: 'Shop.ktest' })
+    const { id } = tabs[0]!
+    try {
+      await mount({ path: 'Shop.ktest', untitled: { id } })
+      expect(untitledHasEdits(id)).toBe(true)
+      const saved = opened[0].write({ path: 'Shop.ktest', bytes: encode('first'), mode: 'save' })
+      await settle()
+      await act(async () => document.querySelector<HTMLButtonElement>('[data-testid="kit-file-picker-import"]')!.click())
+      expect(await saved).toEqual({ path: 'Shop.ktest', version: 'v1' })
+      expect(tabs.at(-1)).toMatchObject({ id, title: 'My shop.ktest' })
+      // Its edits are saved: its tab closes without a question, and the next save goes to the same file.
+      expect(untitledHasEdits(id)).toBe(false)
+      expect(await opened[0].write({ path: 'Shop.ktest', bytes: encode('second'), mode: 'save', expected: 'v1' })).toEqual({ path: 'Shop.ktest', version: 'v2' })
+      expect(disk).toEqual(['place-1 first true', 'file-1 second over v1'])
+      expect(choose).toHaveBeenCalledTimes(1)
+      // Opened from the system meanwhile, it is this tab.
+      expect(openExternalDocument({ token: 'file-1', name: 'My shop.ktest', bytes: encode('second') }).id).toBe(id)
+    } finally {
+      window.removeEventListener(UNTITLED_OPEN_EVENT, tab)
+      forgetUntitledDocument(id)
     }
   })
 

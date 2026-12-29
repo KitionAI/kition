@@ -25,6 +25,7 @@ use kition_document_store::Access;
 use kition_workspace::earlier_design;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
+use tauri_plugin_opener::OpenerExt;
 
 use crate::desktop::{Desktop, blocking};
 use crate::kit_files::workspace_relative;
@@ -150,6 +151,12 @@ pub enum OpenResult {
         #[serde(skip_serializing_if = "Option::is_none")]
         earlier: Option<String>,
     },
+    /// A file outside the workspace that no Kition opens any more, by its token: its tab says so and
+    /// shows where the file is. Nobody reads it, whatever its size.
+    Retired {
+        retired: String,
+        name: String,
+    },
     /// An earlier design outside the workspace, `earlier`, whose copy cannot be written beside it
     /// (`error`): the copy opens unsaved as `name`, its bytes from `read_renewed_document`.
     Unsaved {
@@ -176,12 +183,18 @@ impl ExternalFiles {
     /// The token of the external file `path`: the one it has while its tab is open, so a second
     /// request shows that tab again.
     pub fn token(&self, path: PathBuf) -> String {
-        let mut files = self.files();
-        if let Some((token, _)) = files.iter().find(|(_, known)| **known == path) {
-            return token.clone();
-        }
+        let known = self
+            .files()
+            .iter()
+            .find(|(_, known)| **known == path)
+            .map(|(token, _)| token.clone());
+        known.unwrap_or_else(|| self.own_token(path))
+    }
+
+    /// A token of its own for one more tab of the external file `path`.
+    fn own_token(&self, path: PathBuf) -> String {
         let token = uuid::Uuid::new_v4().to_string();
-        files.insert(token.clone(), path);
+        self.files().insert(token.clone(), path);
         token
     }
 
@@ -322,6 +335,55 @@ pub async fn write_external_file(
     .await
 }
 
+/// Shows the external file `token` in the system's file manager; `false` when it is not there.
+#[tauri::command]
+pub fn reveal_external_file(app: AppHandle, here: Here, token: String) -> Result<bool, String> {
+    let path = here.external.path(&token)?;
+    if !path.is_file() {
+        return Ok(false);
+    }
+    app.opener()
+        .reveal_item_in_dir(path)
+        .map_err(|error| error.to_string())?;
+    Ok(true)
+}
+
+/// A file outside the workspace a tab saves to.
+#[derive(Debug, Serialize)]
+pub struct KeptOpen {
+    external: String,
+    /// The version the tab wrote.
+    version: Option<String>,
+}
+
+/// The first save of a new document went to `path`, outside the workspace: the file is its tab's from
+/// now on, by a token of the tab's own. What the tab wrote is no original to keep.
+fn keep_open(open: &ExternalFiles, shared_data_dir: &Path, path: PathBuf) -> io::Result<KeptOpen> {
+    let version = version_of(&path)?;
+    if let Err(error) =
+        originals::outside(shared_data_dir, &path).and_then(|originals| originals.written(&path))
+    {
+        tracing::warn!("a file outside the workspace is not recorded as Kition's own: {error}");
+    }
+    let external = open.own_token(path);
+    Ok(KeptOpen { external, version })
+}
+
+/// Keeps the file `write_chosen_file` wrote with a receipt, `token`, open for the tab that wrote it.
+#[tauri::command]
+pub async fn keep_written_file(here: Here, token: String) -> Result<KeptOpen, String> {
+    let writing = here.writing().await?;
+    let path = here
+        .places
+        .take_written(&token)
+        .ok_or_else(|| "this place was not written".to_owned())?;
+    blocking(move || {
+        let _writing = writing;
+        keep_open(&here.external, &here.shared.data_dir, path)
+    })
+    .await
+}
+
 /// Its tab closed: the page can no longer read or save the file.
 #[tauri::command]
 pub fn forget_external_file(here: Here, token: String) {
@@ -362,10 +424,20 @@ fn open_file(
             path: resolved.relative,
         });
     }
+    if formats::infer_format(name) == "retired" {
+        return Ok(OpenResult::Retired {
+            retired: open.token(real_source),
+            name: name.to_owned(),
+        });
+    }
     // One in the workspace is looked at when its tab opens (`renewal::renew_document`).
     let made = match earlier_design::to_mockup(&real_source, None) {
         Ok(made) => made.map(|copy| copy.path),
-        Err(error) if matches!(earlier_design::is_earlier(&real_source), Ok(true)) => {
+        // One too large for its editor has no copy anywhere.
+        Err(error)
+            if error.kind() != io::ErrorKind::FileTooLarge
+                && matches!(earlier_design::is_earlier(&real_source), Ok(true)) =>
+        {
             return Ok(OpenResult::Unsaved {
                 name: earlier_design::copy_name(&real_source),
                 unsaved: open.token(real_source),
@@ -838,6 +910,52 @@ mod tests {
         save_and_keep(data.path(), &path, None, b"encrypted", true)?;
         assert_eq!(fs::read(&path)?, b"encrypted");
         assert!(originals::outside(data.path(), &path)?.list()?.is_empty());
+        Ok(())
+    }
+
+    /// A file an earlier Kition opened: named, with a token to show where it is, and not read.
+    #[test]
+    fn a_file_kition_no_longer_opens_is_only_named() -> io::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let root = folder.path().join("workspace");
+        fs::create_dir_all(&root)?;
+        let path = folder.path().join("Brand.ai");
+        fs::write(&path, b"%PDF-1.5")?;
+        let open = ExternalFiles::default();
+        let results = open_batch(&open, &root, vec![path.clone()]);
+        let OpenResult::Retired { retired, name } = &results[0] else {
+            return Err(invalid("a retired file"));
+        };
+        assert_eq!(name, "Brand.ai");
+        let there = open.path(retired).map_err(io::Error::other)?;
+        assert_eq!(there, fs::canonicalize(&path)?);
+        Ok(())
+    }
+
+    /// The first save of a new document outside the workspace: its tab saves there from then on, over the
+    /// version it wrote, and what it wrote first is no file of another program's.
+    #[test]
+    fn a_new_document_saved_outside_the_workspace_is_that_file() -> io::Result<()> {
+        let data = tempfile::tempdir()?;
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("Shop.kmockup");
+        fs::write(&path, b"first")?;
+        let open = ExternalFiles::default();
+        let kept = keep_open(&open, data.path(), path.clone())?;
+        assert_eq!(kept.version, version_of(&path)?);
+        let there = open.path(&kept.external).map_err(io::Error::other)?;
+        assert_eq!(there, path);
+        save_and_keep(
+            data.path(),
+            &there,
+            kept.version.as_deref(),
+            b"second",
+            false,
+        )?;
+        assert_eq!(fs::read(&path)?, b"second");
+        assert!(originals::outside(data.path(), &path)?.list()?.is_empty());
+        // Opened again from the system, it is the file this tab has.
+        assert_eq!(open.token(path), kept.external);
         Ok(())
     }
 }

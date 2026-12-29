@@ -526,6 +526,8 @@ pub fn run() {
             open_files::write_external_file,
             originals::list_file_originals,
             originals::copy_file_original,
+            open_files::reveal_external_file,
+            open_files::keep_written_file,
             open_files::forget_external_file,
             commands::import_workspace_file,
             transfers::begin_upload,

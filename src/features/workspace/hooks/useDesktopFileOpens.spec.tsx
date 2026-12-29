@@ -123,6 +123,41 @@ it('opens an earlier design as its copy, unsaved when its folder takes none, and
   await act(async () => root.unmount())
 })
 
+it('says that an earlier design did not open when no editor of this build opens its copy', async () => {
+  const root = createRoot(document.createElement('div'))
+  window.kitionDesktop = {
+    ListenForFileOpens: async () => () => {},
+    TakeOpenFiles: vi.fn().mockResolvedValue([{ unsaved: 'token-2', name: 'App.kmockup', earlier: 'App.kdesign', error: 'Read-only file system' }]),
+    ReadRenewedDocument: vi.fn().mockResolvedValue(new ArrayBuffer(1)),
+  }
+  vi.mocked(openUntitledDocument).mockReturnValueOnce(false)
+  function Surface() {
+    useDesktopFileOpens('/one', vi.fn())
+    return null
+  }
+  await act(async () => root.render(<Surface />))
+  expect(notify.error).toHaveBeenCalledExactlyOnceWith('Could not open App.kdesign', { description: expect.stringContaining('no editor for App.kmockup') })
+  await act(async () => root.unmount())
+})
+
+it('never reads a file that Kition no longer opens', async () => {
+  const root = createRoot(document.createElement('div'))
+  const read = vi.fn()
+  window.kitionDesktop = {
+    ListenForFileOpens: async () => () => {},
+    TakeOpenFiles: vi.fn().mockResolvedValue([{ retired: 'token-3', name: 'Brand.ai' }]),
+    ReadExternalFile: read,
+  }
+  function Surface() {
+    useDesktopFileOpens('/one', vi.fn())
+    return null
+  }
+  await act(async () => root.render(<Surface />))
+  expect(read).not.toHaveBeenCalled()
+  expect(openExternalDocument).toHaveBeenCalledExactlyOnceWith({ token: 'token-3', name: 'Brand.ai', bytes: new ArrayBuffer(0) })
+  await act(async () => root.unmount())
+})
+
 it('says that the comments and versions of a copy someone sent did not come in', async () => {
   const root = createRoot(document.createElement('div'))
   window.kitionDesktop = {

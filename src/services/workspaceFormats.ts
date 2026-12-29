@@ -34,6 +34,11 @@ export function inferWorkspaceItemFormat(path: string): WorkspaceDocumentFormat 
   return host ?? editing?.name ?? kitViewingExtension(extension)?.name ?? (retiredExtensions.has(extension) ? 'retired' : 'binary')
 }
 
+/** Whether the Viewer shows the file as a picture, also when a kit of this build edits it. */
+export function isPicture(path: string) {
+  return hostFormatByExtension.get(workspacePathExtension(path)) === 'image'
+}
+
 /**
  * The kit of this build that opens files of `format`: the kit the format is named after, or the
  * kit that edits the format's usual extension (Markdown's `md`). With `views`, also a kit that

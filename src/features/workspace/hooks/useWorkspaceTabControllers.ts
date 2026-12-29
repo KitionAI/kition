@@ -96,9 +96,9 @@ export function useWorkspaceTabControllers({
   // its own; once saved in the workspace, the saved file's tab takes its place.
   useEffect(() => {
     const opened = (event: Event) => {
-      const detail = (event as CustomEvent).detail as { id?: string; name?: string; format?: WorkspaceDocumentFormat }
+      const detail = (event as CustomEvent).detail as { id?: string; name?: string; title?: string; format?: WorkspaceDocumentFormat }
       if (!detail?.id || !detail.name || !detail.format) return
-      upsertWorkspaceTab({ id: `untitled:${detail.id}`, type: 'untitled', title: getWorkspaceItemTitle(detail.name), untitledId: detail.id, name: detail.name, format: detail.format })
+      upsertWorkspaceTab({ id: `untitled:${detail.id}`, type: 'untitled', title: getWorkspaceItemTitle(detail.title ?? detail.name), untitledId: detail.id, name: detail.name, format: detail.format })
     }
     const saved = (event: Event) => {
       const detail = (event as CustomEvent).detail as { id?: string; path?: string }

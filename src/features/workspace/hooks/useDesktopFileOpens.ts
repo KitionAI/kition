@@ -20,7 +20,8 @@ export function useDesktopFileOpens(root: string, openDocument: (path: string) =
         try {
           const read = bridge?.ReadRenewedDocument
           if (!read) throw new Error('this build cannot copy the document')
-          openUntitledDocument({ bytes: new Uint8Array(await read({ external: file.unsaved })), name: file.name })
+          const opened = openUntitledDocument({ bytes: new Uint8Array(await read({ external: file.unsaved })), name: file.name })
+          if (!opened) throw new Error(t('kitEditor.earlierCopyNoEditor', { name: file.name }))
           notify.error(t('kitEditor.earlierDesignUnsaved', { name: file.earlier, path: file.name }), { description: file.error, duration: 20_000 })
         } catch (error) {
           notify.error(t('kitEditor.openFailedTitle', { name: file.earlier }), { description: error instanceof Error ? error.message : String(error) })
@@ -34,6 +35,11 @@ export function useDesktopFileOpens(root: string, openDocument: (path: string) =
       }
       if ('path' in file) {
         await openDocument(file.path)
+        continue
+      }
+      if ('retired' in file) {
+        // Its tab says that nothing opens it, and where it is: the file is never read, for it may be of any size.
+        openExternalDocument({ token: file.retired, name: file.name, bytes: new ArrayBuffer(0) })
         continue
       }
       if ('received' in file) {

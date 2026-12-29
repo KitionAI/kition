@@ -49,6 +49,11 @@ impl Places {
         token
     }
 
+    /// The place written with the receipt `token`, once.
+    pub fn take_written(&self, token: &str) -> Option<PathBuf> {
+        held(&self.written).remove(token)
+    }
+
     /// The page is gone, and all its editors.
     pub fn forget_all(&self) {
         held(&self.chosen).clear();

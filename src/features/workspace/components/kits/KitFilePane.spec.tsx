@@ -68,6 +68,25 @@ it('says when versions of the design did not come with its copy', async () => {
   expect(vi.mocked(notify.info).mock.calls[0][1]).toHaveProperty('description', expect.stringContaining('stay with the original'))
 })
 
+it('says so also when the tab went out of sight while the copy was made', async () => {
+  let finish = () => {}
+  const made = new Promise<void>((resolve) => { finish = resolve })
+  desktop({}, { path: 'Work/Late.kmockup', versions_left: true })
+  const renew = window.kitionDesktop!.RenewWorkspaceDocument!
+  window.kitionDesktop!.RenewWorkspaceDocument = async (request) => {
+    if (request.make) await made
+    return renew(request)
+  }
+  await show('Work/Late.kdesign')
+  await show('Work/Late.kdesign', false)
+  await act(async () => finish())
+  expect(notify.info).not.toHaveBeenCalled()
+  // The copy is there by now: it is opened, not made.
+  desktop({}, { path: 'Work/Late.kmockup' })
+  await show('Work/Late.kdesign')
+  expect(vi.mocked(notify.info).mock.calls[0][1]).toHaveProperty('description', expect.stringContaining('stay with the original'))
+})
+
 it("opens today's designs and every other file in their editor", async () => {
   const shell = desktop({ earlier: false })
   await show('Poster.kdesign')
@@ -99,7 +118,12 @@ it('never gives an earlier design to the editor of today when its copy cannot be
   // The copy opens unsaved: its first save asks where.
   await click('renewal-open-copy')
   expect(shell.read).toHaveBeenCalledWith({ path: 'Work/Shop.kdesign' })
-  expect(openUntitledDocument).toHaveBeenCalledWith({ bytes: new Uint8Array([1, 2]), name: 'Shop.kmockup' })
+  expect(openUntitledDocument).toHaveBeenCalledWith({ bytes: new Uint8Array([1, 2]), name: 'Shop.kmockup', whenSaved: expect.stringContaining('“Shop.kdesign” has stay with it') })
+  expect(notify.error).not.toHaveBeenCalled()
+  // Without an editor for it nothing opened, and nobody says that it did.
+  vi.mocked(openUntitledDocument).mockReturnValueOnce(false)
+  await click('renewal-open-copy')
+  expect(notify.error).toHaveBeenCalledExactlyOnceWith('Could not open Shop.kmockup', { description: expect.stringContaining('no editor for Shop.kmockup') })
   // Tried again, it stays an error, or opens once the folder takes the copy.
   desktop({}, new Error('Permission denied (os error 13)'))
   await click('renewal-retry')
