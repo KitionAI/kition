@@ -982,6 +982,55 @@ describe('KitCommon host', () => {
     }
   })
 
+  it("asks before a new document replaces a file its workspace listing does not show, and says when that file changed since", async () => {
+    const { openUntitledDocument, UNTITLED_OPEN_EVENT } = await import('./untitledDocuments')
+    let id = ''
+    window.addEventListener(UNTITLED_OPEN_EVENT, (event) => { id = (event as CustomEvent<{ id: string }>).detail.id }, { once: true })
+    openUntitledDocument({ bytes: new Uint8Array([1]), name: 'taken.ktest' })
+    // `Taken.ktest` where names have no case, or a file made since the listing: the file system finds one.
+    existing.add('taken.ktest')
+    const stamp = Object.getOwnPropertyDescriptor(fileState, 'stamp')!
+    try {
+      await mount({ path: 'taken.ktest', untitled: { id } })
+      const saved = opened[0].write({ path: 'taken.ktest', bytes: new ArrayBuffer(1), mode: 'save' }).then(({ path }) => path, (error: Error) => error.message)
+      await settle()
+      expect(document.querySelector('[data-testid="kit-file-picker-replaces"]')?.textContent).toContain('taken.ktest')
+      let version = 1
+      Object.defineProperty(fileState, 'stamp', { configurable: true, get: () => `v${version++}` })
+      await act(async () => document.querySelector<HTMLButtonElement>('[data-testid="kit-file-picker-confirm"]')!.click())
+      expect(await saved).toBe('The chosen file changed after you chose it, so it was not replaced. Save again to replace it as it is now.')
+      expect(writes).toEqual([])
+    } finally {
+      Object.defineProperty(fileState, 'stamp', stamp)
+      existing.delete('taken.ktest')
+    }
+  })
+
+  it('writes a new document over no file the person was not asked about', async () => {
+    const { openUntitledDocument, UNTITLED_OPEN_EVENT } = await import('./untitledDocuments')
+    const { writeKitFile } = await import('@/api/kits')
+    let id = ''
+    window.addEventListener(UNTITLED_OPEN_EVENT, (event) => { id = (event as CustomEvent<{ id: string }>).detail.id }, { once: true })
+    openUntitledDocument({ bytes: new Uint8Array([1]), name: 'Late.ktest' })
+    try {
+      await mount({ path: 'Late.ktest', untitled: { id } })
+      const saved = opened[0].write({ path: 'Late.ktest', bytes: new ArrayBuffer(1), mode: 'save' }).then(({ path }) => path, (error: Error) => error.message)
+      await settle()
+      expect(document.querySelector('[data-testid="kit-file-picker-replaces"]')).toBeNull()
+      // Another program makes a file of that name while the picker is open; the runtime writes a new file over none.
+      existing.add('Late.ktest')
+      vi.mocked(writeKitFile).mockImplementationOnce(async (path, _bytes, options) => {
+        if (!options?.document) throw new Error(`\`${path}\` exists; a new file never replaces one`)
+        writes.push({ path, ...options })
+      })
+      await act(async () => document.querySelector<HTMLButtonElement>('[data-testid="kit-file-picker-confirm"]')!.click())
+      expect(await saved).toBe('A file with this name is already there, and it was not replaced. Your changes are kept; save again to choose another name, or to replace that file.')
+      expect(writes).toEqual([])
+    } finally {
+      existing.delete('Late.ktest')
+    }
+  })
+
   it("stores a Save As's data over the data the file it replaces had, not over data stored since", async () => {
     window.kitionDesktop = { WriteDocumentStore: vi.fn() } as never
     kitDoes.save = async (kit) => {

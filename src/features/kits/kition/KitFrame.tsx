@@ -391,7 +391,11 @@ function fileHandlers({ path, kitId, made, readOnly, exports, saveAs, firstSave,
  */
 async function saveUntitled(name: string, kitId: string, bytes: ArrayBuffer, pick: (request: WorkspacePickRequest) => Promise<string[]>, notSaved: string, fileWritten: ReturnType<typeof untitledFirstSave>['fileWritten']) {
   const extension = /\.([^./]+)$/.exec(name)?.[1]?.toLowerCase()
-  const [target] = await pick({ purpose: i18next.t('kitHost.saveNewDocument', { ns: 'workspace' }), mode: 'save', accept: extension ? [extension] : [], suggestedName: name })
+  let replacement: string | undefined
+  const [target] = await pick({
+    purpose: i18next.t('kitHost.saveNewDocument', { ns: 'workspace' }), mode: 'save', accept: extension ? [extension] : [], suggestedName: name,
+    confirmReplacement: (selected) => { replacement = selected },
+  })
   if (!target) throw new Error(notSaved)
   const token = chosenPlaceToken(target)
   if (token) {
@@ -399,19 +403,21 @@ async function saveUntitled(name: string, kitId: string, bytes: ArrayBuffer, pic
     return { path: name, version: '' }
   }
   const checked = workspacePath(target)
-  const exists = (await KITION_KIT_HOST.stamp(checked)) != null
+  // The version of the file the person chose to replace, as the picker asked about it. Any other file that is there by
+  // then is not theirs to lose: a new file is written, and the runtime writes one over nothing.
+  const replaced = replacement === target ? await KITION_KIT_HOST.stamp(checked) : null
   let held: HeldDocumentData | undefined
-  let unsaved = false
+  let refused: 'saveAsDestinationUnsaved' | 'saveAsFileChanged' | null = null
   try {
-    // The person chose to replace a file in the picker, which said so; otherwise a new file.
-    if (exists) held = await holdReplacedData(checked, kitId)
+    if (replaced != null) held = await holdReplacedData(checked, kitId)
     // Not under an editor that has edits of that file: its next save would find another document there.
-    unsaved = openWithUnsavedEdits(checked)
-    if (!unsaved) await writeKitFile(checked, new Uint8Array(bytes), exists ? { document: checked } : {})
+    if (openWithUnsavedEdits(checked)) refused = 'saveAsDestinationUnsaved'
+    else if (replaced != null && (await KITION_KIT_HOST.stamp(checked)) !== replaced) refused = 'saveAsFileChanged'
+    else await writeKitFile(checked, new Uint8Array(bytes), replaced != null ? { document: checked } : {})
   } catch (error) {
     throw new Error(saveFailureText(error))
   }
-  if (unsaved) throw new Error(i18next.t('kitHost.saveAsDestinationUnsaved', { ns: 'workspace' }))
+  if (refused) throw new Error(i18next.t(`kitHost.${refused}`, { ns: 'workspace' }))
   notifyKitFileChanged(checked)
   window.dispatchEvent(new Event(WORKSPACE_RELOAD_EVENT))
   const version = (await KITION_KIT_HOST.stamp(checked)) ?? ''

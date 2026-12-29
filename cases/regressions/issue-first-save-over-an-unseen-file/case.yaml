@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-first-save-over-an-unseen-file
+feature: kition.kits.files-desktop
+intent: >-
+  The first save of a new document replaces a workspace file only when the picker asked about that
+  file: one its listing does not show (another case of the name, or made since) is named before it
+  is replaced, one made after the person chose is left as it is and the save says that the name is
+  taken, and one that changed after the person chose it is not replaced either. It used to replace
+  whatever file was at that path when it wrote.
+layer: gate
+source:
+  kind: probe
+  from: review of the launch fixes, 2026-12-29
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/KitFrame.spec.tsx, src/features/kits/kition/kitFailures.spec.ts, -t, "a new document|a file of that name is there"]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-29"
+timeout_s: 60

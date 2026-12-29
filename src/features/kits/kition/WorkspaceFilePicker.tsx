@@ -8,13 +8,15 @@ import { hasSpaceAround } from '@/services/workspaceFiles'
 import { extensionOf, sanitizeFileName } from '@kition/sdk/host'
 import type { KitFilesPickParams, KitLinksPickParams } from '@kition/sdk/protocol'
 import { visiblePath } from './kitionFiles'
-import { hasSystemPicker, pickFromComputer } from './pickWorkspaceFile'
+import { KITION_KIT_HOST } from './kitionHost'
+import { chosenPlaceToken, hasSystemPicker, pickFromComputer } from './pickWorkspaceFile'
 
 type Entry = { path: string; name: string; folder: string; kind: 'file' | 'folder' }
 
 /**
  * What a kit asks the picker for: files, a folder, or a place to save (`files/pick`), or existing
- * files to link where they are (`links/pick`, mode `link`).
+ * files to link where they are (`links/pick`, mode `link`). `confirmReplacement` hears the one file the person
+ * was asked about and chose to replace; without it, nothing may be replaced.
  */
 export type WorkspacePickRequest = (KitFilesPickParams & { workspaceOnly?: boolean; confirmReplacement?: (path: string) => void }) | ({ mode: 'link' } & KitLinksPickParams)
 
@@ -28,6 +30,9 @@ function flatten(items: WorkspaceDocumentTreeItem[], out: Entry[] = []) {
   }
   return out
 }
+
+/** Whether a file is at `path` now, as the file system finds it: under another case where names have none, or made since the workspace was listed. */
+const isThere = (path: string) => KITION_KIT_HOST.stamp(path).then((version) => version != null, () => false)
 
 /**
  * The workspace picker a kit's `files/pick` opens (KitFiles 1.2 FA6): only the workspace's own
@@ -90,7 +95,18 @@ function WorkspaceFilePicker({ request, documentPath, onSettle }: { request: Wor
   const saveExtension = extensionOf(savedName)
   const canSave = Boolean(name.trim()) && (!accept.length || accept.includes(saveExtension))
   const target = folder ? `${folder}/${savedName}` : savedName
-  const replaces = request.mode === 'save' && canSave && Boolean(entries?.some((entry) => entry.kind === 'file' && entry.path === target))
+  const [found, setFound] = useState<string | null>(null)
+  useEffect(() => {
+    if (request.mode !== 'save' || !canSave) return
+    let cancelled = false
+    void isThere(target).then((there) => {
+      if (!cancelled) setFound(there ? target : null)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [canSave, request.mode, target])
+  const replaces = request.mode === 'save' && canSave && (found === target || Boolean(entries?.some((entry) => entry.kind === 'file' && entry.path === target)))
   const confirm = () => {
     if (request.mode === 'save' && replaces && !hasSpaceAround(target)) request.confirmReplacement?.(target)
     settle(request.mode === 'save' ? (canSave ? [target] : []) : chosen)
@@ -104,6 +120,8 @@ function WorkspaceFilePicker({ request, documentPath, onSettle }: { request: Wor
     setOutsideFolder(false)
     try {
       const { refs, refused } = await pickFromComputer(documentPath, { ...request, accept, ...(savedName ? { suggestedName: savedName } : {}) })
+      // The system's dialog asked before it answered with the name of a file that is there.
+      if (request.mode === 'save' && refs[0] && !chosenPlaceToken(refs[0]) && (await isThere(refs[0]))) request.confirmReplacement?.(refs[0])
       if (refs.length) settle(multiple ? refs : refs.slice(0, 1))
       else if (refused) setOutsideFolder(true)
     } finally {

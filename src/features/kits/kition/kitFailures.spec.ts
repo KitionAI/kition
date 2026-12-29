@@ -58,6 +58,10 @@ describe('saveFailureText', () => {
     expect(saveFailureText(new Error('WORKSPACE_SAVE_CONFLICT'))).toBe(text)
   })
 
+  it('says a file of that name is there and was not replaced', () => {
+    expect(saveFailureText(failed(400, '`Plan.docx` exists; a new file never replaces one'))).toBe('A file with this name is already there, and it was not replaced. Your changes are kept; save again to choose another name, or to replace that file.')
+  })
+
   it('falls back to a plain message for any other failure', () => {
     expect(saveFailureText(failed(500, 'Internal server error'))).toBe('The file could not be saved. Your changes are kept; try saving again.')
   })

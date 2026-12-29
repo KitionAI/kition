@@ -1227,6 +1227,7 @@ features:
     cases:
       - kition.kits.files-desktop/open-pick-save
       - regressions/issue-first-save-over-open-edits
+      - regressions/issue-first-save-over-an-unseen-file
       - regressions/issue-save-on-an-exfat-disk
       - regressions/issue-space-around-name
       - regressions/issue-open-file-moved-or-deleted

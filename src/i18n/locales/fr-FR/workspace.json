@@ -268,6 +268,7 @@
     "tryAgain": "Réessayer",
     "saveFailed": {
       "changed": "Un autre programme a modifié ce fichier pendant l’enregistrement, et cette modification n’a pas été remplacée. Vos modifications sont conservées.",
+      "taken": "Un fichier porte déjà ce nom et il n'a pas été remplacé. Vos modifications sont conservées ; enregistrez à nouveau pour choisir un autre nom ou pour remplacer ce fichier.",
       "diskFull": "Il n'y a plus d'espace sur ce disque. Libérez de l'espace, puis enregistrez à nouveau.",
       "notAllowed": "Kition n'est pas autorisé à écrire ce fichier. Vérifiez ses autorisations, puis enregistrez à nouveau.",
       "unreachable": "Kition ne parvient pas à joindre son service de fichiers pour le moment. Vos modifications sont conservées ; réessayez dans un instant.",
@@ -623,6 +624,7 @@
     "saveAsTooLarge": "Le document est trop volumineux pour être enregistré.",
     "saveAsDestinationUnsaved": "Le fichier choisi est ouvert avec des modifications non enregistrées. Enregistrez-le ou fermez-le d'abord.",
     "saveAsDestinationChanged": "Les commentaires ou d'autres données du fichier choisi ont changé après votre choix ; il n'a donc pas été remplacé. Enregistrez à nouveau pour le remplacer tel qu'il est maintenant.",
+    "saveAsFileChanged": "Le fichier choisi a changé après votre choix ; il n'a donc pas été remplacé. Enregistrez à nouveau pour le remplacer tel qu'il est maintenant.",
     "saveAsNotSaved": "L'éditeur n'a pas pu enregistrer le document.",
     "chooseFile": "Choisissez un fichier",
     "chooseFilesForPdf": "Choisissez les fichiers à convertir en PDF",

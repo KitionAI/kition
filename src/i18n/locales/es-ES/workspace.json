@@ -268,6 +268,7 @@
     "tryAgain": "Reintentar",
     "saveFailed": {
       "changed": "Otro programa cambió este archivo mientras se guardaba, y ese cambio no se reemplazó. Tus cambios se conservan.",
+      "taken": "Ya hay un archivo con este nombre y no se reemplazó. Tus cambios se conservan; guarda de nuevo para elegir otro nombre o para reemplazar ese archivo.",
       "diskFull": "No queda espacio en este disco. Libera espacio y vuelve a guardar.",
       "notAllowed": "Kition no tiene permiso para escribir este archivo. Revisa sus permisos y vuelve a guardar.",
       "unreachable": "Kition no puede conectar ahora con su servicio de archivos. Tus cambios se conservan; vuelve a guardar en un momento.",
@@ -623,6 +624,7 @@
     "saveAsTooLarge": "El documento es demasiado grande para guardarlo.",
     "saveAsDestinationUnsaved": "El archivo elegido está abierto con cambios sin guardar. Guárdalo o ciérralo primero.",
     "saveAsDestinationChanged": "Los comentarios u otros datos del archivo elegido cambiaron después de elegirlo, así que no se reemplazó. Guarda de nuevo para reemplazarlo tal como está ahora.",
+    "saveAsFileChanged": "El archivo elegido cambió después de elegirlo, así que no se reemplazó. Guarda de nuevo para reemplazarlo tal como está ahora.",
     "saveAsNotSaved": "El editor no pudo guardar el documento.",
     "chooseFile": "Elige un archivo",
     "chooseFilesForPdf": "Elige los archivos para convertir en PDF",
