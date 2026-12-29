@@ -112,7 +112,10 @@ pub fn build_deps(mut config: AppConfig) -> AppResult<Deps> {
     .with_opener(kition_agent::OPEN_DOCUMENT_TOOL)
     // An earlier design is copied for the editor that opens it now, when a person opens it: an
     // agent's read opens and makes nothing.
-    .with_refused_files(Arc::new(kition_workspace::earlier_design::refusal));
+    .with_refused_files({
+        let root = workspace_dir.clone();
+        Arc::new(move |path| kition_workspace::earlier_design::refusal(path, root.as_deref()))
+    });
     let bridge = kits.bridge().clone();
     let kits = kits.with_unseen_opener(kition_agent::unseen_opener(bridge));
     write_token_file(&config, &upload_dir, workspace_dir.as_deref())?;

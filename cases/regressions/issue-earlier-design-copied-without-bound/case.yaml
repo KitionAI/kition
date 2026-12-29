@@ -1,0 +1,29 @@
+format: 1
+id: regressions/issue-earlier-design-copied-without-bound
+feature: kition.workspace.earlier-files
+intent: >-
+  Making the copy of an earlier design has a bound that holds: a version's pictures were read whole before the version
+  was refused, sizes were added unchecked, every version looked for the libraries again, and a copy larger than the
+  editor opens was made. The newest versions that fit come along and the person is told that the others stayed.
+  A file with bytes after the end of its ZIP is read as the kits read it; one that can be read in more than one way
+  is an error, never a file for the editor of today.
+layer: gate
+dimension: robustness
+source:
+  kind: probe
+  from: second review before the launch 2026-12-28
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-workspace, filter: a_library_is_looked_for_once }
+  - cargo-test: { package: kition-workspace, filter: a_design_with_bytes_after_its_end_is_still_a_design }
+  - cargo-test: { package: kition-workspace, filter: a_design_nobody_can_read_for_certain_is_an_error }
+  - cargo-test: { package: kition-workspace, filter: a_copy_larger_than_its_editor_opens_is_not_made }
+  - cargo-test: { package: kition-app, filter: a_copy_takes_the_newest_versions_that_fit }
+  - cargo-test: { package: kition-app, filter: a_version_with_pictures_of_its_own_stays_with_the_original }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+since: "2026-12-29"
+timeout_s: 1200

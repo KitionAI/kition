@@ -1086,13 +1086,38 @@ pub fn receive_entry(
 
 /// Binds `path` to the data entry `file_id` in the index; a binding `path` had is replaced.
 pub fn bind_entry(root: &Path, access: Access, path: &str, file_id: &str) -> io::Result<()> {
+    bind_when(root, access, path, file_id, |_| true).map(|_| ())
+}
+
+/// [`bind_entry`], unless the binding of `path` is no more `before`: the document got data of its own
+/// since, and keeps it. Answers whether `file_id` is bound.
+pub fn bind_unchanged(
+    root: &Path,
+    access: Access,
+    path: &str,
+    file_id: &str,
+    before: Option<&String>,
+) -> io::Result<bool> {
+    bind_when(root, access, path, file_id, |now| now == before)
+}
+
+fn bind_when(
+    root: &Path,
+    access: Access,
+    path: &str,
+    file_id: &str,
+    may: impl Fn(Option<&String>) -> bool,
+) -> io::Result<bool> {
     let store = DocumentStore::new(root);
     for _ in 0..INDEX_ATTEMPTS {
         let index = store.read_index()?;
         let mut entries = index.entries;
+        if !may(entries.get(path)) {
+            return Ok(false);
+        }
         entries.insert(path.to_owned(), file_id.to_owned());
         match docstore::write_index(root, access, &entries, index.version.as_deref()) {
-            Ok(_) => return Ok(()),
+            Ok(_) => return Ok(true),
             Err(error) if error.to_string().contains(INDEX_CONFLICT) => {}
             Err(error) => return Err(error),
         }

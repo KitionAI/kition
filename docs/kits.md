@@ -965,9 +965,14 @@ page, and the agent's `design_*` tools run on the headless `kition-design`.
 
 The earlier Design, which is Mockup now, wrote `.kdesign` files too (until Kition 0.2.2026122801), and only their
 content tells them from today's. Kition never gives such a file to the Design editor, which would show an empty
-page: opened by a person, it opens as a `.kmockup` copy beside it, with its comments, its version history and
-the libraries that have a copy too, and the file itself stays as it is. A copy names the file it was made of by
-its hash, so the same file opens the same copy again. An agent is told that a person has to open the file first.
+page: opened by a person, it opens as a `.kmockup` copy beside it, with its comments, its newest versions (up to
+256 MiB; the older ones, and any with pictures of their own, stay with the original, and the person is told) and
+the libraries that have a copy too, and the file itself stays as it is. The copy has its name only once it is
+whole and has all that. It names the file it was made of, by content and place: the same file opens the same copy
+again, and a duplicate, or one that was moved, gets a copy of its own. Where no copy can be saved beside the file,
+the person can open it unsaved, without the versions, and choose where it goes. A file that nobody can read for
+certain is an error, for neither editor. An agent is told that a person has to open the file first, or that Kition
+cannot tell what the file is; the kits' tools ask before they open anything.
 The files that no kit of today opens (`.kvector`, `.klayout`, `.ai`, `.eps`, `.idml`) stay in the tree, and
 opening one says so. `kits/earlier-files.json` lists both kinds; `crates/kition-workspace/src/earlier_design.rs`
 makes the copy.

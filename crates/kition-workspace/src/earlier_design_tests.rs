@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use serde_json::{Value, json};
-use tempfile::TempDir;
+use tempfile::{NamedTempFile, TempDir};
 
 use super::*;
 
@@ -88,7 +88,34 @@ fn renamed(content: Vec<u8>) -> Vec<u8> {
 fn create_beside(path: &Path, bytes: &[u8]) -> io::Result<PathBuf> {
     let mut file = NamedTempFile::new_in(folder_of(path))?;
     file.write_all(bytes)?;
-    place_beside(file, path)
+    let nothing = Source {
+        sha256: String::new(),
+        places: Vec::new(),
+    };
+    Ok(place_beside(file.into_temp_path(), path, &nothing)?.path)
+}
+
+fn copy_beside(path: &Path, root: Option<&Path>, limits: &Limits) -> io::Result<Option<Copy>> {
+    match prepare_within(path, root, limits)? {
+        None => Ok(None),
+        Some(Prepared::There(path)) => Ok(Some(Copy { path, made: false })),
+        Some(Prepared::New(draft)) => draft.place().map(Some),
+    }
+}
+
+fn mockup_state(path: &Path, root: Option<&Path>, state: &[u8]) -> Option<Vec<u8>> {
+    state_today(state, &Libraries::of(path, root))
+}
+
+fn refusal(path: &Path) -> Option<String> {
+    super::refusal(path, None)
+}
+
+/// The name of the copy of `path`, and whether it was made now.
+fn opened(path: &Path) -> (String, bool) {
+    let copy = to_mockup(path, None).unwrap().unwrap();
+    let name = copy.path.file_name().unwrap().to_str().unwrap().to_owned();
+    (name, copy.made)
 }
 
 #[test]
@@ -480,4 +507,215 @@ fn a_kept_state_of_the_earlier_design_is_one_mockup_reads() {
     assert_eq!(mockup_state(path, None, b"garbage"), None);
     let today = json!({ "kit": "kit.design", "objects": { "a": { "$type": "Page" } } });
     assert_eq!(mockup_state(path, None, today.to_string().as_bytes()), None);
+}
+
+/// The copy the person worked on and named otherwise is the first design's: its duplicate, which has the
+/// same bytes, gets a copy of its own.
+#[test]
+fn a_duplicate_of_a_design_never_opens_the_copy_the_person_worked_on() {
+    let folder = folder(&[("A.kdesign", &file("Node"))]);
+    let there = |name: &str| folder.path().join(name);
+    assert_eq!(opened(&there("A.kdesign")), ("A.kmockup".to_owned(), true));
+    fs::rename(there("A.kmockup"), there("Final.kmockup")).unwrap();
+    fs::copy(there("A.kdesign"), there("B.kdesign")).unwrap();
+    assert_eq!(opened(&there("B.kdesign")), ("B.kmockup".to_owned(), true));
+    assert_eq!(
+        opened(&there("A.kdesign")),
+        ("Final.kmockup".to_owned(), false)
+    );
+    // Of two copies with names of the person's, nobody can tell which one it is.
+    fs::copy(there("Final.kmockup"), there("Final copy.kmockup")).unwrap();
+    assert_eq!(opened(&there("A.kdesign")), ("A.kmockup".to_owned(), true));
+    assert_eq!(opened(&there("A.kdesign")), ("A.kmockup".to_owned(), false));
+}
+
+/// The place is the design's in its workspace and on this computer: it is the same design in both.
+#[test]
+fn a_design_has_one_copy_in_its_workspace_and_out_of_it() {
+    let folder = folder(&[("Work/Shop.kdesign", &file("Node"))]);
+    let path = folder.path().join("Work/Shop.kdesign");
+    let made = to_mockup(&path, None).unwrap().unwrap();
+    let again = to_mockup(&path, Some(folder.path())).unwrap().unwrap();
+    assert_eq!((again.path, again.made), (made.path.clone(), false));
+    // The copy names no folder of the person's.
+    let origin = String::from_utf8(part(&fs::read(made.path).unwrap(), ORIGIN)).unwrap();
+    assert!(
+        !origin.contains("Work") && !origin.contains("Shop"),
+        "{origin}"
+    );
+}
+
+/// Another program puts another design of the same size and time in its place while it is copied.
+#[test]
+fn a_copy_names_the_bytes_it_is_made_of() {
+    let named = |name: &str| with_objects(json!({ "a": { "$type": "Node", "name": name } }));
+    let (first, second) = (named("first"), named("other"));
+    assert_eq!(first.len(), second.len());
+    let folder = folder(&[("Shop.kdesign", &first), ("Other.kdesign", &second)]);
+    let path = folder.path().join("Shop.kdesign");
+    let mut open = Earlier::open(&path, &LIMITS).unwrap().unwrap();
+    let other = folder.path().join("Other.kdesign");
+    let time = open.metadata.modified().unwrap();
+    File::options()
+        .write(true)
+        .open(&other)
+        .unwrap()
+        .set_modified(time)
+        .unwrap();
+    fs::rename(other, &path).unwrap();
+    let source = open.source(None).unwrap();
+    assert_eq!(source.sha256, hex::encode(Sha256::digest(&first)));
+    let mut copy = Vec::new();
+    open.write_copy(&source, &Libraries::of(&path, None), Cursor::new(&mut copy))
+        .unwrap();
+    assert!(
+        String::from_utf8(part(&copy, CONTENT))
+            .unwrap()
+            .contains("first")
+    );
+}
+
+#[test]
+fn a_library_that_is_gone_is_its_own_copy_and_no_others() {
+    let icons = file("Node");
+    let folder = folder(&[("Icons.kdesign", &icons), ("Shop.kdesign", &icons)]);
+    let there = |name: &str| folder.path().join(name);
+    let today = || Libraries::of(&there("App.kdesign"), Some(folder.path())).today("Icons.kdesign");
+    to_mockup(&there("Icons.kdesign"), Some(folder.path())).unwrap();
+    fs::remove_file(there("Icons.kdesign")).unwrap();
+    assert_eq!(today().as_deref(), Some("Icons.kmockup"));
+    // Another design's copy has the name.
+    to_mockup(&there("Shop.kdesign"), Some(folder.path())).unwrap();
+    fs::rename(there("Shop.kmockup"), there("Icons.kmockup")).unwrap();
+    assert_eq!(today(), None);
+}
+
+/// Every kept version names the same libraries, and a library may be large.
+#[test]
+fn a_library_is_looked_for_once() {
+    let folder = folder(&[("Icons.kdesign", &file("Node"))]);
+    let path = folder.path().join("Icons.kdesign");
+    let copy = to_mockup(&path, None).unwrap().unwrap().path;
+    let libraries = Libraries::of(&folder.path().join("App.kdesign"), None);
+    assert_eq!(
+        libraries.today("Icons.kdesign").as_deref(),
+        Some("Icons.kmockup")
+    );
+    fs::remove_file(copy).unwrap();
+    assert_eq!(
+        libraries.today("Icons.kdesign").as_deref(),
+        Some("Icons.kmockup")
+    );
+}
+
+/// A copy has no name of its own until it is whole, and then takes no file's: the one another program made
+/// of the same design meanwhile is the copy, and any other file stays beside it.
+#[test]
+fn a_copy_is_seen_once_it_is_whole_and_is_the_only_one() {
+    let folder = folder(&[("Shop.kdesign", &file("Node"))]);
+    let path = folder.path().join("Shop.kdesign");
+    let draft = || match prepare(&path, None).unwrap() {
+        Some(Prepared::New(draft)) => draft,
+        _ => panic!("there is no copy yet"),
+    };
+    let seen = || -> Vec<String> {
+        names(&folder)
+            .into_iter()
+            .filter(|name| !name.starts_with('.'))
+            .collect()
+    };
+    let first = draft();
+    assert_eq!(seen(), ["Shop.kdesign"]);
+    let theirs = mockup_bytes(&path, None).unwrap().unwrap();
+    fs::write(folder.path().join("Shop.kmockup"), &theirs).unwrap();
+    let copy = first.place().unwrap();
+    assert_eq!(
+        (copy.path, copy.made),
+        (folder.path().join("Shop.kmockup"), false)
+    );
+    assert_eq!(names(&folder), ["Shop.kdesign", "Shop.kmockup"]);
+
+    fs::remove_file(folder.path().join("Shop.kmockup")).unwrap();
+    let second = draft();
+    fs::write(folder.path().join("Shop.kmockup"), b"another").unwrap();
+    let copy = second.place().unwrap();
+    assert_eq!(
+        (copy.path, copy.made),
+        (folder.path().join("Shop 2.kmockup"), true)
+    );
+    assert_eq!(
+        fs::read(folder.path().join("Shop.kmockup")).unwrap(),
+        b"another"
+    );
+}
+
+/// Bytes after the end of a ZIP are nobody's, and its readers pass over them.
+#[test]
+fn a_design_with_bytes_after_its_end_is_still_a_design() {
+    let mut design = file("Node");
+    let whole = converted(&design).unwrap().unwrap();
+    design.extend(vec![0; 4096]);
+    let padded = converted(&design).unwrap().unwrap();
+    assert_eq!(part(&padded, CONTENT), part(&whole, CONTENT));
+}
+
+/// What begins as a design and cannot be read for certain is an error: taken for a design of today, it
+/// would open in an editor that shows an empty page.
+#[test]
+fn a_design_nobody_can_read_for_certain_is_an_error() {
+    let design = file("Node");
+    let cut = design[..design.len() / 2].to_vec();
+    let two = [design.clone(), file("Page")].concat();
+    let no_content = packed(
+        &[("mimetype", EARLIER.written.mimetype.clone())],
+        CompressionMethod::Stored,
+    );
+    let garbled = packed(
+        &[
+            ("mimetype", EARLIER.written.mimetype.clone()),
+            (CONTENT, "{\"kit\":\"kit.design\",".to_owned()),
+        ],
+        CompressionMethod::Stored,
+    );
+    for (what, bytes) in [
+        ("cut", cut),
+        ("two", two),
+        ("none", no_content),
+        ("garbled", garbled),
+    ] {
+        let folder = folder(&[("Shop.kdesign", &bytes)]);
+        let path = folder.path().join("Shop.kdesign");
+        let error = is_earlier(&path).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData, "{what}: {error}");
+        assert!(to_mockup(&path, None).is_err(), "{what}");
+        assert_eq!(names(&folder), ["Shop.kdesign"], "{what}");
+        let refused = refusal(&path).unwrap();
+        assert!(
+            refused.starts_with("Kition cannot tell which of its editors made this file"),
+            "{refused}"
+        );
+    }
+    // A copy someone sent is a ZIP and no design: it is unpacked, or its editor refuses it.
+    let sent = packed(
+        &[("kition.json", "{}".to_owned())],
+        CompressionMethod::Stored,
+    );
+    assert!(converted(&sent).unwrap().is_none());
+}
+
+/// Mockup opens files of up to 1 GB: a copy it would refuse is not made.
+#[test]
+fn a_copy_larger_than_its_editor_opens_is_not_made() {
+    let design = file("Node");
+    let folder = folder(&[("Shop.kdesign", &design)]);
+    let path = folder.path().join("Shop.kdesign");
+    // The copy says what it was made of, so it is a little larger than the design.
+    let limits = Limits {
+        file: design.len() as u64,
+        ..LIMITS
+    };
+    let error = copy_beside(&path, None, &limits).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::FileTooLarge);
+    assert_eq!(names(&folder), ["Shop.kdesign"]);
+    assert_eq!(LIMITS.file, 1 << 30);
 }

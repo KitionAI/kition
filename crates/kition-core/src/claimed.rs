@@ -30,6 +30,17 @@ pub fn write_claimed(
     result
 }
 
+/// Gives the finished file `from` the name `to`, which no file may have (`AlreadyExists`), in the same
+/// folder. The name is taken by an empty file first, so whoever reads it reads nothing or the whole.
+pub fn rename_claimed(from: &Path, to: &Path) -> io::Result<()> {
+    drop(OpenOptions::new().write(true).create_new(true).open(to)?);
+    fs::rename(from, to).inspect_err(|_| {
+        if fs::metadata(to).is_ok_and(|there| there.len() == 0) {
+            let _ = fs::remove_file(to);
+        }
+    })
+}
+
 /// Whether the file at `path` is `file`.
 #[cfg(unix)]
 fn is_at(file: &File, path: &Path) -> bool {
@@ -76,6 +87,27 @@ mod tests {
             Some(io::ErrorKind::AlreadyExists)
         );
         assert_eq!(ok(fs::read(&path)), b"mine");
+    }
+
+    #[test]
+    fn a_finished_file_takes_a_free_name_whole_and_replaces_none() {
+        let dir = ok(tempfile::tempdir());
+        let (from, to) = (dir.path().join(".finished"), dir.path().join("Movie.mp4"));
+        ok(fs::write(&from, "whole"));
+        ok(rename_claimed(&from, &to));
+        assert_eq!(ok(fs::read(&to)), b"whole");
+        assert!(!from.exists());
+        ok(fs::write(&from, "other"));
+        let refused = rename_claimed(&from, &to);
+        assert_eq!(
+            refused.err().map(|error| error.kind()),
+            Some(io::ErrorKind::AlreadyExists)
+        );
+        assert_eq!(ok(fs::read(&to)), b"whole");
+        // What cannot be moved leaves no empty file behind.
+        ok(fs::remove_file(&to));
+        assert!(rename_claimed(&dir.path().join("none"), &to).is_err());
+        assert!(!to.exists());
     }
 
     /// Windows lets nobody do this while the file is open.

@@ -5,23 +5,26 @@
 //! `kits/earlier-files.json` names the two editors and their files.
 //!
 //! The person's file is only ever read: it stays where it is, byte for byte, and the copy takes a
-//! name beside it that no file has. The copy names the file it was made of by the hash of its bytes
-//! (`converted-from.json`, which Mockup keeps when it saves), so the same file opened again opens
-//! the same copy, also after the person renamed it.
+//! name beside it that no file has, once it is whole. The copy names the file it was made of, by its
+//! bytes and its place (`converted-from.json`, which Mockup keeps when it saves). So the same file
+//! opened again opens the same copy, also after the person renamed the copy, and a duplicate of the
+//! file never opens the copy the person worked on. A file changed, moved or renamed since is given a
+//! copy of its own.
 
-use std::collections::BTreeSet;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::{self, BufReader, BufWriter, Cursor, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{LazyLock, Mutex, PoisonError};
+use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::SystemTime;
 
-use kition_core::claimed::write_claimed;
+use kition_core::claimed::rename_claimed;
 use serde::de::{IgnoredAny, MapAccess, Visitor};
-use serde::{Deserialize, Deserializer};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::value::RawValue;
 use sha2::{Digest, Sha256};
-use tempfile::NamedTempFile;
+use tempfile::TempPath;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
@@ -79,7 +82,7 @@ struct Limits {
 }
 
 const LIMITS: Limits = Limits {
-    file: 2 << 30,
+    file: 1 << 30,
     entries: u16::MAX - 1,
     entry: 512 << 20,
     total: 2 << 30,
@@ -87,9 +90,64 @@ const LIMITS: Limits = Limits {
 
 const CONTENT: &str = "content.json";
 const MIMETYPE: &str = "mimetype";
-/// The entry of a copy that says what it was made of: `{ "sha256": … }`, of the bytes of the file.
+/// The entry of a copy that says what it was made of ([`Origin`]).
 const ORIGIN: &str = "converted-from.json";
 const MAX_ORIGIN: u64 = 4096;
+
+/// The file a copy was made of.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct Origin {
+    /// Of its bytes.
+    sha256: String,
+    /// Where it was ([`places`]).
+    place: String,
+}
+
+/// An earlier design as a copy of it would name it.
+struct Source {
+    sha256: String,
+    /// Where it is, as a copy may say it; one made now says the first.
+    places: Vec<String>,
+}
+
+impl Source {
+    fn origin(&self) -> Origin {
+        Origin {
+            sha256: self.sha256.clone(),
+            place: self.places.first().cloned().unwrap_or_default(),
+        }
+    }
+
+    fn is(&self, origin: &Origin) -> bool {
+        self.sha256 == origin.sha256 && self.places.contains(&origin.place)
+    }
+}
+
+/// Where the file `path` is: from the folder `root` when it is in there, which holds when the
+/// workspace moves, and on this computer. As hashes, so that a copy the person sends to somebody
+/// names none of their folders.
+fn places(path: &Path, root: Option<&Path>) -> io::Result<Vec<String>> {
+    let place = |path: &Path| {
+        let parts: Vec<_> = path
+            .components()
+            .map(|part| part.as_os_str().to_string_lossy())
+            .collect();
+        hex::encode(Sha256::digest(parts.join("/").as_bytes()))
+    };
+    let real = match fs::canonicalize(path) {
+        Ok(real) => real,
+        // A library may be gone; its folder is there.
+        Err(_) => fs::canonicalize(folder_of(path))?.join(path.file_name().unwrap_or_default()),
+    };
+    let mut places = Vec::new();
+    if let Some(root) = root
+        && let Ok(within) = real.strip_prefix(fs::canonicalize(root)?)
+    {
+        places.push(place(within));
+    }
+    places.push(place(&real));
+    Ok(places)
+}
 
 /// The Mockup file of an earlier design.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -97,6 +155,22 @@ pub struct Copy {
     pub path: PathBuf,
     /// Whether it was made now; one that was there is opened again.
     pub made: bool,
+}
+
+/// The copy of an earlier design: the one it has, or a new one nobody can see yet.
+pub enum Prepared {
+    There(PathBuf),
+    New(Draft),
+}
+
+/// A copy that is whole but has a hidden name, for what belongs to it to be made ready first.
+pub struct Draft {
+    file: TempPath,
+    /// The design it was made of.
+    path: PathBuf,
+    source: Source,
+    libraries: Libraries,
+    _one: MutexGuard<'static, ()>,
 }
 
 /// One copy is made at a time, so two askers of one file get the same one.
@@ -132,7 +206,16 @@ fn numbered_name(path: &Path, number: usize) -> String {
 /// `.kmockup` file with a free name there. `None` for any other file. `path` itself is never changed.
 /// `root` is the folder a library's path that starts with `/` is in, and none may leave.
 pub fn to_mockup(path: &Path, root: Option<&Path>) -> io::Result<Option<Copy>> {
-    copy_beside(path, root, &LIMITS)
+    match prepare(path, root)? {
+        None => Ok(None),
+        Some(Prepared::There(path)) => Ok(Some(Copy { path, made: false })),
+        Some(Prepared::New(draft)) => draft.place().map(Some),
+    }
+}
+
+/// [`to_mockup`], with a new copy still under a hidden name.
+pub fn prepare(path: &Path, root: Option<&Path>) -> io::Result<Option<Prepared>> {
+    prepare_within(path, root, &LIMITS)
 }
 
 /// Whether `path` is a file of the earlier Design. Nothing is written.
@@ -145,25 +228,32 @@ pub fn mockup_bytes(path: &Path, root: Option<&Path>) -> io::Result<Option<Vec<u
     let Some(mut earlier) = Earlier::open(path, &LIMITS)? else {
         return Ok(None);
     };
-    let source = earlier.hash()?;
+    let source = earlier.source(root)?;
     let mut bytes = Vec::new();
-    earlier.write_copy(&source, root, Cursor::new(&mut bytes))?;
+    let libraries = Libraries::of(path, root);
+    earlier.write_copy(&source, &libraries, Cursor::new(&mut bytes))?;
     earlier.check_unchanged()?;
+    earlier.limits.check_copy(bytes.len() as u64)?;
     Ok(Some(bytes))
 }
 
-/// A kept state of the earlier design `path` (its content, as the document store has it) as Mockup
-/// reads it; `None` when it is no such state.
-pub fn mockup_state(path: &Path, root: Option<&Path>, state: &[u8]) -> Option<Vec<u8>> {
-    earlier_content(state).then(|| part_today(state, &Libraries::of(path, root)))?
-}
-
 /// Why no agent and no editor may be given `path` as it is: it is a file of the earlier Design, and
-/// only a person's opening makes the copy. `None` for any other file. Nothing is written.
-pub fn refusal(path: &Path) -> Option<String> {
-    let mut earlier = Earlier::open(path, &LIMITS).ok().flatten()?;
+/// only a person's opening makes the copy; or it cannot be told whether it is one. `None` for any
+/// other file, and for one that is not there. Nothing is written.
+pub fn refusal(path: &Path, root: Option<&Path>) -> Option<String> {
+    let mut earlier = match Earlier::open(path, &LIMITS) {
+        Ok(earlier) => earlier?,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return None,
+        Err(error) => {
+            return Some(format!(
+                "Kition cannot tell which of its editors made this file ({error}). Nothing was opened, copied or changed"
+            ));
+        }
+    };
     let (was, is) = (&EARLIER.written.name, &EARLIER.is.name);
-    let copy = earlier.hash().and_then(|source| copy_of(path, &source));
+    let copy = earlier
+        .source(root)
+        .and_then(|source| copy_of(path, &source));
     let next = match copy {
         Ok(Some(copy)) => format!(
             "Its {is} copy is {}: use that file",
@@ -179,33 +269,66 @@ pub fn refusal(path: &Path) -> Option<String> {
     ))
 }
 
-fn copy_beside(path: &Path, root: Option<&Path>, limits: &Limits) -> io::Result<Option<Copy>> {
+fn prepare_within(
+    path: &Path,
+    root: Option<&Path>,
+    limits: &Limits,
+) -> io::Result<Option<Prepared>> {
+    if !has_extension(path, &EARLIER.written.extension) {
+        return Ok(None);
+    }
+    let one = MAKING.lock().unwrap_or_else(PoisonError::into_inner);
     let Some(mut earlier) = Earlier::open(path, limits)? else {
         return Ok(None);
     };
-    let _one = MAKING.lock().unwrap_or_else(PoisonError::into_inner);
-    let source = earlier.hash()?;
+    let source = earlier.source(root)?;
     if let Some(path) = copy_of(path, &source)? {
-        return Ok(Some(Copy { path, made: false }));
+        return Ok(Some(Prepared::There(path)));
     }
-    let mut temporary = tempfile::Builder::new()
+    let mut file = tempfile::Builder::new()
         .prefix(".kition-")
         .suffix(".tmp")
         .tempfile_in(folder_of(path))?;
-    earlier.write_copy(&source, root, BufWriter::new(temporary.as_file_mut()))?;
+    let libraries = Libraries::of(path, root);
+    earlier.write_copy(&source, &libraries, BufWriter::new(file.as_file_mut()))?;
+    limits.check_copy(file.as_file().metadata()?.len())?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         // Whoever may read the design may read its copy, and its owner may save it.
         let mode = (earlier.metadata.permissions().mode() & 0o777) | 0o600;
-        temporary
-            .as_file()
+        file.as_file()
             .set_permissions(fs::Permissions::from_mode(mode))?;
     }
-    temporary.as_file().sync_all()?;
+    file.as_file().sync_all()?;
     earlier.check_unchanged()?;
-    let path = place_beside(temporary, path)?;
-    Ok(Some(Copy { path, made: true }))
+    Ok(Some(Prepared::New(Draft {
+        file: file.into_temp_path(),
+        path: path.to_owned(),
+        source,
+        libraries,
+        _one: one,
+    })))
+}
+
+impl Draft {
+    /// A kept state of the design (its content, as the document store has it) as Mockup reads it;
+    /// `None` when it is no such state.
+    pub fn state(&self, state: &[u8]) -> Option<Vec<u8>> {
+        state_today(state, &self.libraries)
+    }
+
+    /// Gives the copy its name beside the design. When another program made the design's copy
+    /// meanwhile, that one is the answer, and this one goes.
+    pub fn place(self) -> io::Result<Copy> {
+        place_beside(self.file, &self.path, &self.source)
+    }
+}
+
+fn state_today(state: &[u8], libraries: &Libraries) -> Option<Vec<u8>> {
+    serde_json::from_slice::<Told>(state)
+        .is_ok_and(|told| told.is_earlier())
+        .then(|| part_today(state, libraries))?
 }
 
 fn folder_of(path: &Path) -> &Path {
@@ -221,112 +344,163 @@ fn has_extension(path: &Path, extension: &str) -> bool {
 }
 
 /// Puts the finished file beside `path` under its name with `.kmockup`, a number after it when that
-/// is taken. No file is ever replaced.
-fn place_beside(file: NamedTempFile, path: &Path) -> io::Result<PathBuf> {
-    let mut finished = file.into_temp_path();
+/// is taken by anything but a copy of `source`. No file is ever replaced, and no part of this one is
+/// ever read under that name.
+fn place_beside(mut finished: TempPath, path: &Path, source: &Source) -> io::Result<Copy> {
     for number in 1..1000 {
         let target = path.with_file_name(numbered_name(path, number));
         let refused = match finished.persist_noclobber(&target) {
-            Ok(()) => return Ok(target),
+            Ok(()) => {
+                return Ok(Copy {
+                    path: target,
+                    made: true,
+                });
+            }
             Err(refused) => refused,
         };
         finished = refused.path;
-        if refused.error.kind() == io::ErrorKind::AlreadyExists {
-            continue;
+        let is_taken = |error: &io::Error| error.kind() == io::ErrorKind::AlreadyExists;
+        if !is_taken(&refused.error) {
+            // A disk without a rename that refuses, and without hard links (ExFAT).
+            match rename_claimed(&finished, &target) {
+                Ok(()) => {
+                    return Ok(Copy {
+                        path: target,
+                        made: true,
+                    });
+                }
+                Err(error) if is_taken(&error) => {}
+                Err(error) => return Err(error),
+            }
         }
-        // A disk without a rename that refuses, and without hard links (ExFAT).
-        match write_claimed(&target, |file| {
-            io::copy(&mut File::open(&finished)?, file).map(|_| ())
-        }) {
-            Ok(()) => return Ok(target),
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-            Err(error) => return Err(error),
+        if made_of(&target).is_some_and(|origin| source.is(&origin)) {
+            return Ok(Copy {
+                path: target,
+                made: false,
+            });
         }
     }
     Err(io::Error::other("no free name beside the file"))
 }
 
-/// The copy made of `path`, whose bytes hash to `source`, in its folder. The one with its name comes
-/// first, then a numbered one, then one the person renamed; a copy with the name of another design
-/// there is that one's, also when the two hold the same.
-fn copy_of(path: &Path, source: &str) -> io::Result<Option<PathBuf>> {
+/// The copy made of `source`, the file `path`, in its folder: the one with the name it was given, else
+/// the only one there is. Of several with other names none can be told to be the person's.
+fn copy_of(path: &Path, source: &Source) -> io::Result<Option<PathBuf>> {
     let stem = path.file_stem().unwrap_or_default().to_string_lossy();
-    let mut best: Option<(u8, usize, PathBuf)> = None;
+    let number_of = |its: &str| match its.strip_prefix(&*stem)? {
+        "" => Some(1),
+        count => count.strip_prefix(' ')?.parse::<usize>().ok(),
+    };
+    let mut named: Option<(usize, PathBuf)> = None;
+    let mut others = Vec::new();
     for entry in fs::read_dir(folder_of(path))? {
         let there = entry?.path();
         let its = there.file_stem().unwrap_or_default().to_string_lossy();
-        if !has_extension(&there, &EARLIER.is.extension) || its.starts_with('.') || !there.is_file()
+        if !has_extension(&there, &EARLIER.is.extension)
+            || its.starts_with('.')
+            || !there.is_file()
+            || !made_of(&there).is_some_and(|origin| source.is(&origin))
         {
             continue;
         }
-        let rank = if its == stem {
-            0
-        } else if there.with_extension(&EARLIER.written.extension).exists() {
-            continue;
-        } else if its.starts_with(&*stem) {
-            1
-        } else {
-            2
-        };
-        let is_better = best.as_ref().is_none_or(|(rank_of, length, path)| {
-            (rank, its.len(), &there) < (*rank_of, *length, path)
-        });
-        if is_better && made_of(&there).as_deref() == Some(source) {
-            best = Some((rank, its.len(), there.clone()));
+        match number_of(&its) {
+            Some(number) if named.as_ref().is_none_or(|(least, _)| number < *least) => {
+                named = Some((number, there.clone()));
+            }
+            Some(_) => {}
+            None => others.push(there.clone()),
         }
     }
-    Ok(best.map(|(_, _, path)| path))
+    Ok(match named {
+        Some((_, path)) => Some(path),
+        None if others.len() == 1 => others.pop(),
+        None => None,
+    })
 }
 
-/// The hash of the file `copy` was made of, when it is a copy.
-fn made_of(copy: &Path) -> Option<String> {
-    #[derive(Deserialize)]
-    struct Origin {
-        sha256: String,
-    }
+/// What `copy` was made of, when it is a copy.
+fn made_of(copy: &Path) -> Option<Origin> {
     let mut file = File::open(copy).ok()?;
-    is_plain_zip(&mut file, &LIMITS).ok().filter(|is| *is)?;
-    let mut archive = ZipArchive::new(BufReader::new(file)).ok()?;
+    let end = End::of(&mut file, &LIMITS).ok()?;
+    let mut archive = end.open(file).ok()?;
     let entry = archive.by_name(ORIGIN).ok()?;
     let mut data = Vec::new();
     entry.take(MAX_ORIGIN).read_to_end(&mut data).ok()?;
-    Some(serde_json::from_slice::<Origin>(&data).ok()?.sha256)
+    serde_json::from_slice(&data).ok()
 }
 
-/// Whether `file` is a ZIP with the end Kition's files have, so that opening it asks for no more
-/// memory than the file is worth. One over `limits` is an error, before its list is read.
-fn is_plain_zip(file: &mut File, limits: &Limits) -> io::Result<bool> {
-    const END: &[u8] = b"PK\x05\x06";
-    const END_SIZE: usize = 22;
-    let length = file.metadata()?.len();
-    if length > limits.file {
-        return Err(too_much(format!(
-            "the file is larger than {} MB",
-            limits.file >> 20
-        )));
-    }
-    let tail = length.min(END_SIZE as u64 + u64::from(u16::MAX));
-    file.seek(SeekFrom::Start(length - tail))?;
-    let mut end = Vec::new();
-    file.take(tail).read_to_end(&mut end)?;
+/// Whether `file` begins as a ZIP with something in it does.
+fn begins_as_zip(file: &mut File) -> io::Result<bool> {
+    let mut head = Vec::new();
+    file.take(4).read_to_end(&mut head)?;
     file.seek(SeekFrom::Start(0))?;
-    let mut plain = false;
-    for start in 0..end.len().saturating_sub(END_SIZE - 1) {
-        let record = &end[start..];
-        if !record.starts_with(END) {
-            continue;
+    Ok(head == b"PK\x03\x04")
+}
+
+/// The end record of a ZIP: the last one in the file, whatever comes after it, as the ZIP reader
+/// takes it.
+struct End {
+    files: u16,
+    /// Where its list of files begins.
+    list: u64,
+}
+
+impl End {
+    /// Looked for in the last 64 KB, before the list is read: a file that says it has more files than
+    /// `limits` allow, or uses the 64-bit records Kition's files never have, is an error.
+    fn of(file: &mut File, limits: &Limits) -> io::Result<Self> {
+        const SIZE: usize = 22;
+        let length = file.metadata()?.len();
+        let tail = length.min(SIZE as u64 + u64::from(u16::MAX));
+        file.seek(SeekFrom::Start(length - tail))?;
+        let mut end = Vec::new();
+        file.take(tail).read_to_end(&mut end)?;
+        file.seek(SeekFrom::Start(0))?;
+        if end.len() < SIZE {
+            return Err(unreadable("it has no end"));
         }
-        let number = |at: usize| u16::from_le_bytes([record[at], record[at + 1]]);
-        let offset = u32::from_le_bytes([record[16], record[17], record[18], record[19]]);
-        if number(10) > limits.entries || offset == u32::MAX {
+        let short = |at: usize| u16::from_le_bytes([end[at], end[at + 1]]);
+        let long = |at: usize| u32::from_le_bytes([end[at], end[at + 1], end[at + 2], end[at + 3]]);
+        let start = (0..=end.len() - SIZE)
+            .rev()
+            .find(|&at| {
+                end[at..].starts_with(b"PK\x05\x06")
+                    && at + SIZE + usize::from(short(at + 20)) <= end.len()
+            })
+            .ok_or_else(|| unreadable("it has no end"))?;
+        let (files, list) = (short(start + 10), long(start + 16));
+        if files > limits.entries || list == u32::MAX {
             return Err(too_much(format!(
                 "it holds more than {} files",
                 limits.entries
             )));
         }
-        plain |= record.len() == END_SIZE + usize::from(number(20));
+        let at = length - tail + start as u64;
+        let list = at
+            .checked_sub(u64::from(long(start + 12)))
+            .ok_or_else(|| unreadable("its list of files is not there"))?;
+        Ok(Self { files, list })
     }
-    Ok(plain)
+
+    /// The ZIP `file` has this end, and no two readers read it differently: every name is there once,
+    /// and nothing else in the file passes for its end.
+    fn open(&self, file: File) -> io::Result<ZipArchive<BufReader<File>>> {
+        let archive = ZipArchive::new(BufReader::new(file)).map_err(unreadable)?;
+        if archive.central_directory_start() == self.list
+            && archive.len() == usize::from(self.files)
+        {
+            return Ok(archive);
+        }
+        Err(unreadable("it can be read in more than one way"))
+    }
+}
+
+/// A file that begins as a design does, and nobody can tell which of the two it is.
+fn unreadable(why: impl std::fmt::Display) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        format!("this design cannot be read: {why}"),
+    )
 }
 
 fn too_much(what: String) -> io::Error {
@@ -336,48 +510,61 @@ fn too_much(what: String) -> io::Error {
     )
 }
 
+impl Limits {
+    /// The limit of the editor that opens the copy, which `length` bytes of one keep to.
+    fn check_copy(&self, length: u64) -> io::Result<()> {
+        if length <= self.file {
+            return Ok(());
+        }
+        Err(too_much(format!(
+            "the file is larger than {} MB",
+            self.file >> 20
+        )))
+    }
+}
+
 /// An open file of the earlier Design.
 struct Earlier {
     path: PathBuf,
+    /// The file `archive` reads: whatever is at `path` by now, this is what is copied.
+    file: File,
     metadata: fs::Metadata,
     archive: ZipArchive<BufReader<File>>,
     limits: Limits,
 }
 
 impl Earlier {
-    /// `path` when the earlier Design wrote it. What cannot be read as a Kition document (damaged,
-    /// with a password) is no such file: its editor says what is wrong with it. One that is too large
-    /// to look at, or cannot be read from the disk, is an error.
+    /// `path` when the earlier Design wrote it. `None` for a design of today, and for a file that is
+    /// none, which the Design of today refuses. One that is damaged, too large, or cannot be read from
+    /// the disk is an error: nobody can tell then whose it is, and no editor may show it.
     fn open(path: &Path, limits: &Limits) -> io::Result<Option<Self>> {
         if !has_extension(path, &EARLIER.written.extension) {
             return Ok(None);
         }
         let mut file = File::open(path)?;
         let metadata = file.metadata()?;
-        if !metadata.is_file() || !is_plain_zip(&mut file, limits)? {
+        if !metadata.is_file() || !begins_as_zip(&mut file)? {
             return Ok(None);
         }
-        let Ok(mut archive) = ZipArchive::new(BufReader::new(file)) else {
-            return Ok(None);
-        };
+        let end = End::of(&mut file, limits)?;
+        let mut archive = end.open(file.try_clone()?)?;
         let mut mimetype = Vec::new();
-        match archive.by_name(MIMETYPE) {
-            Ok(entry) => entry.take(256).read_to_end(&mut mimetype)?,
-            Err(_) => return Ok(None),
-        };
+        if let Some(index) = archive.index_for_name(MIMETYPE) {
+            let entry = archive.by_index(index).map_err(unreadable)?;
+            entry.take(256).read_to_end(&mut mimetype)?;
+        }
         if mimetype != EARLIER.written.mimetype.as_bytes() {
             return Ok(None);
         }
-        let Ok(content) = archive.by_name(CONTENT) else {
-            return Ok(None);
-        };
+        let content = archive.by_name(CONTENT).map_err(unreadable)?;
         let mut content = Bounded::new(content, limits.entry);
-        let earlier = is_earlier_content(BufReader::new(&mut content));
+        let told = serde_json::from_reader::<_, Told>(BufReader::new(&mut content));
         content.check(CONTENT)?;
         drop(content);
-        if !earlier {
+        if !told.map_err(unreadable)?.is_earlier() {
             return Ok(None);
         }
+        limits.check_copy(metadata.len())?;
         let mut total = 0_u64;
         for index in 0..archive.len() {
             let entry = archive.by_index_raw(index).map_err(io::Error::other)?;
@@ -398,18 +585,24 @@ impl Earlier {
         }
         Ok(Some(Self {
             path: path.to_owned(),
+            file,
             metadata,
             archive,
             limits: *limits,
         }))
     }
 
-    /// The SHA-256 of the file's bytes.
-    fn hash(&mut self) -> io::Result<String> {
+    /// What the copy says it is made of, from the bytes it is made of.
+    fn source(&mut self, root: Option<&Path>) -> io::Result<Source> {
         let mut hasher = Sha256::new();
-        io::copy(&mut File::open(&self.path)?, &mut hasher)?;
+        // The archive reads the same open file, and goes to where it reads from each time.
+        self.file.seek(SeekFrom::Start(0))?;
+        io::copy(&mut self.file, &mut hasher)?;
         self.check_unchanged()?;
-        Ok(hex::encode(hasher.finalize()))
+        Ok(Source {
+            sha256: hex::encode(hasher.finalize()),
+            places: places(&self.path, root)?,
+        })
     }
 
     /// Fails when another program wrote the file since it was opened.
@@ -429,11 +622,10 @@ impl Earlier {
     /// is packed.
     fn write_copy<W: Write + Seek>(
         &mut self,
-        source: &str,
-        root: Option<&Path>,
+        source: &Source,
+        libraries: &Libraries,
         writer: W,
     ) -> io::Result<()> {
-        let libraries = Libraries::of(&self.path, root);
         let options = |method| SimpleFileOptions::default().compression_method(method);
         let mut writer = ZipWriter::new(writer);
         // `mimetype` comes first and is stored, so that a file's kind is read without unzipping it.
@@ -461,10 +653,11 @@ impl Earlier {
             entry.read_to_end(&mut data)?;
             entry.check(&name)?;
             start(&mut writer, &name, method)?;
-            writer.write_all(part_today(&data, &libraries).as_ref().unwrap_or(&data))?;
+            writer.write_all(part_today(&data, libraries).as_ref().unwrap_or(&data))?;
         }
         start(&mut writer, ORIGIN, CompressionMethod::Stored)?;
-        writer.write_all(format!("{{\"sha256\":\"{source}\"}}\n").as_bytes())?;
+        writer.write_all(&serde_json::to_vec(&source.origin())?)?;
+        writer.write_all(b"\n")?;
         writer.finish().map_err(io::Error::other)?.flush()
     }
 }
@@ -550,18 +743,12 @@ impl Told {
     }
 }
 
-fn is_earlier_content(content: impl Read) -> bool {
-    serde_json::from_reader::<_, Told>(content).is_ok_and(|told| told.is_earlier())
-}
-
-fn earlier_content(content: &[u8]) -> bool {
-    serde_json::from_slice::<Told>(content).is_ok_and(|told| told.is_earlier())
-}
-
-/// Where the libraries of a document are.
+/// Where the libraries of a document are, each looked for once: every version of the document names
+/// the same ones.
 struct Libraries {
     folder: PathBuf,
     root: Option<PathBuf>,
+    found: RefCell<BTreeMap<String, Option<String>>>,
 }
 
 impl Libraries {
@@ -569,13 +756,25 @@ impl Libraries {
         Self {
             folder: folder_of(document).to_owned(),
             root: root.map(Path::to_owned),
+            found: RefCell::default(),
         }
+    }
+
+    fn today(&self, path: &str) -> Option<String> {
+        if let Some(found) = self.found.borrow().get(path) {
+            return found.clone();
+        }
+        let found = self.find(path);
+        self.found
+            .borrow_mut()
+            .insert(path.to_owned(), found.clone());
+        found
     }
 
     /// The path of the copy of the library `path` names, written as `path` is: from the document's
     /// folder, or from the workspace after a `/`. `None` when it names no earlier design, or one with
     /// no copy yet; the library that is in the document already stays either way.
-    fn today(&self, path: &str) -> Option<String> {
+    fn find(&self, path: &str) -> Option<String> {
         let (folder, name) = match path.rfind('/') {
             Some(at) => path.split_at(at + 1),
             None => ("", path),
@@ -594,14 +793,18 @@ impl Libraries {
             return None;
         }
         let library = there.join(Path::new(name).file_name()?);
+        let root = self.root.as_deref();
         let copy = if library.is_file() {
-            let mut earlier = Earlier::open(&library, &LIMITS).ok()??;
-            copy_of(&library, &earlier.hash().ok()?).ok()??
+            let source = Earlier::open(&library, &LIMITS).ok()??.source(root).ok()?;
+            copy_of(&library, &source).ok()??
         } else {
-            // The person has only the copy left.
+            // The person has only the copy left, which says that it was made of the library.
             let copy = library.with_extension(&EARLIER.is.extension);
-            made_of(&copy)?;
-            copy
+            let origin = made_of(&copy)?;
+            places(&library, root)
+                .ok()?
+                .contains(&origin.place)
+                .then_some(copy)?
         };
         Some(format!("{folder}{}", copy.file_name()?.to_str()?))
     }

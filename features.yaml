@@ -772,16 +772,20 @@ features:
       - kits/earlier-files.json
       - crates/kition-workspace/src/earlier_design.rs
       - crates/kition-workspace/tests/fixtures/earlier/**
+      - crates/kition-core/src/claimed.rs
       - src-tauri/src/workspace/renewal.rs
+      - src-tauri/src/workspace/package.rs
       - src-tauri/src/workspace/formats.rs
       - src/features/workspace/components/kits/useRenewedFile.ts
       - src/features/workspace/components/kits/RenewalFailure.tsx
       - src/features/workspace/components/WorkspaceFileViewerPane.tsx
       - src/services/workspaceFormats.ts
-    gap: "The copy starts with no undo history. A copy whose library was converted after it still names the library's old file: the design keeps the library's content, and the person links the copy again to get updates."
+    gap: "The copy starts with no undo history. A copy whose library was converted after it still names the library's old file: the design keeps the library's content, and the person links the copy again to get updates. A design whose folder or name changed since its copy was made gets a new copy. The copy that opens unsaved, where none can be written beside the file, has no versions."
     cases:
       - regressions/issue-earlier-design-keeps-its-file
       - regressions/issue-files-of-kits-that-are-gone
+      - regressions/issue-earlier-design-adopts-anothers-copy
+      - regressions/issue-earlier-design-copied-without-bound
     since: "2026-12-28"
   - id: kition.agent.model-replies
     title: A model's reply that stops in the middle is never taken for a finished one, on every provider wire

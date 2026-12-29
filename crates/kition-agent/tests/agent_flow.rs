@@ -3070,9 +3070,12 @@ async fn an_agent_never_has_an_earlier_design_opened() {
         let kits = kition_kits::KitManager::new(Some(root.to_path_buf()), vec![(design, None)])
             .with_editors()
             .with_opener(kition_agent::OPEN_DOCUMENT_TOOL)
-            .with_refused_files(std::sync::Arc::new(
-                kition_workspace::earlier_design::refusal,
-            ));
+            .with_refused_files({
+                let root = root.to_path_buf();
+                std::sync::Arc::new(move |path| {
+                    kition_workspace::earlier_design::refusal(path, Some(&root))
+                })
+            });
         let bridge = kits.bridge().clone();
         let kits = kits.with_unseen_opener(kition_agent::unseen_opener(bridge));
         *kept
