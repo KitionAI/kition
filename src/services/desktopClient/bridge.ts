@@ -7,10 +7,17 @@ import type { AgentLocalSource } from '@/types/agentLocalSource'
 /**
  * One file Finder or Explorer asked Kition to open: a workspace file by its path, a copy someone sent by
  * the path it was unpacked to in the workspace (`received`; `aside` and `incomplete` as an import answers them), a file outside
- * the workspace by the token its tab reads and saves it through (`external`; the page never sees its path),
- * or one that cannot open.
+ * the workspace by the token its tab reads and saves it through (`external`; the page never sees its path;
+ * `earlier` is the design it is the copy of), the copy of a design outside that could not be written beside it
+ * (`unsaved`, the design's token for `ReadRenewedDocument`; `name` is the copy's), or one that cannot open.
  */
-export type DesktopFileOpen = { path: string } | { received: string; aside: string[]; incomplete?: boolean } | { external: string; name: string; version?: string | null; earlier?: string } | { name: string; error: string }
+export type DesktopFileOpen = { path: string } | { received: string; aside: string[]; incomplete?: boolean } | { external: string; name: string; version?: string | null; earlier?: string } | { unsaved: string; name: string; earlier: string; error: string } | { name: string; error: string }
+
+/**
+ * What opens for a workspace file: itself or, with `earlier`, its copy, once made. `versions_left`: the copy came
+ * without versions the file has.
+ */
+export type RenewedDocument = { path: string; earlier: boolean; versions_left: boolean }
 
 /** The stored usage state (`null` before the first write) and the revision a change names. */
 export type DesktopStateRead = { state: Record<string, unknown> | null; revision: number }
@@ -120,8 +127,11 @@ type KitionDesktopBridge = {
   CreateWorkspaceFolder?: (request: WorkspaceFolderCreateRequest) => Promise<WorkspaceFolderCreateResponse>
   MoveWorkspaceDocument?: (request: WorkspaceDocumentMoveRequest) => Promise<WorkspaceDocument>
   MoveWorkspaceFolder?: (request: WorkspaceFolderMoveRequest) => Promise<WorkspaceFolderMoveResponse>
+  /** What opens for a workspace file an earlier editor wrote: its copy with `make`; without, the file is only looked at. */
+  RenewWorkspaceDocument?: (request: WorkspaceDocumentPathRequest & { make?: boolean }) => Promise<RenewedDocument>
+  /** The bytes of that copy, for a file whose folder takes none: a workspace file, or an outside one by its token. */
+  ReadRenewedDocument?: (request: { path: string } | { external: string }) => Promise<ArrayBuffer>
   /** `with_folder`: the folder of its child pages (named as it, without the extension) goes to the Trash too. */
-  RenewWorkspaceDocument?: (request: WorkspaceDocumentPathRequest) => Promise<{ path: string }>
   DeleteWorkspaceDocument?: (request: WorkspaceDocumentPathRequest & { with_folder?: boolean }) => Promise<WorkspaceDocumentListResponse>
   /** Every file the folder holds, those the tree does not list included. */
   CountWorkspaceFolderFiles?: (request: WorkspaceFolderRequest) => Promise<{ files: number }>

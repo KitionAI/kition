@@ -134,6 +134,7 @@ export function createTauriBridge(
     MoveWorkspaceDocument: request('move_workspace_document'),
     MoveWorkspaceFolder: request('move_workspace_folder'),
     RenewWorkspaceDocument: request('renew_workspace_document'),
+    ReadRenewedDocument: request('read_renewed_document'),
     DeleteWorkspaceDocument: request('delete_workspace_document'),
     CountWorkspaceFolderFiles: request('count_workspace_folder_files'),
     DeleteWorkspaceFolder: request('delete_workspace_folder'),

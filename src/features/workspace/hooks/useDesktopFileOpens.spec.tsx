@@ -1,13 +1,13 @@
 import { act, StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, expect, it, vi } from 'vitest'
-import { openExternalDocument, warnDataLeft, warnLinkedAside } from '@/features/kits/public'
+import { openExternalDocument, openUntitledDocument, warnDataLeft, warnLinkedAside } from '@/features/kits/public'
 import { notify } from '@/lib/notify'
 import { createTauriBridge } from '@/services/desktopClient/tauriBridge'
 import { useDesktopFileOpens } from './useDesktopFileOpens'
 
 vi.mock('@/lib/notify', () => ({ notify: { info: vi.fn(), error: vi.fn() } }))
-vi.mock('@/features/kits/public', () => ({ openExternalDocument: vi.fn(() => ({ id: 'external-token-1', format: 'binary' })), warnDataLeft: vi.fn(), warnLinkedAside: vi.fn() }))
+vi.mock('@/features/kits/public', () => ({ openExternalDocument: vi.fn(() => ({ id: 'external-token-1', format: 'binary' })), openUntitledDocument: vi.fn(() => true), warnDataLeft: vi.fn(), warnLinkedAside: vi.fn() }))
 vi.mock('@/features/workspace/lib/checklistOpens', () => ({ recordOpenedOnceShown: vi.fn() }))
 
 ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -92,6 +92,34 @@ it('opens a copy someone sent where it was unpacked, and says where', async () =
   expect(openExternalDocument).not.toHaveBeenCalled()
   expect(vi.mocked(notify.info).mock.calls[0][0]).toContain('Roadmap 2.kboard')
   expect(warnLinkedAside).toHaveBeenCalledWith('Roadmap 2.kboard', ['Roadmap 2 files/a.mov'], expect.any(Function))
+  await act(async () => root.unmount())
+})
+
+it('opens an earlier design as its copy, unsaved when its folder takes none, and says that the design stays', async () => {
+  const root = createRoot(document.createElement('div'))
+  const read = vi.fn().mockResolvedValue(new Uint8Array([7]).buffer)
+  const forget = vi.fn().mockResolvedValue(undefined)
+  window.kitionDesktop = {
+    ListenForFileOpens: async () => () => {},
+    TakeOpenFiles: vi.fn().mockResolvedValue([
+      { external: 'token-1', name: 'Shop.kmockup', earlier: 'Shop.kdesign' },
+      { unsaved: 'token-2', name: 'App.kmockup', earlier: 'App.kdesign', error: 'Read-only file system' },
+    ]),
+    ReadExternalFile: vi.fn().mockResolvedValue(new ArrayBuffer(1)),
+    ReadRenewedDocument: read,
+    ForgetExternalFile: forget,
+  }
+  function Surface() {
+    useDesktopFileOpens('/one', vi.fn())
+    return null
+  }
+  await act(async () => root.render(<Surface />))
+  expect(vi.mocked(notify.info).mock.calls[0][0]).toContain('Shop.kmockup')
+  expect(vi.mocked(notify.info).mock.calls[0][0]).toContain('unchanged')
+  expect(read).toHaveBeenCalledExactlyOnceWith({ external: 'token-2' })
+  expect(openUntitledDocument).toHaveBeenCalledExactlyOnceWith({ bytes: new Uint8Array([7]), name: 'App.kmockup' })
+  expect(notify.error).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('App.kdesign'), expect.objectContaining({ description: 'Read-only file system' }))
+  expect(forget).toHaveBeenCalledExactlyOnceWith('token-2')
   await act(async () => root.unmount())
 })
 

@@ -2,7 +2,7 @@
  * Workspace documents and folders: listing, reading, writing, creating, moving, and deleting, with the browser-only localStorage workspace used by the web preview.
  */
 import { getCurrentLocale } from '@/i18n'
-import { type WorkspaceDocument, type WorkspaceDocumentCreateRequest, type WorkspaceDocumentExternalChange, type WorkspaceDocumentFormat, type WorkspaceDocumentListResponse, type WorkspaceDocumentMoveRequest, type WorkspaceDocumentTreeItem, type WorkspaceFolderCreateRequest, type WorkspaceFolderCreateResponse, type WorkspaceFolderMoveRequest, type WorkspaceFolderMoveResponse, getDesktopBridge } from './bridge'
+import { type RenewedDocument, type WorkspaceDocument, type WorkspaceDocumentCreateRequest, type WorkspaceDocumentExternalChange, type WorkspaceDocumentFormat, type WorkspaceDocumentListResponse, type WorkspaceDocumentMoveRequest, type WorkspaceDocumentTreeItem, type WorkspaceFolderCreateRequest, type WorkspaceFolderCreateResponse, type WorkspaceFolderMoveRequest, type WorkspaceFolderMoveResponse, getDesktopBridge } from './bridge'
 import { inferWorkspaceItemFormat } from '../workspaceFormats'
 
 const browserWorkspaceStorageKey = 'kition.workspace.documents.v1'
@@ -549,16 +549,24 @@ export async function countWorkspaceFolderFiles(path: string): Promise<number> {
   return count ? (await count({ path: normalizeWorkspaceDocumentPath(path) })).files : 0
 }
 
-/** Moves the document to the Trash; with `withFolder` the folder of its child pages, which the person was told of, too. */
 /**
- * The file to open for the workspace file `path`: itself, or the `.kmockup` file the desktop made of a `.kdesign`
- * file of the earlier Design, which is Mockup now (`src-tauri/src/workspace/earlier_design.rs`).
+ * What opens for the workspace file `path`: itself, or for a file an earlier editor wrote its copy, which `make` asks
+ * the desktop for (`crates/kition-workspace/src/earlier_design.rs`). The file itself never changes.
  */
-export async function renewWorkspaceDocument(path: string): Promise<string> {
-  const renewed = await getDesktopBridge()?.RenewWorkspaceDocument?.({ path: normalizeWorkspaceDocumentPath(path) })
-  return renewed?.path ?? path
+export async function renewWorkspaceDocument(path: string, options: { make?: boolean } = {}): Promise<RenewedDocument> {
+  const renew = getDesktopBridge()?.RenewWorkspaceDocument
+  if (!renew) return { path, earlier: false, versions_left: false }
+  return renew({ path: normalizeWorkspaceDocumentPath(path), ...(options.make ? { make: true } : {}) })
 }
 
+/** The bytes of the copy of `path`, for a copy that cannot be written beside it. */
+export async function readRenewedDocument(path: string): Promise<Uint8Array> {
+  const read = getDesktopBridge()?.ReadRenewedDocument
+  if (!read) throw new Error('this build cannot copy the document')
+  return new Uint8Array(await read({ path: normalizeWorkspaceDocumentPath(path) }))
+}
+
+/** Moves the document to the Trash; with `withFolder` the folder of its child pages, which the person was told of, too. */
 export async function deleteWorkspaceDocument(path: string, options: { withFolder?: boolean } = {}): Promise<WorkspaceDocumentListResponse> {
   const normalizedPath = normalizeWorkspaceDocumentPath(path)
   const bridge = getDesktopBridge()

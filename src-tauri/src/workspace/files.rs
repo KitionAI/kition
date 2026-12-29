@@ -12,7 +12,6 @@ use chrono::{DateTime, SecondsFormat, Utc};
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use super::earlier_design;
 use super::formats;
 use super::guarded::SAVE_CONFLICT;
 use super::safety::{
@@ -592,21 +591,6 @@ pub fn count_folder_files(root: &Path, request: &Request) -> io::Result<Value> {
 
 /// Moves the document `path` to the system Trash, and with `with_folder` the folder of its child pages
 /// (named as it, without the extension), which the person was asked about; without, that folder stays.
-/// `{ path }`: the file to open for the workspace file `path`: itself, or the `.kmockup` file made of a
-/// file of the earlier Design (`earlier_design::to_mockup`).
-pub fn renew_document(root: &Path, request: &Request) -> io::Result<Value> {
-    ensure_initialized(root)?;
-    let source = resolve_safe(root, &request.str("path"), false, false)?;
-    let path = match earlier_design::to_mockup(&source.absolute)? {
-        Some(made) => join_relative_path(
-            &parent_relative(&source.relative),
-            &made.file_name().unwrap_or_default().to_string_lossy(),
-        ),
-        None => source.relative,
-    };
-    Ok(json!({ "path": path }))
-}
-
 pub fn delete_document(root: &Path, request: &Request) -> io::Result<Value> {
     ensure_initialized(root)?;
     let source = resolve_safe(root, &request.str("path"), false, false)?;

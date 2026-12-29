@@ -1,0 +1,483 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use serde_json::{Value, json};
+use tempfile::TempDir;
+
+use super::*;
+
+/// The files Kition's own Mockup test documents were before the editor's name changed.
+const APP: &[u8] = include_bytes!("../tests/fixtures/earlier/App.kdesign");
+const SYSTEM: &[u8] = include_bytes!("../tests/fixtures/earlier/Design System.kdesign");
+/// The same documents as Mockup has them.
+const APP_TODAY: &[u8] = include_bytes!("../../kition-kits/tests/fixtures/App.kmockup");
+const SYSTEM_TODAY: &[u8] =
+    include_bytes!("../../kition-kits/tests/fixtures/Design System.kmockup");
+
+fn packed(entries: &[(&str, String)], method: CompressionMethod) -> Vec<u8> {
+    let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+    for (name, data) in entries {
+        let options = SimpleFileOptions::default().compression_method(method);
+        writer.start_file(*name, options).unwrap();
+        writer.write_all(data.as_bytes()).unwrap();
+    }
+    writer.finish().unwrap().into_inner()
+}
+
+fn with_objects(objects: Value) -> Vec<u8> {
+    packed(
+        &[
+            ("mimetype", "application/vnd.kition.design+zip".to_owned()),
+            (
+                "meta.json",
+                json!({ "format": "kition.design", "formatVersion": 1, "kit": "kit.design", "docId": "d" }).to_string(),
+            ),
+            (
+                "content.json",
+                json!({ "kdm": 1, "kit": "kit.design", "objects": objects }).to_string(),
+            ),
+            ("assets/1", "bytes".to_owned()),
+        ],
+        CompressionMethod::Stored,
+    )
+}
+
+fn file(kind: &str) -> Vec<u8> {
+    with_objects(json!({ "a": { "$type": kind, "name": "kit.design" } }))
+}
+
+fn part(bytes: &[u8], name: &str) -> Vec<u8> {
+    let mut archive = ZipArchive::new(Cursor::new(bytes)).unwrap();
+    let mut data = Vec::new();
+    archive
+        .by_name(name)
+        .unwrap()
+        .read_to_end(&mut data)
+        .unwrap();
+    data
+}
+
+/// A folder with the files `files` in it.
+fn folder(files: &[(&str, &[u8])]) -> TempDir {
+    let folder = tempfile::tempdir().unwrap();
+    for (name, bytes) in files {
+        let path = folder.path().join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, bytes).unwrap();
+    }
+    folder
+}
+
+fn names(folder: &TempDir) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(folder.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+fn converted(bytes: &[u8]) -> io::Result<Option<Vec<u8>>> {
+    let folder = folder(&[("Shop.kdesign", bytes)]);
+    mockup_bytes(&folder.path().join("Shop.kdesign"), None)
+}
+
+fn renamed(content: Vec<u8>) -> Vec<u8> {
+    part_today(&content, &Libraries::of(Path::new("Shop.kdesign"), None)).unwrap_or(content)
+}
+
+fn create_beside(path: &Path, bytes: &[u8]) -> io::Result<PathBuf> {
+    let mut file = NamedTempFile::new_in(folder_of(path))?;
+    file.write_all(bytes)?;
+    place_beside(file, path)
+}
+
+#[test]
+fn a_file_of_the_earlier_design_is_a_mockup_file_with_the_same_content() {
+    let converted = converted(&file("Node")).unwrap().unwrap();
+    assert_eq!(
+        part(&converted, "mimetype"),
+        b"application/vnd.kition.mockup+zip"
+    );
+    let meta: Value = serde_json::from_slice(&part(&converted, "meta.json")).unwrap();
+    assert_eq!(
+        meta,
+        json!({ "format": "kition.mockup", "formatVersion": 1, "kit": "kit.mockup", "docId": "d" })
+    );
+    let content: Value = serde_json::from_slice(&part(&converted, "content.json")).unwrap();
+    assert_eq!(
+        content,
+        json!({ "kdm": 1, "kit": "kit.mockup", "objects": { "a": { "$type": "Node", "name": "kit.design" } } })
+    );
+    assert_eq!(part(&converted, "assets/1"), b"bytes");
+    let mut archive = ZipArchive::new(Cursor::new(converted)).unwrap();
+    let first = archive.by_index(0).unwrap();
+    assert_eq!(first.name(), "mimetype");
+    assert_eq!(first.compression(), CompressionMethod::Stored);
+}
+
+#[test]
+fn the_root_of_an_earlier_design_is_the_root_of_a_mockup() {
+    let content = json!({ "kdm": 1, "kit": "kit.design", "objects": {
+        "7a": { "$type": "Node", "name": "design" },
+        "design": { "$type": "Design", "settings": { "kind": "design" } },
+        "e1": { "$type": "CommentThread", "anchor": { "ids": ["design"] } },
+        "z9": { "$type": "CommentThread", "anchor": { "ids": ["7a"] } },
+    } });
+    let renamed: Value =
+        serde_json::from_slice(&renamed(content.to_string().into_bytes())).unwrap();
+    assert_eq!(
+        renamed.to_string(),
+        json!({ "kdm": 1, "kit": "kit.mockup", "objects": {
+            "7a": { "$type": "Node", "name": "design" },
+            "e1": { "$type": "CommentThread", "anchor": { "ids": ["mockup"] } },
+            "mockup": { "$type": "Mockup", "settings": { "kind": "design" } },
+            "z9": { "$type": "CommentThread", "anchor": { "ids": ["7a"] } },
+        } })
+        .to_string()
+    );
+}
+
+#[test]
+fn every_other_file_stays_as_it_is() {
+    assert!(converted(&file("Page")).unwrap().is_none());
+    assert!(converted(b"not a document").unwrap().is_none());
+    let folder = tempfile::tempdir().unwrap();
+    let today = folder.path().join("Poster.kdesign");
+    fs::write(&today, file("Page")).unwrap();
+    assert_eq!(to_mockup(&today, None).unwrap(), None);
+    assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 1);
+}
+
+#[test]
+fn the_new_file_replaces_none_of_its_name() {
+    let folder = tempfile::tempdir().unwrap();
+    fs::write(folder.path().join("Shop.kmockup"), b"mine").unwrap();
+    let made = create_beside(&folder.path().join("Shop.kdesign"), b"new").unwrap();
+    assert_eq!(made, folder.path().join("Shop 2.kmockup"));
+    assert_eq!(
+        fs::read(folder.path().join("Shop.kmockup")).unwrap(),
+        b"mine"
+    );
+    assert_eq!(fs::read(made).unwrap(), b"new");
+}
+
+#[test]
+fn the_persons_file_stays_where_it_is_byte_for_byte() {
+    let source = file("Node");
+    let folder = folder(&[("Shop.kdesign", &source)]);
+    let path = folder.path().join("Shop.kdesign");
+    let copy = to_mockup(&path, None).unwrap().unwrap();
+    assert_eq!(copy.path, folder.path().join("Shop.kmockup"));
+    assert!(copy.made);
+    assert_eq!(fs::read(&path).unwrap(), source);
+    assert_eq!(names(&folder), ["Shop.kdesign", "Shop.kmockup"]);
+}
+
+#[test]
+fn a_design_opened_again_opens_the_copy_it_has() {
+    let folder = folder(&[("Shop.kdesign", &file("Node"))]);
+    let path = folder.path().join("Shop.kdesign");
+    let first = to_mockup(&path, None).unwrap().unwrap().path;
+    let again = |path: &Path| {
+        let copy = to_mockup(path, None).unwrap().unwrap();
+        (
+            copy.path.file_name().unwrap().to_str().unwrap().to_owned(),
+            copy.made,
+        )
+    };
+    assert_eq!(again(&path), ("Shop.kmockup".to_owned(), false));
+    // The person named the copy otherwise.
+    fs::rename(&first, folder.path().join("Autumn shop.kmockup")).unwrap();
+    assert_eq!(again(&path), ("Autumn shop.kmockup".to_owned(), false));
+    // The same design under another name is another document.
+    let duplicate = folder.path().join("Shop copy.kdesign");
+    fs::copy(&path, &duplicate).unwrap();
+    fs::rename(folder.path().join("Autumn shop.kmockup"), &first).unwrap();
+    assert_eq!(again(&duplicate), ("Shop copy.kmockup".to_owned(), true));
+    assert_eq!(again(&duplicate), ("Shop copy.kmockup".to_owned(), false));
+    assert_eq!(again(&path), ("Shop.kmockup".to_owned(), false));
+    // A design changed since its copy was made is not what the copy holds.
+    fs::write(
+        &path,
+        with_objects(json!({ "b": { "$type": "Node", "name": "later" } })),
+    )
+    .unwrap();
+    assert_eq!(again(&path), ("Shop 2.kmockup".to_owned(), true));
+    assert_eq!(again(&path), ("Shop 2.kmockup".to_owned(), false));
+    assert_eq!(
+        part(&fs::read(&first).unwrap(), "content.json"),
+        part(&converted(&file("Node")).unwrap().unwrap(), "content.json")
+    );
+}
+
+#[test]
+fn a_real_pair_is_what_mockup_writes_and_the_document_names_the_librarys_copy() {
+    let folder = folder(&[("App.kdesign", APP), ("Design System.kdesign", SYSTEM)]);
+    let library = to_mockup(
+        &folder.path().join("Design System.kdesign"),
+        Some(folder.path()),
+    );
+    let library = fs::read(library.unwrap().unwrap().path).unwrap();
+    for name in ["mimetype", "content.json", "library/content.json"] {
+        assert_eq!(part(&library, name), part(SYSTEM_TODAY, name), "{name}");
+    }
+    let app = to_mockup(&folder.path().join("App.kdesign"), Some(folder.path()));
+    let app = fs::read(app.unwrap().unwrap().path).unwrap();
+    assert_eq!(part(&app, "content.json"), part(APP_TODAY, "content.json"));
+    let json = |bytes: &[u8]| serde_json::from_slice::<Value>(&part(bytes, "meta.json")).unwrap();
+    assert_eq!(json(&app), json(APP_TODAY));
+    assert_eq!(json(&library), json(SYSTEM_TODAY));
+}
+
+/// The path the copy of a document in `Work/` has for the library `path`.
+fn library_path(path: &str, files: &[(&str, &[u8])], converted: &[&str]) -> String {
+    let document = with_objects(json!({
+        "a": { "$type": "Node" },
+        "l": { "$type": "Library", "name": "Icons", "path": path },
+    }));
+    let folder = folder(files);
+    let root = folder.path().join("Workspace");
+    fs::create_dir_all(root.join("Work")).unwrap();
+    for name in converted {
+        assert!(
+            to_mockup(&folder.path().join(name), None)
+                .unwrap()
+                .unwrap()
+                .made
+        );
+    }
+    let document_path = root.join("Work/App.kdesign");
+    fs::write(&document_path, document).unwrap();
+    let copy = to_mockup(&document_path, Some(&root)).unwrap().unwrap();
+    let content = part(&fs::read(copy.path).unwrap(), "content.json");
+    let content: Value = serde_json::from_slice(&content).unwrap();
+    content["objects"]["l"]["path"].as_str().unwrap().to_owned()
+}
+
+#[test]
+fn a_documents_library_is_the_copy_there_is_and_stays_when_there_is_none() {
+    let icons = file("Node");
+    let icons: &[u8] = &icons;
+    let beside = "Workspace/Work/Icons.kdesign";
+    assert_eq!(
+        library_path("Icons.kdesign", &[(beside, icons)], &[beside]),
+        "Icons.kmockup"
+    );
+    let shared = "Workspace/Libraries/My Icons.kdesign";
+    for (path, today) in [
+        (
+            "../Libraries/My Icons.kdesign",
+            "../Libraries/My Icons.kmockup",
+        ),
+        ("/Libraries/My Icons.kdesign", "/Libraries/My Icons.kmockup"),
+    ] {
+        assert_eq!(library_path(path, &[(shared, icons)], &[shared]), today);
+    }
+    // Its name was taken.
+    let taken: (&str, &[u8]) = ("Workspace/Work/Icons.kmockup", b"another");
+    assert_eq!(
+        library_path("Icons.kdesign", &[(beside, icons), taken], &[beside]),
+        "Icons 2.kmockup"
+    );
+    // No copy yet, none at all, a library of today's Design, and one outside the workspace.
+    assert_eq!(
+        library_path("Icons.kdesign", &[(beside, icons)], &[]),
+        "Icons.kdesign"
+    );
+    assert_eq!(library_path("Icons.kdesign", &[], &[]), "Icons.kdesign");
+    let poster = file("Page");
+    assert_eq!(
+        library_path("Icons.kdesign", &[(beside, &poster), taken], &[]),
+        "Icons.kdesign"
+    );
+    let outside = "Icons.kdesign";
+    assert_eq!(
+        library_path("../../Icons.kdesign", &[(outside, icons)], &[outside]),
+        "../../Icons.kdesign"
+    );
+}
+
+#[test]
+fn what_the_copy_does_not_rename_keeps_its_bytes() {
+    let content = concat!(
+        "{\"kdm\":1,\"kit\":\"kit.design\",\"objects\":{\n",
+        "\"a\":{\"$type\":\"Node\",\"x\":0.10000000000000000555,\"big\":123456789012345678901,\"text\":\"\\u4f60 A\\/B\"},\n",
+        "\"design\":{\"$type\":\"Design\",\"y\":1e-7}\n}}\n"
+    );
+    assert_eq!(
+        String::from_utf8(renamed(content.as_bytes().to_vec())).unwrap(),
+        content.replace("kit.design", "kit.mockup").replace(
+            "\"design\":{\"$type\":\"Design\"",
+            "\"mockup\":{\"$type\":\"Mockup\""
+        )
+    );
+    // Every part that is no JSON is copied packed as it was.
+    let design = packed(
+        &[
+            ("mimetype", "application/vnd.kition.design+zip".to_owned()),
+            ("content.json", content.to_owned()),
+            ("assets/1", "bytes ".repeat(100)),
+        ],
+        CompressionMethod::Deflated,
+    );
+    let copy = converted(&design).unwrap().unwrap();
+    assert_eq!(part(&copy, "assets/1"), "bytes ".repeat(100).as_bytes());
+    let mut archive = ZipArchive::new(Cursor::new(copy)).unwrap();
+    assert_eq!(
+        archive.by_name("assets/1").unwrap().compression(),
+        CompressionMethod::Deflated
+    );
+}
+
+#[test]
+fn a_design_too_large_to_copy_is_refused_and_says_what_is_too_large() {
+    let packed = packed(
+        &[
+            ("mimetype", "application/vnd.kition.design+zip".to_owned()),
+            (
+                "content.json",
+                json!({ "kit": "kit.design", "objects": { "a": { "$type": "Node" } } }).to_string(),
+            ),
+            ("assets/1", "0".repeat(4 << 20)),
+        ],
+        CompressionMethod::Deflated,
+    );
+    let folder = folder(&[("Shop.kdesign", &packed)]);
+    let path = folder.path().join("Shop.kdesign");
+    let refused = |limits: Limits| {
+        let error = copy_beside(&path, None, &limits).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::FileTooLarge);
+        assert_eq!(names(&folder), ["Shop.kdesign"]);
+        error.to_string()
+    };
+    for (limits, what) in [
+        (
+            Limits {
+                file: 100,
+                ..LIMITS
+            },
+            "the file is larger than",
+        ),
+        (
+            Limits {
+                entries: 2,
+                ..LIMITS
+            },
+            "it holds more than 2 files",
+        ),
+        (
+            Limits {
+                entry: 1 << 20,
+                ..LIMITS
+            },
+            "assets/1 in it is larger than 1 MB",
+        ),
+        (
+            Limits {
+                entry: 10,
+                ..LIMITS
+            },
+            "content.json in it is larger",
+        ),
+        (
+            Limits {
+                total: 1 << 20,
+                ..LIMITS
+            },
+            "unpacked, it is larger than 1 MB",
+        ),
+    ] {
+        let error = refused(limits);
+        assert!(
+            error.starts_with("this design is too large to copy: ") && error.contains(what),
+            "{error}"
+        );
+    }
+    assert!(copy_beside(&path, None, &LIMITS).unwrap().unwrap().made);
+}
+
+/// A file that says it holds more than a ZIP without the 64-bit records can is refused by its last
+/// bytes, before a list of that length is made.
+#[test]
+fn a_design_that_claims_a_list_of_files_without_end_is_refused() {
+    let mut bytes = file("Node");
+    let end = bytes.len() - 22;
+    bytes[end + 10..end + 12].copy_from_slice(&u16::MAX.to_le_bytes());
+    let error = converted(&bytes).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::FileTooLarge);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_copy_that_cannot_be_written_is_an_error_and_the_design_stays() {
+    use std::os::unix::fs::PermissionsExt;
+    let source = file("Node");
+    let folder = folder(&[("Shop.kdesign", &source)]);
+    let path = folder.path().join("Shop.kdesign");
+    let set = |mode| fs::set_permissions(folder.path(), fs::Permissions::from_mode(mode)).unwrap();
+    set(0o555);
+    let failed = to_mockup(&path, None);
+    // The bytes of the copy are there for a place the person chooses.
+    let bytes = mockup_bytes(&path, None).unwrap().unwrap();
+    set(0o755);
+    assert_eq!(failed.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+    assert_eq!(names(&folder), ["Shop.kdesign"]);
+    assert_eq!(fs::read(&path).unwrap(), source);
+    let made = to_mockup(&path, None).unwrap().unwrap().path;
+    assert_eq!(fs::read(made).unwrap(), bytes);
+}
+
+#[cfg(unix)]
+#[test]
+fn the_copy_of_a_design_only_its_owner_reads_is_its_owners_too() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = folder(&[("Shop.kdesign", &file("Node"))]);
+    let path = folder.path().join("Shop.kdesign");
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o400)).unwrap();
+    let made = to_mockup(&path, None).unwrap().unwrap().path;
+    assert_eq!(
+        fs::metadata(made).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+}
+
+#[test]
+fn a_refusal_makes_nothing_and_names_the_copy_there_is() {
+    let folder = folder(&[
+        ("Shop.kdesign", &file("Node")),
+        ("Poster.kdesign", &file("Page")),
+        ("Notes.md", b"notes"),
+    ]);
+    let path = folder.path().join("Shop.kdesign");
+    let before = refusal(&path).unwrap();
+    assert!(
+        before.contains("A person has to open it once in Kition"),
+        "{before}"
+    );
+    assert_eq!(
+        names(&folder),
+        ["Notes.md", "Poster.kdesign", "Shop.kdesign"]
+    );
+    to_mockup(&path, None).unwrap();
+    let after = refusal(&path).unwrap();
+    assert!(
+        after.contains("Its Kition Mockup copy is Shop.kmockup: use that file"),
+        "{after}"
+    );
+    for other in ["Poster.kdesign", "Notes.md", "Shop.kmockup", "None.kdesign"] {
+        assert_eq!(refusal(&folder.path().join(other)), None, "{other}");
+    }
+}
+
+#[test]
+fn a_kept_state_of_the_earlier_design_is_one_mockup_reads() {
+    let state = part(SYSTEM, "content.json");
+    let path = Path::new("Design System.kdesign");
+    assert_eq!(
+        mockup_state(path, None, &state).unwrap(),
+        part(SYSTEM_TODAY, "content.json")
+    );
+    assert_eq!(mockup_state(path, None, b"garbage"), None);
+    let today = json!({ "kit": "kit.design", "objects": { "a": { "$type": "Page" } } });
+    assert_eq!(mockup_state(path, None, today.to_string().as_bytes()), None);
+}

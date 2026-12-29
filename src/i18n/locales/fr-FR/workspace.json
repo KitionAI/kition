@@ -385,7 +385,13 @@
       "failed": "La copie n'a pas pu être créée : {{reason}}"
     },
     "receivedCopy": "{{name}} contient ses propres images et fichiers et a donc été copié dans l’espace de travail. Les modifications sont enregistrées dans la copie : {{path}}",
-    "earlierDesign": "« {{name}} » vient de l’ancien Design, qui s’appelle maintenant Mockup. Il s’ouvre sous le nom {{path}} ; l’ancien fichier est dans la corbeille.",
+    "earlierDesign": "« {{name}} » vient de l’ancien Design, qui s’appelle maintenant Mockup. Sa copie pour Mockup, {{path}}, s’ouvre à sa place ; « {{name}} » reste inchangé.",
+    "earlierVersionsLeft": "Certaines de ses versions antérieures n’ont pas pu être copiées. Elles restent avec l’original.",
+    "earlierDesignFailed": "Ce fichier vient de l’ancien Design, qui s’appelle maintenant Mockup, et aucune copie pour Mockup n’a pu être enregistrée à côté de lui. Le fichier est inchangé. Réessayez quand son dossier acceptera l’écriture, ou ouvrez la copie et choisissez où l’enregistrer.",
+    "earlierDesignTooLarge": "Ce fichier vient d’un ancien Kition et dépasse la taille que Kition peut copier pour l’éditeur qui l’ouvre maintenant. Le fichier est inchangé.",
+    "earlierDesignUnread": "Kition n’a pas pu lire ce fichier pour savoir à quel éditeur il appartient. Le fichier est inchangé.",
+    "earlierDesignUnsaved": "« {{name}} » vient de l’ancien Design, qui s’appelle maintenant Mockup. Il est inchangé, mais aucune copie n’a pu être enregistrée à côté de lui. La copie est ouverte : enregistrez {{path}} où vous voulez la garder.",
+    "openEarlierCopy": "Ouvrir la copie",
     "linkedAside_one": "{{count}} fichier lié par {{name}} n’a pas pu être placé là où le document le cherche. Il est dans « {{folder}} » : choisissez-le à nouveau dans le document.",
     "linkedAside_other": "{{count}} fichiers liés par {{name}} n’ont pas pu être placés là où le document les cherche. Ils sont dans « {{folder}} » : choisissez-les à nouveau dans le document.",
     "dataLeft": "Les commentaires et les versions précédentes joints à {{name}} n’ont pas pu être repris. Ils sont toujours dans la copie que vous avez importée."

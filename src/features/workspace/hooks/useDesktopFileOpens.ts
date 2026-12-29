@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { openExternalDocument, warnDataLeft, warnLinkedAside } from '@/features/kits/public'
+import { openExternalDocument, openUntitledDocument, warnDataLeft, warnLinkedAside } from '@/features/kits/public'
 import { recordOpenedOnceShown } from '@/features/workspace/lib/checklistOpens'
 import { notify } from '@/lib/notify'
 import { getDesktopBridge, type DesktopFileOpen } from '@/services/desktop'
@@ -8,13 +8,26 @@ import { getDesktopBridge, type DesktopFileOpen } from '@/services/desktop'
 /**
  * Wait for the initial document selection, then use the same tab flow as a file in the tree. A file
  * outside the workspace opens where it is, in a tab of its own: nothing is copied into the workspace.
- * A copy someone sent is in the workspace by now, unpacked, and the person is told where.
+ * A copy someone sent is in the workspace by now, unpacked, and the person is told where. An earlier design opens
+ * as its copy, unsaved when none can be written beside it.
  */
 export function useDesktopFileOpens(root: string, openDocument: (path: string) => Promise<void>) {
   const { t } = useTranslation('workspace')
   const show = useEffectEvent(async (files: DesktopFileOpen[]) => {
     const bridge = getDesktopBridge()
     for (const file of files) {
+      if ('unsaved' in file) {
+        try {
+          const read = bridge?.ReadRenewedDocument
+          if (!read) throw new Error('this build cannot copy the document')
+          openUntitledDocument({ bytes: new Uint8Array(await read({ external: file.unsaved })), name: file.name })
+          notify.error(t('kitEditor.earlierDesignUnsaved', { name: file.earlier, path: file.name }), { description: file.error, duration: 20_000 })
+        } catch (error) {
+          notify.error(t('kitEditor.openFailedTitle', { name: file.earlier }), { description: error instanceof Error ? error.message : String(error) })
+        }
+        void bridge?.ForgetExternalFile?.(file.unsaved).catch(() => {})
+        continue
+      }
       if ('error' in file) {
         notify.error(t('kitEditor.openFailedTitle', { name: file.name }), { description: file.error })
         continue

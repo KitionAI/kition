@@ -8,43 +8,71 @@ import earlier from '../../../../../kits/earlier-files.json'
 /** The only kind of file that may be another editor's now: the earlier Design wrote `.kdesign` too. */
 const mayBeEarlier = (path: string) => path.toLowerCase().endsWith(`.${earlier.written.extension}`)
 
-const renewing = new Map<string, Promise<string>>()
+const fileName = (path: string) => path.split('/').pop() ?? path
 
-/** The file to open for `path`. Asked again while it is being made, it answers the same file. */
-function renew(path: string) {
-  const under = renewing.get(path)
+/** The name the copy of an earlier design has when no other file has it. */
+export const copyName = (path: string) => `${fileName(path).replace(/\.[^.]*$/, '')}.${earlier.is.extension}`
+
+type Made = Awaited<ReturnType<typeof renewWorkspaceDocument>>
+
+const making = new Map<string, Promise<Made>>()
+
+/** The copy of the earlier design `path`. Asked again while it is being made, it answers the same one. */
+function makeCopy(path: string) {
+  const under = making.get(path)
   if (under) return under
-  // The editor says itself why it cannot open the file.
-  const renewal = renewWorkspaceDocument(path).catch(() => path)
-  renewing.set(path, renewal)
-  void renewal.finally(() => renewing.delete(path))
-  return renewal
+  const made = renewWorkspaceDocument(path, { make: true })
+  making.set(path, made)
+  const done = () => making.delete(path)
+  void made.then(done, done)
+  return made
 }
 
+/** `open`: the editor may open the file. `waiting`: nobody knows yet, or its copy opens. */
+export type Renewal = { state: 'open' | 'waiting' } | { state: 'failed'; error: string; isEarlier: boolean; retry: () => void }
+
+type Known = { path: string; attempt: number } & ({ state: 'open' } | { state: 'failed'; error: string; isEarlier: boolean })
+
 /**
- * Whether the editor of the workspace file `path` may open it. A file of the earlier Design becomes a
- * `.kmockup` file first, which opens in this one's place; the person is told.
+ * Whether the editor of the workspace file `path` may open it. A file of the earlier Design never goes to the
+ * editor its extension has today, which would show it as an empty page: its `.kmockup` copy opens in this one's
+ * place, and the person is told. The copy is made for the person who has the tab in front of them (`active`), never
+ * for a tab in the background or one the agent reads. What goes wrong is `failed`, with the file as it was.
  */
-export function useRenewedFile(path: string) {
+export function useRenewedFile(path: string, active: boolean): Renewal {
   const { t } = useTranslation('workspace')
-  const [checked, setChecked] = useState('')
+  const [attempt, setAttempt] = useState(0)
+  const [known, setKnown] = useState<Known | null>(null)
+  const settled = known?.path === path && known.attempt === attempt ? known : null
+  const isSettled = settled !== null
   useEffect(() => {
-    if (!mayBeEarlier(path)) return undefined
+    if (!mayBeEarlier(path) || isSettled) return undefined
     let left = false
-    void renew(path).then((renewed) => {
+    let isEarlier = false
+    const renew = async () => {
+      isEarlier = (await renewWorkspaceDocument(path)).earlier
+      if (left || (isEarlier && !active)) return
+      if (!isEarlier) return setKnown({ path, attempt, state: 'open' })
+      const made = await makeCopy(path)
       if (left) return
-      if (renewed === path) {
-        setChecked(path)
-        return
-      }
+      // Another program put today's file there meanwhile.
+      if (!made.earlier) return setKnown({ path, attempt, state: 'open' })
       window.dispatchEvent(new CustomEvent(WORKSPACE_RELOAD_EVENT, { detail: { treeOnly: true } }))
-      window.dispatchEvent(new CustomEvent('kition:workspace:open-path', { detail: { path: renewed, savedFrom: path } }))
-      const name = (file: string) => file.split('/').pop() ?? file
-      notify.info(t('kitEditor.earlierDesign', { name: name(path), path: name(renewed) }), { duration: 10_000 })
+      window.dispatchEvent(new CustomEvent('kition:workspace:open-path', { detail: { path: made.path, savedFrom: path } }))
+      notify.info(t('kitEditor.earlierDesign', { name: fileName(path), path: fileName(made.path) }), {
+        duration: 10_000,
+        ...(made.versions_left ? { description: t('kitEditor.earlierVersionsLeft') } : {}),
+      })
+    }
+    renew().catch((error: unknown) => {
+      if (!left) setKnown({ path, attempt, state: 'failed', error: error instanceof Error ? error.message : String(error), isEarlier })
     })
     return () => {
       left = true
     }
-  }, [path, t])
-  return !mayBeEarlier(path) || checked === path
+  }, [path, active, attempt, isSettled, t])
+  if (!mayBeEarlier(path)) return { state: 'open' }
+  if (!settled) return { state: 'waiting' }
+  if (settled.state === 'open') return { state: 'open' }
+  return { state: 'failed', error: settled.error, isEarlier: settled.isEarlier, retry: () => setAttempt(attempt + 1) }
 }

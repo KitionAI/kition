@@ -22,6 +22,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use kition_document_store::Access;
+use kition_workspace::earlier_design;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -31,7 +32,7 @@ use crate::originals;
 use crate::windows::{Here, Windows};
 use crate::workspace::guarded::SAVE_CONFLICT;
 use crate::workspace::safety::{invalid, replace_atomically};
-use crate::workspace::{earlier_design, files, formats};
+use crate::workspace::{files, formats};
 
 /// The files handed over before Kition's windows were there.
 #[derive(Default)]
@@ -140,7 +141,7 @@ pub enum OpenResult {
         incomplete: bool,
     },
     /// A file outside the workspace, by the token its tab reads and saves it through, and the
-    /// version it has before the tab reads it. `earlier` is the name of the file it was made of
+    /// version it has before the tab reads it. `earlier` is the name of the file it is the copy of
     /// (`earlier_design::to_mockup`), for the person to be told.
     External {
         external: String,
@@ -148,6 +149,14 @@ pub enum OpenResult {
         version: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         earlier: Option<String>,
+    },
+    /// An earlier design outside the workspace, `earlier`, whose copy cannot be written beside it
+    /// (`error`): the copy opens unsaved as `name`, its bytes from `read_renewed_document`.
+    Unsaved {
+        unsaved: String,
+        name: String,
+        earlier: String,
+        error: String,
     },
     Failed {
         name: String,
@@ -353,8 +362,19 @@ fn open_file(
             path: resolved.relative,
         });
     }
-    // One in the workspace is looked at when its tab opens (`files::renew_document`).
-    let made = earlier_design::to_mockup(&real_source)?;
+    // One in the workspace is looked at when its tab opens (`renewal::renew_document`).
+    let made = match earlier_design::to_mockup(&real_source, None) {
+        Ok(made) => made.map(|copy| copy.path),
+        Err(error) if matches!(earlier_design::is_earlier(&real_source), Ok(true)) => {
+            return Ok(OpenResult::Unsaved {
+                name: earlier_design::copy_name(&real_source),
+                unsaved: open.token(real_source),
+                earlier: name.to_owned(),
+                error: error.to_string(),
+            });
+        }
+        Err(error) => return Err(error),
+    };
     let earlier = made.is_some().then(|| name.to_owned());
     let source = made.unwrap_or(real_source);
     let version = version_of(&source)?;
@@ -607,6 +627,69 @@ mod tests {
         assert_eq!(fs::read(root.join("clips/a.mov"))?, b"mine");
         assert_eq!(fs::read(&sent)?, packed.bytes, "the file sent stays");
         assert!(matches!(results.next(), Some(OpenResult::External { .. })));
+        Ok(())
+    }
+
+    /// regressions/issue-earlier-design-keeps-its-file: the design went to the Trash.
+    #[cfg(unix)]
+    #[test]
+    fn an_earlier_design_outside_opens_as_its_copy_and_stays() -> io::Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+        const DESIGN: &[u8] =
+            include_bytes!("../../crates/kition-workspace/tests/fixtures/earlier/App.kdesign");
+        let folder = tempfile::tempdir()?;
+        let root = folder.path().join("workspace");
+        let sent = folder.path().join("sent");
+        fs::create_dir_all(&root)?;
+        fs::create_dir_all(&sent)?;
+        let design = sent.join("App.kdesign");
+        fs::write(&design, DESIGN)?;
+        let files = ExternalFiles::default();
+        let open = || open_batch(&files, &root, vec![design.clone()]).remove(0);
+
+        // Its folder takes no file: the copy opens unsaved, and the person is told why.
+        fs::set_permissions(&sent, fs::Permissions::from_mode(0o555))?;
+        let refused = open();
+        fs::set_permissions(&sent, fs::Permissions::from_mode(0o755))?;
+        let OpenResult::Unsaved {
+            unsaved,
+            name,
+            earlier,
+            error,
+        } = refused
+        else {
+            panic!("the copy opens unsaved: {refused:?}");
+        };
+        assert_eq!(
+            (name.as_str(), earlier.as_str()),
+            ("App.kmockup", "App.kdesign")
+        );
+        assert!(!error.is_empty());
+        let bytes = files
+            .path(&unsaved)
+            .map_err(invalid)
+            .and_then(|path| crate::workspace::renewal::renewed_bytes(&path, None))?;
+        assert_eq!(fs::read_dir(&sent)?.count(), 1);
+
+        for _ in 0..2 {
+            let OpenResult::External {
+                external,
+                name,
+                earlier,
+                ..
+            } = open()
+            else {
+                panic!("the copy opens where it is");
+            };
+            assert_eq!(
+                (name.as_str(), earlier.as_deref()),
+                ("App.kmockup", Some("App.kdesign"))
+            );
+            assert_eq!(fs::read(files.path(&external).map_err(invalid)?)?, bytes);
+        }
+        assert_eq!(fs::read(&design)?, DESIGN);
+        assert_eq!(fs::read_dir(&sent)?.count(), 2);
+        assert_eq!(fs::read_dir(&root)?.count(), 0);
         Ok(())
     }
 

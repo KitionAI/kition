@@ -17,7 +17,8 @@ hex = { workspace = true }
 mime_guess = { workspace = true }
 rand = { workspace = true }
 serde = { workspace = true }
-serde_json = { workspace = true }
+serde_json = { workspace = true, features = ["raw_value"] }
 sha2 = { workspace = true }
 tempfile = { workspace = true }
+zip = { workspace = true }
 

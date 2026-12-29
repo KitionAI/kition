@@ -761,6 +761,25 @@ features:
     cases:
       - kition.workspace.opening/damaged-files
     since: "2026-12-25"
+  - id: kition.workspace.earlier-files
+    title: A file an earlier Kition made stays as it is, a design of the earlier Design opens as its Mockup copy, and a file no kit opens any more stays listed
+    dimension: [data-safety, function, ai]
+    priority: P0
+    status: has
+    paths:
+      - kits/earlier-files.json
+      - crates/kition-workspace/src/earlier_design.rs
+      - crates/kition-workspace/tests/fixtures/earlier/**
+      - src-tauri/src/workspace/renewal.rs
+      - src-tauri/src/workspace/formats.rs
+      - src/features/workspace/components/kits/useRenewedFile.ts
+      - src/features/workspace/components/kits/RenewalFailure.tsx
+      - src/features/workspace/components/WorkspaceFileViewerPane.tsx
+      - src/services/workspaceFormats.ts
+    gap: "The copy starts with no undo history. A copy whose library was converted after it still names the library's old file: the design keeps the library's content, and the person links the copy again to get updates."
+    cases:
+      - regressions/issue-earlier-design-keeps-its-file
+    since: "2026-12-28"
   - id: kition.agent.model-replies
     title: A model's reply that stops in the middle is never taken for a finished one, on every provider wire
     dimension: [ai, data-safety, robustness]

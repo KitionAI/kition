@@ -1,0 +1,35 @@
+format: 1
+id: regressions/issue-earlier-design-keeps-its-file
+feature: kition.workspace.earlier-files
+intent: >-
+  A .kdesign file of the earlier Design opens as its Mockup copy beside it, and the person's own file is never
+  moved, changed or put in the Trash: it went there while the message said that it was only another name. Opened
+  again it opens the same copy; a copy that cannot be made is an error with a way to save it elsewhere, never
+  the file in the editor of today, which shows it as an empty page; a file larger than Mockup opens is refused
+  before it is read; its libraries, comments and versions come along; and an agent that reads it is told that a
+  person has to open it, with nothing converted or shown.
+layer: gate
+dimension: data-safety
+source:
+  kind: probe
+  from: review before the launch 2026-12-28
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-workspace, filter: earlier_design }
+  - cargo-test: { package: kition-app, filter: earlier_design }
+  - cargo-test: { package: kition-app, filter: renewal }
+  - cargo-test: { package: kition-kits, test: editor_only, filter: a_file_the_host_refuses }
+  - cargo-test: { package: kition-agent, test: agent_flow, filter: earlier_design }
+  - cargo-test: { package: kition-kits-http, test: mcp_routes, filter: earlier_design }
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/workspace/components/kits/KitFilePane.spec.tsx, src/features/workspace/hooks/useDesktopFileOpens.spec.tsx]
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-28"
+timeout_s: 1200

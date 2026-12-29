@@ -385,7 +385,13 @@
       "failed": "No se pudo hacer la copia: {{reason}}"
     },
     "receivedCopy": "{{name}} trae sus propias imágenes y archivos, así que se copió en el espacio de trabajo. Los cambios se guardan en la copia: {{path}}",
-    "earlierDesign": "«{{name}}» se creó con el Design anterior, que ahora es Mockup. Se abre como {{path}}; el archivo antiguo está en la Papelera.",
+    "earlierDesign": "«{{name}}» se creó con el Design anterior, que ahora es Mockup. En su lugar se abre su copia para Mockup, {{path}}; «{{name}}» no ha cambiado.",
+    "earlierVersionsLeft": "Algunas de sus versiones anteriores no se pudieron copiar. Se quedan con el original.",
+    "earlierDesignFailed": "Este archivo se creó con el Design anterior, que ahora es Mockup, y no se pudo guardar una copia para Mockup a su lado. El archivo no ha cambiado. Inténtalo de nuevo cuando se pueda escribir en su carpeta, o abre la copia y elige dónde guardarla.",
+    "earlierDesignTooLarge": "Este archivo se creó con un Kition anterior y es más grande de lo que Kition puede copiar para el editor que lo abre ahora. El archivo no ha cambiado.",
+    "earlierDesignUnread": "Kition no pudo leer este archivo para saber a qué editor pertenece. El archivo no ha cambiado.",
+    "earlierDesignUnsaved": "«{{name}}» se creó con el Design anterior, que ahora es Mockup. No ha cambiado, pero no se pudo guardar una copia a su lado. La copia está abierta: guarda {{path}} donde quieras conservarla.",
+    "openEarlierCopy": "Abrir la copia",
     "linkedAside_one": "{{count}} archivo vinculado de {{name}} no se pudo poner donde el documento lo busca. Está en «{{folder}}»: elígelo de nuevo en el documento.",
     "linkedAside_other": "{{count}} archivos vinculados de {{name}} no se pudieron poner donde el documento los busca. Están en «{{folder}}»: elígelos de nuevo en el documento.",
     "dataLeft": "No se pudieron incorporar los comentarios ni las versiones anteriores que traía {{name}}. Siguen en la copia que importaste."

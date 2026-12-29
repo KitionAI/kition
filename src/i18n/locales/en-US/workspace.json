@@ -385,7 +385,13 @@
       "failed": "The copy could not be made: {{reason}}"
     },
     "receivedCopy": "{{name}} came with its own pictures and files, so it was copied into the workspace. Changes are saved in the copy: {{path}}",
-    "earlierDesign": "“{{name}}” was made with the earlier Design, which is now Mockup. It opens as {{path}}; the old file is in the Trash.",
+    "earlierDesign": "“{{name}}” was made with the earlier Design, which is now Mockup. Its Mockup copy, {{path}}, opens in its place; “{{name}}” itself is unchanged.",
+    "earlierVersionsLeft": "Some of its earlier versions could not be copied. They stay with the original.",
+    "earlierDesignFailed": "This file was made with the earlier Design, which is now Mockup, and no copy for Mockup could be saved beside it. The file is unchanged. Try again when its folder can be written to, or open the copy and choose where to save it.",
+    "earlierDesignTooLarge": "This file was made with an earlier Kition and is larger than Kition can copy for the editor that opens it now. The file is unchanged.",
+    "earlierDesignUnread": "Kition could not read this file to see which editor it belongs to. The file is unchanged.",
+    "earlierDesignUnsaved": "“{{name}}” was made with the earlier Design, which is now Mockup. It is unchanged, but no copy could be saved beside it. The copy is open: save {{path}} where you want to keep it.",
+    "openEarlierCopy": "Open the copy",
     "linkedAside_one": "{{count}} file {{name}} links could not go where the document looks for it. It is in “{{folder}}”: choose it again in the document.",
     "linkedAside_other": "{{count}} files {{name}} links could not go where the document looks for them. They are in “{{folder}}”: choose them again in the document.",
     "dataLeft": "The comments and earlier versions that {{name}} came with could not be taken in. They are still in the copy you imported."

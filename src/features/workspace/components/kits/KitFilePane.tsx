@@ -3,11 +3,14 @@ import { KitFrame } from '@/features/kits/public'
 import { kitEditorFor, type KitEditorEntry, type KitEditorProps } from './kitEditors'
 import type { WorkspaceDocumentFormat } from '@/services/desktop'
 import { KITION_LINK_OPENER, openKitLink } from './kitLinks'
+import { RenewalFailure } from './RenewalFailure'
 import { useRenewedFile } from './useRenewedFile'
 
 /** A file a kit of this build opens, in the kit's own editor. */
 export function KitFilePane({ kit, ...props }: KitEditorProps & { kit: KitEditorEntry }) {
-  if (!useRenewedFile(props.path)) return null
+  const renewal = useRenewedFile(props.path, props.active)
+  if (renewal.state === 'failed') return <RenewalFailure path={props.path} {...renewal} />
+  if (renewal.state !== 'open') return null
   // An extension's panel, when one is open for this document, sits to the right of the editor.
   return (
     <div className="flex h-full min-h-0">
