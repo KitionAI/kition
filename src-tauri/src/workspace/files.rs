@@ -497,7 +497,10 @@ pub fn move_document(root: &Path, request: &Request) -> io::Result<DocumentRespo
     assert_safe(root, &target_absolute, true)?;
     fs::rename(&source.absolute, &target_absolute)?;
 
-    if source_child.absolute != target_child.absolute {
+    if source_child.absolute != target_child.absolute
+        && has_child_pages(&source.relative)
+        && has_child_pages(&target_relative)
+    {
         match fs::metadata(&source_child.absolute) {
             Ok(child) if child.is_dir() && has_its_name(&source_child.absolute) => {
                 fs::rename(&source_child.absolute, &target_child.absolute)?
@@ -551,6 +554,13 @@ pub fn move_folder(root: &Path, request: &Request) -> io::Result<Value> {
     }
     fs::rename(&source.absolute, &final_absolute)?;
     list_with(root, "moved_path", &final_relative)
+}
+
+/// Whether the document at `path` can have child pages, in the folder named as it. A file no Kition opens
+/// any more has none: `Brand/` beside `Brand.ai` is a folder of its own, as the tree shows it and as
+/// the document index takes it (`childFolderPath` in `src/lib/documentIndex.ts`).
+fn has_child_pages(path: &str) -> bool {
+    formats::infer_format(path) != "retired"
 }
 
 /// Whether the file at `path` is named so, letter case included: where the disk takes `report` for
@@ -607,7 +617,7 @@ pub fn delete_document(root: &Path, request: &Request) -> io::Result<Value> {
 
 /// The folder of the child pages of the document `path`, when `request` names it (`with_folder`).
 fn child_folder(root: &Path, path: &str, request: &Request) -> io::Result<Option<PathBuf>> {
-    if !request.bool("with_folder") {
+    if !request.bool("with_folder") || !has_child_pages(path) {
         return Ok(None);
     }
     let stem = basename_without(path, extname(path));
@@ -1066,6 +1076,30 @@ mod tests {
         assert_eq!(moved.content, "body");
         assert!(root.join("archive/Renamed/child.md").is_file());
         assert!(!root.join("Doc").exists());
+    }
+
+    #[test]
+    fn a_file_no_kition_opens_any_more_has_no_child_folder() {
+        let (_dir, root) = workspace();
+        fs::write(root.join("Brand.ai"), "%PDF-1.5").unwrap_or_else(|err| panic!("{err}"));
+        fs::create_dir_all(root.join("Brand")).unwrap_or_else(|err| panic!("{err}"));
+        fs::write(root.join("Brand/Notes.md"), "notes").unwrap_or_else(|err| panic!("{err}"));
+
+        let renamed = move_document(
+            &root,
+            &request(json!({ "path": "Brand.ai", "target_name": "Logo.ai" })),
+        )
+        .unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!(renamed.path, "Logo.ai");
+        assert!(root.join("Brand/Notes.md").is_file(), "the folder stayed");
+        assert!(!root.join("Logo").exists());
+
+        // Nor does the folder go to the Trash with it, whatever the caller asked for.
+        let with_folder = request(json!({ "path": "Brand.ai", "with_folder": true }));
+        let folder = child_folder(&root, "Brand.ai", &with_folder);
+        assert_eq!(folder.unwrap_or_else(|err| panic!("{err}")), None);
+        let folder = child_folder(&root, "Brand.md", &with_folder);
+        assert!(folder.unwrap_or_else(|err| panic!("{err}")).is_some());
     }
 
     #[test]

@@ -777,7 +777,9 @@ features:
       - src-tauri/src/workspace/renewal.rs
       - src-tauri/src/workspace/package.rs
       - src-tauri/src/workspace/formats.rs
+      - src-tauri/src/workspace/files.rs
       - src-tauri/src/open_files.rs
+      - src/lib/documentIndex.ts
       - src/features/kits/kition/untitledDocuments.ts
       - src/features/workspace/components/kits/useRenewedFile.ts
       - src/features/workspace/components/kits/RenewalFailure.tsx
@@ -790,6 +792,7 @@ features:
       - regressions/issue-earlier-design-adopts-anothers-copy
       - regressions/issue-earlier-design-copied-without-bound
       - regressions/issue-unsaved-copy-has-no-place
+      - regressions/issue-retired-file-beside-a-folder
     since: "2026-12-28"
   - id: kition.agent.model-replies
     title: A model's reply that stops in the middle is never taken for a finished one, on every provider wire

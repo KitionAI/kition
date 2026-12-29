@@ -18,6 +18,7 @@ import {
   type DocumentStoreOptions,
   type WorkspaceDocumentTreeItem,
 } from '@/services/desktop'
+import { inferWorkspaceItemFormat } from '@/services/workspaceFormats'
 
 /** How often an index update re-reads and retries after another writer changed the index. */
 const INDEX_RETRIES = 3
@@ -39,8 +40,13 @@ function warn(message: string, error: unknown) {
   console.warn(`[document-store] ${message}`, error)
 }
 
-/** The workspace path of the folder that holds a file's child pages: its path without the extension. */
+/**
+ * The workspace path of the folder that holds a file's child pages: its path without the extension. A file no Kition
+ * opens any more has none (its own path, which names no folder): `Brand/` beside `Brand.ai` is a folder of its own, as
+ * the tree shows it and as `move_document` moves it.
+ */
 export function childFolderPath(path: string): string {
+  if (inferWorkspaceItemFormat(path) === 'retired') return path
   const slash = path.lastIndexOf('/')
   const name = path.slice(slash + 1)
   const dot = name.lastIndexOf('.')

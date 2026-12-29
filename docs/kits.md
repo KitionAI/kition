@@ -974,8 +974,9 @@ the person can open it unsaved, without the versions, and choose where it goes. 
 certain is an error, for neither editor. An agent is told that a person has to open the file first, or that Kition
 cannot tell what the file is; the kits' tools ask before they open anything.
 The files that no kit of today opens (`.kvector`, `.klayout`, `.ai`, `.eps`, `.idml`) stay in the tree, and
-opening one says so. `kits/earlier-files.json` lists both kinds; `crates/kition-workspace/src/earlier_design.rs`
-makes the copy.
+opening one, from outside the workspace too, says so without reading it and shows where it is. Such a file has no
+child pages: a folder with its name is a folder of its own. `kits/earlier-files.json` lists both kinds;
+`crates/kition-workspace/src/earlier_design.rs` makes the copy.
 
 ### The Music kit
 
