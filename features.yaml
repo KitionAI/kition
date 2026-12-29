@@ -116,7 +116,7 @@ features:
       - crates/kition-agent/src/turn.rs
       - src/features/agent/lib/agentSessionView.ts
     cases:
-      - kition.agent.kit-adaptation/layout
+      - kition.agent.kit-adaptation/design
       - kition.agent.kit-adaptation/note
       - kition.agent.kit-adaptation/all-kits
       - regressions/issue-agent-file-schema
@@ -293,9 +293,9 @@ features:
       - crates/kition-kits/src/tools/export.rs
       - crates/kition-kits/src/tools.rs
       - crates/kition-kits/src/manager.rs
-    gap: Only Design declares an agent export so far; Scene and the other kits with exports do not offer `<prefix>_export` yet.
+    gap: Only Mockup's export is checked by a case so far.
     cases:
-      - kition.agent.kit-export/design-formats
+      - kition.agent.kit-export/mockup-formats
     since: "2026-10-28"
   - id: kition.agent.kit-preview
     title: The agent previews a part or a diagnostic's target with the kit's own render command (KHP A39)
@@ -307,7 +307,7 @@ features:
       - crates/kition-kits/src/tools.rs
       - crates/kition-kits/src/manager.rs
     cases:
-      - kition.agent.kit-preview/design-target
+      - kition.agent.kit-preview/mockup-target
     since: "2026-10-28"
   - id: kition.kit-protocol.command-output
     title: A kit command may declare the shape of its result (`output`, KHP A1)
@@ -572,8 +572,8 @@ features:
       - src/services/runtimeBridge.ts
     gap: Through a headless kit a batch's model ops arrive as a collaborator's changes (kition-sdk `session::model::Exchange`), so the agent's undo takes back only its commands, not its renames.
     cases:
-      - kition.agent.kit-object-model/design-headless
-      - kition.agent.kit-object-model/design-open-editor
+      - kition.agent.kit-object-model/mockup-headless
+      - kition.agent.kit-object-model/mockup-open-editor
       - kition.agent.kit-object-model/worker-stack
       - regressions/issue-bridge-model-schema
       - regressions/issue-bridge-editor-capabilities
@@ -597,7 +597,7 @@ features:
       - src/features/kits/kition/kitConnections.ts
       - src/features/kits/kition/kitConnections.spec.ts
     cases:
-      - kition.extensions.kit-scripts/design-script
+      - kition.extensions.kit-scripts/mockup-script
       - regressions/issue-release-sdk-sync
       - regressions/issue-release-extension-palette
       - regressions/issue-release-active-kit-palette
@@ -610,15 +610,15 @@ features:
     paths:
       - src/features/kits/kition/KitFrame.tsx
       - src/features/kits/kition/WorkspaceFilePicker.tsx
-      - e2e/design-embedded.spec.ts
+      - e2e/mockup-embedded.spec.ts
       - crates/kition-kits/tests/sdk_kits.rs
-    gap: Kition sends no `document/fileChanged`-style notice for a linked file; the kit watches its stamp (Design every 2 seconds). Only Design's Libraries view asks for `links/pick` so far.
+    gap: Kition sends no `document/fileChanged`-style notice for a linked file; the kit watches its stamp (Mockup every 2 seconds). Only Mockup's Libraries view asks for `links/pick` so far.
     cases:
-      - kition.kit-links.pick-link/design-library
-      - kition.kit-links.pick-link/design-library-webkit
-      - kition.kit-links.pick-link/design-library-headless
-      - kition.kit-links.pick-link/design-library-styles
-      - kition.kit-links.pick-link/design-library-styles-webkit
+      - kition.kit-links.pick-link/mockup-library
+      - kition.kit-links.pick-link/mockup-library-webkit
+      - kition.kit-links.pick-link/mockup-library-headless
+      - kition.kit-links.pick-link/mockup-library-styles
+      - kition.kit-links.pick-link/mockup-library-styles-webkit
       - kition.kit-links.pick-link/picker-scope
     since: "2026-10-28"
   - id: kition.platform.open-source-notices

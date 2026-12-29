@@ -143,7 +143,7 @@ function createRank(id: string) {
   return rank === -1 ? order.length : rank
 }
 
-/** Formats other applications open. Kition's own (`.kslide`, `.klayout`, …) say nothing to a
+/** Formats other applications open. Kition's own (`.kslide`, `.kdesign`, …) say nothing to a
  *  reader; portable ones (`.docx`, `.psd`) tell Doc from Note. */
 const PORTABLE_EXTENSIONS = new Set(['md', 'docx', 'xlsx', 'pptx', 'pdf', 'psd', 'dxf', 'html'])
 

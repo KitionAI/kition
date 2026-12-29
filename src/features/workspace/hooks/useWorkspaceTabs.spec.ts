@@ -115,30 +115,30 @@ describe('useWorkspaceTabs — atomic workspace switch', () => {
     await act(async () => {
       ref.current.upsertWorkspaceTab({ id: 'file-viewer:Home.md', type: 'file-viewer', title: 'Home', path: 'Home.md', format: 'markdown' }, { activate: false })
       ref.current.upsertWorkspaceTab({
-        id: 'file-viewer:Planning.klayout',
+        id: 'file-viewer:Planning.kdesign',
         type: 'file-viewer',
         title: 'Planning',
-        path: 'Planning.klayout',
-        format: 'layout',
+        path: 'Planning.kdesign',
+        format: 'design',
       }, { activate: true })
       await Promise.resolve()
     })
 
     await act(async () => {
-      ref.current.remapWorkspaceTabPaths('Planning.klayout', 'Roadmap.klayout')
+      ref.current.remapWorkspaceTabPaths('Planning.kdesign', 'Roadmap.kdesign')
       await Promise.resolve()
     })
     expect(ref.current.workspaceTabs[1]).toEqual({
-      id: 'file-viewer:Roadmap.klayout',
+      id: 'file-viewer:Roadmap.kdesign',
       type: 'file-viewer',
       title: 'Roadmap',
-      path: 'Roadmap.klayout',
-      format: 'layout',
+      path: 'Roadmap.kdesign',
+      format: 'design',
     })
-    expect(ref.current.activeWorkspaceTabId).toBe('file-viewer:Roadmap.klayout')
+    expect(ref.current.activeWorkspaceTabId).toBe('file-viewer:Roadmap.kdesign')
 
     await act(async () => {
-      ref.current.filterWorkspaceTabs((tab) => tab.type !== 'file-viewer' || tab.path !== 'Roadmap.klayout')
+      ref.current.filterWorkspaceTabs((tab) => tab.type !== 'file-viewer' || tab.path !== 'Roadmap.kdesign')
       await Promise.resolve()
     })
     expect(ref.current.workspaceTabs.map((tab) => tab.id)).toEqual(['file-viewer:Home.md'])

@@ -4,20 +4,20 @@ import { expect, test, type FrameLocator, type Page, type Route } from '@playwri
 import { kitEngine, kitPackageHasKdmStateInfo, openInKitFrame, requireKitPackage } from './helpers/embeddedKit'
 
 /**
- * Design on engine contract 2 (`kit.design`, a design is a KDM state): the agent reads and edits
+ * Mockup on engine contract 2 (`kit.mockup`, a design is a KDM state): the agent reads and edits
  * the open design through its object model (`model/describe`, `model/batch` over the Kit AI bridge)
  * while each Undo takes back only its own side's steps (KHP E14a). The KDM state goes to Kition's
- * store (`.kition/data/`). Case: kition.agent.kit-object-model/design-open-editor.
+ * store (`.kition/data/`). Case: kition.agent.kit-object-model/mockup-open-editor.
  */
 
-type NodeDesignDocument = { execute(command: string, params: string): string; inspect(): string; save(): Uint8Array; free(): void }
-const engine = kitEngine<{ DesignDocument: { create(name: string, width: number, height: number): NodeDesignDocument; open(name: string, bytes: Uint8Array): NodeDesignDocument } }>('design', 'kition_design_kit')
-const missing = 'the Design kit is not built into public/kits/design-ui'
+type NodeMockupDocument = { execute(command: string, params: string): string; inspect(): string; save(): Uint8Array; free(): void }
+const engine = kitEngine<{ MockupDocument: { create(name: string, width: number, height: number): NodeMockupDocument; open(name: string, bytes: Uint8Array): NodeMockupDocument } }>('mockup', 'kition_mockup_kit')
+const missing = 'the Mockup kit is not built into public/kits/mockup-ui'
 
 /** A design made by the engine the page runs: the starter frame and a rectangle on it. */
 async function screenFixture() {
   const sdk = await engine.load()
-  const doc = sdk.DesignDocument.create('Screen.kdesign', 1440, 1024)
+  const doc = sdk.MockupDocument.create('Screen.kmockup', 1440, 1024)
   doc.execute('shape.rectangle', JSON.stringify({ x: 120, y: 120, width: 320, height: 200 }))
   doc.execute('edit.deselectAll', '{}')
   const bytes = Buffer.from(doc.save())
@@ -28,7 +28,7 @@ async function screenFixture() {
 /** The number of layers in a saved design, as the engine reads it. */
 async function layersOf(bytes: Buffer) {
   const sdk = await engine.load()
-  const doc = sdk.DesignDocument.open('Saved.kdesign', bytes)
+  const doc = sdk.MockupDocument.open('Saved.kmockup', bytes)
   const layers = (JSON.parse(doc.inspect()) as { layers: number }).layers
   doc.free()
   return layers
@@ -42,8 +42,8 @@ async function liveLayers(page: Page, file: string) {
 
 /** Draws a rectangle with the toolbar's shape tool from (`x`, `y`), fractions of the canvas. */
 async function drawRectangle(page: Page, kit: FrameLocator, x: number, y: number) {
-  await kit.getByTestId('design-caret-shape').click()
-  await kit.getByTestId('design-flyout-tool-rectangle').click()
+  await kit.getByTestId('mockup-caret-shape').click()
+  await kit.getByTestId('mockup-flyout-tool-rectangle').click()
   const canvas = (await kit.getByTestId('kit-canvas-surface').boundingBox())!
   const from = { x: canvas.x + canvas.width * x, y: canvas.y + canvas.height * y }
   await page.mouse.move(from.x, from.y)
@@ -91,25 +91,25 @@ function agentBridge() {
   return { routes, send, answer }
 }
 
-const call = (id: number, file: string, tool: string, args: Record<string, unknown>) => ({ jsonrpc: '2.0', id, method: 'kit/call', params: { path: file, kit: 'kit.design', tool, arguments: args } })
+const call = (id: number, file: string, tool: string, args: Record<string, unknown>) => ({ jsonrpc: '2.0', id, method: 'kit/call', params: { path: file, kit: 'kit.mockup', tool, arguments: args } })
 
 test("the agent reads and edits an open design through its object model, and each Undo takes back only its own side's step", async ({ page, baseURL }) => {
-  requireKitPackage('design', engine.built, missing)
-  requireKitPackage('design', kitPackageHasKdmStateInfo('design', 'kition_design_kit'), 'the Design kit package predates engine contract 2')
+  requireKitPackage('mockup', engine.built, missing)
+  requireKitPackage('mockup', kitPackageHasKdmStateInfo('mockup', 'kition_mockup_kit'), 'the Mockup kit package predates engine contract 2')
   test.setTimeout(180_000)
   const agent = agentBridge()
-  const file = 'Screen.kdesign'
+  const file = 'Screen.kmockup'
   const { host, saves, kit } = await openInKitFrame(page, baseURL!, file, await screenFixture(), {}, { routes: agent.routes })
   try {
-    await expect(kit.getByTestId('design-toolbar')).toBeVisible({ timeout: 60_000 })
+    await expect(kit.getByTestId('mockup-toolbar')).toBeVisible({ timeout: 60_000 })
     await expect.poll(() => liveLayers(page, file), { timeout: 60_000 }).toBe(2)
-    const layers = kit.getByTestId('design-layers')
+    const layers = kit.getByTestId('mockup-layers')
 
-    // The agent reads the object model of the open design: the kit.design schema and its layer tree.
+    // The agent reads the object model of the open design: the kit.mockup schema and its layer tree.
     agent.send([call(1, file, 'describe', {}), call(2, file, 'batch', { ops: [], load: [{ target: 'root', fields: ['nodes'] }] })])
     const described = await agent.answer(1)
     expect(described.error).toBeUndefined()
-    expect(described.result).toMatchObject({ kit: 'kit.design', root: 'Design', types: expect.objectContaining({ Node: expect.anything() }) })
+    expect(described.result).toMatchObject({ kit: 'kit.mockup', root: 'Design', types: expect.objectContaining({ Node: expect.anything() }) })
     const read = await agent.answer(2)
     expect(read.error).toBeUndefined()
     const nodes = ((read.result?.loaded as Array<{ fields: { nodes: Array<{ object: string; parent: string | null }> } }>)[0]?.fields.nodes) ?? []
@@ -144,8 +144,8 @@ test("the agent reads and edits an open design through its object model, and eac
 
     // The person's Undo takes back the person's rectangle, not the agent's newer text.
     // In Menus (the kit's kit.json `ui.display`) the person's Undo is Edit ▸ Undo.
-    await kit.getByTestId('design-menu-Edit').click()
-    await kit.getByTestId('design-cmd-edit.undo').click()
+    await kit.getByTestId('mockup-menu-Edit').click()
+    await kit.getByTestId('mockup-cmd-edit.undo').click()
     await expect.poll(() => liveLayers(page, file)).toBe(3)
     await expect(layers).toContainText('Agent note')
 
@@ -157,7 +157,7 @@ test("the agent reads and edits an open design through its object model, and eac
     await expect(layers).not.toContainText('Agent note')
 
     // Saved, the file is what the editor shows; the KDM state is in Kition's store.
-    await kit.getByTestId('design-save').click()
+    await kit.getByTestId('mockup-save').click()
     await expect.poll(() => saves.map((save) => save.path), { timeout: 30_000 }).toContain(file)
     expect(await layersOf(saves.at(-1)!.bytes)).toBe(2)
     await expect

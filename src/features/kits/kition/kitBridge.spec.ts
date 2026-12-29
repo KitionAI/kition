@@ -37,11 +37,11 @@ describe('kitBridge on the shared bridge stream', () => {
     const { registerBridgeEditor, reportBridgeChange } = await import('./kitBridge')
     const { runtimeBridge } = await import('@/services/runtimeBridge')
     const withdraw = registerBridgeEditor({
-      path: './art/a.kvector',
-      kitId: 'kit.vector',
+      path: './art/a.kdesign',
+      kitId: 'kit.design',
       revision: () => 3,
       dirty: () => false,
-      inspect: () => ({ path: 'art/a.kvector', summary: '', dirty: false, canUndo: false, canRedo: false, details: {} }),
+      inspect: () => ({ path: 'art/a.kdesign', summary: '', dirty: false, canUndo: false, canRedo: false, details: {} }),
       commands: async () => [],
       run: async () => ({ completed: [], saved: false }),
       preview: async () => '',
@@ -53,11 +53,11 @@ describe('kitBridge on the shared bridge stream', () => {
     stream.emit({ method: 'bridge.ready', params: { session: 7 } })
     stream.emit({ id: 1, method: 'kit/documents', params: {} })
     stream.emit({ id: 2, method: 'document/read', params: { path: 'Notes/a.md' } })
-    stream.emit({ id: 3, method: 'kit/call', params: { path: 'other.kvector', kit: 'kit.vector', tool: 'inspect', arguments: {} } })
-    reportBridgeChange({ path: '/art/a.kvector', revision: 4, by: 'agent' })
+    stream.emit({ id: 3, method: 'kit/call', params: { path: 'other.kdesign', kit: 'kit.design', tool: 'inspect', arguments: {} } })
+    reportBridgeChange({ path: '/art/a.kdesign', revision: 4, by: 'agent' })
     await settle()
     const byId = (id: number) => posted.find((entry) => entry.message.id === id)?.message
-    expect(byId(1)?.result).toEqual({ documents: [{ path: './art/a.kvector', kit: 'kit.vector', dirty: false, revision: 3 }] })
+    expect(byId(1)?.result).toEqual({ documents: [{ path: './art/a.kdesign', kit: 'kit.design', dirty: false, revision: 3 }] })
     expect(byId(2)?.result).toEqual({ open: true, content: 'text' })
     expect(byId(3)?.error).toMatchObject({ message: expect.stringContaining('not open in a kit editor') })
     expect(posted.map((entry) => entry.message.method).filter(Boolean)).toEqual(['documents.open', 'kit.changed'])
@@ -97,8 +97,8 @@ describe('kitBridge on the shared bridge stream', () => {
       check: async (options) => [{ code: options?.draft ? 'slide.on-draft' : 'slide.on-document', severity: 'warning', target: { slide: 1 }, message: 'Found.' }],
     })
     const withdrawPlain = registerBridgeEditor({
-      path: 'art/b.kvector',
-      kitId: 'kit.vector',
+      path: 'art/b.kdesign',
+      kitId: 'kit.design',
       revision: () => 1,
       dirty: () => false,
       inspect: () => live,
@@ -114,11 +114,11 @@ describe('kitBridge on the shared bridge stream', () => {
     call(13, 'draft_reopen')
     stream.emit({ id: 14, method: 'kit/preview', params: { path: 'talks/a.pptx', maxSize: 64, draft: true } })
     call(15, 'draft_merge')
-    call(16, 'run', { steps: [{ command: 'shape.ellipse' }], draft: true }, 'art/b.kvector', 'kit.vector')
+    call(16, 'run', { steps: [{ command: 'shape.add' }], draft: true }, 'art/b.kdesign', 'kit.design')
     call(17, 'run', { steps: [{ command: 'slide.add' }] })
     call(18, 'check')
     call(19, 'check', { draft: true })
-    call(20, 'check', {}, 'art/b.kvector', 'kit.vector')
+    call(20, 'check', {}, 'art/b.kdesign', 'kit.design')
     await settle()
     await settle()
     const byId = (id: number) => posted.find((entry) => entry.message.id === id)?.message
@@ -261,11 +261,11 @@ describe('kitBridge on the shared bridge stream', () => {
       save: async () => true,
     })
     const withoutModel = registerBridgeEditor({
-      path: 'art/n.kvector',
-      kitId: 'kit.vector',
+      path: 'art/n.kdesign',
+      kitId: 'kit.design',
       revision: () => 1,
       dirty: () => false,
-      inspect: () => ({ path: 'art/n.kvector', summary: '', dirty: false, canUndo: false, canRedo: false, details: {} }),
+      inspect: () => ({ path: 'art/n.kdesign', summary: '', dirty: false, canUndo: false, canRedo: false, details: {} }),
       commands: async () => [],
       run: async () => ({ completed: [], saved: false }),
       preview: async () => '',
@@ -279,7 +279,7 @@ describe('kitBridge on the shared bridge stream', () => {
     call(23, 'batch', { ops: [set], load: [], save: true })
     call(24, 'batch', { ops: [set, { op: 'set', target: 'missing', field: 'title', value: 'x' }], load: [] })
     call(25, 'batch', { ops: [set], load: [], draft: true })
-    call(26, 'describe', {}, 'art/n.kvector', 'kit.vector')
+    call(26, 'describe', {}, 'art/n.kdesign', 'kit.design')
     await settle()
     await settle()
     const byId = (id: number) => posted.find((entry) => entry.message.id === id)?.message
@@ -355,11 +355,11 @@ describe('kitBridge on the shared bridge stream', () => {
       takeOutput: async (output, options) => new TextEncoder().encode(`${output}${options?.draft ? ' draft' : ''}`).buffer as ArrayBuffer,
     })
     const plain = registerBridgeEditor({
-      path: 'art/p.kvector',
-      kitId: 'kit.vector',
+      path: 'art/p.kdesign',
+      kitId: 'kit.design',
       revision: () => 1,
       dirty: () => false,
-      inspect: () => ({ path: 'art/p.kvector', ...document }),
+      inspect: () => ({ path: 'art/p.kdesign', ...document }),
       commands: async () => [],
       run: async () => ({ completed: [], saved: false }),
       preview: async () => '',
@@ -376,12 +376,12 @@ describe('kitBridge on the shared bridge stream', () => {
     call(46, 'run', { steps: [step] })
     call(47, 'run', { steps: [{ command: 'file.close' }, step] })
     const tools = ['version', 'changes', 'premise', 'take_output']
-    tools.forEach((tool, index) => call(50 + index, tool, {}, 'art/p.kvector', 'kit.vector'))
+    tools.forEach((tool, index) => call(50 + index, tool, {}, 'art/p.kdesign', 'kit.design'))
     await settle()
     await settle()
     const byId = (id: number) => posted.find((entry) => entry.message.id === id)?.message
     expect(byId(41)?.result).toMatchObject({
-      documents: [{ path: 'notes/c.docx', capabilities: ['context', 'changes', 'premises', 'outputs', 'step-names'] }, { path: 'art/p.kvector' }],
+      documents: [{ path: 'notes/c.docx', capabilities: ['context', 'changes', 'premises', 'outputs', 'step-names'] }, { path: 'art/p.kdesign' }],
     })
     expect(byId(42)?.result).toEqual({ version: 'v2' })
     expect(byId(43)?.result).toEqual({ changes: { since: 'v1' }, version: 'v2' })

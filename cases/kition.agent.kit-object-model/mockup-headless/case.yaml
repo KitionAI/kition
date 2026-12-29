@@ -1,0 +1,28 @@
+format: 1
+id: kition.agent.kit-object-model/mockup-headless
+feature: kition.agent.kit-object-model
+intent: >-
+  On Mockup's headless kit (engine contract 2, schema kit.mockup v3), mockup_query describes the schema and
+  reads the layer tree, mockup_run renames a layer and draws another and saves (a run with a
+  failing step keeps nothing and names the step), the agent's undo and redo take its steps back and
+  forward, and the saved .kmockup carries its KDM state, so the layers keep their object ids when opened again.
+layer: gate
+dimension: ai
+source:
+  kind: synthetic
+  from: crates/kition-kits/tests/fixtures/Screen.kmockup
+  license: owned
+input:
+  - repo:crates/kition-kits/tests/fixtures/Screen.kmockup
+steps:
+  - cargo-test:
+      package: kition-kits
+      test: sdk_kits
+      filter: the_agent_reads_and_edits_a_mockup_through_its_object_model
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+tags: [headless]
+requires: [kition-mockup]
+since: "2026-10-28"

@@ -1,0 +1,29 @@
+format: 1
+id: kition.kit-links.pick-link/mockup-library-headless
+feature: kition.kit-links.pick-link
+intent: >-
+  Through Mockup's headless kit (schema kit.mockup v3) the agent reads the design's Library objects with
+  mockup_query, and library.list reads the linked file beside the design (never writing it); without
+  the file the engine reports it cannot read the library.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: crates/kition-kits/tests/fixtures/App.kmockup
+  license: owned
+input:
+  - repo:crates/kition-kits/tests/fixtures/App.kmockup
+  - repo:crates/kition-kits/tests/fixtures/Design System.kmockup
+steps:
+  - cargo-test:
+      package: kition-kits
+      test: sdk_kits
+      filter: the_agent_reads_the_libraries_a_mockup_links
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+tags: [headless]
+requires: [kition-mockup]
+timeout_s: 60
+since: "2026-10-28"

@@ -1,7 +1,7 @@
 /**
  * Kition's shortcuts pressed inside a document. A key pressed in a kit's frame never reaches
  * Kition's own window: the keys no kit takes come back through the kit (KitFrame's
- * HOST_SHORTCUTS), and the others are the kit's first (Cmd+Shift+O outlines text in Vector). So the
+ * HOST_SHORTCUTS), and the others are the kit's first (Cmd+Shift+O shows outlines in Mockup). So the
  * frame's window is watched for the app shortcuts, with the combos the person gave them, and one
  * the kit has no use for goes to Kition as if it were pressed there.
  */
@@ -19,7 +19,7 @@ const KEPT_BY_KITS: ReadonlySet<string> = new Set<AppShortcutId>(['commandPalett
 
 /**
  * The app shortcuts, at their defaults, that a kit has too, by kit id. The kit's own list of
- * commands names their keys, but not those its editor binds beside its commands (Design's Cmd+/),
+ * commands names their keys, but not those its editor binds beside its commands (Mockup's Cmd+/),
  * and not while the document is still opening: `kits/app-shortcut-keys.json` has them all. Without
  * this Cmd+R in Slide with nothing selected (Align Right, which cannot run then) would reload the
  * window.

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import { designKit } from '@kition/sdk/script/kits/design'
-import { layoutKit } from '@kition/sdk/script/kits/layout'
+import { motionKit } from '@kition/sdk/script/kits/motion'
 import type { KitConnection } from '@kition/sdk/host'
 import { bridgeModel, bridgeReads, kitSchema, registerPackageSchema } from './kitBridgeModel'
 
@@ -35,17 +35,17 @@ describe('bridgeModel', () => {
   })
 
   // Case: regressions/issue-agent-layout-schema.
-  it('supplies the Layout schema to agent queries and batches', async () => {
+  it('supplies the Motion schema to agent queries and batches', async () => {
     const kit = connection(['model'])
-    const model = bridgeModel(kit.connection, 'kit.layout')!
+    const model = bridgeModel(kit.connection, 'kit.motion')!
     await model.describe()
     await model.batch({ ops: [], load: [{ target: 'root' }] })
-    expect(kit.describe.mock.calls[0]![0]).toBe(layoutKit.schema)
-    expect(kit.describe.mock.calls[0]![0]).toMatchObject({ kit: 'kit.layout', root: 'Layout' })
-    expect(kit.batch.mock.calls[0]![0]).toMatchObject({ schema: { kit: 'kit.layout', root: 'Layout' } })
+    expect(kit.describe.mock.calls[0]![0]).toBe(motionKit.schema)
+    expect(kit.describe.mock.calls[0]![0]).toMatchObject({ kit: 'kit.motion', root: 'Project' })
+    expect(kit.batch.mock.calls[0]![0]).toMatchObject({ schema: { kit: 'kit.motion', root: 'Project' } })
   })
 
-  it("sends the kit's registered schema with the agent's describe and batch, which a kit whose engine does not describe its own needs (Design, Vector)", async () => {
+  it("sends the kit's registered schema with the agent's describe and batch, which a kit whose engine does not describe its own needs (Design)", async () => {
     const kit = connection(['model'])
     const model = bridgeModel(kit.connection, 'kit.design')!
     await model.describe()

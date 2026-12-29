@@ -2,8 +2,9 @@ format: 1
 id: regressions/issue-agent-layout-schema
 feature: kition.agent.kit-object-model
 intent: >-
-  The host supplies Layout's registered object-model schema to agent describe and
-  batch requests, so the open editor can answer without describing its own schema.
+  The host supplies a kit's registered object-model schema to agent describe and batch
+  requests, so the open editor can answer without describing its own schema (found with
+  Layout, a kit since retired; checked on Motion).
 layer: gate
 source:
   kind: probe

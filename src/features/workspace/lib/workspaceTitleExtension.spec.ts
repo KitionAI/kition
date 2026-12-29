@@ -9,7 +9,7 @@ describe('getWorkspaceItemTitle', () => {
     ['Notes.markdown', 'Notes'],
     ['Leads.ktable', 'Leads'],
     ['Plan.kboard', 'Plan'],
-    ['Poster.klayout', 'Poster'],
+    ['Poster.kdesign', 'Poster'],
     ['Report.docx', 'Report'],
     ['Budget.xlsx', 'Budget'],
     ['Deck.pptx', 'Deck'],
@@ -20,8 +20,8 @@ describe('getWorkspaceItemTitle', () => {
 
   it.each([
     ['Photo.psd', 'Photo'],
-    ['Logo.kvector', 'Logo'],
-    ['Flyer.klayout', 'Flyer'],
+    ['Home.kmockup', 'Home'],
+    ['Song.kmusic', 'Song'],
     ['Movie.kfilm', 'Movie'],
     ['Clip.kmotion', 'Clip'],
     ['Part.dxf', 'Part'],

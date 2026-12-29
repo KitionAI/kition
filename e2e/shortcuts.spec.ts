@@ -31,17 +31,17 @@ test('Cmd/Ctrl+Shift+O pressed inside a document opens Switch workspace (regress
   await expect(page.getByTestId('workspace-launcher')).toBeVisible()
 })
 
-test('Cmd/Ctrl+Shift+O stays Create Outlines in a drawing, also while there is no text to outline (regressions/issue-106)', async ({ page, baseURL }) => {
-  const engine = kitEngine<{ VectorDocument: { create(name: string, width: number, height: number): { save(): Uint8Array; free(): void } } }>('vector', 'kition_vector_kit')
-  requireKitPackage('vector', engine.built, 'the Vector kit is missing')
-  const doc = (await engine.load()).VectorDocument.create('Logo.kvector', 400, 300)
+test('Cmd/Ctrl+Shift+O stays Show Outlines in a design (regressions/issue-106)', async ({ page, baseURL }) => {
+  const engine = kitEngine<{ MockupDocument: { create(name: string, width: number, height: number): { save(): Uint8Array; free(): void } } }>('mockup', 'kition_mockup_kit')
+  requireKitPackage('mockup', engine.built, 'the Mockup kit is missing')
+  const doc = (await engine.load()).MockupDocument.create('Screen.kmockup', 400, 300)
   const bytes = Buffer.from(doc.save())
   doc.free()
-  const { kit } = await openInKitFrame(page, baseURL!, 'Logo.kvector', bytes)
-  await expect(kit.getByTestId('vector-status')).toBeVisible({ timeout: 60_000 })
-  await kit.getByTestId('vector-canvas-region').click({ position: { x: 20, y: 20 } })
+  const { kit } = await openInKitFrame(page, baseURL!, 'Screen.kmockup', bytes)
+  await expect(kit.getByTestId('mockup-toolbar')).toBeVisible({ timeout: 60_000 })
+  await kit.getByTestId('kit-canvas-surface').click({ position: { x: 20, y: 20 } })
   await page.keyboard.press('ControlOrMeta+Shift+O')
-  // Kition asks the drawing for its commands before it leaves the key to it.
+  // Kition asks the design for its commands before it leaves the key to it.
   await page.waitForTimeout(1_000)
   await expect(page.getByTestId('workspace-launcher')).toHaveCount(0)
   // The same frame does pass Kition's keys on.

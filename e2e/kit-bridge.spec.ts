@@ -8,20 +8,20 @@ import { serveWorkspace } from './helpers/embeddedKit'
 import { fulfillJson, mockLocalWorkspaceApi } from './helpers/mockApi'
 import { dismissFirstRunActivation } from './helpers/onboarding'
 
-const SDK_DIR = path.join(process.cwd(), 'public', 'kits', 'vector-ui', 'engine')
-const SDK_WASM = path.join(SDK_DIR, 'kition_vector_kit_bg.wasm')
+const SDK_DIR = path.join(process.cwd(), 'public', 'kits', 'cad-ui', 'engine')
+const SDK_WASM = path.join(SDK_DIR, 'kition_cad_kit_bg.wasm')
 
-type NodeVectorSdk = {
+type NodeCadSdk = {
   default: (input: { module_or_path: Buffer }) => Promise<unknown>
-  VectorDocument: { create(name: string, width: number, height: number): { save(): Uint8Array; execute(command: string, params: string): string; free(): void } }
+  CadDocument: { create(name: string, width: number, height: number): { save(): Uint8Array; execute(command: string, params: string): string; free(): void } }
 }
 
-/** A 400 x 300 pt drawing with one rectangle, made by the engine the page runs. */
+/** A drawing with one closed polyline, made by the engine the page runs. */
 async function drawingFixture() {
-  const sdk = (await import(pathToFileURL(path.join(SDK_DIR, 'kition_vector_kit.js')).href)) as NodeVectorSdk
+  const sdk = (await import(pathToFileURL(path.join(SDK_DIR, 'kition_cad_kit.js')).href)) as NodeCadSdk
   await sdk.default({ module_or_path: await fs.readFile(SDK_WASM) })
-  const doc = sdk.VectorDocument.create('Logo.kvector', 400, 300)
-  doc.execute('shape.rectangle', JSON.stringify({ x: 20, y: 20, width: 80, height: 60 }))
+  const doc = sdk.CadDocument.create('Logo.dxf', 400, 300)
+  doc.execute('polyline.add', JSON.stringify({ vertices: [[20, 20], [100, 20], [100, 80], [20, 80]], closed: true }))
   const bytes = doc.save()
   doc.free()
   return Buffer.from(bytes)
@@ -32,32 +32,32 @@ function bridgeEvents(file: string) {
   return events([
     { jsonrpc: '2.0', method: 'bridge.ready', params: { session: 7 } },
     { jsonrpc: '2.0', id: 1, method: 'kit/documents', params: {} },
-    { jsonrpc: '2.0', id: 2, method: 'kit/call', params: { path: file, kit: 'kit.vector', tool: 'commands', arguments: { query: 'ellipse' } } },
-    { jsonrpc: '2.0', id: 3, method: 'kit/call', params: { path: file, kit: 'kit.vector', tool: 'run', arguments: { steps: [{ command: 'shape.ellipse', params: { frame: { x: 200, y: 100, width: 120, height: 120 } } }], save: false } } },
+    { jsonrpc: '2.0', id: 2, method: 'kit/call', params: { path: file, kit: 'kit.cad', tool: 'commands', arguments: { query: 'ellipse' } } },
+    { jsonrpc: '2.0', id: 3, method: 'kit/call', params: { path: file, kit: 'kit.cad', tool: 'run', arguments: { steps: [{ command: 'ellipse.add', params: { center: [260, 160], major: [60, 0], ratio: 0.5 } }], save: false } } },
     { jsonrpc: '2.0', id: 4, method: 'kit/preview', params: { path: file, maxSize: 200 } },
-    { jsonrpc: '2.0', id: 5, method: 'kit/call', params: { path: file, kit: 'kit.vector', tool: 'run', arguments: { steps: [{ command: 'no.such.command' }], save: false } } },
-    { jsonrpc: '2.0', id: 6, method: 'kit/call', params: { path: 'other.kvector', kit: 'kit.vector', tool: 'inspect', arguments: {} } },
+    { jsonrpc: '2.0', id: 5, method: 'kit/call', params: { path: file, kit: 'kit.cad', tool: 'run', arguments: { steps: [{ command: 'no.such.command' }], save: false } } },
+    { jsonrpc: '2.0', id: 6, method: 'kit/call', params: { path: 'other.dxf', kit: 'kit.cad', tool: 'inspect', arguments: {} } },
   ])
 }
 
 /** The agent takes its own step back: edit.undo runs as the agent, in the agent's scope. */
 function undoEvents(file: string) {
-  return events([{ jsonrpc: '2.0', id: 7, method: 'kit/call', params: { path: file, kit: 'kit.vector', tool: 'run', arguments: { steps: [{ command: 'edit.undo' }], save: false } } }])
+  return events([{ jsonrpc: '2.0', id: 7, method: 'kit/call', params: { path: file, kit: 'kit.cad', tool: 'run', arguments: { steps: [{ command: 'edit.undo' }], save: false } } }])
 }
 
 function events(messages: unknown[]) {
   return messages.map((message) => `data: ${JSON.stringify(message)}\n\n`).join('')
 }
 
-const UI_MARKER = path.join(process.cwd(), 'public', 'kits', 'vector-ui', 'kit-ui.json')
+const UI_MARKER = path.join(process.cwd(), 'public', 'kits', 'cad-ui', 'kit-ui.json')
 
 // The bridge to the kit's own editor (KitFrame).
 test('the agent edits a drawing open in the page through the Kit AI bridge', async ({ page, baseURL }) => {
-  test.skip(!existsSync(SDK_WASM) || !existsSync(UI_MARKER), 'the Vector kit is not built into public/kits/vector-ui')
+  test.skip(!existsSync(SDK_WASM) || !existsSync(UI_MARKER), 'the CAD kit is not built into public/kits/cad-ui')
   test.setTimeout(90_000)
   const host = await installDesktopHost(page)
   try {
-    await fs.writeFile(path.join(host.root, 'Logo.kvector'), await drawingFixture())
+    await fs.writeFile(path.join(host.root, 'Logo.dxf'), await drawingFixture())
     await mockLocalWorkspaceApi(page)
     await serveWorkspace(page, host.root)
     let streams = 0
@@ -69,10 +69,10 @@ test('the agent edits a drawing open in the page through the Kit AI bridge', asy
       streams += 1
       // The first stream carries the requests; the first reconnect carries the agent's undo once the
       // test has looked at the edit; later reconnects are told there is nothing more.
-      if (streams === 1) return route.fulfill({ ...stream, body: bridgeEvents('Logo.kvector') })
+      if (streams === 1) return route.fulfill({ ...stream, body: bridgeEvents('Logo.dxf') })
       if (streams === 2) {
         await undoReleased
-        return route.fulfill({ ...stream, body: undoEvents('Logo.kvector') })
+        return route.fulfill({ ...stream, body: undoEvents('Logo.dxf') })
       }
       await route.fulfill({ status: 204, body: '' })
     })
@@ -88,8 +88,8 @@ test('the agent edits a drawing open in the page through the Kit AI bridge', asy
     await page.locator('.document-tree-row', { hasText: 'Logo' }).first().click()
     // The editor offers the open drawing to the bridge as soon as it has opened it.
     const view = page.frameLocator('[data-testid="kit-frame"][data-active="true"] [data-testid="kit-frame-window"]')
-    const marks = { unsaved: 'vector-unsaved', agent: 'vector-agent-edited' }
-    await expect(view.getByTestId('vector-status')).toContainText('objects', { timeout: 30_000 })
+    const marks = { unsaved: 'cad-unsaved', agent: 'cad-agent-edited' }
+    await expect(view.getByTestId('cad-status')).toContainText('objects', { timeout: 30_000 })
 
     const answer = async (id: number) => {
       await expect.poll(() => posted.find((entry) => entry.message.id === id), { timeout: 30_000 }).toBeTruthy()
@@ -97,12 +97,12 @@ test('the agent edits a drawing open in the page through the Kit AI bridge', asy
     }
     const documents = await answer(1)
     expect(documents.session).toBe('7')
-    expect(documents.message.result).toEqual({ documents: [{ path: 'Logo.kvector', kit: 'kit.vector', dirty: false, revision: expect.any(Number), capabilities: expect.any(Array) }] })
+    expect(documents.message.result).toEqual({ documents: [{ path: 'Logo.dxf', kit: 'kit.cad', dirty: false, revision: expect.any(Number), capabilities: expect.any(Array) }] })
 
     const commands = (await answer(2)).message.result as { commands: Array<{ id: string; description: string | null }>; total: number }
-    expect(commands.commands.map((command) => command.id)).toContain('shape.ellipse')
+    expect(commands.commands.map((command) => command.id)).toContain('ellipse.add')
     // AX14: the description says what the command does in a sentence, not a title or a parameter dump.
-    const ellipse = commands.commands.find((command) => command.id === 'shape.ellipse')?.description ?? ''
+    const ellipse = commands.commands.find((command) => command.id === 'ellipse.add')?.description ?? ''
     expect(ellipse).toMatch(/^[A-Z].{20,}/)
     expect(ellipse.trim().split(/\s+/).length).toBeGreaterThanOrEqual(4)
     expect(ellipse).not.toContain('Params:')
@@ -110,12 +110,12 @@ test('the agent edits a drawing open in the page through the Kit AI bridge', asy
 
     // The edit runs in the open editor: it shows at once, unsaved, marked as the agent's.
     const run = (await answer(3)).message.result as { completed: Array<{ command: string; changed: boolean }>; saved: boolean; document: { dirty: boolean; canUndo: boolean } }
-    expect(run.completed).toEqual([{ command: 'shape.ellipse', changed: true, result: expect.anything() }])
+    expect(run.completed).toEqual([{ command: 'ellipse.add', changed: true, result: expect.anything() }])
     expect(run.saved).toBe(false)
     // The step is the agent's (KitAgent A7, KitModel 1.1 M12a): the person's history, which
     // `canUndo` reports, has nothing of theirs to undo.
     expect(run.document).toMatchObject({ dirty: true, canUndo: false })
-    await expect(view.getByTestId('vector-status')).toContainText('2 objects')
+    await expect(view.getByTestId('cad-status')).toContainText('2 objects')
     await expect(view.getByTestId(marks.unsaved)).toBeVisible()
     await expect(view.getByTestId(marks.agent)).toBeVisible()
     await expect.poll(() => posted.some((entry) => entry.message.method === 'kit.changed' && (entry.message.params as { by: string }).by === 'agent')).toBe(true)
@@ -133,10 +133,10 @@ test('the agent edits a drawing open in the page through the Kit AI bridge', asy
     const undone = (await answer(7)).message.result as { completed: Array<{ command: string; changed: boolean }>; document: { canUndo: boolean } }
     expect(undone.completed).toEqual([{ command: 'edit.undo', changed: true, result: expect.anything() }])
     expect(undone.document.canUndo).toBe(false)
-    await expect(view.getByTestId('vector-status')).toContainText('1 objects')
+    await expect(view.getByTestId('cad-status')).toContainText('1 objects')
     // The kit opens in Menus (its kit.json `ui.display`): the person's Undo is Edit ▸ Undo.
-    await view.getByTestId('vector-menu-Edit').click()
-    await expect(view.getByTestId('vector-cmd-edit.undo')).toBeDisabled()
+    await view.getByTestId('cad-menu-Edit').click()
+    await expect(view.getByTestId('cad-cmd-edit.undo')).toBeDisabled()
   } finally {
     await host.dispose()
   }

@@ -1,9 +1,9 @@
 format: 1
-id: kition.extensions.kit-scripts/design-script
+id: kition.extensions.kit-scripts/mockup-script
 feature: kition.extensions.kit-scripts
 intent: >-
   A workspace script run from the palette on an open design reads its layer tree, renames the
-  page and adds a rectangle with a kit command through the kit.design object model Kition registers,
+  page and adds a rectangle with a kit command through the kit.mockup object model Kition registers,
   answers what it read, and the editor shows both edits unsaved.
 layer: gate
 source:

@@ -7,7 +7,7 @@ intent: >-
   list, which had neither this key nor any combo the person set. An app shortcut the document's
   editor has no use for now works from inside the document, with the combo the person gave it. A
   key one of the editor's own commands has stays the editor's, also while that command cannot run
-  (Cmd+Shift+O outlines text in a drawing). The button names the shortcut the person has now.
+  (Cmd+Shift+O shows outlines in Mockup). The button names the shortcut the person has now.
 layer: gate
 dimension: function
 source:

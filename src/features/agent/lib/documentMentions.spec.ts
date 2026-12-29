@@ -264,24 +264,24 @@ describe('documentMentions', () => {
 
   it('points the agent at each kit\'s own tools for its files', () => {
     const active = buildAgentDocumentMentionPromptContext({
-      activeDocumentPath: 'Art/Logo.kvector',
-      activeDocumentFormat: 'vector',
+      activeDocumentPath: 'Art/Logo.kdesign',
+      activeDocumentFormat: 'design',
       referencedDocuments: [],
     })
-    expect(active).toContain('a vector drawing open in Vector')
-    expect(active).toContain('vector_inspect')
+    expect(active).toContain('a design open in Design')
+    expect(active).toContain('design_inspect')
     expect(active).not.toContain('photo_inspect')
 
     const mentioned = buildAgentDocumentMentionPromptContext({
       referencedDocuments: [
         { kind: 'file', path: 'Motion/Intro.kmotion', name: 'Intro.kmotion', title: 'Intro' },
-        { kind: 'file', path: 'Print/Flyer.klayout', name: 'Flyer.klayout', title: 'Flyer' },
+        { kind: 'file', path: 'Songs/Theme.kmusic', name: 'Theme.kmusic', title: 'Theme' },
       ],
     })
     expect(mentioned).toContain('Referenced motion graphics projects in this turn (open them in Motion)')
     expect(mentioned).toContain('motion_run')
-    expect(mentioned).toContain('Referenced page layouts in this turn (open them in Layout)')
-    expect(mentioned).toContain('layout_commands')
+    expect(mentioned).toContain('Referenced songs in this turn (open them in Music)')
+    expect(mentioned).toContain('music_commands')
     expect(mentioned).not.toContain('Referenced workspace documents in this turn')
   })
 
