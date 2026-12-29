@@ -534,6 +534,7 @@ pub fn run() {
             commands::create_workspace_folder,
             commands::move_workspace_document,
             commands::move_workspace_folder,
+            commands::renew_workspace_document,
             commands::delete_workspace_document,
             commands::count_workspace_folder_files,
             commands::delete_workspace_folder,

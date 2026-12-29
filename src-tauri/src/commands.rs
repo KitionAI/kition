@@ -293,6 +293,7 @@ workspace_command!(create_workspace_document, files::create_document);
 workspace_command!(create_workspace_folder, files::create_folder);
 workspace_command!(move_workspace_document, files::move_document);
 workspace_command!(move_workspace_folder, files::move_folder);
+workspace_command!(renew_workspace_document, files::renew_document);
 workspace_command!(delete_workspace_document, files::delete_document);
 workspace_command!(count_workspace_folder_files, files::count_folder_files);
 workspace_command!(delete_workspace_folder, files::delete_folder);

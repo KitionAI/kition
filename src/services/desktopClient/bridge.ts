@@ -10,7 +10,7 @@ import type { AgentLocalSource } from '@/types/agentLocalSource'
  * the workspace by the token its tab reads and saves it through (`external`; the page never sees its path),
  * or one that cannot open.
  */
-export type DesktopFileOpen = { path: string } | { received: string; aside: string[]; incomplete?: boolean } | { external: string; name: string; version?: string | null } | { name: string; error: string }
+export type DesktopFileOpen = { path: string } | { received: string; aside: string[]; incomplete?: boolean } | { external: string; name: string; version?: string | null; earlier?: string } | { name: string; error: string }
 
 /** The stored usage state (`null` before the first write) and the revision a change names. */
 export type DesktopStateRead = { state: Record<string, unknown> | null; revision: number }
@@ -119,6 +119,7 @@ type KitionDesktopBridge = {
   MoveWorkspaceDocument?: (request: WorkspaceDocumentMoveRequest) => Promise<WorkspaceDocument>
   MoveWorkspaceFolder?: (request: WorkspaceFolderMoveRequest) => Promise<WorkspaceFolderMoveResponse>
   /** `with_folder`: the folder of its child pages (named as it, without the extension) goes to the Trash too. */
+  RenewWorkspaceDocument?: (request: WorkspaceDocumentPathRequest) => Promise<{ path: string }>
   DeleteWorkspaceDocument?: (request: WorkspaceDocumentPathRequest & { with_folder?: boolean }) => Promise<WorkspaceDocumentListResponse>
   /** Every file the folder holds, those the tree does not list included. */
   CountWorkspaceFolderFiles?: (request: WorkspaceFolderRequest) => Promise<{ files: number }>

@@ -381,6 +381,7 @@
       "failed": "No se pudo hacer la copia: {{reason}}"
     },
     "receivedCopy": "{{name}} trae sus propias imágenes y archivos, así que se copió en el espacio de trabajo. Los cambios se guardan en la copia: {{path}}",
+    "earlierDesign": "«{{name}}» se creó con el Design anterior, que ahora es Mockup. Se abre como {{path}}; el archivo antiguo está en la Papelera.",
     "linkedAside_one": "{{count}} archivo vinculado de {{name}} no se pudo poner donde el documento lo busca. Está en «{{folder}}»: elígelo de nuevo en el documento.",
     "linkedAside_other": "{{count}} archivos vinculados de {{name}} no se pudieron poner donde el documento los busca. Están en «{{folder}}»: elígelos de nuevo en el documento.",
     "dataLeft": "No se pudieron incorporar los comentarios ni las versiones anteriores que traía {{name}}. Siguen en la copia que importaste."

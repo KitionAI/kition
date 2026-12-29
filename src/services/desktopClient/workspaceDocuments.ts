@@ -550,6 +550,15 @@ export async function countWorkspaceFolderFiles(path: string): Promise<number> {
 }
 
 /** Moves the document to the Trash; with `withFolder` the folder of its child pages, which the person was told of, too. */
+/**
+ * The file to open for the workspace file `path`: itself, or the `.kmockup` file the desktop made of a `.kdesign`
+ * file of the earlier Design, which is Mockup now (`src-tauri/src/workspace/earlier_design.rs`).
+ */
+export async function renewWorkspaceDocument(path: string): Promise<string> {
+  const renewed = await getDesktopBridge()?.RenewWorkspaceDocument?.({ path: normalizeWorkspaceDocumentPath(path) })
+  return renewed?.path ?? path
+}
+
 export async function deleteWorkspaceDocument(path: string, options: { withFolder?: boolean } = {}): Promise<WorkspaceDocumentListResponse> {
   const normalizedPath = normalizeWorkspaceDocumentPath(path)
   const bridge = getDesktopBridge()

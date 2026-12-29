@@ -381,6 +381,7 @@
       "failed": "The copy could not be made: {{reason}}"
     },
     "receivedCopy": "{{name}} came with its own pictures and files, so it was copied into the workspace. Changes are saved in the copy: {{path}}",
+    "earlierDesign": "“{{name}}” was made with the earlier Design, which is now Mockup. It opens as {{path}}; the old file is in the Trash.",
     "linkedAside_one": "{{count}} file {{name}} links could not go where the document looks for it. It is in “{{folder}}”: choose it again in the document.",
     "linkedAside_other": "{{count}} files {{name}} links could not go where the document looks for them. They are in “{{folder}}”: choose them again in the document.",
     "dataLeft": "The comments and earlier versions that {{name}} came with could not be taken in. They are still in the copy you imported."

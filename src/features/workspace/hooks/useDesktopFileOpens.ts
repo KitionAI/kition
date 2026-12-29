@@ -35,6 +35,7 @@ export function useDesktopFileOpens(root: string, openDocument: (path: string) =
         const read = bridge?.ReadExternalFile
         if (!read) throw new Error('this build cannot read files outside the workspace')
         const { id, format } = openExternalDocument({ token: file.external, name: file.name, bytes: await read(file.external), version: file.version })
+        if (file.earlier) notify.info(t('kitEditor.earlierDesign', { name: file.earlier, path: file.name }), { duration: 10_000 })
         // The person opened it (Getting Started), once its editor or the Viewer shows it.
         void recordOpenedOnceShown(format, { untitledId: id })
       } catch (error) {

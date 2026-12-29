@@ -27,7 +27,7 @@ use crate::kit_files::workspace_relative;
 use crate::originals;
 use crate::workspace::guarded::SAVE_CONFLICT;
 use crate::workspace::safety::{invalid, replace_atomically};
-use crate::workspace::{files, formats};
+use crate::workspace::{earlier_design, files, formats};
 
 #[derive(Default)]
 pub struct OpenFiles {
@@ -99,11 +99,14 @@ pub enum OpenResult {
         incomplete: bool,
     },
     /// A file outside the workspace, by the token its tab reads and saves it through, and the
-    /// version it has before the tab reads it.
+    /// version it has before the tab reads it. `earlier` is the name of the file it was made of
+    /// (`earlier_design::to_mockup`), for the person to be told.
     External {
         external: String,
         name: String,
         version: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        earlier: Option<String>,
     },
     Failed {
         name: String,
@@ -282,11 +285,22 @@ fn open_file(root: &Path, source: &Path, name: &str) -> io::Result<OpenResult> {
             path: resolved.relative,
         });
     }
-    let version = version_of(&real_source)?;
+    // One in the workspace is looked at when its tab opens (`files::renew_document`).
+    let made = earlier_design::to_mockup(&real_source)?;
+    let earlier = made.is_some().then(|| name.to_owned());
+    let source = made.unwrap_or(real_source);
+    let version = version_of(&source)?;
     Ok(OpenResult::External {
-        external: external_token(real_source),
-        name: name.to_owned(),
+        name: source
+            .file_name()
+            .filter(|_| earlier.is_some())
+            .map_or_else(
+                || name.to_owned(),
+                |made| made.to_string_lossy().into_owned(),
+            ),
+        external: external_token(source),
         version,
+        earlier,
     })
 }
 
@@ -315,6 +329,7 @@ fn receive_copy(root: &Path, access: Access, result: OpenResult) -> OpenResult {
         external,
         name,
         version,
+        earlier,
     } = result
     else {
         return result;
@@ -327,6 +342,7 @@ fn receive_copy(root: &Path, access: Access, result: OpenResult) -> OpenResult {
             external,
             name,
             version,
+            earlier,
         },
         Ok(Some(files::Imported {
             path,
@@ -444,6 +460,7 @@ mod tests {
             external,
             name,
             version,
+            earlier: None,
         } = &results[3]
         else {
             panic!(
