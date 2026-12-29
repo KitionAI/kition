@@ -47,15 +47,6 @@ runs:
         ref: main
         path: kition-base
 
-    # Until every kit takes the shared crates from kition-base: kition-sdk at its last commit with them
-    # and their tools, for the kits whose scripts still read ../kition-sdk (kit-base-split-1228).
-    - name: Check out kition-sdk, as it was
-      uses: actions/checkout@v7
-      with:
-        repository: KitionAI/kition-sdk
-        ref: 4e0387fb8243fe87626427d3ef437d67bca33ac0
-        path: kition-sdk
-
     - name: Check out kition-tessera
       uses: actions/checkout@v7
       with:

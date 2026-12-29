@@ -1342,10 +1342,11 @@ developer's machine only compiles (fmt, `cargo check -p` on the touched crates, 
   `vocabulary`
   (kition-base's `tools/vocabulary.mjs --kits <kit> --check` against the known findings of
   kition-base's `main`, `tools/vocabulary-known.json`: a stored field, command parameter or read
-  output that breaks the kits' one vocabulary and is not known fails it; Node only, normally
-  over before the test jobs start; rules that compare kits run in kition-base's nightly
-  vocabulary workflow; the job also runs kition-base's `tools/check-kit-deps.mjs`, which fails when
-  a manifest or lock of the kit names a crate or package of another kit, and its
+  output that breaks the kits' one vocabulary and is not known fails it; it reads the commands from
+  the engine `build` made; rules that compare kits run in kition-base's nightly
+  vocabulary workflow), `layers` (kition-base's `tools/check-kit-deps.mjs`, which fails when a
+  manifest, a lock, a tool or a test of the kit takes anything of Kition above kition-base: another
+  kit, or the SDK; and its
   `tools/check-readme-formats.mjs`, which fails when the README's formats table and `kit.json`
   name different extensions; a change of text alone runs that one too), `khp` (below), and the
   test jobs. The
@@ -1373,7 +1374,7 @@ developer's machine only compiles (fmt, `cargo check -p` on the touched crates, 
   uses, one after another (`.github/actions/free-disk-space`). The Rust jobs print what is left after
   the build: raise or lower the number by that.
 - **Text-only path**: a push to `ci/**` or a pull request whose every changed file (against the
-  merge base with `main`) is on the text-only list skips `build`, `rust`, `vocabulary` and the
+  merge base with `main`) is on the text-only list skips `build`, `rust`, `vocabulary`, `layers` and the
   tests; a `Text only` job checks instead that the files are UTF-8 text and that
   `git diff --check` is clean (no conflict markers, no trailing whitespace), and the run ends
   green in about a minute.

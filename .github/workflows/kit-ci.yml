@@ -14,11 +14,12 @@ name: Kit CI
 # - vocabulary: kition-base's tools/vocabulary.mjs on this kit alone (`--kits <kit> --check`), with
 #   the known findings of kition-base's main (tools/vocabulary-known.json): it fails on a stored
 #   field, command parameter or read output that breaks the kits' one vocabulary and is not known
-#   yet. Node only and short: it runs beside build and rust and is normally over before the test
-#   jobs (which wait for build) start, so the run's peak stays 8 jobs. Rules that compare kits
-#   (S1, C1) need the other kits: kition-base's nightly vocabulary run checks those. The job also
-#   runs kition-base's tools/check-kit-deps.mjs: it fails when a manifest or lock of the kit names a
-#   crate or package of another kit.
+#   yet. It reads the commands from the engine this run built, so it waits for build; Node only, and
+#   over in about a minute. Rules that compare kits (S1, C1) need the other kits: kition-base's
+#   nightly vocabulary run checks those.
+# - layers: kition-base's tools/check-kit-deps.mjs on the whole checkout: it fails when a manifest, a
+#   lock, a tool or a test of the kit takes anything of Kition that is above kition-base: another
+#   kit, or the SDK. Node only, and over in seconds.
 # - khp: the Kit Harness Protocol's conformance checker (`khp check`, repository
 #   kitharness/kitharness at KHP_CHECK_REF) on the kit's debug executable, served by the
 #   kition-kits-mcp of the kition-base commit the kit pins, at the level kit.json claims, probes
@@ -34,7 +35,7 @@ name: Kit CI
 # Text-only path: a push to ci/** or a pull request whose files, against the merge base with main,
 # are all on the text-only list in scripts/kit-ci-plan.mjs (Markdown at the root, directly in
 # .github/ and under docs/ outside attribution.md, format.md, parity/ and features/; .claude/; LICENSE* and
-# NOTICE* at the root; .github/CODEOWNERS and .github/ISSUE_TEMPLATE/) skips build, rust, test and
+# NOTICE* at the root; .github/CODEOWNERS and .github/ISSUE_TEMPLATE/) skips build, rust, test, layers and
 # vocabulary.
 # The `Text only` job checks the files instead (UTF-8 text, `git diff --check`) and the run ends
 # green in about a minute. An empty change, any other file (a case's .yaml, a comment in a .rs),
@@ -269,17 +270,51 @@ jobs:
         if: ${{ !cancelled() }}
         run: node kition-base/tools/check-readme-formats.mjs --repo "kition-$KIT"
 
-  # A text-only change cannot touch what the tool reads (JSON and model files), so it skips this.
-  vocabulary:
-    name: Vocabulary
+  # A text-only change cannot touch what these two read, so it skips them.
+  layers:
+    name: Layers
     needs: plan
     if: needs.plan.outputs.text_only != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      # Only the files the checks read: the stored model and the command catalogues the kit
-      # keeps beside its engine (the same list as kition-base's vocabulary workflow), and the kit's
-      # README, manifests and locks.
+      - name: Check out the kit
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ inputs.repository || github.repository }}
+          ref: ${{ inputs.ref }}
+          path: kition-${{ inputs.kit }}
+
+      - name: Check out kition-base's tools
+        uses: actions/checkout@v7
+        with:
+          repository: KitionPkg/kition-base
+          ref: main
+          path: kition-base
+          sparse-checkout: tools
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24.22.1'
+
+      - name: Nothing of the SDK and of another kit
+        run: node kition-base/tools/check-kit-deps.mjs --repo "kition-$KIT"
+
+      # The README's formats table names the extensions kit.json lists, no more and no fewer.
+      - name: The README's formats are kit.json's
+        if: ${{ !cancelled() }}
+        run: node kition-base/tools/check-readme-formats.mjs --repo "kition-$KIT"
+
+  vocabulary:
+    name: Vocabulary
+    needs: [plan, build]
+    if: needs.plan.outputs.text_only != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # Only the files the check reads: the stored model and what the kit keeps of its commands
+      # beside its engine (the same list as kition-base's vocabulary workflow).
       - name: Check out the kit
         uses: actions/checkout@v7
         with:
@@ -295,11 +330,6 @@ jobs:
             /bindings/wasm/src/outputs.json
             /agent/commands.json
             /kit.json
-            /README.md
-            **/Cargo.toml
-            **/Cargo.lock
-            **/package.json
-            **/pnpm-lock.yaml
 
       # The tool, its vocabulary and known findings and the shared types, at main; the root's files
       # (published-kits.json) come with every sparse checkout.
@@ -313,14 +343,11 @@ jobs:
             tools
             schemas
 
-      # The command catalogues of the kits that keep none of their own, generated into the SDK.
-      - name: Check out kition-sdk's catalogues
-        uses: actions/checkout@v7
+      - name: Get the engine
+        uses: actions/download-artifact@v8
         with:
-          repository: KitionAI/kition-sdk
-          ref: main
-          path: kition-sdk
-          sparse-checkout: packages/script/kits
+          name: engine
+          path: built
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -328,30 +355,14 @@ jobs:
           node-version: '24.22.1'
 
       # Exits 1 on a finding not in kition-base's tools/vocabulary-known.json; the log's last lines
-      # name each one with the name or unit to use. Until kition-base has that list, it only warns.
-      # The tool reads the date of the kit commit a generated catalogue names; a commit outside
-      # the sparse, shallow checkout is left undated instead of fetched.
+      # name each one with the name or unit to use.
       - name: No new vocabulary finding
         env:
           GIT_NO_LAZY_FETCH: '1'
         run: |
           set -euo pipefail
-          if [ ! -f kition-base/tools/vocabulary-known.json ]; then
-            echo "::warning::kition-base main has no tools/vocabulary-known.json yet: vocabulary check skipped"
-            exit 0
-          fi
-          node kition-base/tools/vocabulary.mjs --root "$GITHUB_WORKSPACE" --kits "$KIT" --check
-
-      # A kit depends on kition-base and on no other kit. Runs whatever the vocabulary check said, so
-      # one run reports both.
-      - name: No dependency on another kit
-        if: ${{ !cancelled() }}
-        run: node kition-base/tools/check-kit-deps.mjs --repo "kition-$KIT"
-
-      # The README's formats table names the extensions kit.json lists, no more and no fewer.
-      - name: The README's formats are kit.json's
-        if: ${{ !cancelled() }}
-        run: node kition-base/tools/check-readme-formats.mjs --repo "kition-$KIT"
+          node kition-base/tools/kit-catalogue.mjs --engine built/web/public/engine --kit "$KIT" --out catalogues
+          node kition-base/tools/vocabulary.mjs --root "$GITHUB_WORKSPACE" --catalogue catalogues --kits "$KIT" --check
 
   build:
     name: Build
@@ -453,7 +464,7 @@ jobs:
         run: pnpm --dir "kition-$KIT/web" run build
 
       # The engine is built before the editor, so it is good when only the editor fails (a kit that needs
-      # an @kition/sdk npm does not have yet): kept for a day, for trying the kit elsewhere.
+      # an @kition/base npm does not have yet): kept for a day, for trying the kit elsewhere.
       - name: Keep the engine of a failed editor
         if: failure()
         uses: actions/upload-artifact@v7
@@ -783,7 +794,6 @@ jobs:
           key: kition-kits-mcp-v1-${{ runner.os }}-${{ runner.arch }}-${{ needs.plan.outputs.khp_sdk }}
           path: kition-kits-mcp
 
-      # A kit that still names kition-sdk pins a commit kition-base has too: its history is that one's.
       - name: Check out the kition-base the kit pins
         uses: actions/checkout@v7
         with:
