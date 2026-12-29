@@ -135,7 +135,7 @@ test('the agent edits a drawing open in the page through the Kit AI bridge', asy
     expect(undone.document.canUndo).toBe(false)
     await expect(view.getByTestId('cad-status')).toContainText('1 objects')
     // The kit opens in Menus (its kit.json `ui.display`): the person's Undo is Edit ▸ Undo.
-    await view.getByTestId('cad-menu-Edit').click()
+    await view.getByTestId('ribbon-tab-Edit').click()
     await expect(view.getByTestId('cad-cmd-edit.undo')).toBeDisabled()
   } finally {
     await host.dispose()
