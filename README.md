@@ -130,9 +130,9 @@ engineering, and each has its own repository.
       <sub>Flyers, posters and books<br /><code>.klayout</code><br />View <code>.idml</code></sub>
     </td>
     <td width="25%" valign="top">
-      <a href="https://github.com/KitionAI/kition-design"><img src="docs/readme/kits/design.webp" alt="A sales analytics dashboard design in Kition Design." width="100%" /></a><br />
-      <a href="https://github.com/KitionAI/kition-design"><strong>Design</strong></a><br />
-      <sub>Interface and screen designs<br /><code>.kdesign</code><br />View <code>.fig</code> <code>.sketch</code></sub>
+      <a href="https://github.com/KitionAI/kition-mockup"><img src="docs/readme/kits/mockup.webp" alt="A sales analytics dashboard design in Kition Mockup." width="100%" /></a><br />
+      <a href="https://github.com/KitionAI/kition-mockup"><strong>Mockup</strong></a><br />
+      <sub>Website and app designs<br /><code>.kmockup</code><br />View <code>.fig</code> <code>.sketch</code></sub>
     </td>
   </tr>
   <tr>
@@ -296,7 +296,7 @@ Kition is the open pro suite for AI: 16 kits, editors that people and AI agents 
 | Product line | Kits |
 | --- | --- |
 | Office | [Note](https://github.com/KitionAI/kition-note) · [Table](https://github.com/KitionAI/kition-table) · [Board](https://github.com/KitionAI/kition-board) · [Doc](https://github.com/KitionAI/kition-doc) · [Sheet](https://github.com/KitionAI/kition-sheet) · [Slide](https://github.com/KitionAI/kition-slide) · [PDF](https://github.com/KitionAI/kition-pdf) · [HTML](https://github.com/KitionAI/kition-html) |
-| Design | [Photo](https://github.com/KitionAI/kition-photo) · [Vector](https://github.com/KitionAI/kition-vector) · [Layout](https://github.com/KitionAI/kition-layout) · [Design](https://github.com/KitionAI/kition-design) |
+| Design | [Photo](https://github.com/KitionAI/kition-photo) · [Vector](https://github.com/KitionAI/kition-vector) · [Layout](https://github.com/KitionAI/kition-layout) · [Mockup](https://github.com/KitionAI/kition-mockup) |
 | Media | [Film](https://github.com/KitionAI/kition-film) · [Motion](https://github.com/KitionAI/kition-motion) |
 | Engineering | [CAD](https://github.com/KitionAI/kition-cad) · [Scene](https://github.com/KitionAI/kition-scene) |
 <!-- kition-family:end -->
