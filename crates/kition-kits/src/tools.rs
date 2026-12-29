@@ -1454,7 +1454,7 @@ fn view_refused(kit: &KitDefinition, command: &str, view: &RenderView, refused: 
     }
 }
 
-/// What a rendered preview shows, for its caption: `part 2 of `a.kdesign``, `layer:12 of `a.kdesign``,
+/// What a rendered preview shows, for its caption: `part 2 of `a.kmockup``, `layer:12 of `a.kmockup``,
 /// `{"id":"sequence:2","time":3} of `a.kfilm``.
 fn rendered_caption(kit: &KitDefinition, params: &Map<String, Value>, file: &str) -> String {
     let what = if let Some(target) = params.get("target") {
@@ -8618,7 +8618,7 @@ mod tests {
     #[test]
     fn only_kits_that_declare_drafts_or_an_object_model_offer_their_tools() {
         crate::definitions::fixture_kits();
-        let design = kit("kit.design");
+        let mockup = kit("kit.mockup");
         let film = kit("kit.film");
         let manifest_of = |file: &str| -> Value {
             let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/kits").join(file);
@@ -8632,27 +8632,27 @@ mod tests {
         manifest["agent"]["prefix"] = json!("flat");
         manifest["agent"]["objectModel"] = json!(false);
         let html = KitDefinition::from_manifest(&manifest).unwrap_or_else(|err| panic!("{err}"));
-        // Every published kit keeps drafts since design, scene and html declared them (2026-11-29):
-        // the kit without them is design's manifest with `agent.drafts` false and its own prefix.
-        let mut manifest = manifest_of("design.json");
+        // Every published kit keeps drafts since mockup, scene and html declared them (2026-11-29):
+        // the kit without them is mockup's manifest with `agent.drafts` false and its own prefix.
+        let mut manifest = manifest_of("mockup.json");
         manifest["id"] = json!("kit.plain");
         manifest["agent"]["prefix"] = json!("plain");
         manifest["agent"]["drafts"] = json!(false);
         // It offers `<prefix>_batch` too, which a kit declares (`agent.batch`, default false).
         manifest["agent"]["batch"] = json!(true);
         let no_drafts = KitDefinition::from_manifest(&manifest).unwrap_or_else(|err| panic!("{err}"));
-        assert!(no_drafts.agent.batch && !design.agent.batch && !html.agent.batch);
-        assert!(!no_drafts.agent.drafts && no_drafts.agent.object_model && design.agent.drafts && design.agent.object_model);
+        assert!(no_drafts.agent.batch && !mockup.agent.batch && !html.agent.batch);
+        assert!(!no_drafts.agent.drafts && no_drafts.agent.object_model && mockup.agent.drafts && mockup.agent.object_model);
         assert!(film.agent.drafts && html.agent.drafts && !html.agent.object_model);
         for (kit, action, offered) in [
             (no_drafts, Action::DraftReady, false),
             (no_drafts, Action::DraftReopen, false),
             (no_drafts, Action::Query, true),
             (no_drafts, Action::Batch, true),
-            (design, Action::DraftReady, true),
-            (design, Action::DraftReopen, true),
-            (design, Action::Query, true),
-            (design, Action::Batch, false),
+            (mockup, Action::DraftReady, true),
+            (mockup, Action::DraftReopen, true),
+            (mockup, Action::Query, true),
+            (mockup, Action::Batch, false),
             (film, Action::DraftReady, true),
             (film, Action::DraftReopen, true),
             (html, Action::DraftReady, true),
@@ -9379,9 +9379,9 @@ mod tests {
     #[test]
     fn the_default_preview_is_the_kit_s_render_framed_to_the_content() {
         crate::definitions::fixture_kits();
-        let params = render_params(&json!({ "path": "a.kdesign", "preview": true }), None, &RenderView::Unknown, &[]).unwrap_or_default();
+        let params = render_params(&json!({ "path": "a.kmockup", "preview": true }), None, &RenderView::Unknown, &[]).unwrap_or_default();
         assert_eq!(Value::Object(params), json!({ "scale": 1 }), "the document at scale 1 (KHP A39)");
-        let doubled = render_params(&json!({ "path": "a.kdesign", "scale": 2 }), None, &RenderView::Unknown, &[]).unwrap_or_default();
+        let doubled = render_params(&json!({ "path": "a.kmockup", "scale": 2 }), None, &RenderView::Unknown, &[]).unwrap_or_default();
         assert_eq!(doubled.get("scale"), Some(&json!(2)));
     }
 

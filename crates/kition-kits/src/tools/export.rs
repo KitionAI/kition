@@ -187,7 +187,7 @@ pub(super) async fn export(kits: &KitManager, kit: &'static KitDefinition, input
     let mut params = params(export, &format, input.get("options"))?;
     if kit.id == "kit.scene" && format == "mp4" {
         scene_audio(kits, &mut params)?;
-    } else if matches!(kit.id, "kit.photo" | "kit.html" | "kit.design") && format == "mp4" {
+    } else if matches!(kit.id, "kit.photo" | "kit.html" | "kit.mockup") && format == "mp4" {
         resolve_audio(kits, &mut params, false)?;
     }
     // The document a headless export reads, for a picture format's pages ([`headless`]).

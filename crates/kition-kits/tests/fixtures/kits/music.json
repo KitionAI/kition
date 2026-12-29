@@ -1,0 +1,102 @@
+{
+  "$schema": "https://github.com/KitionAI/kition-sdk/schemas/kit.schema.json",
+  "khp": "202612",
+  "level": "agent-ready",
+  "id": "kit.music",
+  "name": "Music",
+  "version": "0.2.7",
+  "license": "Apache-2.0",
+  "distribution": "plugin",
+  "engine": {
+    "runtime": "rust-wasm",
+    "module": "kition_music_kit",
+    "class": "MusicDocument",
+    "contract": 2,
+    "crate": "kition-music-kit",
+    "editorState": []
+  },
+  "formats": [
+    {
+      "id": "kmusic",
+      "extensions": ["kmusic"],
+      "mime": "application/vnd.kition.music+zip",
+      "role": "edit"
+    }
+  ],
+  "creates": [{ "id": "music", "extension": "kmusic", "baseName": "Untitled music", "size": { "width": 1024, "height": 576 } }],
+  "exports": [
+    { "extension": "wav", "mime": "audio/wav", "command": "file.export" },
+    { "extension": "mid", "mime": "audio/midi", "command": "file.export" }
+  ],
+  "capabilities": ["kdm"],
+  "extras": {
+    "exportStart": { "params": ["params: string"], "returns": "number", "description": "Starts an export to WAV files with file.export's parameters as JSON; answers the job." },
+    "exportStep": { "params": ["job: number"], "returns": "string", "description": "Renders the next second of an export: {finished, progress, outputs} as JSON, outputs holding the file this step finished, if it did." },
+    "exportCancel": { "params": ["job: number"], "returns": "boolean", "description": "Stops an export; whether it was running." },
+    "songTempos": { "params": [], "returns": "string", "description": "The tempos as the song is played, a ramp step by step: [[beat, thousandths of a beat a minute]] as JSON." },
+    "patternNotes": { "params": ["known: string"], "returns": "string", "description": "The notes of every pattern whose print is not the one in known ({pattern: print} as JSON): {pattern: {print, notes: [[id, start, duration, pitch, velocity, muted]]}} as JSON." },
+    "playPlan": { "params": [], "returns": "Uint8Array", "description": "The song for the player of the page's audio thread: the score an export renders, its strips in the tracks' order, and the metronome's beats." },
+    "missingInstruments": { "params": [], "returns": "string", "description": "The instruments the song plays whose own recordings the engine was not handed: their kinds as JSON." },
+    "giveInstrument": { "params": ["kind: string", "zones: string", "bytes: Uint8Array"], "returns": "void", "description": "Hands the engine the recordings an instrument plays, which is no edit: what they are, as JSON, and their audio file. Every open song has them. Fails when they cannot be played." },
+    "playSounds": { "params": [], "returns": "string", "description": "The sounds playPlan names that the engine holds: [{key: [low, high], recording, frames}] as JSON, the key in two halves of 32 bits; for an instrument's own recordings {key, instrument, frames, zones}, instrument being its kind and zones where each of them lies. It changes only with the audio file, the song's sample rate and the instruments handed over." },
+    "soundPart": { "params": ["recording: string", "from: number", "frames: number"], "returns": "Uint8Array", "description": "At most so many samples a side of a recording, or of an instrument's own recordings by its kind, at the song's sample rate, from one on: the left ones, then the right ones, as 32-bit floats, the lowest byte first." },
+    "soundPeaks": { "params": ["recording: string"], "returns": "Uint8Array", "description": "The shape of a recording: the lowest and the highest sample of both sides for each 256 samples at the song's sample rate, as 32-bit floats, the lowest byte first." },
+    "heldAssets": { "params": [], "returns": "string", "description": "The audio files of the song's recordings that the engine holds, for the host to keep: [{ref, mime, name?}] as JSON." },
+    "assetBytes": { "params": ["ref: string"], "returns": "Uint8Array", "description": "The bytes of an audio file; empty when the engine does not hold it." },
+    "missingAssets": { "params": [], "returns": "string", "description": "The audio files the song's recordings name and the engine does not hold: their references as JSON." },
+    "giveAsset": { "params": ["ref: string", "bytes: Uint8Array"], "returns": "number", "description": "Hands the engine an audio file the host keeps, which is no edit; answers how long it sounds, in ticks. Fails when the bytes are not those of the reference or cannot be played." }
+  },
+  "ui": {
+    "mode": "embedded",
+    "entry": "ui/index.html",
+    "menus": ["File", "Edit", "View"],
+    "layout": "timeline",
+    "brand": { "light": "#0f766e", "dark": "#5eead4" },
+    "display": "menus"
+  },
+  "agent": {
+    "prefix": "music",
+    "tools": "document",
+    "drafts": true,
+    "objectModel": true,
+    "on": "none",
+    "layout": false,
+    "render": "file.render",
+    "export": { "command": "file.export", "data": "base64" },
+    "values": { "kdm.Color": ["rgb"] },
+    "editorOnly": { "edit.steps": "music_run with several steps; when one is refused, the others are taken back" },
+    "details": {"type": "object", "properties": {"duration": {"type": "integer", "unit": "tick"}, "end": {"type": "integer", "unit": "beat"}, "meters": {"type": "array", "items": {"type": "object", "properties": {"start": {"type": "integer", "unit": "beat"}}}}, "patterns": {"type": "array", "items": {"type": "object", "properties": {"duration": {"type": "integer", "unit": "beat"}}}}, "recordings": {"type": "array", "items": {"type": "object", "properties": {"duration": {"type": "integer", "unit": "tick"}}}}, "sections": {"type": "array", "items": {"type": "object", "properties": {"duration": {"type": "integer", "unit": "beat"}, "phrase": {"type": "integer", "unit": "beat"}, "start": {"type": "integer", "unit": "beat"}, "time": {"type": "integer", "unit": "tick"}}}}, "tempos": {"type": "array", "items": {"type": "object", "properties": {"start": {"type": "integer", "unit": "beat"}}}}, "tracks": {"type": "array", "items": {"type": "object", "properties": {"automations": {"type": "array", "items": {"type": "object", "properties": {"keys": {"type": "array", "items": {"type": "object", "properties": {"time": {"type": "integer", "unit": "beat"}}}}}}}, "clips": {"type": "array", "items": {"type": "object", "properties": {"duration": {"type": "integer", "unit": "beat"}, "fadeIn": {"type": "integer", "unit": "beat"}, "fadeOut": {"type": "integer", "unit": "beat"}, "sourceIn": {"type": "integer", "unit": "beat"}, "start": {"type": "integer", "unit": "beat"}}}}, "effects": {"type": "array", "items": {"type": "object", "properties": {"automations": {"type": "array", "items": {"type": "object", "properties": {"keys": {"type": "array", "items": {"type": "object", "properties": {"time": {"type": "integer", "unit": "beat"}}}}}}}}}}, "instrument": {"type": "object", "properties": {"automations": {"type": "array", "items": {"type": "object", "properties": {"keys": {"type": "array", "items": {"type": "object", "properties": {"time": {"type": "integer", "unit": "beat"}}}}}}}}}, "sends": {"type": "array", "items": {"type": "object", "properties": {"automations": {"type": "array", "items": {"type": "object", "properties": {"keys": {"type": "array", "items": {"type": "object", "properties": {"time": {"type": "integer", "unit": "beat"}}}}}}}}}}}}}}},
+    "describe": {
+      "noun": "song",
+      "fileTypes": ".kmusic",
+      "reports": "its tempos and time signatures, sections, tracks with their instruments, effects and clips, its patterns, and its recordings",
+      "covers": "tempo, time signature and key, sections, tracks, instruments, effects, sends, automation, patterns and their notes, clips, recordings from audio files, samplers, and MIDI files; `song.fit` makes the song last as long as a picture does",
+      "queries": "`track`, `pattern`, `note`, `clip`, or `recording`",
+      "example": "pattern.add",
+      "use": "music, a score or a backing track"
+    }
+  },
+  "headless": {
+    "executable": "kition-music",
+    "protocol": "kition-kit/1",
+    "features": [
+      "view.describe",
+      "file.check",
+      "file.identity",
+      "file.takeOutput",
+      "template.instantiate",
+      "model.open",
+      "model.import",
+      "model.export",
+      "model.save",
+      "model.describe",
+      "model.batch"
+    ]
+  },
+  "model": {
+    "schema": "crates/kdm/kdm-model/model/schema.json",
+    "schemaVersion": 1
+  },
+  "collaboration": { "leases": ["object"], "serverValidation": false },
+  "objectModel": { "namespace": "Music" }
+}

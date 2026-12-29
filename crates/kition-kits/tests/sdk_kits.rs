@@ -59,11 +59,11 @@ const CASES: &[Case] = &[
         file_command: ("file.save", || json!({ "path": "elsewhere.html" })),
     },
     Case {
-        kit: "kit.vector",
-        fixture: "Drawing.kvector",
-        command: "shape.ellipse",
-        params: || json!({ "frame": { "x": 100, "y": 20, "width": 60, "height": 60 } }),
-        file_command: ("file.save", || json!({ "path": "elsewhere.kvector" })),
+        kit: "kit.design",
+        fixture: "Poster.kdesign",
+        command: "shape.add",
+        params: || json!({ "parent": "page:page", "frame": { "x": 100, "y": 20, "width": 60, "height": 60 }, "geometry": { "preset": "ellipse" } }),
+        file_command: ("file.save", || json!({ "path": "elsewhere.kdesign" })),
     },
     Case {
         kit: "kit.motion",
@@ -73,11 +73,11 @@ const CASES: &[Case] = &[
         file_command: ("file.saveAs", || json!({ "path": "elsewhere.kmotion" })),
     },
     Case {
-        kit: "kit.layout",
-        fixture: "Flyer.klayout",
-        command: "frame.add",
-        params: || json!({ "spread": "spread:5", "frame": { "x": 300, "y": 300, "width": 100, "height": 100 }, "content": "unassigned" }),
-        file_command: ("file.saveACopy", || json!({ "path": "elsewhere.klayout" })),
+        kit: "kit.music",
+        fixture: "Song.kmusic",
+        command: "track.add",
+        params: || json!({ "name": "Bass", "instrument": { "kind": "bass" } }),
+        file_command: ("file.save", || json!({ "path": "elsewhere.kmusic" })),
     },
     Case {
         kit: "kit.film",
@@ -155,11 +155,11 @@ const CASES: &[Case] = &[
         file_command: ("file.save", || json!({ "path": "elsewhere.kscene" })),
     },
     Case {
-        kit: "kit.design",
-        fixture: "Screen.kdesign",
+        kit: "kit.mockup",
+        fixture: "Screen.kmockup",
         command: "node.add",
         params: || json!({ "kind": "rectangle", "parent": "page:1", "frame": { "x": 0, "y": 0, "width": 40, "height": 40 } }),
-        file_command: ("file.save", || json!({ "path": "elsewhere.kdesign" })),
+        file_command: ("file.save", || json!({ "path": "elsewhere.kmockup" })),
     },
 ];
 
@@ -315,26 +315,26 @@ fn catalogue(kit: &str) -> Option<Vec<String>> {
     Some(entries.iter().filter_map(|entry| entry["code"].as_str().map(str::to_owned)).collect())
 }
 
-/// Design is Agent-ready (KHP A38, A39, A41) through the agent's tools on its headless executable:
+/// Mockup is Agent-ready (KHP A38, A39, A41) through the agent's tools on its headless executable:
 /// the check answers codes of its catalogue, inspect previews a diagnostic's target and a page
 /// with the kit's own `file.render`, and export writes PNG, JPEG, SVG, and PDF files as new files
 /// without changing or saving the design, however the kit reports the commands' view revision.
-/// Cases: kition.agent.kit-export/design-formats, kition.agent.kit-preview/design-target.
+/// Cases: kition.agent.kit-export/mockup-formats, kition.agent.kit-preview/mockup-target.
 #[tokio::test]
-async fn the_agent_checks_previews_and_exports_a_design() {
-    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/Screen.kdesign");
-    let executable = match binary("kit.design", &fixture) {
+async fn the_agent_checks_previews_and_exports_a_mockup() {
+    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/Screen.kmockup");
+    let executable = match binary("kit.mockup", &fixture) {
         Executable::Found(executable) => executable,
         Executable::Missing | Executable::Stale(_) => {
-            skip(format!("kit.design: build kition-design (cargo build -p kition-design in kition-design) or set {}", variable("kit.design")));
+            skip(format!("kit.mockup: build kition-mockup (cargo build -p kition-mockup in kition-mockup) or set {}", variable("kit.mockup")));
             return;
         }
     };
-    let kit = definition(&executable, "kit.design");
+    let kit = definition(&executable, "kit.mockup");
     let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
     std::fs::create_dir_all(dir.path().join("work")).unwrap_or_else(|err| panic!("{err}"));
     let original = std::fs::read(&fixture).unwrap_or_else(|err| panic!("{err}"));
-    let file = dir.path().join("work/Screen.kdesign");
+    let file = dir.path().join("work/Screen.kmockup");
     std::fs::write(&file, &original).unwrap_or_else(|err| panic!("{err}"));
     let kits = manager(dir.path(), kit, executable);
     let call = |name: &'static str, input: Value| {
@@ -347,38 +347,38 @@ async fn the_agent_checks_previews_and_exports_a_design() {
         }
     };
     let offered: Vec<String> = kition_kits::tools::installed(&kits).into_iter().map(|spec| spec.name).collect();
-    assert!(offered.iter().any(|name| name == "design_export"), "{offered:?}");
+    assert!(offered.iter().any(|name| name == "mockup_export"), "{offered:?}");
 
     // A layer off whole pixels: the check reports it with the layer as its target.
     call(
-        "design_run",
-        json!({ "path": "work/Screen.kdesign", "steps": [{ "command": "node.add", "params": { "kind": "rectangle", "parent": "page:1", "frame": { "x": 10.5, "y": 10.5, "width": 40, "height": 40 } } }] }),
+        "mockup_run",
+        json!({ "path": "work/Screen.kmockup", "steps": [{ "command": "node.add", "params": { "kind": "rectangle", "parent": "page:1", "frame": { "x": 10.5, "y": 10.5, "width": 40, "height": 40 } } }] }),
     )
     .await;
     let edited = std::fs::read(&file).unwrap_or_else(|err| panic!("{err}"));
-    let checked = call("design_check", json!({ "path": "work/Screen.kdesign" })).await;
+    let checked = call("mockup_check", json!({ "path": "work/Screen.kmockup" })).await;
     let diagnostics = checked.output["diagnostics"].as_array().cloned().unwrap_or_default();
     let codes: Vec<&str> = diagnostics.iter().filter_map(|diagnostic| diagnostic["code"].as_str()).collect();
-    assert!(codes.contains(&"design.off-pixel"), "{codes:?}");
-    match catalogue("design") {
+    assert!(codes.contains(&"mockup.off-pixel"), "{codes:?}");
+    match catalogue("mockup") {
         Some(known) => assert!(codes.iter().all(|code| known.iter().any(|known| known == code)), "every code is in the catalogue: {codes:?}"),
-        None => eprintln!("no design package: the catalogue codes were not compared"),
+        None => eprintln!("no mockup package: the catalogue codes were not compared"),
     }
     let target = diagnostics
         .iter()
-        .find(|diagnostic| diagnostic["code"] == "design.off-pixel")
+        .find(|diagnostic| diagnostic["code"] == "mockup.off-pixel")
         .map(|diagnostic| diagnostic["target"].clone())
         .unwrap_or_default();
     assert!(target["objectId"].as_str().is_some_and(|id| id.starts_with("shape:")), "{target}");
 
     // The diagnostic's layer, drawn by the kit on whole pixels, then twice the size.
-    let layer = call("design_inspect", json!({ "path": "work/Screen.kdesign", "target": target, "preview": true })).await;
+    let layer = call("mockup_inspect", json!({ "path": "work/Screen.kmockup", "target": target, "preview": true })).await;
     let [preview] = layer.previews.as_slice() else { panic!("one preview: {}", layer.previews.len()) };
     assert_eq!(png_size(&preview.png), (41, 41), "{}", preview.caption);
     assert!(preview.caption.contains("shape:"), "{}", preview.caption);
-    let doubled = call("design_inspect", json!({ "path": "work/Screen.kdesign", "target": target, "scale": 2, "preview": true })).await;
+    let doubled = call("mockup_inspect", json!({ "path": "work/Screen.kmockup", "target": target, "scale": 2, "preview": true })).await;
     assert_eq!(png_size(&doubled.previews[0].png), (82, 82));
-    let page = call("design_inspect", json!({ "path": "work/Screen.kdesign", "target": { "id": "page:1" }, "maxSize": 64, "preview": true })).await;
+    let page = call("mockup_inspect", json!({ "path": "work/Screen.kmockup", "target": { "id": "page:1" }, "maxSize": 64, "preview": true })).await;
     let (width, height) = png_size(&page.previews[0].png);
     assert!(width.max(height) <= 64, "{width} x {height}");
     assert!(page.previews[0].caption.contains("page:1"), "{}", page.previews[0].caption);
@@ -387,7 +387,7 @@ async fn the_agent_checks_previews_and_exports_a_design() {
     let magic: [(&str, &[u8]); 4] = [("png", b"\x89PNG"), ("jpg", b"\xff\xd8\xff"), ("svg", b"<svg"), ("pdf", b"%PDF")];
     for (format, start) in magic {
         let to = format!("exports/Screen.{format}");
-        let exported = call("design_export", json!({ "path": "work/Screen.kdesign", "to": to })).await;
+        let exported = call("mockup_export", json!({ "path": "work/Screen.kmockup", "to": to })).await;
         assert_eq!(exported.output["files"][0]["path"], to);
         assert_eq!(exported.output["files"][0]["created"], true);
         let bytes = std::fs::read(dir.path().join(&to)).unwrap_or_else(|err| panic!("{err}"));
@@ -395,30 +395,30 @@ async fn the_agent_checks_previews_and_exports_a_design() {
         assert!(bytes.starts_with(start) || (format == "svg" && head.contains("<svg")), "{format}: {head:?}");
         assert_eq!(exported.output["bytes"], bytes.len());
     }
-    let again = call("design_export", json!({ "path": "work/Screen.kdesign", "to": "exports/Screen.png", "options": { "scale": 2 } })).await;
+    let again = call("mockup_export", json!({ "path": "work/Screen.kmockup", "to": "exports/Screen.png", "options": { "scale": 2 } })).await;
     assert_eq!(again.output["files"][0]["path"], "exports/Screen 2.png", "an existing file is never replaced");
     let first = std::fs::read(dir.path().join("exports/Screen.png")).unwrap_or_default();
     let second = std::fs::read(dir.path().join("exports/Screen 2.png")).unwrap_or_default();
     assert_eq!(png_size(&second).0, png_size(&first).0 * 2, "options reach the kit");
-    let refused = kition_kits::tools::call(&kits, "design_export", &json!({ "path": "work/Screen.kdesign", "to": "exports/Screen.gif" }))
+    let refused = kition_kits::tools::call(&kits, "mockup_export", &json!({ "path": "work/Screen.kmockup", "to": "exports/Screen.gif" }))
         .await
         .and_then(Result::err)
         .map(|err| err.message)
         .unwrap_or_default();
     assert!(refused.contains("png, jpg, webp, svg, pdf, xml, fig, or mp4"), "{refused}");
-    let after = call("design_inspect", json!({ "path": "work/Screen.kdesign", "preview": false })).await;
+    let after = call("mockup_inspect", json!({ "path": "work/Screen.kmockup", "preview": false })).await;
     assert_eq!(after.output["dirty"], false, "renders and exports are not edits");
     assert_eq!(std::fs::read(&file).unwrap_or_default(), edited, "and the design on disk is as it was saved");
     kits.shutdown().await;
 }
 
-/// The names of a design's layers, in tree order, as `design_query` reads them from the object
+/// The names of a design's layers, in tree order, as `mockup_query` reads them from the object
 /// model, with their object ids.
-async fn design_layers(kits: &KitManager, path: &str) -> Vec<(String, String)> {
-    let read = kition_kits::tools::call(kits, "design_query", &json!({ "path": path, "follow": "nodes", "fields": ["name"] }))
+async fn mockup_layers(kits: &KitManager, path: &str) -> Vec<(String, String)> {
+    let read = kition_kits::tools::call(kits, "mockup_query", &json!({ "path": path, "follow": "nodes", "fields": ["name"] }))
         .await
-        .unwrap_or_else(|| panic!("design_query is a kit tool"))
-        .unwrap_or_else(|err| panic!("design_query: {}", err.message));
+        .unwrap_or_else(|| panic!("mockup_query is a kit tool"))
+        .unwrap_or_else(|err| panic!("mockup_query: {}", err.message));
     read.output["objects"]
         .as_array()
         .cloned()
@@ -428,29 +428,29 @@ async fn design_layers(kits: &KitManager, path: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Design on engine contract 2 serves its object model (schema `kit.design`, namespace `Design`) to the
-/// agent through its headless executable: `design_query` describes the schema and reads the layer
-/// tree, `design_run` renames a layer and draws another in one call and saves it (a failing step
+/// Mockup on engine contract 2 serves its object model (schema `kit.mockup`, namespace `Mockup`) to the
+/// agent through its headless executable: `mockup_query` describes the schema and reads the layer
+/// tree, `mockup_run` renames a layer and draws another in one call and saves it (a failing step
 /// keeps nothing of its run), the agent's undo and redo take the run's steps back and forward, and
 /// the saved file carries its KDM state, so the layers keep their object ids when the design is
-/// opened again. Design's edits are its commands: it offers no batch.
-/// Cases: kition.agent.kit-object-model/design-headless.
+/// opened again. Mockup's edits are its commands: it offers no batch.
+/// Cases: kition.agent.kit-object-model/mockup-headless.
 #[tokio::test]
-async fn the_agent_reads_and_edits_a_design_through_its_object_model() {
-    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/Screen.kdesign");
-    let executable = match binary("kit.design", &fixture) {
+async fn the_agent_reads_and_edits_a_mockup_through_its_object_model() {
+    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/Screen.kmockup");
+    let executable = match binary("kit.mockup", &fixture) {
         Executable::Found(executable) => executable,
         Executable::Missing | Executable::Stale(_) => {
-            skip(format!("kit.design: build kition-design (cargo build -p kition-design in kition-design) or set {}", variable("kit.design")));
+            skip(format!("kit.mockup: build kition-mockup (cargo build -p kition-mockup in kition-mockup) or set {}", variable("kit.mockup")));
             return;
         }
     };
-    let kit = definition(&executable, "kit.design");
+    let kit = definition(&executable, "kit.mockup");
     let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
     std::fs::create_dir_all(dir.path().join("work")).unwrap_or_else(|err| panic!("{err}"));
-    let file = dir.path().join("work/Screen.kdesign");
+    let file = dir.path().join("work/Screen.kmockup");
     std::fs::copy(&fixture, &file).unwrap_or_else(|err| panic!("{err}"));
-    let path = "work/Screen.kdesign";
+    let path = "work/Screen.kmockup";
     let kits = manager(dir.path(), kit, executable.clone());
     let call = |name: &'static str, input: Value| {
         let kits = &kits;
@@ -459,34 +459,34 @@ async fn the_agent_reads_and_edits_a_design_through_its_object_model() {
 
     // The schema: the root `Design`, its layer tree of `Node` objects (`describe: "types"`, with
     // the root read beside it).
-    let described = call("design_query", json!({ "path": path, "describe": "types", "objects": ["root"] }))
+    let described = call("mockup_query", json!({ "path": path, "describe": "types", "objects": ["root"] }))
         .await
-        .unwrap_or_else(|err| panic!("design_query: {}", err.message));
+        .unwrap_or_else(|err| panic!("mockup_query: {}", err.message));
     assert_eq!(described.output["objects"][0]["id"], "design");
     assert_eq!(described.output["objects"][0]["type"], "Design");
     let types = described.output["types"].as_str().unwrap_or_default();
     assert!(types.contains("Design (root)") && types.contains("nodes: tree of Node"), "{types}");
     assert_eq!(
-        kits.described("kit.design").map(|schema| schema["kit"].clone()),
-        Some(json!("kit.design")),
+        kits.described("kit.mockup").map(|schema| schema["kit"].clone()),
+        Some(json!("kit.mockup")),
         "the kit's schema is kept for the tools' argument enums"
     );
-    let before = design_layers(&kits, path).await;
+    let before = mockup_layers(&kits, path).await;
     let names: Vec<&str> = before.iter().map(|(_, name)| name.as_str()).collect();
     assert_eq!(names, ["Page 1", "Frame 1", "Rectangle"]);
     let rectangle = before[2].0.clone();
 
     // One run: rename the rectangle and draw another one; saved.
     call(
-        "design_run",
+        "mockup_run",
         json!({ "path": path, "steps": [
             { "command": "node.set", "params": { "ids": [rectangle], "props": { "name": "Hero card" } } },
             { "command": "node.add", "params": { "kind": "rectangle", "parent": "page:1", "frame": { "x": 600, "y": 120, "width": 200, "height": 120 } } }
         ] }),
     )
     .await
-    .unwrap_or_else(|err| panic!("design_run: {}", err.message));
-    let edited = design_layers(&kits, path).await;
+    .unwrap_or_else(|err| panic!("mockup_run: {}", err.message));
+    let edited = mockup_layers(&kits, path).await;
     assert_eq!(edited.len(), 4, "{edited:?}");
     assert!(edited.contains(&(rectangle.clone(), "Hero card".to_owned())));
     let saved = std::fs::read(&file).unwrap_or_else(|err| panic!("{err}"));
@@ -500,26 +500,26 @@ async fn the_agent_reads_and_edits_a_design_through_its_object_model() {
     let history = |command: &'static str| {
         let call = &call;
         async move {
-            call("design_run", json!({ "path": path, "steps": [{ "command": command }], "save": false }))
+            call("mockup_run", json!({ "path": path, "steps": [{ "command": command }], "save": false }))
                 .await
-                .unwrap_or_else(|err| panic!("design_run {command}: {}", err.message));
+                .unwrap_or_else(|err| panic!("mockup_run {command}: {}", err.message));
         }
     };
     history("edit.undo").await;
-    let undone = design_layers(&kits, path).await;
+    let undone = mockup_layers(&kits, path).await;
     let names: Vec<&str> = undone.iter().map(|(_, name)| name.as_str()).collect();
     assert_eq!(names, ["Page 1", "Frame 1", "Hero card"], "undo takes the new rectangle back");
     assert_eq!(undone[2].0, rectangle);
     history("edit.undo").await;
-    assert_eq!(design_layers(&kits, path).await, before, "a second undo takes the rename back");
+    assert_eq!(mockup_layers(&kits, path).await, before, "a second undo takes the rename back");
     history("edit.redo").await;
-    assert_eq!(design_layers(&kits, path).await, undone, "redo brings the rename back");
+    assert_eq!(mockup_layers(&kits, path).await, undone, "redo brings the rename back");
     history("edit.redo").await;
-    assert_eq!(design_layers(&kits, path).await, edited, "a second redo brings the rectangle back");
+    assert_eq!(mockup_layers(&kits, path).await, edited, "a second redo brings the rectangle back");
 
     // A failing step changes nothing, in the open design and in its file, and names itself.
     let refused = call(
-        "design_run",
+        "mockup_run",
         json!({ "path": path, "steps": [
             { "command": "node.set", "params": { "ids": [rectangle], "props": { "name": "Never" } } },
             { "command": "node.set", "params": { "ids": ["shape:999999"], "props": { "name": "x" } } }
@@ -531,57 +531,57 @@ async fn the_agent_reads_and_edits_a_design_through_its_object_model() {
     assert_eq!(refused.code.as_str(), "command-failed", "{}", refused.message);
     assert!(refused.message.contains("not-found: `ids[0]` is \"shape:999999\""), "the error tells which id is missing: {}", refused.message);
     assert_eq!(refused.index, Some(1), "the failing step is named");
-    assert_eq!(design_layers(&kits, path).await, edited, "nothing of the run was kept");
+    assert_eq!(mockup_layers(&kits, path).await, edited, "nothing of the run was kept");
     assert_eq!(std::fs::read(&file).ok(), Some(saved), "the file is as the first run saved it");
 
     // The same over an unsaved edit: the edit stays, and is still the agent's to undo.
     let rename = |name: &str| json!({ "command": "node.set", "params": { "ids": [rectangle], "props": { "name": name } } });
-    call("design_run", json!({ "path": path, "steps": [rename("Unsaved card")], "save": false }))
+    call("mockup_run", json!({ "path": path, "steps": [rename("Unsaved card")], "save": false }))
         .await
-        .unwrap_or_else(|err| panic!("design_run: {}", err.message));
-    let unsaved = design_layers(&kits, path).await;
+        .unwrap_or_else(|err| panic!("mockup_run: {}", err.message));
+    let unsaved = mockup_layers(&kits, path).await;
     assert_eq!(unsaved[2].1, "Unsaved card");
     let missing = json!({ "command": "node.set", "params": { "ids": ["shape:999999"], "props": { "name": "x" } } });
-    call("design_run", json!({ "path": path, "steps": [rename("Never"), missing] }))
+    call("mockup_run", json!({ "path": path, "steps": [rename("Never"), missing] }))
         .await
         .err()
         .unwrap_or_else(|| panic!("a run with a missing target fails"));
-    assert_eq!(design_layers(&kits, path).await, unsaved, "the unsaved edit stays");
+    assert_eq!(mockup_layers(&kits, path).await, unsaved, "the unsaved edit stays");
     history("edit.undo").await;
-    assert_eq!(design_layers(&kits, path).await, edited, "and the agent's undo takes it back");
+    assert_eq!(mockup_layers(&kits, path).await, edited, "and the agent's undo takes it back");
     kits.shutdown().await;
 
     // Opened again, the design is its saved KDM state: the same objects, the rename kept.
     let again = manager(dir.path(), kit, executable);
-    assert_eq!(design_layers(&again, path).await, edited);
+    assert_eq!(mockup_layers(&again, path).await, edited);
     again.shutdown().await;
 }
 
-/// Design schema `kit.design` v2 keeps the libraries a design uses as `Library` objects in
-/// `Design.libraries` (kition-design `docs/kdm.md`, V9). Through the headless executable the agent reads
-/// them with `design_query`, each with the library file's path as the design names it, and the
+/// Mockup schema `kit.mockup` v2 keeps the libraries a design uses as `Library` objects in
+/// `Design.libraries` (kition-mockup `docs/kdm.md`, V9). Through the headless executable the agent reads
+/// them with `mockup_query`, each with the library file's path as the design names it, and the
 /// engine reads the linked file beside the design through its host's lent files (`library.list`),
-/// never a copy. The fixtures were made with the Design package's engine: `Design System.kdesign` is a
-/// design published as a library (one component, "Button/Primary"), and `App.kdesign` links it
-/// (`library.add` with `Design System.kdesign`) and holds one instance of the button.
-/// Cases: kition.kit-links.pick-link/design-library-headless.
+/// never a copy. The fixtures were made with the Mockup package's engine: `Design System.kmockup` is a
+/// design published as a library (one component, "Button/Primary"), and `App.kmockup` links it
+/// (`library.add` with `Design System.kmockup`) and holds one instance of the button.
+/// Cases: kition.kit-links.pick-link/mockup-library-headless.
 #[tokio::test]
-async fn the_agent_reads_the_libraries_a_design_links() {
+async fn the_agent_reads_the_libraries_a_mockup_links() {
     let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
-    let executable = match binary("kit.design", &fixtures.join("App.kdesign")) {
+    let executable = match binary("kit.mockup", &fixtures.join("App.kmockup")) {
         Executable::Found(executable) => executable,
         Executable::Missing | Executable::Stale(_) => {
-            skip(format!("kit.design: build kition-design (cargo build -p kition-design in kition-design) or set {}", variable("kit.design")));
+            skip(format!("kit.mockup: build kition-mockup (cargo build -p kition-mockup in kition-mockup) or set {}", variable("kit.mockup")));
             return;
         }
     };
-    let kit = definition(&executable, "kit.design");
+    let kit = definition(&executable, "kit.mockup");
     let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
     std::fs::create_dir_all(dir.path().join("work")).unwrap_or_else(|err| panic!("{err}"));
-    for name in ["App.kdesign", "Design System.kdesign"] {
+    for name in ["App.kmockup", "Design System.kmockup"] {
         std::fs::copy(fixtures.join(name), dir.path().join("work").join(name)).unwrap_or_else(|err| panic!("{err}"));
     }
-    let path = "work/App.kdesign";
+    let path = "work/App.kmockup";
     let kits = manager(dir.path(), kit, executable);
     let call = |name: &'static str, input: Value| {
         let kits = &kits;
@@ -589,38 +589,38 @@ async fn the_agent_reads_the_libraries_a_design_links() {
     };
 
     let described =
-        call("design_query", json!({ "path": path, "describe": "types" })).await.unwrap_or_else(|err| panic!("design_query: {}", err.message));
+        call("mockup_query", json!({ "path": path, "describe": "types" })).await.unwrap_or_else(|err| panic!("mockup_query: {}", err.message));
     let types = described.output["types"].as_str().unwrap_or_default();
     assert!(types.contains("libraries: list of Library"), "schema v2 lists the design's libraries: {types}");
-    let read = call("design_query", json!({ "path": path, "follow": "libraries", "fields": ["name", "path", "version"] }))
+    let read = call("mockup_query", json!({ "path": path, "follow": "libraries", "fields": ["name", "path", "version"] }))
         .await
-        .unwrap_or_else(|err| panic!("design_query: {}", err.message));
+        .unwrap_or_else(|err| panic!("mockup_query: {}", err.message));
     let libraries = read.output["objects"].as_array().cloned().unwrap_or_default();
     assert_eq!(libraries.len(), 1, "{}", read.output);
     assert_eq!(libraries[0]["type"], "Library", "{}", read.output);
     assert_eq!(libraries[0]["fields"]["name"], "Design System");
-    assert_eq!(libraries[0]["fields"]["path"], "Design System.kdesign");
+    assert_eq!(libraries[0]["fields"]["path"], "Design System.kmockup");
 
     // library.list is the editor's command (the kit's `agent.editorOnly`): the person runs it.
     let opened = kits.open(Caller::User, path).await.unwrap_or_else(|err| panic!("open: {err}"));
     let listed = kits
-        .execute(Caller::User, "kit.design", &opened.document_id, "library.list", Map::new())
+        .execute(Caller::User, "kit.mockup", &opened.document_id, "library.list", Map::new())
         .await
         .unwrap_or_else(|err| panic!("library.list: {err}"))
         .result
         .unwrap_or_default();
     let listed = &listed["libraries"][0];
-    assert_eq!(listed["path"], "Design System.kdesign", "{listed}");
+    assert_eq!(listed["path"], "Design System.kmockup", "{listed}");
     assert_eq!(listed["version"], 1, "{listed}");
     assert!(listed.get("error").is_none(), "the linked file is read: {listed}");
     kits.shutdown().await;
-    let library = std::fs::read(dir.path().join("work/Design System.kdesign")).unwrap_or_else(|err| panic!("{err}"));
-    let fixture = std::fs::read(fixtures.join("Design System.kdesign")).unwrap_or_else(|err| panic!("{err}"));
+    let library = std::fs::read(dir.path().join("work/Design System.kmockup")).unwrap_or_else(|err| panic!("{err}"));
+    let fixture = std::fs::read(fixtures.join("Design System.kmockup")).unwrap_or_else(|err| panic!("{err}"));
     assert_eq!(library, fixture, "the library file is read, never written");
 
     // Without the file, the engine says it cannot read the library: it read the linked file.
-    std::fs::remove_file(dir.path().join("work/Design System.kdesign")).unwrap_or_else(|err| panic!("{err}"));
-    let Some(executable) = (match binary("kit.design", &fixtures.join("App.kdesign")) {
+    std::fs::remove_file(dir.path().join("work/Design System.kmockup")).unwrap_or_else(|err| panic!("{err}"));
+    let Some(executable) = (match binary("kit.mockup", &fixtures.join("App.kmockup")) {
         Executable::Found(executable) => Some(executable),
         Executable::Missing | Executable::Stale(_) => None,
     }) else {
@@ -629,13 +629,13 @@ async fn the_agent_reads_the_libraries_a_design_links() {
     let again = manager(dir.path(), kit, executable);
     let opened = again.open(Caller::User, path).await.unwrap_or_else(|err| panic!("open: {err}"));
     let missing = again
-        .execute(Caller::User, "kit.design", &opened.document_id, "library.list", Map::new())
+        .execute(Caller::User, "kit.mockup", &opened.document_id, "library.list", Map::new())
         .await
         .unwrap_or_else(|err| panic!("library.list: {err}"))
         .result
         .unwrap_or_default();
     let missing = &missing["libraries"][0];
-    assert!(missing["error"].as_str().is_some_and(|error| error.starts_with("Design System.kdesign")), "{missing}");
+    assert!(missing["error"].as_str().is_some_and(|error| error.starts_with("Design System.kmockup")), "{missing}");
     again.shutdown().await;
 }
 
@@ -647,11 +647,11 @@ const EXAMPLE_KITS: &[(&str, &str)] = &[
     ("kboard", "kit.board"),
     ("kdesign", "kit.design"),
     ("kfilm", "kit.film"),
-    ("klayout", "kit.layout"),
+    ("kmockup", "kit.mockup"),
     ("kmotion", "kit.motion"),
+    ("kmusic", "kit.music"),
     ("kscene", "kit.scene"),
     ("ktable", "kit.table"),
-    ("kvector", "kit.vector"),
     ("md", "kit.note"),
     ("pdf", "kit.pdf"),
     ("pptx", "kit.slide"),

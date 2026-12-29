@@ -105,7 +105,7 @@ async fn the_agent_reaches_the_window_with_the_file_open() {
         tokio::spawn(async move {
             let listing = events.next().await;
             assert_eq!(listing["method"], "kit/documents");
-            let documents = json!({ "documents": [{ "path": "art/Logo.kvector", "kit": "kit.vector", "dirty": false, "revision": 4 }] });
+            let documents = json!({ "documents": [{ "path": "art/Logo.kdesign", "kit": "kit.design", "dirty": false, "revision": 4 }] });
             assert_eq!(
                 post(
                     &app,
@@ -118,7 +118,7 @@ async fn the_agent_reaches_the_window_with_the_file_open() {
             let call = events.next().await;
             assert_eq!(call["method"], "kit/call");
             assert_eq!(call["params"]["tool"], "run");
-            let result = json!({ "completed": [{ "command": "shape.ellipse", "changed": true, "result": null }], "saved": true });
+            let result = json!({ "completed": [{ "command": "shape.add", "changed": true, "result": null }], "saved": true });
             assert_eq!(
                 post(
                     &app,
@@ -128,7 +128,7 @@ async fn the_agent_reaches_the_window_with_the_file_open() {
                 .await,
                 StatusCode::OK
             );
-            let changed = json!({ "jsonrpc": "2.0", "method": "kit.changed", "params": { "path": "art/Logo.kvector", "revision": 5, "by": "agent" } });
+            let changed = json!({ "jsonrpc": "2.0", "method": "kit.changed", "params": { "path": "art/Logo.kdesign", "revision": 5, "by": "agent" } });
             assert_eq!(post(&app, session, changed).await, StatusCode::OK);
             events
         })
@@ -136,26 +136,26 @@ async fn the_agent_reaches_the_window_with_the_file_open() {
 
     let live = kits
         .bridge()
-        .find("art/Logo.kvector")
+        .find("art/Logo.kdesign")
         .await
         .unwrap_or_else(|| panic!("the window has it open"));
     assert_eq!(
         (live.kit.as_str(), live.revision, live.session),
-        ("kit.vector", 4, session)
+        ("kit.design", 4, session)
     );
     let ran = kits
         .bridge()
         .call(
             &live,
             "run",
-            json!({ "steps": [{ "command": "shape.ellipse" }], "save": true }),
+            json!({ "steps": [{ "command": "shape.add" }], "save": true }),
         )
         .await
         .unwrap_or_else(|err| panic!("{err}"));
     assert_eq!(ran["completed"][0]["changed"], true);
     let events = window.await.unwrap_or_else(|err| panic!("{err}"));
     assert_eq!(
-        kits.bridge().last_change("art/Logo.kvector"),
+        kits.bridge().last_change("art/Logo.kdesign"),
         Some((5, "agent".to_owned()))
     );
 
@@ -183,5 +183,5 @@ async fn the_agent_reaches_the_window_with_the_file_open() {
     drop(events);
     tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     assert!(!kits.bridge().connected());
-    assert!(kits.bridge().find("art/Logo.kvector").await.is_none());
+    assert!(kits.bridge().find("art/Logo.kdesign").await.is_none());
 }

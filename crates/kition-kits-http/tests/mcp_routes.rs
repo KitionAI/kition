@@ -82,16 +82,16 @@ async fn speaks_mcp_over_http() {
     );
 }
 
-/// The Vector kit's executable, when it is built in the sibling kit checkout or named by its
+/// The Design kit's executable, when it is built in the sibling kit checkout or named by its
 /// environment variable.
-fn vector_binary() -> Option<PathBuf> {
+fn design_binary() -> Option<PathBuf> {
     if let Some(path) =
-        std::env::var_os("KITION_KIT_VECTOR_BINARY").filter(|value| !value.is_empty())
+        std::env::var_os("KITION_KIT_DESIGN_BINARY").filter(|value| !value.is_empty())
     {
         return Some(PathBuf::from(path));
     }
     let sibling = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!(
-        "../../../kition-vector/target/debug/kition-vector{}",
+        "../../../kition-design/target/debug/kition-design{}",
         std::env::consts::EXE_SUFFIX
     ));
     sibling.is_file().then_some(sibling)
@@ -120,27 +120,27 @@ fn conforms(listed: &Value, name: &str, result: &Value) {
 
 #[tokio::test]
 async fn calls_a_real_kit_and_returns_its_preview() {
-    let Some((binary, kit)) = vector_binary().and_then(|binary| {
+    let Some((binary, kit)) = design_binary().and_then(|binary| {
         let manifest = kition_kits::definitions::manifest_beside(&binary)?;
         Some((binary, KitDefinition::from_manifest_text(&manifest).ok()?))
     }) else {
         // CI fetches the pinned kits and sets KITION_REQUIRE_KITS=1 (.github/workflows/ci.yml).
         assert!(
             std::env::var_os("KITION_REQUIRE_KITS").is_none_or(|value| value != "1"),
-            "kit.vector: no executable with a kit.json beside it (KITION_REQUIRE_KITS=1)"
+            "kit.design: no executable with a kit.json beside it (KITION_REQUIRE_KITS=1)"
         );
-        eprintln!("skipped: build kition-vector (cargo build -p kition-vector in its repository)");
+        eprintln!("skipped: build kition-design (cargo build -p kition-design in its repository)");
         return;
     };
     let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
     std::fs::create_dir_all(dir.path().join("art")).unwrap_or_else(|err| panic!("{err}"));
     std::fs::copy(
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../kition-kits/tests/fixtures/Drawing.kvector"),
-        dir.path().join("art/Drawing.kvector"),
+            .join("../kition-kits/tests/fixtures/Poster.kdesign"),
+        dir.path().join("art/Poster.kdesign"),
     )
     .unwrap_or_else(|err| panic!("{err}"));
-    // `vector_batch` is offered only by a kit that declares `agent.batch` (the SDK's tool contract).
+    // `design_batch` is offered only by a kit that declares `agent.batch` (the SDK's tool contract).
     let batch = kit.agent.batch;
     let kits = KitManager::new(Some(dir.path().to_path_buf()), vec![(kit, Some(binary))]);
     let app = app(kits.clone());
@@ -159,19 +159,19 @@ async fn calls_a_real_kit_and_returns_its_preview() {
         })
         .unwrap_or_default();
     let expected: Vec<&str> = [
-        "vector_inspect",
-        "vector_commands",
-        "vector_run",
-        "vector_draft_ready",
-        "vector_draft_reopen",
-        "vector_query",
-        "vector_batch",
-        "vector_check",
-        "vector_export",
-        "vector_create",
+        "design_inspect",
+        "design_commands",
+        "design_run",
+        "design_draft_ready",
+        "design_draft_reopen",
+        "design_query",
+        "design_batch",
+        "design_check",
+        "design_export",
+        "design_create",
     ]
     .into_iter()
-    .filter(|name| batch || *name != "vector_batch")
+    .filter(|name| batch || *name != "design_batch")
     .collect();
     assert_eq!(names, expected);
     let read_only = |name: &str| {
@@ -182,12 +182,12 @@ async fn calls_a_real_kit_and_returns_its_preview() {
             .unwrap_or_default()
     };
     assert_eq!(
-        read_only("vector_check"),
+        read_only("design_check"),
         true,
-        "vector_check changes nothing"
+        "design_check changes nothing"
     );
     if batch {
-        assert_eq!(read_only("vector_batch"), false, "vector_batch writes");
+        assert_eq!(read_only("design_batch"), false, "design_batch writes");
     }
     assert_eq!(
         listed["result"]["tools"][0]["annotations"]["readOnlyHint"],
@@ -198,11 +198,11 @@ async fn calls_a_real_kit_and_returns_its_preview() {
         false
     );
 
-    let (_, inspected) = post(&app, json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": { "name": "vector_inspect", "arguments": { "path": "art/Drawing.kvector", "preview": true } } })).await;
+    let (_, inspected) = post(&app, json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": { "name": "design_inspect", "arguments": { "path": "art/Poster.kdesign", "preview": true } } })).await;
     let result = &inspected["result"];
     assert_eq!(result["isError"], false, "{result}");
-    conforms(&listed, "vector_inspect", result);
-    assert_eq!(result["structuredContent"]["path"], "art/Drawing.kvector");
+    conforms(&listed, "design_inspect", result);
+    assert_eq!(result["structuredContent"]["path"], "art/Poster.kdesign");
     let image = result["content"]
         .as_array()
         .and_then(|content| content.iter().find(|block| block["type"] == "image"))
@@ -210,18 +210,18 @@ async fn calls_a_real_kit_and_returns_its_preview() {
         .unwrap_or_default();
     assert_eq!(image["mimeType"], "image/png");
 
-    let (_, refused) = post(&app, json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": { "name": "vector_inspect", "arguments": { "path": "../outside.kvector" } } })).await;
+    let (_, refused) = post(&app, json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": { "name": "design_inspect", "arguments": { "path": "../outside.kdesign" } } })).await;
     assert_eq!(refused["result"]["isError"], true);
-    conforms(&listed, "vector_inspect", &refused["result"]);
+    conforms(&listed, "design_inspect", &refused["result"]);
     assert!(
         refused["result"]["structuredContent"]["error"]["code"].is_string(),
         "{refused}"
     );
 
     // The object model of the real kit: read, or a clear `unsupported` when its build serves none.
-    let (_, queried) = post(&app, json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": { "name": "vector_query", "arguments": { "path": "art/Drawing.kvector", "describe": "types", "objects": ["root"] } } })).await;
+    let (_, queried) = post(&app, json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": { "name": "design_query", "arguments": { "path": "art/Poster.kdesign", "describe": "types", "objects": ["root"] } } })).await;
     let result = &queried["result"];
-    conforms(&listed, "vector_query", result);
+    conforms(&listed, "design_query", result);
     if result["isError"] == true {
         assert_eq!(
             result["structuredContent"]["error"]["code"], "unsupported",
@@ -235,9 +235,9 @@ async fn calls_a_real_kit_and_returns_its_preview() {
         assert!(result["structuredContent"]["types"].is_string(), "{result}");
     }
     // Diagnostics of the real kit, or a clear `unsupported` when its build predates `file.check`.
-    let (_, checked) = post(&app, json!({ "jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": { "name": "vector_check", "arguments": { "path": "art/Drawing.kvector" } } })).await;
+    let (_, checked) = post(&app, json!({ "jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": { "name": "design_check", "arguments": { "path": "art/Poster.kdesign" } } })).await;
     let result = &checked["result"];
-    conforms(&listed, "vector_check", result);
+    conforms(&listed, "design_check", result);
     if result["isError"] == true {
         assert_eq!(
             result["structuredContent"]["error"]["code"], "unsupported",

@@ -895,11 +895,11 @@ mod tests {
     fn instructions_name_drafts_only_for_kits_that_keep_them() {
         let binary = tempfile::NamedTempFile::new().unwrap_or_else(|err| panic!("{err}"));
         let fixture = |id: &str| crate::definitions::fixture_kit(id);
-        let (design, sheet) = (fixture("kit.design"), fixture("kit.sheet"));
-        // Every published kit keeps drafts since design, scene and html declared them (2026-11-29):
-        // the kit without them is design's manifest with `agent.drafts` false and its own prefix.
+        let (mockup, sheet) = (fixture("kit.mockup"), fixture("kit.sheet"));
+        // Every published kit keeps drafts since mockup, scene and html declared them (2026-11-29):
+        // the kit without them is mockup's manifest with `agent.drafts` false and its own prefix.
         let mut manifest: Value = serde_json::from_str(
-            &std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/kits/design.json"))
+            &std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/kits/mockup.json"))
                 .unwrap_or_else(|err| panic!("{err}")),
         )
         .unwrap_or_else(|err| panic!("{err}"));
@@ -907,7 +907,7 @@ mod tests {
         manifest["agent"]["prefix"] = json!("plain");
         manifest["agent"]["drafts"] = json!(false);
         let plain = crate::definitions::KitDefinition::from_manifest(&manifest).unwrap_or_else(|err| panic!("{err}"));
-        assert!(!plain.agent.drafts && design.agent.drafts && sheet.agent.drafts);
+        assert!(!plain.agent.drafts && mockup.agent.drafts && sheet.agent.drafts);
         let serving = |served: &[&'static crate::definitions::KitDefinition]| {
             instructions(&KitManager::new(None, served.iter().map(|kit| (*kit, Some(binary.path().to_path_buf()))).collect()))
         };
@@ -917,8 +917,8 @@ mod tests {
         assert!(all.contains("With `draft: true`") && all.contains("`<kit>_draft_ready`"), "{all}");
         let some = serving(&[plain, sheet]);
         assert!(some.contains("Kits with drafts (`sheet_*`): with `draft: true`"), "{some}");
-        let design_too = serving(&[design, sheet]);
-        assert!(design_too.contains("With `draft: true`") && design_too.contains("`<kit>_draft_ready`"), "{design_too}");
+        let mockup_too = serving(&[mockup, sheet]);
+        assert!(mockup_too.contains("With `draft: true`") && mockup_too.contains("`<kit>_draft_ready`"), "{mockup_too}");
     }
 
     /// With the unified tools (`--unified`) only `kit_<action>` is there to call, so the

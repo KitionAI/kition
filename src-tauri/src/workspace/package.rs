@@ -135,7 +135,7 @@ const MAX_SCANNED_ENTRIES: usize = 10_000;
 const MAX_SCANNED_ENTRY: u64 = 256 << 20;
 
 /// [`scan`] of a workspace document: its bytes, and, when it is a ZIP (a
-/// kit's native container such as `.kboard`, `.klayout` or `.kfilm`, whose
+/// kit's native container such as `.kboard`, `.kslide` or `.kfilm`, whose
 /// `content.json` is deflated), every entry's inflated bytes too, so a
 /// reference inside a compressed entry is found. An entry that does not
 /// read is skipped; a ZIP that does not open is scanned as bytes only.

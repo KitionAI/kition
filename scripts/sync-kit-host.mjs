@@ -80,7 +80,11 @@ const revision = '098527a0ceb47e4cbe947a8d2fa7d22f528062aa'
 // that (`KitManager::with_unseen_opener`), and a window's documents say which of them the person sees. It is
 // kition-base's own change (its case regressions/issue-agent-read-opens-a-tab), and goes when Kition copies a
 // revision whose shared crates have it.
-const backports = ['pinned-kits-font-local-name.patch', 'unseen-opener.patch']
+//
+// new-kits: the kit of websites and apps is Mockup (`kit.mockup`), as kition-base's commits d9814948 and 20d7b3bb
+// have it in the kits' MCP server (the sound of a prototype's MP4 among it), and the manifests of Design and Music,
+// which are kits now. It goes when Kition copies a revision whose shared crates know the three.
+const backports = ['pinned-kits-font-local-name.patch', 'unseen-opener.patch', 'new-kits.patch']
 let sdk = checkout
 if (fs.existsSync(path.join(checkout, '.git'))) {
   sdk = fs.mkdtempSync(path.join(os.tmpdir(), 'kition-sdk-snapshot-'))
@@ -260,7 +264,7 @@ const walk = (dir, prefix = '') =>
 // which this repository does not carry; it is kition-sdk's test of its examples, not of the host.
 rustSkipped.add('crates/kition-kits/tests/hosts.rs')
 // kition-kits' tests/sdk_kits.rs is Kition's own: kition-sdk's copy tests the Note kit alone, and
-// Kition's cases also run it on the kits Kition ships (the Design kit's previews, exports, object
+// Kition's cases also run it on the kits Kition ships (the Mockup kit's previews, exports, object
 // model, and linked libraries among them), with these fixtures.
 rustSkipped.add('crates/kition-kits/tests/sdk_kits.rs')
 // The copied live editor test reads this command sequence.
@@ -268,12 +272,10 @@ files.push({ source: 'cases/regressions/issue-live-plan-state/steps.json', out: 
 const kitionOwned = new Set([
   'crates/kition-kits/tests/sdk_kits.rs',
   ...[
-    'App.kdesign',
+    'App.kmockup',
     'Budget.xlsx',
-    'Design System.kdesign',
-    'Drawing.kvector',
+    'Design System.kmockup',
     'Edit.kfilm',
-    'Flyer.klayout',
     'Letter.docx',
     'Motion.kmotion',
     'Page.html',
@@ -281,8 +283,10 @@ const kitionOwned = new Set([
     'Plan.kboard',
     'Report.pdf',
     'Room.kscene',
-    'Screen.kdesign',
+    'Poster.kdesign',
+    'Screen.kmockup',
     'Slide.kslide',
+    'Song.kmusic',
     'Tasks.ktable',
   ].map((name) => `crates/kition-kits/tests/fixtures/${name}`),
 ])

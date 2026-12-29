@@ -925,7 +925,7 @@ fn a_package_carries_no_hidden_and_no_text_file() {
         "../clips/a.mkv",
         "voice.aiff",
         "words.srt",
-        "Logo.kvector",
+        "Logo.kdesign",
         "a.pdf",
     ] {
         assert!(

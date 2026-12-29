@@ -1660,8 +1660,8 @@ mod binary;
 use binary::mock_binary as mock_kit;
 
 /// The agent calls a kit tool the model asked for, end to end: a model
-/// (replayed) asks for `vector_inspect`, the agent runs it against the mock
-/// kit standing in for Kition Vector, and the result is logged and answered.
+/// (replayed) asks for `design_inspect`, the agent runs it against the mock
+/// kit standing in for Kition Design, and the result is logged and answered.
 #[cfg(unix)]
 #[tokio::test]
 async fn the_agent_runs_a_kit_tool_the_model_asks_for() {
@@ -1670,15 +1670,15 @@ async fn the_agent_runs_a_kit_tool_the_model_asks_for() {
         eprintln!("skipped: build kition-kit-mock first (cargo build -p kition-kit-mock)");
         return;
     };
-    let vector = kition_kits::definitions::fixture_kit("kit.vector");
+    let design = kition_kits::definitions::fixture_kit("kit.design");
     let bin = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
-    let launcher = bin.path().join("kition-vector-mock.sh");
+    let launcher = bin.path().join("kition-design-mock.sh");
     // The mock reports the version of the kit it stands in for (lock-step, host rule H11).
     std::fs::write(
         &launcher,
         format!(
-            "#!/bin/sh\nKITION_KIT_MOCK_AS=kit.vector:kvector KITION_KIT_MOCK_VERSION={} exec '{}' \"$@\"\n",
-            vector.version,
+            "#!/bin/sh\nKITION_KIT_MOCK_AS=kit.design:kdesign KITION_KIT_MOCK_VERSION={} exec '{}' \"$@\"\n",
+            design.version,
             mock.display()
         ),
     )
@@ -1687,16 +1687,16 @@ async fn the_agent_runs_a_kit_tool_the_model_asks_for() {
         .unwrap_or_else(|err| panic!("{err}"));
     let Fixture { app, workspace, .. } = app_with(|root| {
         std::fs::create_dir_all(root.join("art")).unwrap_or_else(|err| panic!("{err}"));
-        std::fs::write(root.join("art/Note.kvector"), "hello")
+        std::fs::write(root.join("art/Note.kdesign"), "hello")
             .unwrap_or_else(|err| panic!("{err}"));
         Some(kition_kits::KitManager::new(
             Some(root.to_path_buf()),
-            vec![(vector, Some(launcher.clone()))],
+            vec![(design, Some(launcher.clone()))],
         ))
     });
     let session_id = new_session(&app).await;
     let base_url = fake_provider(vec![
-        tool_call_streamed("vector_inspect", json!({ "path": "art/Note.kvector" })),
+        tool_call_streamed("design_inspect", json!({ "path": "art/Note.kdesign" })),
         answer(&["The note says hello."]),
     ])
     .await;
@@ -1705,14 +1705,14 @@ async fn the_agent_runs_a_kit_tool_the_model_asks_for() {
     let streamed = events(&lines);
     let result = streamed
         .iter()
-        .find(|event| event["type"] == "tool/result" && event["name"] == "vector_inspect")
+        .find(|event| event["type"] == "tool/result" && event["name"] == "design_inspect")
         .cloned()
-        .unwrap_or_else(|| panic!("no vector_inspect result in {:?}", kinds(&streamed)));
+        .unwrap_or_else(|| panic!("no design_inspect result in {:?}", kinds(&streamed)));
     assert_eq!(result["isError"], false, "{result}");
     assert_eq!(turn_end(&lines)["reason"], "completed");
     assert_eq!(reply(&lines), "The note says hello.");
     assert_eq!(
-        std::fs::read_to_string(workspace.path().join("art/Note.kvector")).unwrap_or_default(),
+        std::fs::read_to_string(workspace.path().join("art/Note.kdesign")).unwrap_or_default(),
         "hello",
         "inspecting changes nothing"
     );

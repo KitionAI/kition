@@ -31,7 +31,7 @@ use kition_store::Db;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
-const NOTE: &str = "art/Note.kvector";
+const NOTE: &str = "art/Note.kdesign";
 
 struct Live {
     app: Router,
@@ -55,13 +55,13 @@ fn api_key() -> Option<String> {
 mod binary;
 use binary::mock_binary as mock_kit;
 
-/// A launcher that starts the mock kit as `kit.vector` for `.kvector` files.
-fn as_vector(dir: &Path, mock: &Path) -> PathBuf {
-    let script = dir.join("kition-vector-mock.sh");
+/// A launcher that starts the mock kit as `kit.design` for `.kdesign` files.
+fn as_design(dir: &Path, mock: &Path) -> PathBuf {
+    let script = dir.join("kition-design-mock.sh");
     std::fs::write(
         &script,
         format!(
-            "#!/bin/sh\nKITION_KIT_MOCK_AS=kit.vector:kvector exec '{}' \"$@\"\n",
+            "#!/bin/sh\nKITION_KIT_MOCK_AS=kit.design:kdesign exec '{}' \"$@\"\n",
             mock.display()
         ),
     )
@@ -79,10 +79,10 @@ fn app(mock: &Path) -> Live {
     std::fs::create_dir_all(workspace.path().join("art")).unwrap_or_else(|err| panic!("{err}"));
     std::fs::write(workspace.path().join(NOTE), "hello").unwrap_or_else(|err| panic!("{err}"));
     let db = Db::open_in_memory().unwrap_or_else(|err| panic!("{err}"));
-    let vector = kition_kits::definitions::fixture_kit("kit.vector");
+    let design = kition_kits::definitions::fixture_kit("kit.design");
     let kits = kition_kits::KitManager::new(
         Some(workspace.path().to_path_buf()),
-        vec![(vector, Some(as_vector(bin.path(), mock)))],
+        vec![(design, Some(as_design(bin.path(), mock)))],
     );
     let agent = Agent::new(AgentConfig {
         db: db.clone(),
@@ -209,7 +209,7 @@ async fn anthropic_inspects_a_kit_file() {
     assert!(
         events
             .iter()
-            .any(|event| event["type"] == "tool/result" && event["name"] == "vector_inspect"),
+            .any(|event| event["type"] == "tool/result" && event["name"] == "design_inspect"),
         "the model did not inspect the kit file: {events:?}"
     );
     // A second turn extends the same append-only history.
@@ -228,5 +228,5 @@ async fn anthropic_inspects_a_kit_file() {
         .unwrap_or_default()
         .to_owned();
     println!("reply: {reply}");
-    assert!(reply.contains("Note.kvector"), "{reply}");
+    assert!(reply.contains("Note.kdesign"), "{reply}");
 }
