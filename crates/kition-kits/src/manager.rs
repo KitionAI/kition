@@ -861,21 +861,36 @@ impl KitManager {
         }
     }
 
-    /// Names the files an agent's call never has opened, which only the host can tell from those a kit opens:
-    /// one that a person has to open first, for the host to make today's file of it. Such a call is refused
-    /// with what `refuse` answers and no editor is asked for. Set once; a later call keeps the first.
+    /// Names the files an agent never has opened, which only the host can tell from those a kit opens: one that a
+    /// person has to open first, for the host to make today's file of it. A call that names one is refused with
+    /// what `refuse` answers, before a kit's program or an editor is asked for anything. A host that cannot tell
+    /// answers so: that is a refusal too. Set once; a later call keeps the first.
     #[must_use]
     pub fn with_refused_files(self, refuse: RefuseFile) -> Self {
         let _ = self.inner.refused_files.set(refuse);
         self
     }
 
-    /// Why no agent may have `path` opened ([`KitManager::with_refused_files`]); `None` when it may, and
-    /// for a file that is not there.
+    /// Why no agent may have `path` opened ([`KitManager::with_refused_files`]), for the host's own ways to open a
+    /// file for one; `None` when it may, and for a file that is not there.
+    #[must_use]
     pub fn refused_file(&self, path: &str) -> Option<String> {
         let refuse = self.inner.refused_files.get()?;
         let file = self.resolve(path).ok().filter(|file| file.is_file())?;
         refuse(&file)
+    }
+
+    /// Refuses `path` to an agent when the host does ([`KitManager::refused_file`]).
+    pub(crate) fn refuse_to_agent(&self, path: &str) -> Result<(), KitError> {
+        match self.refused_file(path) {
+            Some(why) => Err(KitError::Kit {
+                reason: Some(ErrorReason::UnsupportedFormat),
+                message: format!("`{path}`: {why}."),
+                errors: Vec::new(),
+                step: None,
+            }),
+            None => Ok(()),
+        }
     }
 
     /// Names where the program of a kit is that has none here, for a host that shows kits in editors and
@@ -1658,6 +1673,9 @@ impl KitManager {
         let path = self.relative(&self.resolve_in(path, own)?).ok_or_else(|| KitError::InvalidPath("the file is not in the workspace".into()))?;
         let path = path.as_str();
         let kit = self.kit_for_path(path).ok_or_else(|| KitError::InvalidPath(format!("no kit opens `{path}`")))?;
+        if caller == Caller::Agent && !own {
+            self.refuse_to_agent(path)?;
+        }
         let running = self.running_at(kit, Some(path)).await?;
         let handle = self.document_grant(&running, path, own, true)?.handle;
         if !own {

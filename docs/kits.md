@@ -620,9 +620,9 @@ build menu tabs).
   extension host (`@kition/sdk/extensions`). `node scripts/sync-kit-host.mjs`
   copies from a kition-sdk checkout (and, for a revision that has Kition Base as its submodule, a
   kition-base checkout beside it) what no npm package ships, and
-  `pnpm check:kit-host` fails when those copies drift (it copies a fixed
-  kition-sdk revision, plus any later kition-sdk commits it lists as patches
-  in `scripts/kit-host-backports/`): kition-sdk's `kit.json`
+  `pnpm check:kit-host` fails when those copies drift from the one kition-sdk
+  revision the script names (what Kition needs of them is changed in
+  kition-base first, never here): kition-sdk's `kit.json`
   schema into `contracts/kit/kit.schema.json`, which the conformance suite
   checks manifests against, the other schemas of `contracts/kit/`, the
   Rust crates (`crates/kition-kdm`, the Kit Process Protocol's host side,

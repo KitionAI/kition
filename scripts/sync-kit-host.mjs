@@ -67,19 +67,6 @@ const checkout = process.env.KITION_SDK || path.join(repo, '..', 'kition-sdk')
 // comment permission rule by role) and phases 3 to 5A (KDM state names, the document store, the
 // comments part).
 const revision = 'f86d5fab253c595c437a017d99d24af787db2229'
-// What Kition carries on top of `revision`: patches in scripts/kit-host-backports/, made on
-// `revision`'s sources and applied in this order before anything is copied. One whose name starts with
-// a kition-sdk commit is that commit, and goes when Kition copies a revision that has it.
-//
-// host-refused-files: a host names the files an agent's call never has opened, with why
-// (`KitManager::with_refused_files`), for a file that only a person's opening makes today's.
-//
-// unified-tool-schemas: a `kit_<action>` tool takes what any of the server's kits takes, whichever kit comes first
-// (`union_of`); they were the first kit's arguments alone. And the test of every published tool passes on its own.
-//
-// Both are for kition-base, whose crates these are, and go when Kition copies a revision whose shared crates have
-// them.
-const backports = ['host-refused-files.patch', 'unified-tool-schemas.patch']
 let sdk = checkout
 if (fs.existsSync(path.join(checkout, '.git'))) {
   sdk = fs.mkdtempSync(path.join(os.tmpdir(), 'kition-sdk-snapshot-'))
@@ -98,7 +85,6 @@ if (fs.existsSync(path.join(checkout, '.git'))) {
     if (!from) throw new Error(`kition-sdk ${revision} has its shared crates in KitionPkg/kition-base: check that repository out beside this one, or set KITION_BASE`)
     extract(from, base, shared)
   }
-  for (const name of backports) execFileSync('git', ['apply', path.join(repo, 'scripts', 'kit-host-backports', name)], { cwd: sdk })
 }
 if (!fs.existsSync(path.join(sdk, 'schemas')) || !fs.existsSync(path.join(sdk, 'crates/kition-kdm'))) {
   if (process.argv.includes('--check')) {

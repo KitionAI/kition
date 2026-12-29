@@ -345,8 +345,9 @@ fn worded_for(kit: &KitDefinition, on: &[&'static KitDefinition]) -> KitDefiniti
 }
 
 /// One schema that takes what any of `schemas` takes, each by the name of its kit: the properties of all,
-/// and of two that differ in how they take a value, both ways. A text that is not the same for all says
-/// which kits it is for. A kit still refuses what it does not take, and says so itself.
+/// and of two that differ in how they take a value, both ways. A text that is not the same for all, and a
+/// property that not all have, says which kits it is for. A kit still refuses what it does not take, and
+/// says so itself.
 fn union_of(schemas: &[(&str, &Value)]) -> Value {
     let first = schemas[0].1;
     if schemas.iter().all(|(_, schema)| *schema == first) {
@@ -384,13 +385,23 @@ fn union_of(schemas: &[(&str, &Value)]) -> Value {
     Value::Object(union)
 }
 
-/// The properties of an object that any of `objects` has.
+/// The properties of an object that any of `objects` has. One that not all of them have says whose it is: a
+/// model that reads one schema for every kit has to know it before it calls, not from the refusal.
 fn properties_of(objects: &[(&str, &Value)]) -> Value {
     let mut union = serde_json::Map::new();
     for name in objects.iter().filter_map(|(_, properties)| properties.as_object()).flat_map(serde_json::Map::keys) {
         if !union.contains_key(name) {
             let given: Vec<(&str, &Value)> = objects.iter().filter_map(|(kit, properties)| Some((*kit, properties.get(name)?))).collect();
-            union.insert(name.clone(), union_of(&given));
+            let mut property = union_of(&given);
+            if given.len() < objects.len()
+                && let Some(property) = property.as_object_mut()
+            {
+                let whose = format!("For {} only", given.iter().map(|(kit, _)| *kit).collect::<Vec<_>>().join(", "));
+                let text = property.get("description").and_then(Value::as_str);
+                let said = text.map_or_else(|| format!("{whose}."), |text| format!("{whose}: {text}"));
+                property.insert("description".into(), said.into());
+            }
+            union.insert(name.clone(), property);
         }
     }
     Value::Object(union)
@@ -921,10 +932,6 @@ async fn refuse_without_executable(kits: &KitManager, kit: &KitDefinition, actio
     if live(kits, kit, &path).await.is_some() {
         return Ok(());
     }
-    // A file only the host's person can open first: no editor is asked for it.
-    if let Some(why) = kits.refused_file(&path) {
-        return Err(KitToolError::new(ErrorCode::Unsupported, format!("`{path}`: {why}.")));
-    }
     // The host opens it out of the person's sight, when it does that; a missing file it is not asked for.
     let exists = kits.resolve(&path).is_ok_and(|file| file.is_file());
     if exists && kits.open_unseen(&path).await && live(kits, kit, &path).await.is_some() {
@@ -942,6 +949,18 @@ async fn refuse_without_executable(kits: &KitManager, kit: &KitDefinition, actio
             "`{path}` is not open in the {name} editor: the {name} tools here work only on a file open in its editor (this app has no headless {name} kit). {open}, then call {tool} again. Nothing was run."
         ),
     ))
+}
+
+/// A call that names a file the host lets no agent have opened ([`KitManager::with_refused_files`]), as its document
+/// or as the template of a new one: refused before anything is read for the call, whether the kit has an
+/// executable here or an editor. A file an editor has open is there for the agent as any other.
+async fn refuse_host_file(kits: &KitManager, kit: &KitDefinition, action: Action, input: &Value) -> Result<(), KitToolError> {
+    let named = if action == Action::Create { input["from"].as_str().map(str::to_owned) } else { kit_path(input, kit).ok() };
+    let Some(path) = named else { return Ok(()) };
+    match kits.refuse_to_agent(&path) {
+        Err(refused) if live(kits, kit, &path).await.is_none() => Err(refused.into()),
+        _ => Ok(()),
+    }
 }
 
 /// The unified tools of the kits `on`, without the tools none of them offers; none for no kit
@@ -2473,6 +2492,9 @@ async fn call_timed(kits: &KitManager, name: &str, input: &Value, options: CallO
         Err(refused) => return Some(Err(refused)),
     };
     if let Err(refused) = refuse_unknown_arguments(kit, name, action, input).and_then(|()| refuse_malformed_arguments(kit, action, input)) {
+        return Some(Err(refused));
+    }
+    if let Err(refused) = refuse_host_file(kits, kit, action, input).await {
         return Some(Err(refused));
     }
     // An export's times are in its `options`; one without options asks the kit for nothing here (a
@@ -9519,6 +9541,17 @@ mod tests {
                 "additionalProperties": false
             })
         );
+        // What only some have says whose it is, whatever text it has.
+        let object = |properties: Value| json!({ "type": "object", "properties": properties });
+        let (one, two, three) = (
+            object(json!({ "all": { "type": "string", "description": "All." }, "on": ids, "bare": { "type": "boolean" } })),
+            object(json!({ "all": { "type": "string", "description": "All." }, "on": ranges })),
+            object(json!({ "all": { "type": "string", "description": "All." } })),
+        );
+        let union = union_of(&[("One", &one), ("Two", &two), ("Three", &three)]);
+        assert_eq!(union["properties"]["all"]["description"], "All.");
+        assert_eq!(union["properties"]["on"]["description"], "For One, Two only: One: Ids. Two: Ranges.");
+        assert_eq!(union["properties"]["bare"], json!({ "type": "boolean", "description": "For One only." }));
         // What only some limit is not limited for all.
         let (free, listed) = (json!({ "type": "string" }), json!({ "type": "string", "enum": ["a"], "maxLength": 2 }));
         assert_eq!(union_of(&[("One", &free), ("Two", &listed)]), json!({ "type": "string" }));
