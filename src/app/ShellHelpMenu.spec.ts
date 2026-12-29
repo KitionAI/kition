@@ -171,15 +171,31 @@ describe('the Help menu in the window', () => {
     await settle()
   }
 
-  it('shows the window that has the workspace open already, and asks nothing about this one', async () => {
+  it('shows the window that has the workspace open already, and asks neither which window nor about unsaved edits', async () => {
     const guard = vi.fn(async () => false)
     const stop = setDesktopLeaveGuard(guard)
+    mocks.WorkspaceOpenModeDialog.mockClear()
     mocks.showOpenWorkspace.mockResolvedValueOnce(true)
     try {
       await chooseWorkspace('/tmp/other-vault')
+      expect(mocks.showOpenWorkspace.mock.calls).toEqual([['/tmp/other-vault']])
+      expect(mocks.WorkspaceOpenModeDialog.mock.calls.every(([props]) => !props.open)).toBe(true)
+      expect(guard).not.toHaveBeenCalled()
+      expect(mocks.setActiveVault).not.toHaveBeenCalled()
+    } finally {
+      stop()
+    }
+  })
+
+  it('shows the window that opened the workspace while the question which window was open', async () => {
+    const guard = vi.fn(async () => false)
+    const stop = setDesktopLeaveGuard(guard)
+    try {
+      await chooseWorkspace('/tmp/other-vault')
+      expect(lastProps<{ open: boolean }>(mocks.WorkspaceOpenModeDialog)?.open).toBe(true)
+      mocks.showOpenWorkspace.mockResolvedValueOnce(true)
       await act(async () => lastProps<{ onOpenCurrent: () => void }>(mocks.WorkspaceOpenModeDialog)?.onOpenCurrent())
       await settle()
-      expect(mocks.showOpenWorkspace.mock.calls).toEqual([['/tmp/other-vault']])
       expect(guard).not.toHaveBeenCalled()
       expect(mocks.setActiveVault).not.toHaveBeenCalled()
       expect(lastProps<{ open: boolean }>(mocks.WorkspaceOpenModeDialog)?.open).toBe(false)

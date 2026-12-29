@@ -227,14 +227,17 @@ export function AppShell() {
   const firstRun = activeVaultPath ? firstRuns[activeVaultPath] : undefined
   const workspacePreparing = !vaultsLoaded || (Boolean(activeVaultPath) && firstRun !== 'settled' && (firstRun === 'running' || !isWorkspaceSeeded(activeVaultPath)))
 
+  /** A workspace another window has comes to the front there, and nothing changes here. */
+  const showInItsWindow = useCallback(async (path: string) => {
+    if (path === activeVaultPath || !(await showOpenWorkspace(path))) return false
+    setPendingWorkspaceOpen(null)
+    setLauncherVariant((variant) => (variant === 'dialog' ? null : variant))
+    return true
+  }, [activeVaultPath])
+
   const openWorkspaceInCurrentWindow = useCallback(async (path: string) => {
     if (path !== activeVaultPath) {
-      // One that another window has comes to the front there, and nothing changes here.
-      if (await showOpenWorkspace(path)) {
-        setPendingWorkspaceOpen(null)
-        setLauncherVariant((variant) => (variant === 'dialog' ? null : variant))
-        return
-      }
+      if (await showInItsWindow(path)) return
       // Another workspace in this window closes the open tabs: their unsaved edits are asked about
       // first, as a reload does (the launcher, the palette's New workspace and its shortcut lead here).
       if (!(await mayLeaveDesktop('reload'))) return
@@ -249,10 +252,12 @@ export function AppShell() {
     } finally {
       setLauncherBusy(false)
     }
-  }, [activeVaultPath, setActiveVault, notifyWorkspaceReload])
+  }, [activeVaultPath, showInItsWindow, setActiveVault, notifyWorkspaceReload])
 
   const requestWorkspaceOpen = useCallback(async (path: string) => {
     if (launcherVariant === 'dialog' && activeVaultPath && desktopPlatform) {
+      // Which window opens it is no question for one that is open already.
+      if (await showInItsWindow(path)) return
       const vault = vaults.find((candidate) => candidate.path === path)
       setWorkspaceOpenError('')
       setPendingWorkspaceOpen({
@@ -262,7 +267,7 @@ export function AppShell() {
       return
     }
     await openWorkspaceInCurrentWindow(path)
-  }, [activeVaultPath, desktopPlatform, launcherVariant, openWorkspaceInCurrentWindow, vaults])
+  }, [activeVaultPath, desktopPlatform, launcherVariant, openWorkspaceInCurrentWindow, showInItsWindow, vaults])
 
   const handleSelectVault = useCallback(
     async (path: string) => requestWorkspaceOpen(path),
