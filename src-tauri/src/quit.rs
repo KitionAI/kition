@@ -396,6 +396,17 @@ impl Quit {
         }
     }
 
+    /// The window whose page is asked now, while a round is under way; empty once all agreed.
+    pub fn under_way(&self) -> Option<String> {
+        let state = self.state();
+        let question = state
+            .round
+            .as_ref()
+            .and_then(|round| round.question.as_ref());
+        let window = question.map(|question| question.window.clone());
+        state.busy().then(|| window.unwrap_or_default())
+    }
+
     /// Everything has stopped: tells the system that Kition ends, when it waits for that; answers
     /// whether it did.
     pub fn ended<R: Runtime>(&self, app: &AppHandle<R>) -> bool {
@@ -1076,11 +1087,13 @@ mod tests {
         tauri::async_runtime::block_on(QUIT.idle());
         QUIT.ask(&shell, false, LONG);
         assert_eq!(did.next(), Did::AskedIn(NOTES, 1));
+        assert_eq!(QUIT.under_way().as_deref(), Some(NOTES));
         let waits = tauri::async_runtime::spawn(QUIT.idle());
         std::thread::sleep(Duration::from_millis(50));
         assert!(!waits.inner().is_finished());
         assert_eq!(QUIT.answer(&shell, NOTES, 1, "stay"), Ok(true));
         assert!(tauri::async_runtime::block_on(waits).is_ok());
+        assert_eq!(QUIT.under_way(), None);
         // A page that does not answer holds nothing else up, and may still answer.
         QUIT.ask(&shell, false, Duration::ZERO);
         tauri::async_runtime::block_on(QUIT.idle());

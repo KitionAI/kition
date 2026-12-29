@@ -592,7 +592,7 @@ async fn a_save_that_waits_for_the_disk_holds_up_no_other_request() {
     for (uri, bytes, abandoned) in [
         (granted, "second", false),
         (save.clone(), "third", false),
-        (save, "fourth", true),
+        (save.clone(), "fourth", true),
     ] {
         std::fs::write(&lock, "").unwrap_or_else(|err| panic!("{err}"));
         let saving = tokio::spawn({
@@ -629,6 +629,31 @@ async fn a_save_that_waits_for_the_disk_holds_up_no_other_request() {
         assert!(list.contains(&sha256), "the last step was done: {list}");
         assert_eq!(read(), bytes);
     }
+
+    // A runtime that stops waits for the save under way, and begins no other one.
+    std::fs::write(&lock, "").unwrap_or_else(|err| panic!("{err}"));
+    let last = tokio::spawn({
+        let (app, save) = (app.clone(), save.clone());
+        async move { put_file(&app, &save, "fifth").await }
+    });
+    let written = async {
+        while read() != "fifth" {
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        }
+    };
+    assert!(tokio::time::timeout(long, written).await.is_ok());
+    let closed = tokio::spawn(async move { saves.close().await });
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    let late = put_file(&app, &save, "too late").await;
+    assert_eq!(late, StatusCode::SERVICE_UNAVAILABLE);
+    assert!(!closed.is_finished(), "it did not wait for the save");
+    std::fs::remove_file(&lock).unwrap_or_else(|err| panic!("{err}"));
+    assert!(matches!(
+        tokio::time::timeout(long, closed).await,
+        Ok(Ok(()))
+    ));
+    assert!(matches!(last.await, Ok(StatusCode::OK)));
+    assert_eq!(read(), "fifth");
 }
 
 #[tokio::test]

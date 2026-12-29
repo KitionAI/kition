@@ -81,8 +81,13 @@ async fn claim(
             Claim::Taken => return Ok(Placed::Here),
             Claim::HeldBy(holder) => holder,
         };
-        if let Some(desktop) = windows.of(&holder) {
-            // The first window has the folder its runtime runs on also while it shows the launcher.
+        // The first window has the folder its runtime runs on also while it shows the launcher. One
+        // that has the workspace and runs elsewhere is about to show it, or to let it go again.
+        let shows = |desktop: &Desktop| {
+            !desktop.active_workspace().is_empty()
+                || real(&desktop.workspace_root()) == real(workspace)
+        };
+        if let Some(desktop) = windows.of(&holder).filter(|desktop| shows(desktop)) {
             if desktop.active_workspace().is_empty() {
                 show_in(screen, &desktop, &workspace.to_string_lossy())?;
                 screen.reload(&holder);
@@ -220,7 +225,7 @@ async fn move_to(
     old: &Path,
     path: &str,
 ) -> Result<(), String> {
-    if !desktop.supervisor.saves_end().await {
+    if !desktop.saves_end().await {
         return Err(STILL_SAVING.into());
     }
     let gate = desktop.halt().await;
@@ -537,6 +542,68 @@ pub(crate) mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn a_launcher_on_its_way_to_a_workspace_is_waited_for() {
+        let data = temp();
+        let (notes, bad) = (folder(data.path(), "notes"), broken(data.path(), "bad"));
+        let kition = Stub::new(data.path(), &["main"]);
+        let main = kition.window("main");
+        let default = main.workspace_root();
+        kition.windows.claim_workspace(&default, "main");
+        ok(main.start(&kition).await);
+        for path in [&bad, &notes] {
+            let writing = ok(main.writing().await);
+            let (stub, asks, to) = (kition.clone(), Arc::clone(&main), path.clone());
+            let mut switched = tokio::spawn(async move {
+                switch(&stub.windows, &stub, &asks, &to.to_string_lossy()).await
+            });
+            assert!(waits(&mut switched).await);
+            let (stub, to) = (kition.clone(), path.clone());
+            let mut opens = tokio::spawn(async move { stub.open(&to).await });
+            assert!(waits(&mut opens).await);
+            assert_eq!(main.active_workspace(), "", "it shows what it may not get");
+            drop(writing);
+            let (switched, opened) = (ends(switched).await, ends(opens).await);
+            assert!(runs(&main));
+            if path == &bad {
+                // It goes on as it was, and the workspace is free for the window that waited.
+                assert!(switched.is_err() && opened.is_err());
+                assert_eq!(main.active_workspace(), "");
+                assert_eq!(main.workspace_root(), default);
+                assert_eq!(kition.windows.claim_workspace(&bad, "other"), Claim::Taken);
+            } else {
+                assert_eq!(
+                    (ok(switched), ok(opened)),
+                    (Placed::Here, Placed::Elsewhere)
+                );
+                assert_eq!(main.workspace_root(), notes);
+            }
+        }
+        kition.windows.all_end().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_runtime_that_is_halted_is_not_started_by_its_page() {
+        let data = temp();
+        let notes = folder(data.path(), "notes");
+        let kition = Stub::new(data.path(), &["main"]);
+        ok(kition.open(&notes).await);
+        let desktop = kition.window("workspace-1");
+        let halted = desktop.halt().await;
+        let here = crate::windows::Here(Arc::clone(&desktop));
+        let mut retried = tokio::spawn(crate::commands::retry_backend_start(here));
+        assert!(waits(&mut retried).await);
+        assert!(!runs(&desktop));
+        drop(halted);
+        assert!(ends(retried).await.is_ok());
+        assert!(runs(&desktop));
+        // The page of a window that closed starts nothing.
+        ends(kition.close("workspace-1")).await;
+        let here = crate::windows::Here(Arc::clone(&desktop));
+        assert!(crate::commands::retry_backend_start(here).await.is_err());
+        assert!(!runs(&desktop));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn a_window_closed_during_a_switch_leaves_no_runtime() {
         let data = temp();
         let (notes, work) = (folder(data.path(), "notes"), folder(data.path(), "work"));
@@ -586,7 +653,11 @@ pub(crate) mod tests {
         let windows = Arc::clone(&kition.windows);
         let mut quits = tokio::spawn(async move { windows.all_end().await.len() });
         assert!(waits(&mut quits).await, "Kition ends while a window writes");
+        let windows = Arc::clone(&kition.windows);
+        let mut saves = tokio::spawn(async move { windows.saves_end().await });
+        assert!(waits(&mut saves).await, "what a page writes is no save");
         drop(writing);
+        assert!(ends(saves).await);
         // Only the first window is left to halt.
         assert_eq!(ends(quits).await, 1);
         ends(closes).await;

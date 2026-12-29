@@ -28,7 +28,13 @@ pub fn runtime() -> std::io::Result<tokio::runtime::Runtime> {
 pub async fn run(config: AppConfig) -> Result<()> {
     let (router, listener, chats, saves) = prepare(config).await?;
     tracing::info!(addr = %listener.local_addr()?, "http server listening");
-    let served = serve(listener, router, &saves, shutdown_signal()).await;
+    let served = serve(listener, router, shutdown_signal()).await;
+    if tokio::time::timeout(SAVE_GRACE, saves.close())
+        .await
+        .is_err()
+    {
+        tracing::error!("stopped while a file was being saved: it may keep its earlier content");
+    }
     // The process ends whether or not the last look came to all of it.
     let _ = tokio::time::timeout(LEAVE_GRACE, leave(chats)).await;
     served.context("http server")
@@ -49,18 +55,16 @@ const LEAVE_GRACE: Duration = Duration::from_secs(3);
 /// such as the kit bridge never end on their own, so draining is bounded.
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
 
-/// How long a file that is being saved keeps the runtime when it stops: its request may be gone, and
-/// what it writes must not be.
+/// How long a file that is being saved keeps the standalone process when it stops: its request may be
+/// gone, and what it writes must not be.
 const SAVE_GRACE: Duration = Duration::from_secs(10);
 
 /// Serves `router` until `signal` resolves, then drains for at most
-/// [`SHUTDOWN_GRACE`], and waits for the saves under way for at most
-/// [`SAVE_GRACE`]. Connections still open after that are left to the
+/// [`SHUTDOWN_GRACE`]. Connections still open after that are left to the
 /// tokio runtime, which cancels them when it shuts down.
 async fn serve(
     listener: TcpListener,
     router: axum::Router,
-    saves: &Saves,
     signal: impl Future<Output = ()> + Send + 'static,
 ) -> std::io::Result<()> {
     let (draining_tx, draining_rx) = oneshot::channel::<()>();
@@ -74,17 +78,13 @@ async fn serve(
             Err(_) => std::future::pending().await,
         }
     };
-    let served = tokio::select! {
+    tokio::select! {
         served = server.into_future() => served,
         () = deadline => {
             tracing::warn!("stopped with requests still open after the shutdown grace period");
             Ok(())
         }
-    };
-    if !saves.end(SAVE_GRACE).await {
-        tracing::error!("stopped while a file was being saved: it may keep its earlier content");
     }
-    served
 }
 
 async fn prepare(
@@ -113,12 +113,13 @@ pub struct RunningServer {
 }
 
 impl RunningServer {
-    /// Waits until this runtime saves no file, for at most `limit`; whether it came to that.
-    pub async fn saves_end(&self, limit: Duration) -> bool {
-        self.saves.end(limit).await
+    /// The files this runtime is saving, also while it stops.
+    pub fn saves(&self) -> Saves {
+        self.saves.clone()
     }
 
-    /// Stops serving and waits for the runtime thread to finish: nothing of it writes any more.
+    /// Stops serving and waits for the runtime thread to finish, however long a file takes that is
+    /// being saved: nothing of it writes any more, and another runtime may have the workspace.
     pub fn stop(mut self) {
         self.shutdown();
     }
@@ -170,10 +171,11 @@ pub fn start(config: AppConfig) -> Result<RunningServer> {
                     }
                 };
                 let _ = ready_tx.send(Ok((addr, saves.clone())));
-                let served = serve(listener, router, &saves, async {
+                let served = serve(listener, router, async {
                     let _ = stop_rx.await;
                 })
                 .await;
+                saves.close().await;
                 leave(chats).await;
                 if let Err(err) = served {
                     tracing::error!(error = %err, "http server stopped");
@@ -311,7 +313,7 @@ mod tests {
         );
         let (stop_tx, stop_rx) = oneshot::channel::<()>();
         let server = tokio::spawn(async move {
-            serve(listener, router, &Saves::default(), async {
+            serve(listener, router, async {
                 let _ = stop_rx.await;
             })
             .await

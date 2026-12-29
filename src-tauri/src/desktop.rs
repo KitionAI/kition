@@ -15,7 +15,7 @@ use crate::kit_files::Places;
 use crate::open_files::ExternalFiles;
 use crate::proxy::ProxyManager;
 use crate::secure_store::SecureStore;
-use crate::supervisor::Supervisor;
+use crate::supervisor::{SAVES_END_WITHIN, Supervisor};
 use crate::windows::CLOSING;
 use crate::workspace::docstore::lock::StoreLocks;
 use crate::workspace::files;
@@ -106,6 +106,8 @@ pub struct Desktop {
     /// Kept for reading by what writes the workspace's files, and whole by what ends or changes the
     /// workspace; `true` once the window is closed.
     gate: Arc<tokio::sync::RwLock<bool>>,
+    /// How many writes of the page are under way ([`Writing`]).
+    writes: Arc<watch::Sender<usize>>,
     /// The window changes its workspace, or closes: one at a time.
     pub moves: tokio::sync::Mutex<()>,
     closing: watch::Sender<bool>,
@@ -124,7 +126,18 @@ pub struct Desktop {
 }
 
 /// A write of the window's page, until it is dropped.
-pub type Writing = OwnedRwLockReadGuard<bool>;
+#[derive(Debug)]
+pub struct Writing {
+    _gate: OwnedRwLockReadGuard<bool>,
+    writes: Arc<watch::Sender<usize>>,
+}
+
+impl Drop for Writing {
+    fn drop(&mut self) {
+        self.writes.send_modify(|writes| *writes -= 1);
+    }
+}
+
 /// Nothing works for the window, and its page's writes wait, until it is dropped.
 pub type Halted = OwnedRwLockWriteGuard<bool>;
 
@@ -155,6 +168,7 @@ impl Desktop {
             watcher: Mutex::default(),
             store_locks: Arc::default(),
             gate: Arc::default(),
+            writes: Arc::new(watch::Sender::new(0)),
             moves: tokio::sync::Mutex::default(),
             closing: watch::Sender::new(false),
             document: Mutex::default(),
@@ -223,11 +237,30 @@ impl Desktop {
     /// Before the page's command writes in the workspace, and until that has ended: the window keeps
     /// its workspace meanwhile, and does not close. It waits while the window changes its workspace.
     pub async fn writing(&self) -> Result<Writing, String> {
-        let writing = Arc::clone(&self.gate).read_owned().await;
-        if *writing {
+        let gate = Arc::clone(&self.gate).read_owned().await;
+        if *gate {
             return Err(CLOSING.into());
         }
-        Ok(writing)
+        self.writes.send_modify(|writes| *writes += 1);
+        Ok(Writing {
+            _gate: gate,
+            writes: Arc::clone(&self.writes),
+        })
+    }
+
+    /// Waits until neither the runtime nor the page writes a file, for a while; whether it came to
+    /// that.
+    pub async fn saves_end(&self) -> bool {
+        let page = async {
+            let mut writes = self.writes.subscribe();
+            let ended = writes.wait_for(|writes| *writes == 0);
+            matches!(
+                tokio::time::timeout(SAVES_END_WITHIN, ended).await,
+                Ok(Ok(_))
+            )
+        };
+        let (runtime, page) = tokio::join!(self.supervisor.saves_end(), page);
+        runtime && page
     }
 
     pub fn mark_self_write(&self, path: &Path) {
@@ -351,7 +384,7 @@ impl Desktop {
     pub async fn close(&self) {
         self.closing.send_replace(true);
         let _move = self.moves.lock().await;
-        while !self.supervisor.saves_end().await {
+        while !self.saves_end().await {
             tracing::warn!(window = %self.label, "a closed window is still saving a file");
         }
         *self.halt().await = true;

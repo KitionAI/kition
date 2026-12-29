@@ -483,12 +483,18 @@ describe('kitBridge on the shared bridge stream', () => {
       const resume = await holdAgentWrites()
       now.mockReturnValue(1_000)
       stream.emit({ id: 1, method: 'kit/call', params: { path: 'notes/b.md', kit: 'kit.note', tool: 'run', arguments: { steps: [{ command: 'late' }] } } })
+      stream.emit({ id: 2, method: 'kit/call', params: { path: 'notes/b.md', kit: 'kit.note', tool: 'run', arguments: { steps: [{ command: 'behind it' }] } } })
       await settle()
       now.mockReturnValue(1_000 + 130_000)
       resume?.()
       await settle()
       expect(run).not.toHaveBeenCalled()
       expect(posted.find((entry) => entry.message.id === 1)?.message.error).toMatchObject({ message: expect.stringContaining('was not changed') })
+      // Nor the one that waited behind it: it came when the runtime still waited for both.
+      expect(posted.find((entry) => entry.message.id === 2)?.message.error).toMatchObject({ message: expect.stringContaining('was not changed') })
+      stream.emit({ id: 3, method: 'kit/call', params: { path: 'notes/b.md', kit: 'kit.note', tool: 'run', arguments: { steps: [{ command: 'asked again' }] } } })
+      await settle()
+      expect(run).toHaveBeenCalledOnce()
     } finally {
       now.mockRestore()
       withdraw()

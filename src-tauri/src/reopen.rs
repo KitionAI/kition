@@ -15,7 +15,7 @@ use tauri::{AppHandle, Manager};
 use crate::desktop::{Desktop, Halted, MAIN_WINDOW};
 use crate::quit::{self, QUIT};
 use crate::supervisor::STILL_SAVING;
-use crate::windows::Windows;
+use crate::windows::{Claim, Windows};
 use crate::workspace::safety::write_atomically;
 use crate::workspace_window::{self, Screen};
 
@@ -85,9 +85,11 @@ pub fn prepare(windows: &Windows) -> Vec<Reopen> {
     if let Some(main) = windows.of(MAIN_WINDOW) {
         let first = list.iter().find(|window| window.profile.is_none());
         let requested = first.map(|window| window.workspace.as_str());
-        // Without the first window among them it opens nothing that another one may have.
+        // Without the first window among them it opens nothing, and has nothing of another one.
         main.restore_workspace(requested.or((!list.is_empty()).then_some("")));
-        windows.claim_workspace(&main.workspace_root(), MAIN_WINDOW);
+        if first.is_some() || list.is_empty() {
+            windows.claim_workspace(&main.workspace_root(), MAIN_WINDOW);
+        }
     }
     list
 }
@@ -132,7 +134,10 @@ pub async fn open(windows: &Windows, screen: &impl Screen, list: Vec<Reopen>) {
     }
     let none = windows.on_screen().is_empty();
     if !started && (none || cfg!(target_os = "macos")) {
-        start_first(&main, screen).await;
+        let claimed = windows.claim_workspace(&main.workspace_root(), MAIN_WINDOW);
+        if claimed == Claim::Taken {
+            start_first(&main, screen).await;
+        }
     } else if !started {
         // Closing the first window ends it on the other systems.
         windows.remove(MAIN_WINDOW);
@@ -345,6 +350,30 @@ mod tests {
             .map(|main| main.active_workspace());
         let expected = cfg!(target_os = "macos").then(|| notes.to_string_lossy().into_owned());
         assert_eq!(main, expected);
+        kition.windows.all_end().await;
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_default_workspace_opens_again_in_the_window_it_was_in() -> io::Result<()> {
+        let data = tempfile::tempdir()?;
+        let kition = Stub::new(data.path(), &["main"]);
+        let default = kition.window(MAIN_WINDOW).workspace_root();
+        std::fs::create_dir_all(&default)?;
+        let path = default.to_string_lossy().into_owned();
+        let profile = workspace_window::profile_path(data.path(), &path);
+        let list = [Reopen {
+            workspace: path.clone(),
+            profile: Some(profile.clone()),
+            shown: true,
+        }];
+        write(data.path(), &list)?;
+        let list = prepare(&kition.windows);
+        open(&kition.windows, &kition, list).await;
+        assert_eq!(on_screen(&kition), [(path, profile)]);
+        let main = kition.windows.of(MAIN_WINDOW);
+        assert_eq!(main.is_some(), cfg!(target_os = "macos"));
+        assert!(main.is_none_or(|main| main.supervisor.status()["running"] == false));
         kition.windows.all_end().await;
         Ok(())
     }

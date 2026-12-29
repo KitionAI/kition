@@ -463,42 +463,64 @@ fn served_time(file: &std::fs::Metadata) -> String {
         .unwrap_or_default()
 }
 
-/// How many files a runtime is saving. A process may run several runtimes, each with its own count.
+/// The files a runtime is saving. A process may run several runtimes, each with its own.
 #[derive(Clone, Default)]
-pub struct Saves(Arc<watch::Sender<usize>>);
+pub struct Saves(Arc<watch::Sender<UnderWay>>);
+
+#[derive(Default)]
+struct UnderWay {
+    count: usize,
+    /// The runtime stops: it begins no save any more.
+    closed: bool,
+}
 
 /// A save under way, until it is dropped.
 struct Saving(Saves);
 
 impl Saves {
-    fn begins(&self) -> Saving {
-        self.0.send_modify(|saves| *saves += 1);
-        Saving(self.clone())
+    /// None once the runtime stops.
+    fn begins(&self) -> Option<Saving> {
+        let begins = self.0.send_if_modified(|saves| {
+            if !saves.closed {
+                saves.count += 1;
+            }
+            !saves.closed
+        });
+        begins.then(|| Saving(self.clone()))
     }
 
     /// Waits until no file is being saved, for at most `limit`; whether it came to that. A save goes
     /// on when its request is gone, so who ends the runtime asks this first.
     pub async fn end(&self, limit: Duration) -> bool {
         let mut saves = self.0.subscribe();
-        let ended = saves.wait_for(|saves| *saves == 0);
+        let ended = saves.wait_for(|saves| saves.count == 0);
         matches!(tokio::time::timeout(limit, ended).await, Ok(Ok(_)))
+    }
+
+    /// From now on no save begins; waits until those under way have ended.
+    pub async fn close(&self) {
+        self.0.send_modify(|saves| saves.closed = true);
+        let _ = self.0.subscribe().wait_for(|saves| saves.count == 0).await;
     }
 }
 
 impl Drop for Saving {
     fn drop(&mut self) {
-        self.0.0.send_modify(|saves| *saves -= 1);
+        self.0.0.send_modify(|saves| saves.count -= 1);
     }
 }
 
 /// Runs a save on a thread that may wait for the disk: a save copies, writes, flushes and hashes a
 /// whole file, and the runtime's threads answer the other requests meanwhile. The answer is given
-/// when the file is on the disk, as `save` says it.
+/// when the file is on the disk, as `save` says it. A runtime that stops refuses it: its workspace may
+/// be another's before the file is on the disk.
 async fn on_disk<T: Send + 'static>(
     saves: &Saves,
     save: impl FnOnce() -> T + Send + 'static,
 ) -> AppResult<T> {
-    let saving = saves.begins();
+    let Some(saving) = saves.begins() else {
+        return Err(AppError::new(503, 503, "Kition is leaving this workspace"));
+    };
     tokio::task::spawn_blocking(move || {
         let _saving = saving;
         save()

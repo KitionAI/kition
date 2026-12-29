@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::Duration;
 
-use kition_api::RunningServer;
+use kition_api::{RunningServer, Saves};
 use kition_core::config::AppConfig;
 use serde_json::{Value, json};
 
@@ -16,7 +16,7 @@ use crate::env::{DesktopEnv, env_value};
 const PUBLIC_PORTAL_BASE_URL: &str = "https://kition.ai";
 
 /// How long Kition waits for a file that is being saved before it says that it cannot quit yet.
-const SAVES_END_WITHIN: Duration = Duration::from_secs(10);
+pub const SAVES_END_WITHIN: Duration = Duration::from_secs(10);
 /// Why an update or the proxy does not restart Kition now.
 pub const STILL_SAVING: &str = "a file is still being saved; try again in a moment";
 
@@ -41,6 +41,8 @@ pub struct Supervisor {
     /// restarts and the renderer's copy stays valid.
     api_token: String,
     server: tokio::sync::Mutex<Option<RunningServer>>,
+    /// What the last runtime saves: known without `server`, which a runtime that stops keeps locked.
+    saves: Mutex<Saves>,
     last_error: Mutex<String>,
 }
 
@@ -52,6 +54,7 @@ impl Supervisor {
             env: RwLock::new(env),
             api_token: kition_http::gate::new_token(),
             server: tokio::sync::Mutex::new(None),
+            saves: Mutex::default(),
             last_error: Mutex::default(),
         }
     }
@@ -151,6 +154,7 @@ impl Supervisor {
             match started {
                 Ok(running) => {
                     tracing::info!(addr = %running.addr, "runtime listening");
+                    *self.saves.lock().unwrap_or_else(PoisonError::into_inner) = running.saves();
                     *server = Some(running);
                     self.set_last_error("");
                 }
@@ -168,10 +172,12 @@ impl Supervisor {
     /// Waits until the runtime writes no file, for at most [`SAVES_END_WITHIN`]; whether it came to
     /// that. A write goes on when the page that asked for it is gone.
     pub async fn saves_end(&self) -> bool {
-        match self.server.lock().await.as_ref() {
-            Some(running) => running.saves_end(SAVES_END_WITHIN).await,
-            None => true,
-        }
+        let saves = self
+            .saves
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        saves.end(SAVES_END_WITHIN).await
     }
 
     pub async fn stop(&self) {

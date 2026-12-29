@@ -42,9 +42,14 @@ export function kitionExportReveal(exports: ReadonlySet<string>) {
 const parentOf = (path: string) => path.split('/').slice(0, -1).join('/')
 const join = (folder: string, name: string) => (folder ? `${folder}/${name}` : name)
 
+/** The runtime's reason for a refusal, as it names it. */
+function refusalReason(error: unknown) {
+  return (error as { response?: { data?: { data?: { reason?: unknown } } } })?.response?.data?.data?.reason
+}
+
 /** The runtime's refusal as the KitFiles reason the kit sees; `io-error` for anything else (no path in the message). */
 function refusal(error: unknown) {
-  const reason = (error as { response?: { data?: { data?: { reason?: unknown } } } })?.response?.data?.data?.reason
+  const reason = refusalReason(error)
   const known = typeof reason === 'string' && (FILE_ERROR_REASONS as readonly string[]).includes(reason)
   return fileError(known ? (reason as KitFileErrorReason) : 'io-error', known ? `the host refused the file (${reason})` : 'the host could not reach the file')
 }
@@ -113,6 +118,22 @@ function kitionFilesStorage({ kit, document, manifest, readOnly }: { kit: string
     session ??= openKitFileSession({ kit, ...(document ? { document } : {}), files: manifest, readOnly })
     return session
   }
+  /** A handle on the file `path`, in this editor's session. */
+  const grant = async (path: string, right: 'create' | 'write') => {
+    const opened = session
+    const ask = async () => {
+      const id = await grants()
+      return { id, ...(await grantKitFile({ session: id, path, kind: 'file', rights: [right], flow: 'pick' })) }
+    }
+    try {
+      return await ask()
+    } catch (error) {
+      // The window's runtime started anew since the session was opened, and knows none of before.
+      if (!opened || refusalReason(error) !== 'file-not-granted') throw error
+      if (session === opened) session = null
+      return ask()
+    }
+  }
 
   const storage: KitFilesStorage = {
     stat: async (ref) => {
@@ -162,8 +183,8 @@ function kitionFilesStorage({ kit, document, manifest, readOnly }: { kit: string
       let handle: string
       let expected: string | null = null
       try {
-        id = await grants()
-        const granted = await grantKitFile({ session: id, path: ref, kind: 'file', rights: [mode.mode === 'create' ? 'create' : 'write'], flow: 'pick' })
+        const granted = await grant(ref, mode.mode === 'create' ? 'create' : 'write')
+        id = granted.id
         handle = granted.handle
         // The kit replaces the version it read from the kit file service (or the one its last
         // write answered); the runtime commits over its own stamp of the same file, taken with the

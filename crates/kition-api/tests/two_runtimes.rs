@@ -91,17 +91,17 @@ async fn two_runtimes_of_one_process_share_nothing() -> Result<()> {
             () = tokio::time::sleep(Duration::from_millis(5)) => {}
         }
     }
-    ensure!(!second.saves_end(Duration::ZERO).await);
+    ensure!(!second.saves().end(Duration::ZERO).await);
 
     // The first has nothing to wait for, and the second goes on without it.
-    ensure!(first.saves_end(Duration::ZERO).await);
+    ensure!(first.saves().end(Duration::ZERO).await);
     let stopped = Instant::now();
     tokio::task::spawn_blocking(move || first.stop()).await?;
     ensure!(stopped.elapsed() < LONG, "it waited for the other's save");
     std::fs::remove_file(&lock)?;
     ensure!(saving.as_mut().await?.is_success());
     drop(saving);
-    ensure!(second.saves_end(LONG).await);
+    ensure!(second.saves().end(LONG).await);
     ensure!(save(&http, &second, "two", "after it").await?.is_success());
     ensure!(note(two.path()) == "after it");
     tokio::task::spawn_blocking(move || second.stop()).await?;

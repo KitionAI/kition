@@ -767,6 +767,9 @@ export async function installDesktopHost(page: Page, options: DesktopHostOptions
     },
     choose_directory: () => (host.directoryPath === null ? { canceled: true, path: '' } : { canceled: false, path: host.directoryPath }),
     open_workspace_window: () => ({ opened: true }),
+    // This window is the only one.
+    show_open_workspace: () => false,
+    set_window_document: () => null,
     choose_agent_analysis_directory: () => null,
     store_secure_value: ({ key, value }) => {
       host.secureValues.set(String(key), String(value))

@@ -13,8 +13,11 @@ import { kitBridgeURL, postKitBridgeMessage } from '@/api/kits'
 export type BridgeChannel = {
   /** Whether this channel answers `method`. */
   handles: (method: string) => boolean
-  /** The answer to a request; a thrown error is sent as a JSON-RPC error. */
-  handle: (method: string, params: Record<string, unknown>) => unknown
+  /**
+   * The answer to a request; a thrown error is sent as a JSON-RPC error. `received` is when it came
+   * (`Date.now()`): it may have waited for the channel's earlier ones since.
+   */
+  handle: (method: string, params: Record<string, unknown>, received?: number) => unknown
   /**
    * Whether `method` is answered at once instead of after the channel's earlier requests: a read
    * that changes nothing, such as which documents are open, which must not wait for a long edit.
@@ -70,6 +73,7 @@ export function createRuntimeBridge(connection: BridgeConnection): BridgeTranspo
       for (const channel of channels) channel.ready?.()
       return
     }
+    const received = Date.now()
     const channel = [...channels].find((candidate) => candidate.handles(method)) ?? null
     // An answer goes to the session its request came on, even if the stream has reconnected since.
     let replyTo: number | null = null
@@ -78,7 +82,7 @@ export function createRuntimeBridge(connection: BridgeConnection): BridgeTranspo
       .then(() => {
         replyTo = session
         if (!channel) throw new Error(`unknown bridge method ${method}`)
-        return channel.handle(method, params)
+        return channel.handle(method, params, received)
       })
       .then(
         (result) => {

@@ -112,6 +112,8 @@ pub fn backend_status(here: Here) -> Value {
 
 #[tauri::command]
 pub async fn retry_backend_start(here: Here) -> CommandResult {
+    // Not while the window changes its workspace, or Kition ends or installs an update.
+    let _writing = here.writing().await?;
     here.supervisor.retry().await
 }
 
@@ -133,9 +135,15 @@ pub fn show_notification(app: AppHandle, title: String, message: String) -> Comm
 
 #[tauri::command]
 pub async fn window_action(app: AppHandle, here: Here, action: String) -> CommandResult<()> {
-    if action == "reload" {
-        // The page may have agreed to quit: another one would open its documents again.
-        crate::quit::QUIT.idle().await;
+    // The page holds itself until it is gone, so it could not wait: it would not answer when it is
+    // asked, and one that agreed would open its documents again. The question comes to the front.
+    if action == "reload"
+        && let Some(asked) = crate::quit::QUIT.under_way()
+    {
+        if let Some(desktop) = app.state::<Windows>().of(&asked) {
+            window::show(&app, &desktop)?;
+        }
+        return Err("Kition asks whether it may quit; the page is loaded again after that".into());
     }
     window::window_action(&app, &here, &action)
 }
@@ -463,7 +471,13 @@ pub async fn send_workspace_copy(
     };
     let target = path.clone();
     let bytes = packed.bytes;
-    blocking(move || crate::workspace::safety::write_atomically(&target, &bytes)).await?;
+    // The person may have chosen a place in the workspace.
+    let writing = here.writing().await?;
+    blocking(move || {
+        let _writing = writing;
+        crate::workspace::safety::write_atomically(&target, &bytes)
+    })
+    .await?;
     // The toast's Show in Finder reveals the copy by this token (`reveal_chosen_file`).
     let reveal = here.places.remember_written(path.clone());
     Ok(json!({

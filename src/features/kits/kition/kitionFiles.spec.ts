@@ -4,11 +4,16 @@ import { i18nReady } from '@/i18n'
 import { kitionFilesOption } from './kitionFiles'
 
 const written = vi.hoisted(() => [] as string[])
+/** The sessions the runtime opened, and those it knows no more. */
+const sessions = vi.hoisted(() => ({ opened: 0, forgotten: new Set<string>() }))
 
 vi.mock('@/api/kits', () => ({
-  openKitFileSession: async () => 'session-1',
+  openKitFileSession: async () => `session-${(sessions.opened += 1)}`,
   endKitFileSession: async () => undefined,
-  grantKitFile: async ({ path }: { path: string }) => ({ handle: `handle:${path}`, version: null }),
+  grantKitFile: async ({ path, session }: { path: string; session: string }) => {
+    if (sessions.forgotten.has(session)) throw { response: { data: { data: { reason: 'file-not-granted' } } } }
+    return { handle: `handle:${path}`, version: null }
+  },
   writeKitFileChunk: async (_session: string, handle: string, _bytes: Uint8Array, { final }: { final?: boolean }) => {
     if (!final) return {}
     written.push(handle.slice('handle:'.length))
@@ -25,6 +30,8 @@ vi.mock('@/services/desktop', async (original) => ({
 describe('kitionFilesOption', () => {
   afterEach(() => {
     written.length = 0
+    sessions.opened = 0
+    sessions.forgotten.clear()
     vi.unstubAllGlobals()
   })
 
@@ -60,6 +67,23 @@ describe('kitionFilesOption', () => {
     // A space inside the path is kept by all, and names its own file.
     await storage.commit('My reports/A plan.pdf', bytes, { mode: 'create' })
     expect(written).toEqual(['My reports/A plan.pdf'])
+    await files!.end()
+  })
+
+  it('opens another session when the runtime started anew and knows none of before, once', async () => {
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ files: { create: ['pdf'] } })))
+    const files = await kitionFilesOption({ kit: 'kit.note', dir: 'note', document: 'Shared/Poster.md', readOnly: false, principal: 'user:1', pick: async () => [] })
+    const { storage } = files!.option
+    const bytes = new TextEncoder().encode('PDF bytes')
+    await storage.commit('A.pdf', bytes, { mode: 'create' })
+    sessions.forgotten.add('session-1')
+    await storage.commit('B.pdf', bytes, { mode: 'create' })
+    expect(written).toEqual(['A.pdf', 'B.pdf'])
+    expect(sessions.opened).toBe(2)
+    // What a new session is refused as well is refused.
+    sessions.forgotten.add('session-2').add('session-3')
+    await expect(storage.commit('C.pdf', bytes, { mode: 'create' })).rejects.toMatchObject({ data: { reason: 'file-not-granted' } })
+    expect(sessions.opened).toBe(3)
     await files!.end()
   })
 })

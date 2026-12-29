@@ -160,7 +160,7 @@ impl Windows {
         let mut waits = JoinSet::new();
         let closing = self.closing().clone();
         for desktop in self.all().into_iter().chain(closing) {
-            waits.spawn(async move { desktop.supervisor.saves_end().await });
+            waits.spawn(async move { desktop.saves_end().await });
         }
         let mut ended = true;
         while let Some(done) = waits.join_next().await {
@@ -172,22 +172,27 @@ impl Windows {
     /// Ends all that works for the windows, also for those that opened or closed a moment ago, for a
     /// while: Kition ends then in any case. The pages' writes wait until the answer is dropped.
     pub async fn all_end(&self) -> Vec<Halted> {
+        let (mut asked, mut halted) = (Vec::new(), Vec::new());
         let ended = tokio::time::timeout(ENDS_WITHIN, async {
-            self.closed_ones_end().await;
-            let mut halts = JoinSet::new();
-            for desktop in self.all() {
-                halts.spawn(async move { desktop.halt().await });
+            // Again for a window that was only opening.
+            for _ in 0..2 {
+                let mut halts = JoinSet::new();
+                for desktop in self.all() {
+                    if !asked.contains(&desktop.label) {
+                        asked.push(desktop.label.clone());
+                        halts.spawn(async move { desktop.halt().await });
+                    }
+                }
+                while let Some(done) = halts.join_next().await {
+                    halted.extend(done.ok());
+                }
+                self.closed_ones_end().await;
             }
-            let mut halted = Vec::new();
-            while let Some(done) = halts.join_next().await {
-                halted.extend(done.ok());
-            }
-            halted
         });
-        ended.await.unwrap_or_else(|_| {
+        if ended.await.is_err() {
             tracing::warn!("Kition ends while something in it still works");
-            Vec::new()
-        })
+        }
+        halted
     }
 
     /// Waits until every window that closed has ended: nothing writes for it any more.

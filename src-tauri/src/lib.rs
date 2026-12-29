@@ -393,8 +393,31 @@ fn context() -> tauri::Context<tauri::Wry> {
     tauri::generate_context!()
 }
 
+/// A version whose workspace windows were programs of their own starts itself like that after it was
+/// updated from one of them: Kition starts anew as it does otherwise. Answers whether it did.
+fn starts_as_one(args: &[String]) -> bool {
+    const WINDOW: &str = "--kition-workspace-window";
+    if !args.iter().any(|arg| arg == WINDOW) {
+        return false;
+    }
+    let started = std::env::current_exe().and_then(|kition| {
+        std::process::Command::new(kition)
+            .env_remove("KITION_DESKTOP_API_PORT")
+            .env_remove("KITION_DESKTOP_SHARED_DATA_DIR")
+            .env_remove("KITION_DESKTOP_SESSION")
+            .spawn()
+    });
+    if let Err(error) = &started {
+        eprintln!("Kition does not start: {error}");
+    }
+    started.is_ok()
+}
+
 pub fn run() {
     let args: Vec<String> = std::env::args().collect();
+    if starts_as_one(&args) {
+        return;
+    }
     if command::flagged(&args, context) {
         return;
     }

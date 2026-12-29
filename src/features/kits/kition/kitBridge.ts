@@ -134,7 +134,10 @@ const writeListeners = new Set<(path: string) => void>()
 let hold: { holders: number; over: Promise<void>; end: () => void } | null = null
 /** The agent's calls that change a document and run now. */
 const changing = new Set<Promise<void>>()
-/** The runtime no longer waits for a call after two minutes: one held longer than this is not made. */
+/**
+ * The runtime no longer waits for a call after two minutes, and its agent may ask again: one that
+ * waited longer than this, for the hold or for the calls before it, changes nothing.
+ */
 const HELD_AT_MOST_MS = 100_000
 
 /**
@@ -176,11 +179,10 @@ function changes(method: string, params: Record<string, unknown>) {
   return params.tool === 'run' || params.tool === 'draft_ready' || params.tool === 'draft_reopen' || (params.tool === 'batch' && Array.isArray(ops) && ops.length > 0)
 }
 
-/** Runs a call that changes a document, once none is held back. */
-async function change<Answer>(answer: () => Promise<Answer>) {
-  const asked = Date.now()
+/** Runs a call that changes a document, once none is held back; `received` is when it came to this window. */
+async function change<Answer>(received: number, answer: () => Promise<Answer>) {
   while (hold) await hold.over
-  if (Date.now() - asked > HELD_AT_MOST_MS) throw new Error('Kition was asked to quit and stayed open; the document was not changed')
+  if (Date.now() - received > HELD_AT_MOST_MS) throw new Error('Kition was busy, or was asked to quit, for too long; the document was not changed')
   let ended = () => {}
   const runs = new Promise<void>((resolve) => { ended = resolve })
   changing.add(runs)
@@ -218,7 +220,7 @@ export function hasUnsavedWork(path: string) {
 }
 
 /** Runs one of the agent's calls on a document, counted as its use. */
-async function used<Answer>(method: string, params: Record<string, unknown>, answer: () => Promise<Answer>) {
+async function used<Answer>(method: string, params: Record<string, unknown>, received: number | undefined, answer: () => Promise<Answer>) {
   const path = normalize(String(params.path ?? ''))
   if (!editors.has(path)) return answer()
   const use = uses.get(path) ?? { running: 0, last: 0 }
@@ -229,7 +231,7 @@ async function used<Answer>(method: string, params: Record<string, unknown>, ans
   // The editor reports what a call changes on its own (`reportBridgeChange`), now or a little later.
   if (writes) writtenOn.add(path)
   try {
-    const answered = await (changes(method, params) ? change(answer) : answer())
+    const answered = await (changes(method, params) ? change(received ?? Date.now(), answer) : answer())
     if (writes && args.draft === true) writeListeners.forEach((listener) => listener(path))
     return answered
   } finally {
@@ -352,7 +354,7 @@ async function answerRequest(method: string, params: Record<string, unknown>) {
 
 // Which documents are open is answered at once, not after a long edit still running: the runtime
 // asks it before every tool call and would take an open document for a closed one.
-const channel: BridgeChannel = { handles: (method) => method.startsWith('kit/'), immediate: (method) => method === 'kit/documents', handle: (method, params) => used(method, params, () => answerRequest(method, params)) }
+const channel: BridgeChannel = { handles: (method) => method.startsWith('kit/'), immediate: (method) => method === 'kit/documents', handle: (method, params, received) => used(method, params, received, () => answerRequest(method, params)) }
 
 /** Makes an open kit editor reachable by the agent; returns the function that withdraws it. */
 export function registerBridgeEditor(editor: BridgeEditor) {

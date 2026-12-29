@@ -13,5 +13,10 @@ export function toggleWindowFullscreen() {
 
 /** Reloads the window, after asking when open editors hold unsaved edits (`desktopLeave.ts`). */
 export async function reloadWindow() {
-  await leaveDesktop('reload', () => (isDesktopRuntime() ? triggerWindowAction('reload') : window.location.reload()))
+  try {
+    await leaveDesktop('reload', () => (isDesktopRuntime() ? triggerWindowAction('reload') : window.location.reload()))
+  } catch (error) {
+    // Kition asks another window whether it may quit: that one is in front now.
+    console.warn('[desktop] could not reload the window', error)
+  }
 }
