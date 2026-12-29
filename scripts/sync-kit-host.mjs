@@ -70,7 +70,12 @@ const revision = 'f86d5fab253c595c437a017d99d24af787db2229'
 // What Kition carries on top of `revision`: patches in scripts/kit-host-backports/, made on
 // `revision`'s sources and applied in this order before anything is copied. One whose name starts with
 // a kition-sdk commit is that commit, and goes when Kition copies a revision that has it.
-const backports = []
+//
+// host-refused-files: a host names the files an agent's call never has opened, with why
+// (`KitManager::with_refused_files`), for a file that only a person's opening makes today's.
+//
+// It is for kition-base, whose crates these are, and goes when Kition copies a revision whose shared crates have it.
+const backports = ['host-refused-files.patch']
 let sdk = checkout
 if (fs.existsSync(path.join(checkout, '.git'))) {
   sdk = fs.mkdtempSync(path.join(os.tmpdir(), 'kition-sdk-snapshot-'))

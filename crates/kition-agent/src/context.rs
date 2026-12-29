@@ -317,6 +317,14 @@ pub(crate) async fn show_document(agent: &Agent, arguments: &Value) -> Value {
     let path = argument(arguments, "path");
     match agent.workspace().locate_existing(path) {
         Ok((relative, _)) => {
+            let refused = agent.kits().and_then(|kits| kits.refused_file(&relative));
+            if let Some(why) = refused {
+                return text_result(
+                    format!("`{relative}`: {why}."),
+                    json!({ "open": false, "path": relative }),
+                    true,
+                );
+            }
             let mut params = json!({ "path": relative });
             if arguments["asked"] == true {
                 params["asked"] = json!(true);

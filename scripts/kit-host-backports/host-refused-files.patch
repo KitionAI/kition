@@ -1,0 +1,128 @@
+diff --git a/crates/kition-kits/src/lib.rs b/crates/kition-kits/src/lib.rs
+index 133551b..f63af99 100644
+--- a/crates/kition-kits/src/lib.rs
++++ b/crates/kition-kits/src/lib.rs
+@@ -52,5 +52,5 @@ pub fn end(runtime: tokio::runtime::Runtime) {
+ }
+ pub use manager::{
+     Caller, DocumentView, ExecuteView, ExpectedVersion, FileWrite, FindProgram, KitAgent, KitDefinition, KitError, KitExport, KitManager, KitSources,
+-    OpenUnseen, PASSWORD_VARIABLE, PreviewRequest, SavedFile, TemplateRequest,
++    OpenUnseen, PASSWORD_VARIABLE, PreviewRequest, RefuseFile, SavedFile, TemplateRequest,
+ };
+diff --git a/crates/kition-kits/src/manager.rs b/crates/kition-kits/src/manager.rs
+index f2df729..e806873 100644
+--- a/crates/kition-kits/src/manager.rs
++++ b/crates/kition-kits/src/manager.rs
+@@ -631,6 +631,8 @@ pub(crate) struct Inner {
+     opener: std::sync::OnceLock<String>,
+     /// Opens a workspace file out of the person's sight ([`KitManager::with_unseen_opener`]).
+     unseen_opener: std::sync::OnceLock<OpenUnseen>,
++    /// Which files no agent may have a kit open ([`KitManager::with_refused_files`]).
++    refused_files: std::sync::OnceLock<RefuseFile>,
+     /// Finds the program that a review of a draft runs ([`KitManager::with_review_programs`]).
+     review_programs: std::sync::OnceLock<FindProgram>,
+     /// The programs of the reviews that run now, and how many of them there are, by kit id.
+@@ -709,6 +711,10 @@ pub struct KitManager {
+ /// it now ([`KitManager::with_unseen_opener`]).
+ pub type OpenUnseen = Arc<dyn Fn(String) -> std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send>> + Send + Sync>;
+ 
++/// Why no kit may be given the file at this path as it is, for the agent to be told; `None` for a file a
++/// kit opens ([`KitManager::with_refused_files`]).
++pub type RefuseFile = Arc<dyn Fn(&Path) -> Option<String> + Send + Sync>;
++
+ /// Finds the program of the kit with this id on the person's computer.
+ pub type FindProgram = Arc<dyn Fn(&str) -> Option<PathBuf> + Send + Sync>;
+ 
+@@ -769,6 +775,7 @@ impl KitManager {
+                 editors: AtomicBool::new(false),
+                 opener: std::sync::OnceLock::new(),
+                 unseen_opener: std::sync::OnceLock::new(),
++                refused_files: std::sync::OnceLock::new(),
+                 review_programs: std::sync::OnceLock::new(),
+                 lent: Mutex::default(),
+                 sandbox: AtomicBool::new(false),
+@@ -853,6 +860,23 @@ impl KitManager {
+         }
+     }
+ 
++    /// Names the files an agent's call never has opened, which only the host can tell from those a kit opens:
++    /// one that a person has to open first, for the host to make today's file of it. Such a call is refused
++    /// with what `refuse` answers and no editor is asked for. Set once; a later call keeps the first.
++    #[must_use]
++    pub fn with_refused_files(self, refuse: RefuseFile) -> Self {
++        let _ = self.inner.refused_files.set(refuse);
++        self
++    }
++
++    /// Why no agent may have `path` opened ([`KitManager::with_refused_files`]); `None` when it may, and
++    /// for a file that is not there.
++    pub fn refused_file(&self, path: &str) -> Option<String> {
++        let refuse = self.inner.refused_files.get()?;
++        let file = self.resolve(path).ok().filter(|file| file.is_file())?;
++        refuse(&file)
++    }
++
+     /// Names where the program of a kit is that has none here, for a host that shows kits in editors and
+     /// brings no program (Kition Desktop). The kit makes both sides of a draft's comparison, so a review
+     /// ([`crate::drafts::compare`], [`crate::drafts::merge`]) runs the program that `find` names. Nothing else does:
+diff --git a/crates/kition-kits/src/tools.rs b/crates/kition-kits/src/tools.rs
+index 91f49c9..4ef9e30 100644
+--- a/crates/kition-kits/src/tools.rs
++++ b/crates/kition-kits/src/tools.rs
+@@ -821,6 +821,10 @@ async fn refuse_without_executable(kits: &KitManager, kit: &KitDefinition, actio
+     if live(kits, kit, &path).await.is_some() {
+         return Ok(());
+     }
++    // A file only the host's person can open first: no editor is asked for it.
++    if let Some(why) = kits.refused_file(&path) {
++        return Err(KitToolError::new(ErrorCode::Unsupported, format!("`{path}`: {why}.")));
++    }
+     // The host opens it out of the person's sight, when it does that; a missing file it is not asked for.
+     let exists = kits.resolve(&path).is_ok_and(|file| file.is_file());
+     if exists && kits.open_unseen(&path).await && live(kits, kit, &path).await.is_some() {
+diff --git a/crates/kition-kits/tests/editor_only.rs b/crates/kition-kits/tests/editor_only.rs
+index 1c06843..e341cb5 100644
+--- a/crates/kition-kits/tests/editor_only.rs
++++ b/crates/kition-kits/tests/editor_only.rs
+@@ -198,6 +198,41 @@ async fn a_closed_file_names_the_host_s_own_opener() {
+     assert!(!message.contains("Ask the person"), "{message}");
+ }
+ 
++/// A file the host says no agent may have opened ([`KitManager::with_refused_files`]) is refused with the
++/// host's words before any editor is asked for it; every other file, and one that is not there, is as ever.
++#[tokio::test]
++async fn a_file_the_host_refuses_is_never_opened_for_a_call() {
++    let kit = kit("edrefused");
++    let dir = workspace();
++    for name in ["old.edrefused", "new.edrefused"] {
++        std::fs::write(dir.path().join(name), b"{}").unwrap_or_else(|error| panic!("{error}"));
++    }
++    let asked: Arc<Mutex<Vec<String>>> = Arc::default();
++    let asks = Arc::clone(&asked);
++    let kits = KitManager::new(Some(dir.path().to_path_buf()), vec![(kit, None)])
++        .with_editors()
++        .with_opener("show_document")
++        .with_unseen_opener(Arc::new(move |path| {
++            asks.lock().unwrap_or_else(|error| panic!("{error}")).push(path);
++            Box::pin(async { false })
++        }))
++        .with_refused_files(Arc::new(|file| file.ends_with("old.edrefused").then(|| "a person has to open it once".to_owned())));
++    let file = json!({ "path": "old.edrefused" });
++    let run = json!({ "path": "old.edrefused", "steps": [{ "command": "edit.rename" }] });
++    for (tool, input) in [("edrefused_inspect", file), ("edrefused_run", run)] {
++        let refused = call(&kits, tool, input).await;
++        let refused = refused.err().unwrap_or_else(|| panic!("{tool} read a refused file"));
++        assert_eq!(refused["error"]["code"], "unsupported", "{refused}");
++        assert_eq!(refused["error"]["message"], "`old.edrefused`: a person has to open it once.");
++    }
++    assert!(asked.lock().unwrap_or_else(|error| panic!("{error}")).is_empty());
++    for name in ["new.edrefused", "none.edrefused"] {
++        let refused = call(&kits, "edrefused_inspect", json!({ "path": name })).await;
++        assert_eq!(refused.err().map(|refused| refused["error"]["code"].clone()), Some(json!("not-open")), "{name}");
++    }
++    assert_eq!(*asked.lock().unwrap_or_else(|error| panic!("{error}")), ["new.edrefused"]);
++}
++
+ /// A host that opens a file out of the person's sight ([`KitManager::with_unseen_opener`]) does so for a call
+ /// on a file no editor has open, and the call runs in that editor. When it cannot, the call is refused as
+ /// without it.

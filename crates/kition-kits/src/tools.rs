@@ -822,6 +822,10 @@ async fn refuse_without_executable(kits: &KitManager, kit: &KitDefinition, actio
     if live(kits, kit, &path).await.is_some() {
         return Ok(());
     }
+    // A file only the host's person can open first: no editor is asked for it.
+    if let Some(why) = kits.refused_file(&path) {
+        return Err(KitToolError::new(ErrorCode::Unsupported, format!("`{path}`: {why}.")));
+    }
     // The host opens it out of the person's sight, when it does that; a missing file it is not asked for.
     let exists = kits.resolve(&path).is_ok_and(|file| file.is_file());
     if exists && kits.open_unseen(&path).await && live(kits, kit, &path).await.is_some() {

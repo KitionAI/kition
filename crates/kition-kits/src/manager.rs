@@ -632,6 +632,8 @@ pub(crate) struct Inner {
     opener: std::sync::OnceLock<String>,
     /// Opens a workspace file out of the person's sight ([`KitManager::with_unseen_opener`]).
     unseen_opener: std::sync::OnceLock<OpenUnseen>,
+    /// Which files no agent may have a kit open ([`KitManager::with_refused_files`]).
+    refused_files: std::sync::OnceLock<RefuseFile>,
     /// Finds the program that a review of a draft runs ([`KitManager::with_review_programs`]).
     review_programs: std::sync::OnceLock<FindProgram>,
     /// The programs of the reviews that run now, and how many of them there are, by kit id.
@@ -710,6 +712,10 @@ pub struct KitManager {
 /// it now ([`KitManager::with_unseen_opener`]).
 pub type OpenUnseen = Arc<dyn Fn(String) -> std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send>> + Send + Sync>;
 
+/// Why no kit may be given the file at this path as it is, for the agent to be told; `None` for a file a
+/// kit opens ([`KitManager::with_refused_files`]).
+pub type RefuseFile = Arc<dyn Fn(&Path) -> Option<String> + Send + Sync>;
+
 /// Finds the program of the kit with this id on the person's computer.
 pub type FindProgram = Arc<dyn Fn(&str) -> Option<PathBuf> + Send + Sync>;
 
@@ -770,6 +776,7 @@ impl KitManager {
                 editors: AtomicBool::new(false),
                 opener: std::sync::OnceLock::new(),
                 unseen_opener: std::sync::OnceLock::new(),
+                refused_files: std::sync::OnceLock::new(),
                 review_programs: std::sync::OnceLock::new(),
                 lent: Mutex::default(),
                 sandbox: AtomicBool::new(false),
@@ -852,6 +859,23 @@ impl KitManager {
             Some(open) => open(path.to_owned()).await,
             None => false,
         }
+    }
+
+    /// Names the files an agent's call never has opened, which only the host can tell from those a kit opens:
+    /// one that a person has to open first, for the host to make today's file of it. Such a call is refused
+    /// with what `refuse` answers and no editor is asked for. Set once; a later call keeps the first.
+    #[must_use]
+    pub fn with_refused_files(self, refuse: RefuseFile) -> Self {
+        let _ = self.inner.refused_files.set(refuse);
+        self
+    }
+
+    /// Why no agent may have `path` opened ([`KitManager::with_refused_files`]); `None` when it may, and
+    /// for a file that is not there.
+    pub fn refused_file(&self, path: &str) -> Option<String> {
+        let refuse = self.inner.refused_files.get()?;
+        let file = self.resolve(path).ok().filter(|file| file.is_file())?;
+        refuse(&file)
     }
 
     /// Names where the program of a kit is that has none here, for a host that shows kits in editors and
