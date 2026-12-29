@@ -258,7 +258,8 @@ async fn calls_a_real_kit_and_returns_its_preview() {
 
 /// A design of the earlier editor and the library it links, as that editor saved them: Kition makes
 /// their Mockup copies, and the real Mockup opens the document, reads the library through its copy's
-/// name, changes it and saves it, and the design still knows its copy. The two files were made with
+/// name, changes it and saves it (another Mockup reads the change from the disk), and the design still
+/// knows its copy. The two files were made with
 /// the editor's engine before its name changed (Kition 0.2.2026122801).
 /// Case: regressions/issue-earlier-design-keeps-its-file.
 #[tokio::test]
@@ -282,7 +283,10 @@ async fn an_earlier_design_and_its_library_open_in_mockup() {
     }
 
     let path = "work/App.kmockup";
-    let kits = KitManager::new(Some(dir.path().to_path_buf()), vec![(kit, Some(binary))]);
+    let kits = KitManager::new(
+        Some(dir.path().to_path_buf()),
+        vec![(kit, Some(binary.clone()))],
+    );
     let opened = kits
         .open(Caller::User, path)
         .await
@@ -312,7 +316,39 @@ async fn an_earlier_design_and_its_library_open_in_mockup() {
         "kind": "rectangle", "parent": "page:1", "frame": { "x": 10, "y": 10, "width": 40, "height": 40 },
     } }] });
     let edited = kition_kits::tools::call(&kits, "mockup_run", &edit).await;
-    assert!(matches!(edited, Some(Ok(_))), "{edited:?}");
+    let Some(Ok(edited)) = edited else {
+        panic!("{edited:?}");
+    };
+    kits.shutdown().await;
+
+    // The change is in the file: an editor that never saw it made has the rectangle where it was put.
+    let id = &edited.output["completed"][0]["result"]["id"];
+    assert!(id.is_string(), "{}", edited.output);
+    let kits = KitManager::new(Some(dir.path().to_path_buf()), vec![(kit, Some(binary))]);
+    let opened = kits
+        .open(Caller::User, path)
+        .await
+        .unwrap_or_else(|err| panic!("open again: {err}"));
+    let params = json!({ "id": id }).as_object().cloned().unwrap_or_default();
+    let read = kits
+        .execute(
+            Caller::User,
+            "kit.mockup",
+            &opened.document_id,
+            "node.get",
+            params,
+        )
+        .await
+        .unwrap_or_else(|err| panic!("node.get: {err}"))
+        .result
+        .unwrap_or_default();
+    assert_eq!(read["kind"], "rectangle", "{read}");
+    let frame = ["x", "y", "width", "height"].map(|field| read[field].as_f64());
+    assert_eq!(
+        frame,
+        [Some(10.0), Some(10.0), Some(40.0), Some(40.0)],
+        "{read}"
+    );
     kits.shutdown().await;
     let again = copied("App.kdesign");
     assert_eq!(
