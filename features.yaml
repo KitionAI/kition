@@ -1309,10 +1309,12 @@ features:
       - src/features/workspace/components/WorkspaceAgentChrome.tsx
       - src/features/workspace/components/WorkspaceAgentChrome.spec.tsx
       - src/features/workspace/components/WorkspaceAgentTabBar.tsx
+      - src/lib/useMenuDismiss.ts
       - docs/kits.md
     gap: "Kition Desktop has no quick open, so it serves no `file.open`."
     cases:
       - kition.kits.file-menu/host-services
+      - regressions/issue-new-menu-escape
       - kition.kits.file-menu/agent-launcher
       - kition.kits.file-menu/save-as-native
     since: "2026-12-02"

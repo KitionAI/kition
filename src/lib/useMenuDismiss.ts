@@ -9,7 +9,8 @@ let openMenus = 0
  *
  * A press in a kit's editor (an iframe) is the frame's alone and never reaches this window, so while a
  * menu is open the frames take no pointer (`data-menu-open` on the root element, app/styles.css): the
- * press lands on what holds the frame, in this window.
+ * press lands on what holds the frame, in this window. A menu that a kit's own menu opened (its File > New) has the
+ * keys in the frame as well: this window takes the focus, so Escape reaches the menu, and gives it back at Escape.
  */
 export function useMenuDismiss(open: boolean, inside: (target: Element) => boolean, onClose: () => void) {
   const latest = useRef({ inside, onClose })
@@ -21,8 +22,15 @@ export function useMenuDismiss(open: boolean, inside: (target: Element) => boole
       if (event.target instanceof Element && latest.current.inside(event.target)) return
       latest.current.onClose()
     }
+    const frame = document.activeElement instanceof HTMLIFrameElement ? document.activeElement : null
+    if (frame) {
+      frame.blur()
+      window.focus()
+    }
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') latest.current.onClose()
+      if (event.key !== 'Escape') return
+      latest.current.onClose()
+      if (frame?.isConnected) frame.focus()
     }
     const handleBlur = () => latest.current.onClose()
     openMenus += 1
