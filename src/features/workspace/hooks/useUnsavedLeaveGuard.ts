@@ -1,12 +1,12 @@
 import { useEffect } from 'react'
 
 import { useTranslation } from 'react-i18next'
-import { openFilesWithUnsavedEdits, runAllBeforeClose, saveOpenEditor, saveUntitledDocument, untitledDocumentsWithEdits } from '@/features/kits/public'
+import { holdAgentWrites, openFilesWithUnsavedEdits, runAllBeforeClose, saveOpenEditor, saveUntitledDocument, untitledDocumentsWithEdits } from '@/features/kits/public'
 import { notify } from '@/lib/notify'
 import type { UnsavedCloseChoice, UnsavedCloseScope } from '@/features/workspace/components/UnsavedCloseDialog'
 import { getWorkspaceItemTitle } from '@/features/workspace/lib/workspace'
 import { triggerWindowAction } from '@/services/desktop'
-import { setDesktopLeaveGuard } from '@/services/desktopLeave'
+import { setDesktopLeaveGuard, setDesktopLeavePause } from '@/services/desktopLeave'
 
 /**
  * Asks before the desktop window closes, quits, or reloads while kit documents have unsaved edits
@@ -15,10 +15,20 @@ import { setDesktopLeaveGuard } from '@/services/desktopLeave'
  * asks where) and leaves only when all saved, Don't save leaves, Cancel stays. Unless the
  * person dropped the edits, the commands kits asked to run before their documents close run first
  * (host action `document.beforeClose`); a failure keeps the window once and says why. What is
- * edited while they are saved is asked about again (`desktopLeave.ts`).
+ * edited while they are saved is asked about again (`desktopLeave.ts`). Before Kition quits, the
+ * agent's step on a document ends first and its next ones wait; a step that does not end keeps the
+ * window.
  */
 export function useUnsavedLeaveGuard(askUnsavedClose: (scope: UnsavedCloseScope) => Promise<UnsavedCloseChoice>) {
   const { t } = useTranslation('workspace')
+  useEffect(() => setDesktopLeavePause(async () => {
+    const resume = await holdAgentWrites()
+    if (!resume) {
+      void triggerWindowAction('front').catch((error: unknown) => console.warn('[desktop] could not bring the window to the front', error))
+      notify.error(t('kitEditor.agentStillEditing'))
+    }
+    return resume
+  }), [t])
   useEffect(() => {
     let dropped = false
     /** The new documents saved: each counts as not saved until its tab is the file's. */

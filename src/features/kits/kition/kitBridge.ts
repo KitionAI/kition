@@ -130,6 +130,68 @@ const uses = new Map<string, { running: number; last: number }>()
 const writtenOn = new Set<string>()
 const writeListeners = new Set<(path: string) => void>()
 
+/** While Kition asks its windows whether it may quit: how many holds there are, and what ends the last. */
+let hold: { holders: number; over: Promise<void>; end: () => void } | null = null
+/** The agent's calls that change a document and run now. */
+const changing = new Set<Promise<void>>()
+/** The runtime no longer waits for a call after two minutes: one held longer than this is not made. */
+const HELD_AT_MOST_MS = 100_000
+
+/**
+ * Holds back every call of the agent that would change a document here, until the answer is called.
+ * Those that run now end first; `null`, and nothing is held, when they take longer than `limitMs`.
+ */
+export async function holdAgentWrites(limitMs = 10_000): Promise<(() => void) | null> {
+  if (hold) hold.holders += 1
+  else {
+    let end = () => {}
+    const over = new Promise<void>((resolve) => { end = resolve })
+    hold = { holders: 1, over, end }
+  }
+  const held = hold
+  let released = false
+  const release = () => {
+    if (released) return
+    released = true
+    held.holders -= 1
+    if (held.holders) return
+    hold = null
+    held.end()
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const ended = await Promise.race([
+    Promise.all(changing).then(() => true),
+    new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), limitMs) }),
+  ])
+  clearTimeout(timer)
+  if (ended) return release
+  release()
+  return null
+}
+
+/** Whether a call of the agent changes the document it is on, or the draft of it. */
+function changes(method: string, params: Record<string, unknown>) {
+  if (method !== 'kit/call') return false
+  const ops = (params.arguments as { ops?: unknown } | undefined)?.ops
+  return params.tool === 'run' || params.tool === 'draft_ready' || params.tool === 'draft_reopen' || (params.tool === 'batch' && Array.isArray(ops) && ops.length > 0)
+}
+
+/** Runs a call that changes a document, once none is held back. */
+async function change<Answer>(answer: () => Promise<Answer>) {
+  const asked = Date.now()
+  while (hold) await hold.over
+  if (Date.now() - asked > HELD_AT_MOST_MS) throw new Error('Kition was asked to quit and stayed open; the document was not changed')
+  let ended = () => {}
+  const runs = new Promise<void>((resolve) => { ended = resolve })
+  changing.add(runs)
+  try {
+    return await answer()
+  } finally {
+    changing.delete(runs)
+    ended()
+  }
+}
+
 /**
  * Says which open documents the person does not see: the window opened them for the agent, which is told so
  * (`kit/documents`), and also when the person had closed one.
@@ -167,7 +229,7 @@ async function used<Answer>(method: string, params: Record<string, unknown>, ans
   // The editor reports what a call changes on its own (`reportBridgeChange`), now or a little later.
   if (writes) writtenOn.add(path)
   try {
-    const answered = await answer()
+    const answered = await (changes(method, params) ? change(answer) : answer())
     if (writes && args.draft === true) writeListeners.forEach((listener) => listener(path))
     return answered
   } finally {

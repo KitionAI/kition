@@ -14,7 +14,7 @@ export { HeadlessDraftBadge, HeadlessDraftReviewHost } from './kition/HeadlessDr
 export { KITION_KIT_HOST } from './kition/kitionHost'
 export { kitionTheme } from './kition/kitionTheme'
 export { warnDataLeft, warnLinkedAside } from './kition/kitPackages'
-export { agentUse, hasUnsavedWork, onAgentWrite, openFilesWithUnsavedEdits, openWithUnsavedEdits, saveOpenEditor, setUnseenDocuments } from './kition/kitBridge'
+export { agentUse, hasUnsavedWork, holdAgentWrites, onAgentWrite, openFilesWithUnsavedEdits, openWithUnsavedEdits, saveOpenEditor, setUnseenDocuments } from './kition/kitBridge'
 export { runAllBeforeClose, runBeforeClose } from './kition/kitCloseHooks'
 export { forgetUntitledDocument, openExternalDocument, saveUntitledDocument, UNTITLED_OPEN_EVENT, UNTITLED_SAVED_EVENT, untitledDocument, untitledDocumentsWithEdits, untitledHasEdits, whenUntitledDocumentOpens } from './kition/untitledDocuments'
 export { activeKitDocument, followKitConnections, mountedKitDocument, subscribeActiveKitDocument, whenKitDocumentMounted, type MountedKitDocument } from './kition/kitConnections'

@@ -2,12 +2,15 @@
 
 use std::collections::HashMap;
 use std::sync::Mutex;
+use std::sync::atomic::Ordering;
 
 use tauri::menu::{
     AboutMetadata, AboutMetadataBuilder, Menu, MenuEvent, MenuId, MenuItemBuilder, MenuItemKind,
     PredefinedMenuItem, SubmenuBuilder,
 };
 use tauri::{AppHandle, Emitter, Manager, Runtime};
+
+use crate::windows::{Here, Windows};
 
 pub const MENU_EVENT: &str = "desktop:menu";
 /// Settings in the app menu: its id (the renderer's action, `src/app/Shell.tsx`), its label and
@@ -19,6 +22,8 @@ const WINDOW_ACTION_PREFIX: &str = "window:";
 /// so they go to the renderer, which asks first and then quits or reloads through
 /// `window_action` (`src/services/desktopLeave.ts`).
 pub const QUIT: &str = "quit";
+/// Tells a page that agreed to Quit that Kition stays open after all (no row of the menu).
+pub const QUIT_STAYS: &str = "quit-stays";
 /// Tells the page that Kition does not quit, as a file is still being saved (no row of the menu).
 pub const STILL_SAVING: &str = "quit.stillSaving";
 const RELOAD_WINDOW: &str = "reload-window";
@@ -70,7 +75,7 @@ const EDIT_STEPS: [(&str, &str); 3] = [
 /// the language changes, through `set_menu_labels` (`src/services/desktopClient/nativeMenu.ts`
 /// lists the same ids). The rows macOS makes (About, Services, Hide, Copy, ...) have an id of
 /// their own, which `MenuRows` keeps.
-const ROWS: [(&str, &str); 24] = [
+const ROWS: [(&str, &str); 25] = [
     (ABOUT, "About Kition Desktop"),
     (
         ABOUT_CREDITS,
@@ -101,6 +106,8 @@ const ROWS: [(&str, &str); 24] = [
     ("window:toggle-devtools", "Toggle Developer Tools"),
     ("window:minimise", "Minimize"),
     ("help", "Help"),
+    // Not in the menu bar, but in the menu of the icon in the Dock (`dock_menu.rs`).
+    (crate::dock_menu::RECENT, "Recent Workspaces"),
 ];
 /// The About row, and the two lines of the About panel: the line under the name (the panel's
 /// credits, the field macOS shows) and the copyright. The panel is made with the row, so a new
@@ -133,7 +140,7 @@ fn help_menu() -> Vec<Option<&'static str>> {
 }
 
 /// The English label of row `id`.
-fn row_label(id: &str) -> &'static str {
+pub fn row_label(id: &str) -> &'static str {
     menu_rows()
         .find(|(row, _)| *row == id)
         .map_or("", |(_, label)| label)
@@ -333,7 +340,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Option<Menu<R>>> {
     .build(app)?;
     let minimize = MenuItemBuilder::with_id("window:minimise", row_label("window:minimise"))
         .accelerator("CmdOrCtrl+M");
-    // Kition's open windows follow these rows (`window_menu.rs`).
+    // macOS lists Kition's open windows after these rows (`lists_windows`).
     let mut window = SubmenuBuilder::with_id(app, "window", row_label("window"));
     for row in ["window:center", "window:fullscreen", RELOAD_WINDOW] {
         window = window.item(&MenuItemBuilder::with_id(row, row_label(row)).build(app)?);
@@ -352,6 +359,18 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Option<Menu<R>>> {
         about: Mutex::new(AboutRow::english()),
     });
     Ok(Some(menu))
+}
+
+/// Has macOS list the open windows in the Window menu, and in the menu of the icon in the Dock. Only
+/// once the menu bar is the app's.
+#[cfg(target_os = "macos")]
+pub fn lists_windows<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+    if let Some(menu) = app.menu().and_then(|menu| menu.get("window"))
+        && let Some(menu) = menu.as_submenu()
+    {
+        menu.set_as_windows_menu_for_nsapp()?;
+    }
+    Ok(())
 }
 
 /// The menu actions the app handles: a renderer navigation, a window
@@ -436,22 +455,43 @@ fn follow_up_for(id: &str) -> Option<&'static str> {
     (id == STARRED_ON_GITHUB.0).then_some(STARRED_ON_GITHUB.1)
 }
 
+/// Sends the page of the front window an action.
 pub fn emit_renderer_action<R: Runtime>(app: &AppHandle<R>, action: &str) {
+    if let Some(front) = app.state::<Windows>().front() {
+        let payload = serde_json::json!({ "action": action });
+        let _ = app.emit_to(&front.label, MENU_EVENT, payload);
+    }
+}
+
+/// Sends every page an action.
+pub fn emit_to_every_page<R: Runtime>(app: &AppHandle<R>, action: &str) {
     let _ = app.emit(MENU_EVENT, serde_json::json!({ "action": action }));
 }
 
-/// Save As is on while the tab in front is a document that can be saved under another name.
+/// Save As is on while the tab in front is a document that can be saved under another name, in the
+/// window in front.
 #[tauri::command]
-pub fn set_save_as_enabled(app: AppHandle, enabled: bool) -> Result<(), String> {
+pub fn set_save_as_enabled(app: AppHandle, here: Here, enabled: bool) {
+    here.save_as.store(enabled, Ordering::Relaxed);
+    crate::window::front_changed(&app);
+}
+
+/// Whether Save As has something to save in the window in front.
+fn saves_as(windows: &Windows) -> bool {
+    let front = windows.on_screen().into_iter().next();
+    front.is_some_and(|desktop| desktop.save_as.load(Ordering::Relaxed))
+}
+
+/// The menu bar is the front window's. Runs on the main thread.
+pub fn follow_front<R: Runtime>(app: &AppHandle<R>) {
+    let enabled = saves_as(&app.state::<Windows>());
     if let Some(file) = app.menu().and_then(|menu| menu.get("file"))
         && let Some(submenu) = file.as_submenu()
         && let Some(item) = submenu.get("file.saveAs")
         && let Some(row) = item.as_menuitem()
     {
-        row.set_enabled(enabled)
-            .map_err(|error| error.to_string())?;
+        let _ = row.set_enabled(enabled);
     }
-    Ok(())
 }
 
 /// The labels of `labels` that name a row of the menu, each with its row id: the renderer's
@@ -529,6 +569,10 @@ impl<R: Runtime> MenuText for AppMenu<'_, R> {
 /// carries the checklist's progress ("Getting Started (2 of 6)").
 #[tauri::command]
 pub fn set_menu_labels(app: AppHandle, labels: HashMap<String, String>) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    if let Some(label) = labels.get(crate::dock_menu::RECENT) {
+        crate::dock_menu::name(label);
+    }
     let Some(menu) = app.menu() else {
         return Ok(());
     };
@@ -890,6 +934,27 @@ mod tests {
         }
         assert_eq!(menu.read("edit.copy"), "Copy");
         Ok(())
+    }
+
+    #[test]
+    fn save_as_follows_the_window_in_front() {
+        let data = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let windows = crate::windows::tests::kition(data.path(), &["main", "workspace-1"]);
+        let set = |label: &str, enabled: bool| {
+            let desktop = windows.of(label).unwrap_or_else(|| panic!("no {label}"));
+            desktop.save_as.store(enabled, Ordering::Relaxed);
+        };
+        set("main", true);
+        assert!(!saves_as(&windows), "no window is on the screen");
+        windows.in_front("main");
+        assert!(saves_as(&windows));
+        windows.in_front("workspace-1");
+        assert!(!saves_as(&windows));
+        set("workspace-1", true);
+        set("main", false);
+        assert!(saves_as(&windows));
+        windows.remove("workspace-1");
+        assert!(!saves_as(&windows));
     }
 
     #[test]

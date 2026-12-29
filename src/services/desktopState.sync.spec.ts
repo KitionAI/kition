@@ -3,7 +3,7 @@ import type { DesktopUsageState } from './desktopState'
 
 /**
  * Two Kition windows on one usage state. Each window is its own copy of the module (its own cache
- * and queue, as each workspace window is its own process); both talk to one stored state through a
+ * and queue, as each workspace window has a page of its own); both talk to one stored state through a
  * fake shell that does what `update_desktop_state` does: a compare-and-swap on the revision.
  */
 type Service = typeof import('./desktopState')

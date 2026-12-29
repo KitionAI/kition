@@ -5,7 +5,7 @@
 
 mod fonts;
 
-use std::sync::LazyLock;
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
@@ -26,6 +26,8 @@ use kition_kits::{Caller, ExpectedVersion, FileWrite, KitError, KitManager};
 pub struct KitsState {
     pub auth: AuthConfig,
     pub kits: KitManager,
+    /// The files this runtime is saving.
+    pub saves: Saves,
 }
 
 impl FromRef<KitsState> for AuthConfig {
@@ -461,38 +463,42 @@ fn served_time(file: &std::fs::Metadata) -> String {
         .unwrap_or_default()
 }
 
-/// How many files the runtimes of this process are saving.
-static SAVES: LazyLock<watch::Sender<usize>> = LazyLock::new(|| watch::Sender::new(0));
+/// How many files a runtime is saving. A process may run several runtimes, each with its own count.
+#[derive(Clone, Default)]
+pub struct Saves(Arc<watch::Sender<usize>>);
 
 /// A save under way, until it is dropped.
-struct Saving;
+struct Saving(Saves);
 
-impl Saving {
-    fn begins() -> Self {
-        SAVES.send_modify(|saves| *saves += 1);
-        Self
+impl Saves {
+    fn begins(&self) -> Saving {
+        self.0.send_modify(|saves| *saves += 1);
+        Saving(self.clone())
+    }
+
+    /// Waits until no file is being saved, for at most `limit`; whether it came to that. A save goes
+    /// on when its request is gone, so who ends the runtime asks this first.
+    pub async fn end(&self, limit: Duration) -> bool {
+        let mut saves = self.0.subscribe();
+        let ended = saves.wait_for(|saves| *saves == 0);
+        matches!(tokio::time::timeout(limit, ended).await, Ok(Ok(_)))
     }
 }
 
 impl Drop for Saving {
     fn drop(&mut self) {
-        SAVES.send_modify(|saves| *saves -= 1);
+        self.0.0.send_modify(|saves| *saves -= 1);
     }
-}
-
-/// Waits until no file is being saved, for at most `limit`; whether it came to that. A save goes on
-/// when its request is gone, so who ends the process asks this first.
-pub async fn saves_end(limit: Duration) -> bool {
-    let mut saves = SAVES.subscribe();
-    let ended = saves.wait_for(|saves| *saves == 0);
-    matches!(tokio::time::timeout(limit, ended).await, Ok(Ok(_)))
 }
 
 /// Runs a save on a thread that may wait for the disk: a save copies, writes, flushes and hashes a
 /// whole file, and the runtime's threads answer the other requests meanwhile. The answer is given
 /// when the file is on the disk, as `save` says it.
-async fn on_disk<T: Send + 'static>(save: impl FnOnce() -> T + Send + 'static) -> AppResult<T> {
-    let saving = Saving::begins();
+async fn on_disk<T: Send + 'static>(
+    saves: &Saves,
+    save: impl FnOnce() -> T + Send + 'static,
+) -> AppResult<T> {
+    let saving = saves.begins();
     tokio::task::spawn_blocking(move || {
         let _saving = saving;
         save()
@@ -507,7 +513,8 @@ async fn write_file(
     Query(query): Query<WriteFileQuery>,
     body: axum::body::Bytes,
 ) -> AppResult<Response> {
-    let written = on_disk(move || {
+    let saves = state.saves.clone();
+    let written = on_disk(&saves, move || {
         let write = match query.document.as_deref() {
             Some(document) => FileWrite::Save {
                 document,
@@ -845,7 +852,8 @@ async fn write_chunk(
     body: axum::body::Bytes,
 ) -> AppResult<Response> {
     let runtime = tokio::runtime::Handle::current();
-    let written = on_disk(move || {
+    let saves = state.saves.clone();
+    let written = on_disk(&saves, move || {
         runtime.block_on(state.kits.write_granted(
             &query.session,
             &caller.principal,

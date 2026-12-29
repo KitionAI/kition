@@ -3,8 +3,8 @@
 //! and what the proactive surfaces have shown. Plain JSON, local only; the
 //! renderer owns its fields and this file only keeps one JSON object.
 //!
-//! Every workspace window is its own process, and all of them share this
-//! file. A change is therefore a compare-and-swap: the object holds its
+//! Every window shares this file, and so may another Kition on the same data
+//! folder. A change is therefore a compare-and-swap: the object holds its
 //! `revision`, and [`update`] stores the renderer's next state only while the
 //! stored revision is still the one the renderer changed. Under an in-process
 //! mutex and an exclusive lock on `kition.desktop.state.v1.lock` (the
@@ -187,16 +187,12 @@ pub fn complete_star_prompt(data_dir: &Path) -> io::Result<bool> {
     ))
 }
 
-/// The environment variable through which a workspace window's process
-/// (`workspace_window.rs`) joins the app session of the process that opened it.
-pub const SESSION_ENV: &str = "KITION_DESKTOP_SESSION";
-
-/// One run of Kition, from the start of its first process until it quits:
+/// One run of Kition, from its start until it quits:
 /// the renderer's "session" (`appSession` in `src/services/desktopState.ts`),
 /// shared by every window and every reload of a window.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Session {
-    /// `<started_at>-<pid of the first process>`: unique to the run.
+    /// `<started_at>-<pid of the process>`: unique to the run.
     pub id: String,
     /// When the run began, in ms since the Unix epoch.
     pub started_at: u64,
@@ -204,36 +200,19 @@ pub struct Session {
 
 static SESSION: OnceLock<Session> = OnceLock::new();
 
-/// This run's session: the one inherited through `SESSION_ENV`, or a new one
-/// that begins at the first call (made as the process starts, in `run`).
+/// This run's session, which begins at the first call (made as the process
+/// starts, in `run`).
 pub fn session() -> &'static Session {
     SESSION.get_or_init(|| {
-        std::env::var(SESSION_ENV)
-            .ok()
-            .and_then(|value| parse_session(&value))
-            .unwrap_or_else(|| {
-                let started_at = SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .map_or(0, |since| {
-                        u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
-                    });
-                Session {
-                    id: format!("{started_at}-{}", std::process::id()),
-                    started_at,
-                }
-            })
-    })
-}
-
-/// A session id as `session` makes it, or `None`.
-fn parse_session(value: &str) -> Option<Session> {
-    let (started_at, pid) = value.trim().split_once('-')?;
-    if pid.is_empty() || !pid.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
-    }
-    Some(Session {
-        id: value.trim().to_owned(),
-        started_at: started_at.parse().ok()?,
+        let started_at = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |since| {
+                u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
+            });
+        Session {
+            id: format!("{started_at}-{}", std::process::id()),
+            started_at,
+        }
     })
 }
 
@@ -465,6 +444,18 @@ mod tests {
             read_ok(dir.path()),
             json!({ "state": { "savedEdits": 2, "starPrompt": { "completed": true } }, "revision": 3 })
         );
+    }
+
+    /// A session id as `session` makes it, or `None`.
+    fn parse_session(value: &str) -> Option<Session> {
+        let (started_at, pid) = value.trim().split_once('-')?;
+        if pid.is_empty() || !pid.bytes().all(|byte| byte.is_ascii_digit()) {
+            return None;
+        }
+        Some(Session {
+            id: value.trim().to_owned(),
+            started_at: started_at.parse().ok()?,
+        })
     }
 
     #[test]

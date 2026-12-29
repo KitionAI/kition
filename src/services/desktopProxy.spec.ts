@@ -48,6 +48,12 @@ describe('desktop proxy service', () => {
     await expect(restartBackend()).resolves.toEqual({ ok: true })
   })
 
+  it('restarts nothing when another window of Kition stays', async () => {
+    vi.stubGlobal('kitionDesktop', { ProxyRestartBackend: vi.fn().mockResolvedValue({ ok: false, stayed: true }) })
+    await expect(restartBackend()).resolves.toEqual({ ok: false, stayed: true })
+    expect(document.body.hasAttribute('inert')).toBe(false)
+  })
+
   it('tests unsaved settings without saving or restarting the backend', async () => {
     const bridge = {
       ProxyTest: vi.fn().mockResolvedValue({ ok: true, latencyMs: 12 }),

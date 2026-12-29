@@ -125,6 +125,9 @@
       "developerTools": "Alternar ferramentas de desenvolvedor",
       "minimize": "Minimizar"
     },
+    "dock": {
+      "recentWorkspaces": "Espaços de trabalho recentes"
+    },
     "help": {
       "title": "Ajuda",
       "keyboardShortcuts": "Atalhos de teclado",

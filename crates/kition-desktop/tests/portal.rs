@@ -15,19 +15,26 @@ use kition_store::Db;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
-/// Counts how often the app was brought to the front.
+/// The windows brought to the front, in order.
 #[derive(Default)]
-struct Raised(Mutex<usize>);
+struct Raised(Mutex<Vec<String>>);
 
 impl AppFocus for Raised {
-    fn bring_to_front(&self) {
-        *self.0.lock().unwrap_or_else(|err| panic!("{err}")) += 1;
+    fn bring_to_front(&self, window: &str) {
+        self.0
+            .lock()
+            .unwrap_or_else(|err| panic!("{err}"))
+            .push(window.to_owned());
     }
 }
 
 impl Raised {
+    fn windows(&self) -> Vec<String> {
+        self.0.lock().unwrap_or_else(|err| panic!("{err}")).clone()
+    }
+
     fn count(&self) -> usize {
-        *self.0.lock().unwrap_or_else(|err| panic!("{err}"))
+        self.windows().len()
     }
 }
 
@@ -146,6 +153,7 @@ async fn signs_in_restores_and_signs_out() {
         portal: portal.clone(),
         callback_url: "http://127.0.0.1:9999/api/v1/desktop/portal/callback".into(),
         focus: Some(raised.clone()),
+        window: "workspace-2".into(),
     });
 
     let (status, body) = call(&app, "POST", "/desktop/portal/connect/start", Value::Null).await;
@@ -182,6 +190,7 @@ async fn signs_in_restores_and_signs_out() {
     // The app raises its own window; the page only offers kition:// as a button, never navigates
     // to it by itself (another app may have claimed the scheme).
     assert_eq!(raised.count(), 1);
+    assert_eq!(raised.windows(), ["workspace-2"], "the one it began in");
     assert!(!page.contains("<script"), "the page runs no script");
     assert!(!page.contains("location.href"));
     let exchange = &seen.all()[1].1;

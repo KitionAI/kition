@@ -61,7 +61,7 @@ zip = { workspace = true }
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = "3"
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSPrintInfo", "NSPrintOperation", "NSRunningApplication", "NSView", "NSResponder", "NSWindow", "NSGraphics", "NSPasteboard"] }
+objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSPrintInfo", "NSPrintOperation", "NSRunningApplication", "NSView", "NSResponder", "NSWindow", "NSGraphics", "NSMenu", "NSMenuItem", "NSPasteboard"] }
 objc2-foundation = { version = "0.3", features = ["NSArray", "NSData", "NSDictionary", "NSError", "NSGeometry", "NSString", "NSURL", "NSValue"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]

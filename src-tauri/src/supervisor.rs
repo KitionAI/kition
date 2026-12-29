@@ -1,15 +1,16 @@
-//! Runs the Kition runtime inside the app process. The runtime serves its
+//! Runs a window's Kition runtime inside the app process. The runtime serves its
 //! HTTP API on loopback from a dedicated thread, and restarts when the
-//! workspace changes.
+//! window's workspace changes.
 
 use std::path::Path;
-use std::sync::{Mutex, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::Duration;
 
 use kition_api::RunningServer;
 use kition_core::config::AppConfig;
 use serde_json::{Value, json};
 
+use crate::desktop::Shared;
 use crate::env::{DesktopEnv, env_value};
 
 const PUBLIC_PORTAL_BASE_URL: &str = "https://kition.ai";
@@ -32,51 +33,32 @@ pub fn portal_base_url() -> String {
 }
 
 pub struct Supervisor {
+    /// The window the runtime works for.
+    label: String,
+    shared: Arc<Shared>,
     env: RwLock<DesktopEnv>,
-    app_version: String,
     /// This launch's API token (`kition_http::gate`): made once, so the runtime keeps it across
     /// restarts and the renderer's copy stays valid.
     api_token: String,
-    /// The dev server's origin under `tauri dev`, which the runtime must let through.
-    dev_origin: Mutex<Option<String>>,
-    /// The `kit.json` of every kit package the renderer is served with, for the runtime's kits.
-    kit_manifests: Mutex<Vec<String>>,
     server: tokio::sync::Mutex<Option<RunningServer>>,
     last_error: Mutex<String>,
 }
 
 impl Supervisor {
-    pub fn new(env: DesktopEnv, app_version: &str) -> Self {
+    pub fn new(label: &str, env: DesktopEnv, shared: Arc<Shared>) -> Self {
         Self {
+            label: label.to_owned(),
+            shared,
             env: RwLock::new(env),
-            app_version: app_version.to_owned(),
             api_token: kition_http::gate::new_token(),
-            dev_origin: Mutex::default(),
-            kit_manifests: Mutex::default(),
             server: tokio::sync::Mutex::new(None),
             last_error: Mutex::default(),
         }
     }
 
-    /// The token the renderer sends; only the main window's bootstrap script reads it.
+    /// The token the renderer sends; only its window's bootstrap script reads it.
     pub fn api_token(&self) -> &str {
         &self.api_token
-    }
-
-    /// The kit packages' manifests the runtime knows its kits from (`AppConfig::kit_manifests`).
-    pub fn set_kit_manifests(&self, manifests: Vec<String>) {
-        *self
-            .kit_manifests
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = manifests;
-    }
-
-    /// Lets the renderer served from the dev server `origin` (`tauri dev`) call the runtime.
-    pub fn set_dev_origin(&self, origin: Option<String>) {
-        *self
-            .dev_origin
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = origin;
     }
 
     fn env(&self) -> DesktopEnv {
@@ -98,27 +80,18 @@ impl Supervisor {
         let text = |path: &Path| path.to_string_lossy().into_owned();
         AppConfig {
             name: "Kition Desktop API".into(),
-            version: self.app_version.clone(),
+            version: self.shared.app_version.clone(),
             api_prefix: "/api/v1".into(),
             portal_base_url: portal_base_url(),
             http_port: i64::from(env.backend_port),
             api_token: self.api_token.clone(),
-            allowed_origins: self
-                .dev_origin
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .iter()
-                .cloned()
-                .collect(),
+            allowed_origins: self.shared.dev_origin.get().into_iter().cloned().collect(),
             log_level: "info".into(),
             upload_dir: text(&env.uploads_dir),
             workspace_dir: text(&env.workspace_dir),
             sqlite_path: text(&env.sqlite_path),
-            kit_manifests: self
-                .kit_manifests
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .clone(),
+            window: self.label.clone(),
+            kit_manifests: self.shared.kit_manifests.get().cloned().unwrap_or_default(),
             // A development build serves the renderer from this checkout, whose kit packages are
             // in `public/kits` (`make kit-fetch`).
             kits_dir: if cfg!(debug_assertions) {
@@ -147,7 +120,7 @@ impl Supervisor {
 
     pub fn status(&self) -> Value {
         let env = self.env();
-        let build = kition_core::runtime_info::current(&self.app_version);
+        let build = kition_core::runtime_info::current(&self.shared.app_version);
         let last_error = self
             .last_error
             .lock()
@@ -195,8 +168,10 @@ impl Supervisor {
     /// Waits until the runtime writes no file, for at most [`SAVES_END_WITHIN`]; whether it came to
     /// that. A write goes on when the page that asked for it is gone.
     pub async fn saves_end(&self) -> bool {
-        let stopped = self.server.lock().await.is_none();
-        stopped || kition_api::saves_end(SAVES_END_WITHIN).await
+        match self.server.lock().await.as_ref() {
+            Some(running) => running.saves_end(SAVES_END_WITHIN).await,
+            None => true,
+        }
     }
 
     pub async fn stop(&self) {

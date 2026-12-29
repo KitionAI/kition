@@ -5,7 +5,7 @@
  * (`kition.desktop.state.v1.json`); the web preview keeps it in localStorage. It stays on this
  * computer: nothing here is sent anywhere, whatever the usage-statistics setting says.
  *
- * Every Kition window (each workspace window is its own process) shares the one state, so a change
+ * Every Kition window (each workspace window has a page of its own) shares the one state, so a change
  * is a compare-and-swap on the state's revision: `updateDesktopState` and `claimDesktopState` read
  * the stored state, apply a pure change to it and store the result only if no other window stored
  * in between; otherwise they apply the change again to what that window stored, until it is

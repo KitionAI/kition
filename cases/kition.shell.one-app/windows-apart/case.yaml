@@ -1,0 +1,36 @@
+format: 1
+id: kition.shell.one-app/windows-apart
+feature: kition.shell.one-app
+intent: >-
+  All workspace windows are one process, so nothing may be taken for another window's. A workspace is
+  open in one window at most, also through a link or asked for twice at once, and is let go only after
+  its last write; a command acts on the workspace of the window it came from; a file goes to the window
+  of its workspace. Two runtimes of one process answer their own token only, and one that stops does not
+  wait for the other's saves. An event for one window reaches that window's page alone. A window that
+  closes ends its own runtime, a switch that fails gives the old workspace back, and after a restart the
+  same windows are open again in their data folders.
+layer: gate
+dimension: data-safety
+source:
+  kind: issue
+  from: KitionAI/kition#107
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-app, filter: "windows::tests" }
+  - cargo-test: { package: kition-app, filter: "workspace_window::tests" }
+  - cargo-test: { package: kition-app, filter: "open_files::tests" }
+  - cargo-test: { package: kition-app, filter: "reopen::tests" }
+  - cargo-test: { package: kition-api, test: two_runtimes }
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/services/desktopClient/tauriBridge.spec.ts, src/services/desktopUpdates.install.spec.ts, src/services/desktopProxy.spec.ts, src/app/ShellHelpMenu.spec.ts]
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [headless]
+since: "2026-12-29"
+timeout_s: 60

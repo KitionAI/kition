@@ -125,6 +125,9 @@
       "developerTools": "Toggle Developer Tools",
       "minimize": "Minimize"
     },
+    "dock": {
+      "recentWorkspaces": "Recent Workspaces"
+    },
     "help": {
       "title": "Help",
       "keyboardShortcuts": "Keyboard Shortcuts",

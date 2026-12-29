@@ -1,22 +1,28 @@
-//! Desktop state shared by every command, and the workspace switching that
-//! touches several services at once.
+//! One window of Kition: its workspace, its runtime, its watcher and its store lock, and the workspace
+//! switching that touches several of them at once. [`Shared`] is what every window has in common.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, RwLock};
 
 use serde_json::{Value, json};
-use tauri::{AppHandle, Emitter, Manager, Runtime};
+use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
+use tokio::sync::{OwnedRwLockReadGuard, OwnedRwLockWriteGuard, watch};
 
 use crate::bootstrap::CommunityBootstrap;
 use crate::env::DesktopEnv;
+use crate::kit_files::Places;
+use crate::open_files::ExternalFiles;
 use crate::proxy::ProxyManager;
 use crate::secure_store::SecureStore;
 use crate::supervisor::Supervisor;
+use crate::windows::CLOSING;
 use crate::workspace::docstore::lock::StoreLocks;
 use crate::workspace::files;
 use crate::workspace::guarded::GuardedWrites;
 use crate::workspace::registry::Registry;
 use crate::workspace::watcher::WorkspaceWatcher;
+use crate::workspace_window::Screen;
 
 pub const MAIN_WINDOW: &str = "main";
 /// Where the renderer keeps the person's settings in the secure store.
@@ -25,21 +31,102 @@ pub const DOCUMENT_EXTERNAL_CHANGE_EVENT: &str = "desktop:document:external-chan
 /// Sent when this Kition's access to the workspace's document store changes.
 pub const DOCUMENT_STORE_ACCESS_EVENT: &str = "desktop:document-store:access";
 
-pub struct Desktop {
-    env: RwLock<DesktopEnv>,
-    pub shared_data_dir: PathBuf,
-    active_workspace: RwLock<String>,
+/// What every window of Kition shares.
+pub struct Shared {
+    /// The folder of the app's own data (settings, the list of workspaces, installation id).
+    pub data_dir: PathBuf,
+    pub app_version: String,
     pub secure: SecureStore,
     pub bootstrap: CommunityBootstrap,
     pub registry: Mutex<Registry>,
-    pub supervisor: Arc<Supervisor>,
     pub proxy: Mutex<ProxyManager>,
-    watcher: Mutex<Option<WorkspaceWatcher>>,
+    /// One write at a time to a file: a workspace may be in another one's folder, so two windows can
+    /// write the same file.
     pub guarded: GuardedWrites,
+    /// The `kit.json` of every kit package the renderer is served with, for the runtimes' kits.
+    pub kit_manifests: OnceLock<Vec<String>>,
+    /// The dev server's origin under `tauri dev`, which the runtimes must let through.
+    pub dev_origin: OnceLock<String>,
+}
+
+impl Shared {
+    pub fn new(data_dir: &Path, app_version: &str) -> Self {
+        let secure = SecureStore::new(data_dir);
+        let mut proxy = ProxyManager::new(data_dir);
+        proxy.load(&secure);
+        Self {
+            data_dir: data_dir.to_path_buf(),
+            app_version: app_version.to_owned(),
+            bootstrap: CommunityBootstrap::new(data_dir),
+            registry: Mutex::new(Registry::new(data_dir)),
+            secure,
+            proxy: Mutex::new(proxy),
+            guarded: GuardedWrites::default(),
+            kit_manifests: OnceLock::new(),
+            dev_origin: OnceLock::new(),
+        }
+    }
+
+    pub fn registry(&self) -> MutexGuard<'_, Registry> {
+        self.registry.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn proxy(&self) -> MutexGuard<'_, ProxyManager> {
+        self.proxy.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// One value of the person's saved settings, by its JSON pointer.
+    pub fn saved_setting(&self, pointer: &str) -> Option<Value> {
+        let raw = self.secure.get(SETTINGS_STORAGE_KEY).ok()?;
+        let settings = serde_json::from_str::<Value>(&raw).ok()?;
+        settings.pointer(pointer).cloned()
+    }
+
+    /// The proxy-aware client for requests the desktop makes for the user.
+    pub fn http(&self) -> reqwest::Client {
+        let proxy = self.proxy().active_url();
+        let mut builder = reqwest::Client::builder();
+        if let Some(proxy) = proxy.and_then(|url| reqwest::Proxy::all(url).ok()) {
+            builder = builder.proxy(proxy);
+        }
+        builder.build().unwrap_or_default()
+    }
+}
+
+pub struct Desktop {
+    /// The window's name in the shell: [`MAIN_WINDOW`] for the first one.
+    pub label: String,
+    pub shared: Arc<Shared>,
+    env: RwLock<DesktopEnv>,
+    active_workspace: RwLock<String>,
+    pub supervisor: Supervisor,
+    watcher: Mutex<Option<WorkspaceWatcher>>,
     /// The active workspace's document store lock (one writer per store).
     pub store_locks: Arc<StoreLocks>,
-    pub workspace_window_request: Option<String>,
+    /// Kept for reading by what writes the workspace's files, and whole by what ends or changes the
+    /// workspace; `true` once the window is closed.
+    gate: Arc<tokio::sync::RwLock<bool>>,
+    /// The window changes its workspace, or closes: one at a time.
+    pub moves: tokio::sync::Mutex<()>,
+    closing: watch::Sender<bool>,
+    /// The file of the tab in front; empty without one.
+    document: Mutex<String>,
+    /// The window is being created at this moment (`window::show`).
+    pub appears: AtomicBool,
+    /// Whether Save As has something to save (`menu::set_save_as_enabled`).
+    pub save_as: AtomicBool,
+    /// The files from outside the workspace that are open here.
+    pub external: ExternalFiles,
+    /// The places outside the workspace the person chose here.
+    pub places: Places,
+    /// The files the system handed over, until the page takes them.
+    pub waiting: Mutex<Vec<PathBuf>>,
 }
+
+/// A write of the window's page, until it is dropped.
+pub type Writing = OwnedRwLockReadGuard<bool>;
+/// Nothing works for the window, and its page's writes wait, until it is dropped.
+pub type Halted = OwnedRwLockWriteGuard<bool>;
 
 pub fn io_error(error: impl std::fmt::Display) -> String {
     error.to_string()
@@ -58,30 +145,30 @@ where
 }
 
 impl Desktop {
-    pub fn new(
-        env: DesktopEnv,
-        shared_data_dir: PathBuf,
-        workspace_window_request: Option<String>,
-        app_version: &str,
-    ) -> Self {
-        let secure = SecureStore::new(&shared_data_dir);
-        let mut proxy = ProxyManager::new(&shared_data_dir);
-        proxy.load(&secure);
-        let supervisor = Arc::new(Supervisor::new(env.clone(), app_version));
+    pub fn new(label: &str, env: DesktopEnv, shared: Arc<Shared>) -> Self {
         Self {
-            bootstrap: CommunityBootstrap::new(&shared_data_dir),
-            registry: Mutex::new(Registry::new(&shared_data_dir)),
-            secure,
-            proxy: Mutex::new(proxy),
-            supervisor,
+            label: label.to_owned(),
+            supervisor: Supervisor::new(label, env.clone(), Arc::clone(&shared)),
+            shared,
             env: RwLock::new(env),
-            shared_data_dir,
             active_workspace: RwLock::default(),
             watcher: Mutex::default(),
-            guarded: GuardedWrites::default(),
             store_locks: Arc::default(),
-            workspace_window_request,
+            gate: Arc::default(),
+            moves: tokio::sync::Mutex::default(),
+            closing: watch::Sender::new(false),
+            document: Mutex::default(),
+            appears: AtomicBool::new(false),
+            save_as: AtomicBool::new(false),
+            external: ExternalFiles::default(),
+            places: Places::default(),
+            waiting: Mutex::default(),
         }
+    }
+
+    /// The window on the screen, when it is there.
+    pub fn window<R: Runtime>(&self, app: &AppHandle<R>) -> Option<WebviewWindow<R>> {
+        app.get_webview_window(&self.label)
     }
 
     pub fn env(&self) -> DesktopEnv {
@@ -107,7 +194,8 @@ impl Desktop {
             .clone()
     }
 
-    fn set_workspace(&self, path: &str) {
+    /// The window shows the workspace `path` from now on (empty: none).
+    pub fn show_workspace(&self, path: &str) {
         *self
             .active_workspace
             .write()
@@ -120,18 +208,26 @@ impl Desktop {
         }
     }
 
-    pub fn window_title(&self) -> String {
-        let active = self.active_workspace();
-        let name = active
-            .trim_end_matches(['/', '\\'])
-            .rsplit(['/', '\\'])
-            .next()
-            .unwrap_or_default();
-        if name.is_empty() {
-            "Kition Desktop".to_owned()
-        } else {
-            format!("Kition \u{2014} {name}")
+    /// The file of the tab in front; empty without one.
+    pub fn document(&self) -> String {
+        self.document
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    pub fn show_document(&self, name: &str) {
+        name.clone_into(&mut self.document.lock().unwrap_or_else(PoisonError::into_inner));
+    }
+
+    /// Before the page's command writes in the workspace, and until that has ended: the window keeps
+    /// its workspace meanwhile, and does not close. It waits while the window changes its workspace.
+    pub async fn writing(&self) -> Result<Writing, String> {
+        let writing = Arc::clone(&self.gate).read_owned().await;
+        if *writing {
+            return Err(CLOSING.into());
         }
+        Ok(writing)
     }
 
     pub fn mark_self_write(&self, path: &Path) {
@@ -146,8 +242,7 @@ impl Desktop {
     }
 
     pub fn registry_snapshot(&self) -> Value {
-        let registry = self.registry.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut listing = serde_json::to_value(registry.list()).unwrap_or_default();
+        let mut listing = serde_json::to_value(self.shared.registry().list()).unwrap_or_default();
         if let Some(object) = listing.as_object_mut() {
             object.insert(
                 "active_vault_path".into(),
@@ -157,46 +252,27 @@ impl Desktop {
         listing
     }
 
-    /// The proxy-aware client for requests the desktop makes for the user.
-    pub fn http(&self) -> reqwest::Client {
-        let proxy = self
-            .proxy
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .active_url();
-        let mut builder = reqwest::Client::builder();
-        if let Some(proxy) = proxy.and_then(|url| reqwest::Proxy::all(url).ok()) {
-            builder = builder.proxy(proxy);
-        }
-        builder.build().unwrap_or_default()
-    }
-
-    /// One value of the person's saved settings, by its JSON pointer.
-    pub fn saved_setting(&self, pointer: &str) -> Option<Value> {
-        let raw = self.secure.get(SETTINGS_STORAGE_KEY).ok()?;
-        let settings = serde_json::from_str::<Value>(&raw).ok()?;
-        settings.pointer(pointer).cloned()
-    }
-
-    /// Picks the workspace on startup: the requested window workspace, the last active one (unless
-    /// Settings has General > Restore workspace on launch off: then none is open, and the launcher
-    /// shows), or the default workspace on a fresh install.
-    pub fn restore_workspace(&self) {
-        let restore = self.saved_setting("/general/restoreWorkspaceOnLaunch") != Some(json!(false));
-        let mut registry = self.registry.lock().unwrap_or_else(PoisonError::into_inner);
+    /// Picks the first window's workspace on startup: the one `requested` (it was open before Kition
+    /// restarted), the last active one (unless Settings has General > Restore workspace on launch off:
+    /// then none is open, and the launcher shows), or the default workspace on a fresh install.
+    pub fn restore_workspace(&self, requested: Option<&str>) {
+        let shared = &self.shared;
+        let restore =
+            shared.saved_setting("/general/restoreWorkspaceOnLaunch") != Some(json!(false));
+        let mut registry = shared.registry();
         registry.load();
-        let default_vault = self.shared_data_dir.join("workspace");
+        let default_vault = shared.data_dir.join("workspace");
         if let Err(error) = registry.seed_default(&default_vault) {
             eprintln!("failed to seed default workspace: {error}");
         }
-        let mut active = registry.at_launch(self.workspace_window_request.as_deref(), restore);
+        let mut active = registry.at_launch(requested, restore);
         if !active.is_empty() {
             if std::fs::metadata(&active).is_ok_and(|metadata| metadata.is_dir()) {
-                if self.workspace_window_request.is_some() {
+                if requested.is_some() {
                     let _ = registry.add(&active, "", "");
                     let _ = registry.set_active(&active);
                 }
-                self.set_workspace(&active);
+                self.show_workspace(&active);
             } else {
                 let _ = registry.clear_active();
                 active.clear();
@@ -207,22 +283,24 @@ impl Desktop {
             let seeded = std::fs::create_dir_all(&default_vault)
                 .and_then(|()| registry.set_active(&default_path).map(|_| ()));
             match seeded {
-                Ok(()) => self.set_workspace(&default_path),
+                Ok(()) => self.show_workspace(&default_path),
                 Err(error) => eprintln!("failed to seed default workspace: {error}"),
             }
         }
         self.supervisor.set_workspace_dir(&self.workspace_root());
     }
 
-    fn restart_watcher<R: Runtime>(&self, app: &AppHandle<R>, root: &str) {
+    /// Follows what other programs do in the workspace, when one is open.
+    pub fn start_watcher(&self, screen: &impl Screen) {
         let mut watcher = self.watcher.lock().unwrap_or_else(PoisonError::into_inner);
         *watcher = None;
+        let root = self.active_workspace();
         if root.is_empty() {
             return;
         }
-        let handle = app.clone();
-        match WorkspaceWatcher::start(Path::new(root), move |payload| {
-            let _ = handle.emit_to(MAIN_WINDOW, DOCUMENT_EXTERNAL_CHANGE_EVENT, payload);
+        let (screen, label) = (screen.clone(), self.label.clone());
+        match WorkspaceWatcher::start(Path::new(&root), move |payload| {
+            screen.tell(&label, DOCUMENT_EXTERNAL_CHANGE_EVENT, json!(payload));
         }) {
             Ok(started) => *watcher = Some(started),
             Err(error) => {
@@ -233,68 +311,60 @@ impl Desktop {
         }
     }
 
-    pub fn start_watcher<R: Runtime>(&self, app: &AppHandle<R>) {
-        self.restart_watcher(app, &self.active_workspace());
-    }
-
-    pub fn stop_watcher(&self) {
+    fn stop_watcher(&self) {
         *self.watcher.lock().unwrap_or_else(PoisonError::into_inner) = None;
     }
 
-    fn refresh_title<R: Runtime>(&self, app: &AppHandle<R>) {
-        if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
-            let _ = window.set_title(&self.window_title());
-            #[cfg(target_os = "macos")]
-            crate::window_menu::set_open(app, true);
-        }
+    /// Starts what works for the window: its watcher, the news about its store lock (a Kition that
+    /// takes it over, or loses it), and its runtime.
+    pub async fn start(&self, screen: &impl Screen) -> Result<(), String> {
+        let (notices, label) = (screen.clone(), self.label.clone());
+        self.store_locks.on_change(move |status| {
+            notices.tell(&label, DOCUMENT_STORE_ACCESS_EVENT, status);
+        });
+        self.start_watcher(screen);
+        self.supervisor.start().await.map(|_| ())
     }
 
-    /// Switches the active workspace. The runtime only restarts when the
-    /// folder actually changed.
-    pub async fn apply_active_vault<R: Runtime>(
-        &self,
-        app: &AppHandle<R>,
-        path: &str,
-    ) -> Result<(), String> {
-        let trimmed = path.trim().to_owned();
-        if trimmed.is_empty() {
-            self.stop_watcher();
-            self.registry
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .clear_active()
-                .map_err(io_error)?;
-            *self
-                .active_workspace
-                .write()
-                .unwrap_or_else(PoisonError::into_inner) = String::new();
-            self.refresh_title(app);
-            return Ok(());
+    /// Ends all that works for the window, once the page's writes and the runtime's have: nothing
+    /// touches the workspace any more, and another window or program may have it. The page's writes
+    /// wait until the answer is dropped.
+    pub async fn halt(&self) -> Halted {
+        let gate = Arc::clone(&self.gate).write_owned().await;
+        self.stop_watcher();
+        self.supervisor.stop().await;
+        self.store_locks.release();
+        gate
+    }
+
+    /// The page is gone for good, and with it all that only its tabs could name.
+    pub fn page_ended(&self) {
+        self.show_document("");
+        self.save_as.store(false, Ordering::Relaxed);
+        self.external.forget_all();
+        self.places.forget_all();
+        crate::transfers::forget_window(&self.label);
+    }
+
+    /// The window is closed: refuses its page's commands from now on, and ends all that works for it,
+    /// however long a file takes that is being saved.
+    pub async fn close(&self) {
+        self.closing.send_replace(true);
+        let _move = self.moves.lock().await;
+        while !self.supervisor.saves_end().await {
+            tracing::warn!(window = %self.label, "a closed window is still saving a file");
         }
-        let metadata = std::fs::metadata(&trimmed).map_err(io_error)?;
-        if !metadata.is_dir() {
-            return Err("workspace path must be a directory".into());
-        }
-        // What can fail comes first: a switch that fails leaves the workspace the window shows, or its
-        // next rename or delete would act on the same path in the other one.
-        std::fs::read_dir(&trimmed).map_err(io_error)?;
-        self.registry
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .set_active(&trimmed)
-            .map_err(io_error)?;
-        let previous = self.env().workspace_dir.to_string_lossy().trim().to_owned();
-        let changed = previous != trimmed;
-        self.set_workspace(&trimmed);
-        if changed {
-            self.supervisor.set_workspace_dir(Path::new(&trimmed));
-            if let Err(error) = self.supervisor.retry().await {
-                eprintln!("failed to restart backend after workspace change: {error}");
-            }
-        }
-        self.refresh_title(app);
-        self.restart_watcher(app, &trimmed);
-        Ok(())
+        *self.halt().await = true;
+        self.page_ended();
+    }
+
+    /// Waits until the window closes.
+    pub async fn closes(&self) {
+        let _ = self.closing.subscribe().wait_for(|closing| *closing).await;
+    }
+
+    pub fn is_closing(&self) -> bool {
+        *self.closing.borrow()
     }
 
     pub async fn document_list(&self) -> Result<Value, String> {

@@ -12,9 +12,9 @@ use std::time::{Duration, SystemTime};
 
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tauri::{AppHandle, State};
+use tauri::AppHandle;
 
-use crate::desktop::Desktop;
+use crate::windows::Here;
 
 type CommandResult<T = Value> = Result<T, String>;
 
@@ -247,7 +247,7 @@ async fn compose(_app: &AppHandle, message: Message, attachment: PathBuf) -> Com
 #[tauri::command]
 pub async fn send_mail(
     app: AppHandle,
-    state: State<'_, Desktop>,
+    here: Here,
     request: tauri::ipc::Request<'_>,
 ) -> CommandResult {
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
@@ -266,7 +266,7 @@ pub async fn send_mail(
         subject: plain(&asked.subject),
         to: recipients(&asked.to),
     };
-    let root = state.env().cache_dir.join("mail");
+    let root = here.env().cache_dir.join("mail");
     let name = message.name.clone();
     let bytes = bytes.clone();
     let attachment =

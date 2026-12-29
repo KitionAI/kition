@@ -125,6 +125,9 @@
       "developerTools": "Инструменты разработчика",
       "minimize": "Свернуть"
     },
+    "dock": {
+      "recentWorkspaces": "Недавние рабочие пространства"
+    },
     "help": {
       "title": "Справка",
       "keyboardShortcuts": "Сочетания клавиш",

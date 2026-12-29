@@ -1,10 +1,8 @@
 //! The `kition` command line in this installation, for other AI apps (`kition_api::KitionCommand`):
-//! where the packager put it (`src-tauri/scripts/bundled-command.mjs`), and which process puts it in
-//! the Kition home. That is Windows' installer, by the argument [`PLACE_FLAG`], and on every start the
-//! process with the main window; a workspace window's process does so only when the person asks for it
-//! there. Windows' uninstaller has it taken away, by [`REMOVE_FLAG`]; macOS and Linux have no
-//! uninstaller, and the settings page says to turn it off first. Nothing of it happens while
-//! `one_install` is off.
+//! where the packager put it (`src-tauri/scripts/bundled-command.mjs`), and who puts it in the Kition
+//! home. That is Windows' installer, by the argument [`PLACE_FLAG`], and Kition on every start.
+//! Windows' uninstaller has it taken away, by [`REMOVE_FLAG`]; macOS and Linux have no uninstaller, and
+//! the settings page says to turn it off first. Nothing of it happens while `one_install` is off.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -58,18 +56,16 @@ fn program(package: &PackageInfo) -> Option<PathBuf> {
 
 /// At the start of Kition, before its runtime: the runtime tells the page of the command
 /// (`kition_api::register_command`), and Kition does not wait until it is in place.
-pub fn start(package: &PackageInfo, manifests: &[String], is_workspace_window: bool) {
+pub fn start(package: &PackageInfo, manifests: &[String]) {
     if !one_install() {
         return;
     }
-    let Some(command) = command(package, manifests, !is_workspace_window) else {
+    let Some(command) = command(package, manifests, true) else {
         return;
     };
     let command = Arc::new(command);
     kition_api::register_command(command.clone());
-    if !is_workspace_window {
-        std::thread::spawn(move || command.settle(COMMAND_PATIENCE));
-    }
+    std::thread::spawn(move || command.settle(COMMAND_PATIENCE));
 }
 
 /// Does what [`PLACE_FLAG`] or [`REMOVE_FLAG`] in `args` asks, `true`; `false` when neither is there. The

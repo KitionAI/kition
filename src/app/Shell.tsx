@@ -23,6 +23,7 @@ import {
   getDesktopBackendStatus,
   getDesktopInfo,
   openWorkspaceWindow,
+  showOpenWorkspace,
 } from '@/services/desktop'
 import { registerDesktopMenuHandler } from '@/services/desktopClient/runtime'
 import { restorePortalAccountSession } from '@/services/portalAccount'
@@ -227,9 +228,17 @@ export function AppShell() {
   const workspacePreparing = !vaultsLoaded || (Boolean(activeVaultPath) && firstRun !== 'settled' && (firstRun === 'running' || !isWorkspaceSeeded(activeVaultPath)))
 
   const openWorkspaceInCurrentWindow = useCallback(async (path: string) => {
-    // Another workspace in this window closes the open tabs: their unsaved edits are asked about
-    // first, as a reload does (the launcher, the palette's New workspace and its shortcut lead here).
-    if (path !== activeVaultPath && !(await mayLeaveDesktop('reload'))) return
+    if (path !== activeVaultPath) {
+      // One that another window has comes to the front there, and nothing changes here.
+      if (await showOpenWorkspace(path)) {
+        setPendingWorkspaceOpen(null)
+        setLauncherVariant((variant) => (variant === 'dialog' ? null : variant))
+        return
+      }
+      // Another workspace in this window closes the open tabs: their unsaved edits are asked about
+      // first, as a reload does (the launcher, the palette's New workspace and its shortcut lead here).
+      if (!(await mayLeaveDesktop('reload'))) return
+    }
     setLauncherBusy(true)
     setWorkspaceOpenError('')
     try {

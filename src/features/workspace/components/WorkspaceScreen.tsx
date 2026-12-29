@@ -50,6 +50,7 @@ import { useWorkspaceTabControllers } from '@/features/workspace/hooks/useWorksp
 import { useChecklistDestinations } from '@/features/workspace/hooks/useChecklistDestinations'
 import { useUnsavedCloseQuestion } from '@/features/workspace/components/UnsavedCloseDialog'
 import { useUnsavedLeaveGuard } from '@/features/workspace/hooks/useUnsavedLeaveGuard'
+import { useWindowDocument } from '@/features/workspace/hooks/useWindowDocument'
 import { WorkspaceDialogs } from '@/features/workspace/components/WorkspaceDialogs'
 import { WorkspaceAgentPane } from '@/features/workspace/components/WorkspaceAgentPane'
 import { useWorkspaceSidebarNavigation } from '@/features/workspace/hooks/useWorkspaceSidebarNavigation'
@@ -262,6 +263,7 @@ export function WorkspaceScreen({
 
   const unsavedClose = useUnsavedCloseQuestion()
   useUnsavedLeaveGuard(unsavedClose.ask)
+  useWindowDocument(activeWorkspaceTab)
   const { handleCloseWorkspaceTabById, openFileViewerTab } = useWorkspaceTabControllers({
     workspaceTabs,
     activeWorkspaceTabId,

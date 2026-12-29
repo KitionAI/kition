@@ -38,15 +38,16 @@ impl DesktopEnv {
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(PathBuf::from);
-        let workspace_window_profile = !env_value("KITION_DESKTOP_SHARED_DATA_DIR").is_empty();
         let data_dir = explicit_data_dir.unwrap_or_else(default_data_dir);
+        let logs_dir = default_logs_dir(&data_dir);
+        Self::in_folder(&data_dir, &logs_dir, backend_port())
+    }
+
+    /// A window's folders, its data in `data_dir` and its runtime on `backend_port`; creates the ones
+    /// that are missing.
+    pub fn in_folder(data_dir: &Path, logs_dir: &Path, backend_port: u16) -> std::io::Result<Self> {
+        let (data_dir, logs_dir) = (data_dir.to_path_buf(), logs_dir.to_path_buf());
         let cache_dir = default_cache_dir();
-        let logs_dir = if workspace_window_profile {
-            data_dir.join("logs")
-        } else {
-            default_logs_dir(&data_dir)
-        };
-        let backend_port = backend_port();
         let env = Self {
             platform: platform_name().to_owned(),
             uploads_dir: data_dir.join("uploads"),
@@ -158,6 +159,12 @@ fn backend_port() -> u16 {
         _ if cfg!(debug_assertions) => free_port(DEV_PORT),
         _ => free_port(PROD_PORT),
     }
+}
+
+/// A port for another window's runtime.
+pub fn window_port() -> std::io::Result<u16> {
+    let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))?;
+    Ok(listener.local_addr()?.port())
 }
 
 /// `usual`, or a port the system picks when another program (or another person's Kition on this

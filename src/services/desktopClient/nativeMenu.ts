@@ -31,6 +31,8 @@ export const NATIVE_MENU_ROWS = {
   'window:toggle-devtools': 'common:nativeMenu.window.developerTools',
   'window:minimise': 'common:nativeMenu.window.minimize',
   'help': 'common:nativeMenu.help.title',
+  // In the menu of Kition's icon in the Dock, not in the menu bar.
+  'dock.recentWorkspaces': 'common:nativeMenu.dock.recentWorkspaces',
   'help.gettingStarted': 'workspace:checklist.menu.gettingStarted',
   'help.keyboardShortcuts': 'common:nativeMenu.help.keyboardShortcuts',
   'help.sendFeedback': 'common:nativeMenu.help.sendFeedback',

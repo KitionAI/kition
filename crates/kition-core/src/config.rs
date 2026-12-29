@@ -44,6 +44,9 @@ pub struct AppConfig {
     /// does with the kit packages it serves. Set by the embedding process only.
     pub kit_manifests: Vec<String>,
     pub sqlite_path: String,
+    /// The name the embedding process has for the window this runtime works for, given back to it
+    /// when a sign-in that began there completes. Set by the embedding process only.
+    pub window: String,
     /// [`one_install`] of the process that embeds the runtime.
     pub one_install: bool,
 }
@@ -134,6 +137,7 @@ fn from_value(root: &Value, env: &dyn Fn(&str) -> Option<String>) -> AppConfig {
             env_str("KITION_DESKTOP_SQLITE_PATH"),
             file.string("sqlite.path"),
         ]),
+        window: String::new(),
         one_install: one_install(env),
     };
     if cfg.api_prefix.is_empty() {

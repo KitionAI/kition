@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use kition_core::config::AppConfig;
-use kition_kits_http::saves_end;
+use kition_kits_http::Saves;
 use kition_workspacestorage::{StateMirror, last_look};
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
@@ -26,10 +26,11 @@ pub fn runtime() -> std::io::Result<tokio::runtime::Runtime> {
 
 /// Serves until Ctrl-C or SIGTERM. Used by the standalone binary.
 pub async fn run(config: AppConfig) -> Result<()> {
-    let (router, listener, chats) = prepare(config).await?;
+    let (router, listener, chats, saves) = prepare(config).await?;
     tracing::info!(addr = %listener.local_addr()?, "http server listening");
-    let served = serve(listener, router, shutdown_signal()).await;
-    leave(chats).await;
+    let served = serve(listener, router, &saves, shutdown_signal()).await;
+    // The process ends whether or not the last look came to all of it.
+    let _ = tokio::time::timeout(LEAVE_GRACE, leave(chats)).await;
     served.context("http server")
 }
 
@@ -40,6 +41,9 @@ async fn leave(chats: Option<StateMirror>) {
         last_look(chats).await;
     }
 }
+
+/// How long the standalone process waits for the last look at the chats.
+const LEAVE_GRACE: Duration = Duration::from_secs(3);
 
 /// How long in-flight requests get to finish once shutdown starts. Streams
 /// such as the kit bridge never end on their own, so draining is bounded.
@@ -56,6 +60,7 @@ const SAVE_GRACE: Duration = Duration::from_secs(10);
 async fn serve(
     listener: TcpListener,
     router: axum::Router,
+    saves: &Saves,
     signal: impl Future<Output = ()> + Send + 'static,
 ) -> std::io::Result<()> {
     let (draining_tx, draining_rx) = oneshot::channel::<()>();
@@ -76,13 +81,15 @@ async fn serve(
             Ok(())
         }
     };
-    if !saves_end(SAVE_GRACE).await {
+    if !saves.end(SAVE_GRACE).await {
         tracing::error!("stopped while a file was being saved: it may keep its earlier content");
     }
     served
 }
 
-async fn prepare(config: AppConfig) -> Result<(axum::Router, TcpListener, Option<StateMirror>)> {
+async fn prepare(
+    config: AppConfig,
+) -> Result<(axum::Router, TcpListener, Option<StateMirror>, Saves)> {
     let port = u16::try_from(config.http_port).context("http port out of range")?;
     let deps = tokio::task::spawn_blocking(move || app::build_deps(config))
         .await
@@ -93,19 +100,25 @@ async fn prepare(config: AppConfig) -> Result<(axum::Router, TcpListener, Option
     let listener = TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))
         .await
         .with_context(|| format!("listen on 127.0.0.1:{port}"))?;
-    Ok((router, listener, deps.chats))
+    Ok((router, listener, deps.chats, deps.saves))
 }
 
 /// A runtime serving on its own thread and tokio runtime. Stopping it also
 /// ends every background task it started.
 pub struct RunningServer {
     pub addr: SocketAddr,
+    saves: Saves,
     stop: Option<oneshot::Sender<()>>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
 impl RunningServer {
-    /// Stops serving and waits for the runtime thread to finish.
+    /// Waits until this runtime saves no file, for at most `limit`; whether it came to that.
+    pub async fn saves_end(&self, limit: Duration) -> bool {
+        self.saves.end(limit).await
+    }
+
+    /// Stops serving and waits for the runtime thread to finish: nothing of it writes any more.
     pub fn stop(mut self) {
         self.shutdown();
     }
@@ -129,7 +142,7 @@ impl Drop for RunningServer {
 /// Starts the runtime on a dedicated thread and returns once it is
 /// listening, or with the startup error.
 pub fn start(config: AppConfig) -> Result<RunningServer> {
-    let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<SocketAddr>>();
+    let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<(SocketAddr, Saves)>>();
     let (stop_tx, stop_rx) = oneshot::channel::<()>();
     let thread = std::thread::Builder::new()
         .name("kition-runtime".into())
@@ -142,7 +155,7 @@ pub fn start(config: AppConfig) -> Result<RunningServer> {
                 }
             };
             runtime.block_on(async move {
-                let (router, listener, chats) = match prepare(config).await {
+                let (router, listener, chats, saves) = match prepare(config).await {
                     Ok(prepared) => prepared,
                     Err(err) => {
                         let _ = ready_tx.send(Err(err));
@@ -156,8 +169,8 @@ pub fn start(config: AppConfig) -> Result<RunningServer> {
                         return;
                     }
                 };
-                let _ = ready_tx.send(Ok(addr));
-                let served = serve(listener, router, async {
+                let _ = ready_tx.send(Ok((addr, saves.clone())));
+                let served = serve(listener, router, &saves, async {
                     let _ = stop_rx.await;
                 })
                 .await;
@@ -170,11 +183,12 @@ pub fn start(config: AppConfig) -> Result<RunningServer> {
             runtime.shutdown_timeout(std::time::Duration::from_secs(3));
         })
         .context("start runtime thread")?;
-    let addr = ready_rx
+    let (addr, saves) = ready_rx
         .recv()
         .context("runtime thread exited during startup")??;
     Ok(RunningServer {
         addr,
+        saves,
         stop: Some(stop_tx),
         thread: Some(thread),
     })
@@ -296,9 +310,12 @@ mod tests {
             }),
         );
         let (stop_tx, stop_rx) = oneshot::channel::<()>();
-        let server = tokio::spawn(serve(listener, router, async {
-            let _ = stop_rx.await;
-        }));
+        let server = tokio::spawn(async move {
+            serve(listener, router, &Saves::default(), async {
+                let _ = stop_rx.await;
+            })
+            .await
+        });
         let client = tokio::task::spawn_blocking(move || -> std::io::Result<_> {
             let mut stream = std::net::TcpStream::connect(addr)?;
             stream.write_all(b"GET /stream HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")?;

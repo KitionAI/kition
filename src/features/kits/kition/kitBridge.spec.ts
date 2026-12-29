@@ -400,6 +400,101 @@ describe('kitBridge on the shared bridge stream', () => {
   })
 
   // regressions/issue-agent-opens-a-read-file
+  it("holds the agent's changes back while Kition asks to quit, once the one under way has ended", async () => {
+    const { holdAgentWrites, registerBridgeEditor } = await import('./kitBridge')
+    const seen: string[] = []
+    let end = () => {}
+    const withdraw = registerBridgeEditor({
+      path: 'notes/a.md',
+      kitId: 'kit.note',
+      revision: () => 1,
+      dirty: () => false,
+      inspect: () => ({ path: 'notes/a.md', summary: '', dirty: false, canUndo: false, canRedo: false, details: {} }),
+      commands: async () => [],
+      run: async ([step]) => {
+        seen.push(step.command)
+        if (step.command === 'first') await new Promise<void>((resolve) => { end = resolve })
+        return { completed: [], saved: false }
+      },
+      preview: async () => '',
+    })
+    const [stream] = FakeEventSource.streams
+    stream.emit({ method: 'bridge.ready', params: { session: 9 } })
+    const run = (id: number, command: string) => stream.emit({ id, method: 'kit/call', params: { path: 'notes/a.md', kit: 'kit.note', tool: 'run', arguments: { steps: [{ command }], save: false } } })
+    const answered = (id: number) => posted.some((entry) => entry.message.id === id)
+    try {
+      run(1, 'first')
+      await settle()
+      const holding = holdAgentWrites()
+      run(2, 'second')
+      await settle()
+      expect(seen).toEqual(['first'])
+      end()
+      const resume = await holding
+      await settle()
+      expect(answered(1), 'the step under way ends').toBe(true)
+      expect(seen, 'the next one waits').toEqual(['first'])
+      // Which documents are open is still answered.
+      stream.emit({ id: 3, method: 'kit/documents', params: {} })
+      await settle()
+      expect(answered(3)).toBe(true)
+
+      // Held twice, it goes on after both.
+      const again = await holdAgentWrites()
+      resume?.()
+      resume?.()
+      await settle()
+      expect(seen).toEqual(['first'])
+      again?.()
+      await settle()
+      expect(seen).toEqual(['first', 'second'])
+      expect(answered(2)).toBe(true)
+
+      // A step that does not end holds nothing back.
+      run(4, 'first')
+      await settle()
+      await expect(holdAgentWrites(5)).resolves.toBeNull()
+      end()
+      run(5, 'third')
+      await settle()
+      expect(seen).toEqual(['first', 'second', 'first', 'third'])
+    } finally {
+      withdraw()
+    }
+  })
+
+  it("makes no change the runtime gave up on while it was held", async () => {
+    const { holdAgentWrites, registerBridgeEditor } = await import('./kitBridge')
+    const run = vi.fn(async () => ({ completed: [], saved: false }))
+    const withdraw = registerBridgeEditor({
+      path: 'notes/b.md',
+      kitId: 'kit.note',
+      revision: () => 1,
+      dirty: () => false,
+      inspect: () => ({ path: 'notes/b.md', summary: '', dirty: false, canUndo: false, canRedo: false, details: {} }),
+      commands: async () => [],
+      run,
+      preview: async () => '',
+    })
+    const [stream] = FakeEventSource.streams
+    stream.emit({ method: 'bridge.ready', params: { session: 9 } })
+    const now = vi.spyOn(Date, 'now')
+    try {
+      const resume = await holdAgentWrites()
+      now.mockReturnValue(1_000)
+      stream.emit({ id: 1, method: 'kit/call', params: { path: 'notes/b.md', kit: 'kit.note', tool: 'run', arguments: { steps: [{ command: 'late' }] } } })
+      await settle()
+      now.mockReturnValue(1_000 + 130_000)
+      resume?.()
+      await settle()
+      expect(run).not.toHaveBeenCalled()
+      expect(posted.find((entry) => entry.message.id === 1)?.message.error).toMatchObject({ message: expect.stringContaining('was not changed') })
+    } finally {
+      now.mockRestore()
+      withdraw()
+    }
+  })
+
   it('says which documents are open for the agent alone, and tells the window of the agent\'s use and edits of them', async () => {
     const { agentUse, onAgentWrite, registerBridgeEditor, reportBridgeChange, setUnseenDocuments } = await import('./kitBridge')
     let finish = () => {}

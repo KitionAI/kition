@@ -374,6 +374,7 @@
     "untitledNotSaved": "未保存：没有为新文档选择保存位置。",
     "untitledGone": "这个新文档已不再打开。请让创建它的编辑器重新打开。",
     "beforeCloseFailed": "文档没能完成关闭前的处理。再关闭一次即按现状关闭。",
+    "agentStillEditing": "Kition 没有退出：AI 智能体还在修改文档。请稍后再试。",
     "sendCopy": {
       "title": "发送副本",
       "reveal": "在访达中显示",

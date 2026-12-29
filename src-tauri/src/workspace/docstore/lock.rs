@@ -58,21 +58,7 @@ impl StoreLocks {
                     let Some(locks) = locks.upgrade() else {
                         return;
                     };
-                    let lock = locks
-                        .current
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .clone();
-                    if let Some(lock) = lock
-                        && lock.refresh()
-                        && let Some(listener) = locks
-                            .listener
-                            .lock()
-                            .unwrap_or_else(PoisonError::into_inner)
-                            .as_ref()
-                    {
-                        listener(lock.status());
-                    }
+                    locks.beat();
                 }
             });
         if spawned.is_err() {
@@ -80,7 +66,28 @@ impl StoreLocks {
         }
     }
 
-    /// Releases the active workspace's lock (the app is quitting).
+    /// Keeps the lock alive. A lock that is released meanwhile is not touched again: its file would
+    /// be there anew, and keep the next one who opens the workspace from writing.
+    fn beat(&self) {
+        let changed = self
+            .current
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .filter(|lock| lock.refresh())
+            .map(|lock| lock.status());
+        if let Some(status) = changed
+            && let Some(listener) = self
+                .listener
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_ref()
+        {
+            listener(status);
+        }
+    }
+
+    /// Releases the active workspace's lock (its window closes, or shows another workspace).
     pub fn release(&self) {
         if let Some(lock) = self
             .current
@@ -154,5 +161,29 @@ mod tests {
         );
         locks.release();
         assert!(!lock_file(&other).exists());
+    }
+
+    #[test]
+    fn a_released_lock_is_not_touched_again() {
+        let (_temp, root) = workspace();
+        let locks = Arc::new(StoreLocks::default());
+        let ends = std::sync::atomic::AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                while !ends.load(std::sync::atomic::Ordering::Relaxed) {
+                    locks.beat();
+                }
+            });
+            for _ in 0..300 {
+                assert!(locks.lock_for(&root).is_writer());
+                locks.release();
+                let left = lock_file(&root).exists();
+                if left {
+                    ends.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+                assert!(!left, "the heartbeat took the lock again");
+            }
+            ends.store(true, std::sync::atomic::Ordering::Relaxed);
+        });
     }
 }

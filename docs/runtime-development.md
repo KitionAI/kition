@@ -3,8 +3,10 @@
 The Kition runtime is the Rust workspace under `crates/`. The desktop shell in
 `src-tauri/` links `kition-api` and runs it inside the app process: the runtime
 serves its HTTP API on `127.0.0.1` from a dedicated thread and is restarted
-when the user switches workspace folders. There is no separate runtime binary
-to download or pin.
+when the user switches workspace folders. All windows are one app process, and
+each has a runtime of its own with its own port, token and data folder
+(`src-tauri/src/windows.rs`). There is no separate runtime binary to download
+or pin.
 
 ## Start the desktop client
 

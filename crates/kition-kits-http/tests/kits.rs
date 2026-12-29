@@ -10,7 +10,7 @@ use http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use kition_http::AuthConfig;
 use kition_kits::{Caller, KitAgent, KitDefinition, KitManager};
-use kition_kits_http::{KitsState, router, saves_end};
+use kition_kits_http::{KitsState, Saves, router};
 use kition_store::Db;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -80,6 +80,7 @@ fn fixture() -> Option<Fixture> {
     let app = router(KitsState {
         auth,
         kits: kits.clone(),
+        saves: Saves::default(),
     });
     Some(Fixture { app, kits, dir })
 }
@@ -444,7 +445,11 @@ async fn an_in_page_save_writes_only_the_document_it_names() {
     );
     let db = Db::open_in_memory().unwrap_or_else(|err| panic!("{err}"));
     let auth = AuthConfig { db };
-    let app = router(KitsState { auth, kits });
+    let app = router(KitsState {
+        auth,
+        kits,
+        saves: Saves::default(),
+    });
     let read = |name: &str| std::fs::read_to_string(dir.path().join(name)).unwrap_or_default();
 
     // A save names the document its editor opened; any other target is refused, whatever its kit.
@@ -514,8 +519,12 @@ async fn a_save_that_protects_a_file_keeps_no_copy_of_it_in_the_clear() {
         let kits = KitManager::new(Some(dir.path().to_path_buf()), vec![(&MOCK, None)]);
         let db = Db::open_in_memory().unwrap_or_else(|err| panic!("{err}"));
         let auth = AuthConfig { db };
-        let app = router(KitsState { auth, kits })
-            .layer(axum::Extension(kition_http::gate::Access::Token));
+        let app = router(KitsState {
+            auth,
+            kits,
+            saves: Saves::default(),
+        })
+        .layer(axum::Extension(kition_http::gate::Access::Token));
         let save = format!("/kits/files?path=note.mocktext&document=note.mocktext{flag}");
         assert_eq!(put_file(&app, &save, "locked").await, StatusCode::OK);
 
@@ -535,7 +544,7 @@ async fn a_save_that_protects_a_file_keeps_no_copy_of_it_in_the_clear() {
 }
 
 /// This runtime has one thread: it goes on while a save waits, and the save answers when it is done.
-/// A save whose request is gone goes on as well, and `saves_end` waits for it.
+/// A save whose request is gone goes on as well, and `Saves::end` waits for it.
 #[tokio::test]
 async fn a_save_that_waits_for_the_disk_holds_up_no_other_request() {
     const NOTE: &str = "art/note.mocktext";
@@ -545,8 +554,13 @@ async fn a_save_that_waits_for_the_disk_holds_up_no_other_request() {
     let kits = KitManager::new(Some(dir.path().to_path_buf()), vec![(&MOCK, None)]);
     let db = Db::open_in_memory().unwrap_or_else(|err| panic!("{err}"));
     let auth = AuthConfig { db };
-    let app =
-        router(KitsState { auth, kits }).layer(axum::Extension(kition_http::gate::Access::Token));
+    let saves = Saves::default();
+    let app = router(KitsState {
+        auth,
+        kits,
+        saves: saves.clone(),
+    })
+    .layer(axum::Extension(kition_http::gate::Access::Token));
     let save = format!("/kits/files?path={NOTE}&document={NOTE}");
     assert_eq!(put_file(&app, &save, "first").await, StatusCode::OK);
 
@@ -599,14 +613,14 @@ async fn a_save_that_waits_for_the_disk_holds_up_no_other_request() {
         if abandoned {
             saving.abort();
             assert!(saving.await.is_err_and(|error| error.is_cancelled()));
-            assert!(!saves_end(std::time::Duration::ZERO).await, "it goes on");
+            assert!(!saves.end(std::time::Duration::ZERO).await, "it goes on");
             std::fs::remove_file(&lock).unwrap_or_else(|err| panic!("{err}"));
         } else {
             std::fs::remove_file(&lock).unwrap_or_else(|err| panic!("{err}"));
             let status = tokio::time::timeout(long, saving).await;
             assert!(matches!(status, Ok(Ok(StatusCode::OK))), "{uri}");
         }
-        assert!(saves_end(long).await);
+        assert!(saves.end(long).await);
         let list = std::fs::read_to_string(originals.join("originals.json")).unwrap_or_default();
         let sha256: String = Sha256::digest(bytes)
             .iter()

@@ -27,7 +27,8 @@ use crate::portal::{ConnectSession, RemoteAccount, RemoteStart, SessionPayload};
 /// so when the browser finishes a sign-in the app raises its own window: no `kition://` link is
 /// needed, which another app may have claimed.
 pub trait AppFocus: Send + Sync {
-    fn bring_to_front(&self);
+    /// `window` is the one the sign-in began in (`AppConfig::window`).
+    fn bring_to_front(&self, window: &str);
 }
 
 static APP_FOCUS: RwLock<Option<Arc<dyn AppFocus>>> = RwLock::new(None);
@@ -54,6 +55,8 @@ pub struct DesktopState {
     pub callback_url: String,
     /// Raises the app's window when a sign-in completes.
     pub focus: Option<Arc<dyn AppFocus>>,
+    /// The window this runtime works for (`AppConfig::window`).
+    pub window: String,
 }
 
 impl axum::extract::FromRef<DesktopState> for AuthConfig {
@@ -324,7 +327,7 @@ async fn portal_callback(
         SessionPayload::from_remote(&token, &remote, remote.expires_at.unwrap_or(0)),
     );
     if let Some(focus) = &state.focus {
-        focus.bring_to_front();
+        focus.bring_to_front(&state.window);
     }
     callback_page(
         StatusCode::OK,

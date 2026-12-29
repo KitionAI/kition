@@ -10,7 +10,7 @@ type Bridge = {
   ProxyGet?: () => Promise<DesktopProxyState>
   ProxySave?: (payload: DesktopProxySavePayload) => Promise<{ state: DesktopProxyState; requiresRestart: boolean }>
   ProxyTest?: (payload?: DesktopProxySavePayload) => Promise<DesktopProxyTestResult>
-  ProxyRestartBackend?: () => Promise<{ ok: boolean; message?: string }>
+  ProxyRestartBackend?: () => Promise<{ ok: boolean; stayed?: boolean; message?: string }>
 }
 
 function bridge(): Bridge | null {
@@ -55,11 +55,11 @@ export async function testProxy(payload?: DesktopProxySavePayload): Promise<Desk
 
 /**
  * Restarts Kition, whose proxy is read once at launch. That drops the unsaved edits of open editors as
- * quitting does, so it asks first through the same guard; `stayed` when the person kept them, and
- * nothing restarted.
+ * quitting does, so it asks first through the same guard, and the shell Kition's other windows; `stayed`
+ * when the person kept them in one, and nothing restarted.
  */
 export async function restartBackend(): Promise<{ ok: boolean; stayed?: boolean; message?: string }> {
-  let result: { ok: boolean; message?: string } | undefined
+  let result: { ok: boolean; stayed?: boolean; message?: string } | undefined
   const leaving = await leaveDesktop('quit', async () => {
     result = await bridge()?.ProxyRestartBackend?.()
   })

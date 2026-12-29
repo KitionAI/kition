@@ -1,6 +1,9 @@
 //! Files handed to Kition by Finder or Explorer. Only the native shell sees the source paths.
 //! Keep them until a workspace is ready, even if no window or event listener exists yet.
 //!
+//! A file goes to the window whose workspace it is in, else to the front one, and waits there until
+//! the page takes it.
+//!
 //! A file in the workspace opens in its place. A file anywhere else opens where it is too, in a
 //! tab of its own (as an editor opens any file it is given): nothing is copied into the workspace.
 //! The page gets a token for it, never its path; it reads the file and saves it back through that
@@ -16,19 +19,21 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use kition_document_store::Access;
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager};
 
-use crate::desktop::{Desktop, MAIN_WINDOW, blocking};
+use crate::desktop::{Desktop, blocking};
 use crate::kit_files::workspace_relative;
 use crate::originals;
+use crate::windows::{Here, Windows};
 use crate::workspace::guarded::SAVE_CONFLICT;
 use crate::workspace::safety::{invalid, replace_atomically};
 use crate::workspace::{earlier_design, files, formats};
 
+/// The files handed over before Kition's windows were there.
 #[derive(Default)]
 pub struct OpenFiles {
     paths: Mutex<Vec<PathBuf>>,
@@ -41,10 +46,6 @@ impl OpenFiles {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .extend(paths);
-    }
-
-    pub fn window_ready(&self) {
-        self.ready.store(true, Ordering::Release);
     }
 
     fn take(&self) -> Vec<PathBuf> {
@@ -71,16 +72,56 @@ pub fn file_urls(urls: Vec<url::Url>) -> impl Iterator<Item = PathBuf> {
 pub fn receive(app: &AppHandle, paths: impl IntoIterator<Item = PathBuf>) {
     let pending = app.state::<OpenFiles>();
     let mut paths = paths.into_iter().peekable();
-    if paths.peek().is_some() {
-        pending.enqueue(paths);
+    let shows_only = paths.peek().is_none();
+    pending.enqueue(paths);
+    // Finder can deliver the first event before setup has restored the workspaces and started
+    // their runtimes. Let setup create those windows. Later requests can reopen a closed one.
+    if !pending.ready.load(Ordering::Acquire) {
+        return;
+    }
+    if shows_only {
+        crate::window::show_front(app);
+    }
+    hand_out(app);
+}
+
+/// The windows are there: they get the files handed over so far, and later ones at once.
+pub fn windows_ready(app: &AppHandle) {
+    app.state::<OpenFiles>()
+        .ready
+        .store(true, Ordering::Release);
+    hand_out(app);
+}
+
+fn hand_out(app: &AppHandle) {
+    let paths = app.state::<OpenFiles>().take();
+    for desktop in give(&app.state::<Windows>(), paths) {
         // The event is a wake-up only. The renderer also checks the queue after subscribing.
-        let _ = app.emit_to(MAIN_WINDOW, "desktop:open-files", ());
+        let _ = app.emit_to(&desktop.label, "desktop:open-files", ());
+        if let Err(error) = crate::window::show(app, &desktop) {
+            eprintln!("failed to show the window a file opens in: {error}");
+        }
     }
-    // Finder can deliver the first event before setup has restored the workspace and started
-    // the runtime. Let setup create that first window. Later requests can reopen a closed one.
-    if pending.ready.load(Ordering::Acquire) {
-        crate::window::show_main(app);
+}
+
+/// Gives each of `paths` to its window, and answers the windows that got one.
+fn give(windows: &Windows, paths: Vec<PathBuf>) -> Vec<Arc<Desktop>> {
+    let mut given: Vec<Arc<Desktop>> = Vec::new();
+    for path in paths {
+        let Some(desktop) = windows.holding(&path).or_else(|| windows.front()) else {
+            tracing::warn!("a file is not opened: Kition has no window any more");
+            continue;
+        };
+        desktop
+            .waiting
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(path);
+        if !given.iter().any(|other| Arc::ptr_eq(other, &desktop)) {
+            given.push(desktop);
+        }
     }
+    given
 }
 
 #[derive(Debug, Serialize)]
@@ -114,39 +155,48 @@ pub enum OpenResult {
     },
 }
 
-/// The files outside the workspace whose tabs are open, by token.
-fn external_files() -> &'static Mutex<HashMap<String, PathBuf>> {
-    static FILES: OnceLock<Mutex<HashMap<String, PathBuf>>> = OnceLock::new();
-    FILES.get_or_init(Mutex::default)
-}
+/// The files outside the workspace whose tabs are open in a window, by token.
+#[derive(Default)]
+pub struct ExternalFiles(Mutex<HashMap<String, PathBuf>>);
 
-/// The token of the external file `path`: the one it has while its tab is open, so a second
-/// request shows that tab again.
-fn external_token(path: PathBuf) -> String {
-    let mut files = external_files()
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
-    if let Some((token, _)) = files.iter().find(|(_, known)| **known == path) {
-        return token.clone();
+impl ExternalFiles {
+    fn files(&self) -> MutexGuard<'_, HashMap<String, PathBuf>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
-    let token = uuid::Uuid::new_v4().to_string();
-    files.insert(token.clone(), path);
-    token
-}
 
-pub(crate) fn external_path(token: &str) -> Result<PathBuf, String> {
-    external_files()
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .get(token)
-        .cloned()
-        .ok_or_else(|| "this file is not open any more".to_owned())
+    /// The token of the external file `path`: the one it has while its tab is open, so a second
+    /// request shows that tab again.
+    pub fn token(&self, path: PathBuf) -> String {
+        let mut files = self.files();
+        if let Some((token, _)) = files.iter().find(|(_, known)| **known == path) {
+            return token.clone();
+        }
+        let token = uuid::Uuid::new_v4().to_string();
+        files.insert(token.clone(), path);
+        token
+    }
+
+    pub fn path(&self, token: &str) -> Result<PathBuf, String> {
+        self.files()
+            .get(token)
+            .cloned()
+            .ok_or_else(|| "this file is not open any more".to_owned())
+    }
+
+    fn forget(&self, token: &str) {
+        self.files().remove(token);
+    }
+
+    /// The page is gone, and all its tabs.
+    pub fn forget_all(&self) {
+        self.files().clear();
+    }
 }
 
 /// The bytes of the external file `token`, as they are on disk now.
 #[tauri::command]
-pub async fn read_external_file(token: String) -> Result<tauri::ipc::Response, String> {
-    let path = external_path(&token)?;
+pub async fn read_external_file(here: Here, token: String) -> Result<tauri::ipc::Response, String> {
+    let path = here.external.path(&token)?;
     let bytes = blocking(move || fs::read(&path)).await?;
     Ok(tauri::ipc::Response::new(bytes))
 }
@@ -216,8 +266,8 @@ fn save_and_keep(
 
 /// The version of the external file `token` on disk now; `null` when it is not there.
 #[tauri::command]
-pub async fn stamp_external_file(token: String) -> Result<Option<String>, String> {
-    let path = external_path(&token)?;
+pub async fn stamp_external_file(here: Here, token: String) -> Result<Option<String>, String> {
+    let path = here.external.path(&token)?;
     blocking(move || version_of(&path)).await
 }
 
@@ -227,7 +277,7 @@ pub async fn stamp_external_file(token: String) -> Result<Option<String>, String
 /// version written.
 #[tauri::command]
 pub async fn write_external_file(
-    desktop: State<'_, Desktop>,
+    here: Here,
     request: tauri::ipc::Request<'_>,
 ) -> Result<String, String> {
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
@@ -239,24 +289,42 @@ pub async fn write_external_file(
             .get(name)
             .and_then(|value| value.to_str().ok())
     };
-    let path = external_path(header("kition-external-file").unwrap_or_default())?;
+    let path = here
+        .external
+        .path(header("kition-external-file").unwrap_or_default())?;
     let expected = header("kition-external-expected").map(str::to_owned);
     let protects = header("kition-external-protects").is_some();
     let bytes = bytes.clone();
-    let shared = desktop.shared_data_dir.clone();
-    blocking(move || save_and_keep(&shared, &path, expected.as_deref(), &bytes, protects)).await
+    let writing = here.writing().await?;
+    let shared = Arc::clone(&here.shared);
+    blocking(move || {
+        let _writing = writing;
+        // Another window may have the file open too.
+        shared.guarded.exclusive(&path, || {
+            save_and_keep(
+                &shared.data_dir,
+                &path,
+                expected.as_deref(),
+                &bytes,
+                protects,
+            )
+        })
+    })
+    .await
 }
 
 /// Its tab closed: the page can no longer read or save the file.
 #[tauri::command]
-pub fn forget_external_file(token: String) {
-    external_files()
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .remove(&token);
+pub fn forget_external_file(here: Here, token: String) {
+    here.external.forget(&token);
 }
 
-fn open_file(root: &Path, source: &Path, name: &str) -> io::Result<OpenResult> {
+fn open_file(
+    open: &ExternalFiles,
+    root: &Path,
+    source: &Path,
+    name: &str,
+) -> io::Result<OpenResult> {
     if !source.is_absolute() || !formats::is_supported(name) || name.starts_with('.') {
         return Err(invalid("unsupported workspace file type"));
     }
@@ -298,13 +366,13 @@ fn open_file(root: &Path, source: &Path, name: &str) -> io::Result<OpenResult> {
                 || name.to_owned(),
                 |made| made.to_string_lossy().into_owned(),
             ),
-        external: external_token(source),
+        external: open.token(source),
         version,
         earlier,
     })
 }
 
-fn open_batch(root: &Path, paths: Vec<PathBuf>) -> Vec<OpenResult> {
+fn open_batch(open: &ExternalFiles, root: &Path, paths: Vec<PathBuf>) -> Vec<OpenResult> {
     let mut seen = HashSet::new();
     paths
         .into_iter()
@@ -314,7 +382,7 @@ fn open_batch(root: &Path, paths: Vec<PathBuf>) -> Vec<OpenResult> {
                 .file_name()
                 .and_then(|name| name.to_str())
                 .unwrap_or_default();
-            open_file(root, &path, name).unwrap_or_else(|error| OpenResult::Failed {
+            open_file(open, root, &path, name).unwrap_or_else(|error| OpenResult::Failed {
                 name: name.to_owned(),
                 error: error.to_string(),
             })
@@ -324,7 +392,12 @@ fn open_batch(root: &Path, paths: Vec<PathBuf>) -> Vec<OpenResult> {
 
 /// `result` as it is, unless it is an outside file that is a copy someone sent: that one is brought
 /// into the workspace (`files::receive_copy`).
-fn receive_copy(root: &Path, access: Access, result: OpenResult) -> OpenResult {
+fn receive_copy(
+    open: &ExternalFiles,
+    root: &Path,
+    access: Access,
+    result: OpenResult,
+) -> OpenResult {
     let OpenResult::External {
         external,
         name,
@@ -334,7 +407,8 @@ fn receive_copy(root: &Path, access: Access, result: OpenResult) -> OpenResult {
     else {
         return result;
     };
-    let received = external_path(&external)
+    let received = open
+        .path(&external)
         .map_err(io::Error::other)
         .and_then(|source| files::receive_copy(root, &source, &name, access));
     match received {
@@ -349,7 +423,7 @@ fn receive_copy(root: &Path, access: Access, result: OpenResult) -> OpenResult {
             aside,
             incomplete,
         })) => {
-            forget_external_file(external);
+            open.forget(&external);
             OpenResult::Received {
                 received: path,
                 aside,
@@ -357,7 +431,7 @@ fn receive_copy(root: &Path, access: Access, result: OpenResult) -> OpenResult {
             }
         }
         Err(error) => {
-            forget_external_file(external);
+            open.forget(&external);
             OpenResult::Failed {
                 name,
                 error: error.to_string(),
@@ -367,25 +441,22 @@ fn receive_copy(root: &Path, access: Access, result: OpenResult) -> OpenResult {
 }
 
 #[tauri::command]
-pub async fn take_open_files(
-    app: AppHandle,
-    pending: State<'_, OpenFiles>,
-    desktop: State<'_, Desktop>,
-    expected_root: String,
-) -> Result<Vec<OpenResult>, String> {
-    let root = desktop.workspace_root();
+pub async fn take_open_files(here: Here, expected_root: String) -> Result<Vec<OpenResult>, String> {
+    let writing = here.writing().await?;
+    let root = here.workspace_root();
     if root != Path::new(&expected_root) {
         return Err(files::WORKSPACE_CHANGED.to_owned());
     }
-    let paths = pending.take();
+    let paths = std::mem::take(&mut *here.waiting.lock().unwrap_or_else(PoisonError::into_inner));
     if paths.is_empty() {
         return Ok(Vec::new());
     }
     blocking(move || {
-        let access = Access::of(&app.state::<Desktop>().store_locks.lock_for(&root));
-        Ok(open_batch(&root, paths)
+        let _writing = writing;
+        let access = Access::of(&here.store_locks.lock_for(&root));
+        Ok(open_batch(&here.external, &root, paths)
             .into_iter()
-            .map(|result| receive_copy(&root, access, result))
+            .map(|result| receive_copy(&here.external, &root, access, result))
             .collect())
     })
     .await
@@ -394,6 +465,7 @@ pub async fn take_open_files(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::windows::tests::kition;
 
     #[test]
     fn startup_and_forwarded_arguments_skip_the_executable_flags_and_links() -> io::Result<()> {
@@ -442,7 +514,9 @@ mod tests {
         fs::write(&existing, b"inside")?;
         fs::write(&hidden, b"private")?;
         fs::write(&outside, b"outside")?;
+        let open = ExternalFiles::default();
         let results = open_batch(
+            &open,
             &root,
             vec![
                 existing,
@@ -474,17 +548,14 @@ mod tests {
         assert_eq!(results.len(), 5);
         // Nothing is copied into the workspace; the token reads and saves the file in its place.
         assert!(!root.join("Room.kscene").exists());
-        assert_eq!(
-            fs::read(external_path(external).map_err(invalid)?)?,
-            b"outside"
-        );
+        assert_eq!(fs::read(open.path(external).map_err(invalid)?)?, b"outside");
         // Opened again while its tab is open: the same token, so the same tab.
-        let again = open_batch(&root, vec![outside.clone()]);
+        let again = open_batch(&open, &root, vec![outside.clone()]);
         assert!(
             matches!(&again[0], OpenResult::External { external: token, .. } if token == external)
         );
-        forget_external_file(external.clone());
-        assert!(external_path(external).is_err());
+        open.forget(external);
+        assert!(open.path(external).is_err());
         assert_eq!(fs::read(outside)?, b"outside");
         Ok(())
     }
@@ -519,9 +590,10 @@ mod tests {
         let plain = folder.path().join("Room.kscene");
         fs::write(&sent, &packed.bytes)?;
         fs::write(&plain, b"outside")?;
-        let mut results = open_batch(&root, vec![sent.clone(), plain])
+        let open = ExternalFiles::default();
+        let mut results = open_batch(&open, &root, vec![sent.clone(), plain])
             .into_iter()
-            .map(|result| receive_copy(&root, Access::Writer, result));
+            .map(|result| receive_copy(&open, &root, Access::Writer, result));
         let Some(OpenResult::Received {
             received, aside, ..
         }) = results.next()
@@ -535,6 +607,83 @@ mod tests {
         assert_eq!(fs::read(root.join("clips/a.mov"))?, b"mine");
         assert_eq!(fs::read(&sent)?, packed.bytes, "the file sent stays");
         assert!(matches!(results.next(), Some(OpenResult::External { .. })));
+        Ok(())
+    }
+
+    #[test]
+    fn a_file_goes_to_the_window_of_its_workspace() -> io::Result<()> {
+        let data = tempfile::tempdir()?;
+        let windows = kition(data.path(), &["main", "workspace-1", "workspace-2"]);
+        let folder = |name: &str| -> io::Result<PathBuf> {
+            let folder = data.path().join(name);
+            fs::create_dir_all(&folder)?;
+            Ok(folder)
+        };
+        let (notes, work) = (folder("notes")?, folder("work")?);
+        for (label, workspace) in [("workspace-1", &notes), ("workspace-2", &work)] {
+            windows.in_front(label);
+            if let Some(desktop) = windows.of(label) {
+                desktop.show_workspace(&workspace.to_string_lossy());
+            }
+        }
+        let outside = data.path().join("Budget.xlsx");
+        let files = vec![
+            notes.join("a.kidoc"),
+            outside.clone(),
+            notes.join("b.kidoc"),
+        ];
+        let given: Vec<_> = give(&windows, files)
+            .iter()
+            .map(|desktop| desktop.label.clone())
+            .collect();
+        assert_eq!(given, ["workspace-1", "workspace-2"]);
+        let waiting = |label: &str| {
+            let desktop = windows.of(label);
+            desktop.map(|desktop| {
+                desktop
+                    .waiting
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .clone()
+            })
+        };
+        assert_eq!(
+            waiting("workspace-1"),
+            Some(vec![notes.join("a.kidoc"), notes.join("b.kidoc")])
+        );
+        // One in no workspace goes to the front window.
+        assert_eq!(waiting("workspace-2"), Some(vec![outside]));
+        assert_eq!(waiting("main"), Some(Vec::new()));
+        Ok(())
+    }
+
+    #[test]
+    fn two_windows_hold_one_outside_file_apart() -> io::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let root = folder.path().join("workspace");
+        fs::create_dir_all(&root)?;
+        let outside = folder.path().join("Budget.xlsx");
+        fs::write(&outside, b"as opened")?;
+        let windows = [ExternalFiles::default(), ExternalFiles::default()];
+        let tokens: Vec<String> = windows
+            .iter()
+            .filter_map(
+                |open| match open_batch(open, &root, vec![outside.clone()]).pop() {
+                    Some(OpenResult::External { external, .. }) => Some(external),
+                    _ => None,
+                },
+            )
+            .collect();
+        let [first, second] = &windows;
+        // Neither window reads or saves through the other's token.
+        assert!(first.path(&tokens[1]).is_err());
+        assert!(second.path(&tokens[0]).is_err());
+        first.forget(&tokens[0]);
+        assert!(first.path(&tokens[0]).is_err());
+        assert_eq!(
+            fs::read(second.path(&tokens[1]).map_err(invalid)?)?,
+            b"as opened"
+        );
         Ok(())
     }
 

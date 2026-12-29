@@ -9,8 +9,8 @@ use objc2_app_kit::{NSApplication, NSView, NSWindow};
 use tauri::webview::PlatformWebview;
 use tauri::{AppHandle, Manager, Runtime};
 
-use crate::desktop::MAIN_WINDOW;
 use crate::menu;
+use crate::windows::Windows;
 
 /// What macOS calls the step of the menu action `action`.
 fn selector(action: &str) -> Option<Sel> {
@@ -28,7 +28,8 @@ pub fn run<R: Runtime>(app: &AppHandle<R>, action: &'static str) -> bool {
     let Some(step) = selector(action) else {
         return false;
     };
-    let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
+    let front = app.state::<Windows>().front();
+    let Some(window) = front.and_then(|desktop| desktop.window(app)) else {
         run_in_front(step);
         return true;
     };

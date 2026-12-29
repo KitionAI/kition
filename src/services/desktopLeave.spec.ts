@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { leaveDesktop, mayLeaveDesktop, onDesktopLeave, setDesktopLeaveGuard, stayInDesktop } from './desktopLeave'
+import { leaveDesktop, mayLeaveDesktop, onDesktopLeave, setDesktopLeaveGuard, setDesktopLeavePause, stayInDesktop } from './desktopLeave'
 
 let withdraw: (() => void) | null = null
 
@@ -102,6 +102,49 @@ describe('desktopLeave', () => {
       expect(inert()).toBe(false)
     } finally {
       editor.remove()
+    }
+  })
+
+  it('has the agents wait from before the person is asked until Kition stays, and only for a quit', async () => {
+    const seen: string[] = []
+    const withdrawPause = setDesktopLeavePause(async () => {
+      seen.push('pause')
+      return () => void seen.push('resume')
+    })
+    withdraw = setDesktopLeaveGuard(async (leave) => {
+      seen.push(`ask ${leave}`)
+      return seen.length > 3
+    })
+    try {
+      await expect(leaveDesktop('quit', () => undefined)).resolves.toBe(false)
+      expect(seen).toEqual(['pause', 'ask quit', 'resume'])
+      seen.push('next')
+      await expect(leaveDesktop('quit', () => undefined)).resolves.toBe(true)
+      // Asked again while the page is held: both holds end with the one answer.
+      await expect(leaveDesktop('quit', () => undefined)).resolves.toBe(true)
+      expect(seen.slice(4)).toEqual(['pause', 'ask quit', 'pause', 'ask quit'])
+      expect(document.body.hasAttribute('inert')).toBe(true)
+      stayInDesktop()
+      expect(seen.slice(8)).toEqual(['resume', 'resume'])
+      expect(document.body.hasAttribute('inert')).toBe(false)
+
+      seen.splice(0, seen.length, '1', '2', '3')
+      await expect(mayLeaveDesktop('reload')).resolves.toBe(true)
+      expect(seen.slice(3)).toEqual(['ask reload'])
+    } finally {
+      withdrawPause()
+    }
+  })
+
+  it('stays, and asks nothing, when an agent does not end its step', async () => {
+    const guard = vi.fn(async () => true)
+    withdraw = setDesktopLeaveGuard(guard)
+    const withdrawPause = setDesktopLeavePause(async () => null)
+    try {
+      await expect(mayLeaveDesktop('quit')).resolves.toBe(false)
+      expect(guard).not.toHaveBeenCalled()
+    } finally {
+      withdrawPause()
     }
   })
 

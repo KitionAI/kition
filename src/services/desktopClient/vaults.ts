@@ -117,6 +117,14 @@ export async function openWorkspaceWindow(path: string): Promise<OpenWorkspaceWi
   return bridge.OpenWorkspaceWindow({ path: normalizedPath })
 }
 
+/**
+ * Brings the window that has the workspace `path` open to the front, when it is another one than this;
+ * answers whether there is one. A workspace is open in one window at most.
+ */
+export async function showOpenWorkspace(path: string): Promise<boolean> {
+  return (await getDesktopBridge()?.ShowOpenWorkspace?.({ path })) === true
+}
+
 /** Asks the person for a folder the Agent may read; outside the desktop app it fails with the reason in the interface language. */
 export async function chooseAgentAnalysisDirectory(suggestedPath = ''): Promise<AgentLocalSource | null> {
   const bridge = getDesktopBridge()

@@ -11,13 +11,11 @@ use std::path::{Path, PathBuf};
 use chrono::{Local, TimeZone};
 use kition_document_store::{DocumentStore, ORIGINAL_NOT_FOUND, Original, Originals};
 use serde_json::{Value, json};
-use tauri::{AppHandle, Manager};
 
 use crate::commands::{CommandResult, req};
 use crate::desktop::{Desktop, blocking};
-use crate::kit_files::remember_written;
-use crate::open_files::external_path;
 use crate::request::Request;
+use crate::windows::Here;
 use crate::workspace::files;
 
 /// Where the originals of files outside the workspace are, in the app's own data.
@@ -33,8 +31,8 @@ pub fn outside(shared_data_dir: &Path, path: &Path) -> io::Result<Originals> {
 fn named(state: &Desktop, request: &Request) -> io::Result<(PathBuf, Originals)> {
     let token = request.str("external");
     if !token.is_empty() {
-        let path = external_path(&token).map_err(io::Error::other)?;
-        let originals = outside(&state.shared_data_dir, &path)?;
+        let path = state.external.path(&token).map_err(io::Error::other)?;
+        let originals = outside(&state.shared.data_dir, &path)?;
         return Ok((path, originals));
     }
     let root = state.workspace_root();
@@ -86,9 +84,9 @@ fn copy_beside(originals: &Originals, original: &Original, file: &Path) -> io::R
 /// `{ path, expected_root? }` or `{ external }` to `{ originals }`, each `{ sha256, size, name, at }`,
 /// the first one first.
 #[tauri::command]
-pub async fn list_file_originals(app: AppHandle, request: Option<Value>) -> CommandResult {
+pub async fn list_file_originals(here: Here, request: Option<Value>) -> CommandResult {
     blocking(move || {
-        let kept = match named(&app.state::<Desktop>(), &req(request)) {
+        let kept = match named(&here, &req(request)) {
             Ok((_, originals)) => originals.list()?,
             Err(error) if error.to_string() == ORIGINAL_NOT_FOUND => Vec::new(),
             Err(error) => return Err(error),
@@ -101,10 +99,12 @@ pub async fn list_file_originals(app: AppHandle, request: Option<Value>) -> Comm
 /// `{ path, expected_root? }` or `{ external }`, and `sha256`, to `{ name, reveal }`: the original
 /// written as a new file beside the one it is of; `reveal` is what `reveal_chosen_file` shows it by.
 #[tauri::command]
-pub async fn copy_file_original(app: AppHandle, request: Option<Value>) -> CommandResult {
+pub async fn copy_file_original(here: Here, request: Option<Value>) -> CommandResult {
+    let writing = here.writing().await?;
     blocking(move || {
+        let _writing = writing;
         let request = req(request);
-        let (file, originals) = named(&app.state::<Desktop>(), &request)?;
+        let (file, originals) = named(&here, &request)?;
         let sha256 = request.str("sha256");
         let original = originals
             .list()?
@@ -117,7 +117,7 @@ pub async fn copy_file_original(app: AppHandle, request: Option<Value>) -> Comma
             .unwrap_or_default()
             .to_string_lossy()
             .into_owned();
-        Ok(json!({ "name": name, "reveal": remember_written(copy) }))
+        Ok(json!({ "name": name, "reveal": here.places.remember_written(copy) }))
     })
     .await
 }

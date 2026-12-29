@@ -25,6 +25,7 @@ vi.mock('@/services/desktop', () => ({
   getDesktopInfo: vi.fn(async () => ({ platform: 'darwin', app_version: '1.0.0' })),
   getDesktopBackendStatus: vi.fn(async () => ({ runtime_label: '' })),
   openWorkspaceWindow: vi.fn(),
+  showOpenWorkspace: vi.fn(async () => false),
   getApiBaseURL: () => 'http://localhost:3000',
   resolveApiURL: (path: string) => `http://localhost:3000${path}`,
 }))

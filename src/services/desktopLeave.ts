@@ -11,7 +11,14 @@ export type DesktopLeave = 'close' | 'quit' | 'reload'
 /** Answers whether the window may leave now (`true`), after asking the person when it must. */
 export type DesktopLeaveGuard = (leave: DesktopLeave) => Promise<boolean>
 
+/**
+ * Has the agents write in no document any more, once the step one is doing has ended; answers how to
+ * let them go on, or `null` when that step does not end.
+ */
+export type DesktopLeavePause = () => Promise<(() => void) | null>
+
 let guard: DesktopLeaveGuard | null = null
+let pause: DesktopLeavePause | null = null
 let hasUnsaved: () => boolean = () => false
 const leaveTasks = new Set<() => Promise<unknown>>()
 
@@ -30,6 +37,17 @@ export function setDesktopLeaveGuard(next: DesktopLeaveGuard, unsaved: () => boo
     if (guard !== next) return
     guard = null
     hasUnsaved = () => false
+  }
+}
+
+/**
+ * Registers what keeps agents from writing from before the person is asked about quitting until Kition
+ * quits or stays, so that nothing is edited after the answer; answers its withdrawal.
+ */
+export function setDesktopLeavePause(next: DesktopLeavePause) {
+  pause = next
+  return () => {
+    if (pause === next) pause = null
   }
 }
 
@@ -83,18 +101,27 @@ function holdPage() {
  * it may, the page is held (nothing in it can be edited), the usage state this window was storing
  * is stored (a save just made, also one the person chose in the guard's question, a milestone) and
  * the tasks registered with `onDesktopLeave` finish, at most a few seconds. What was edited while
- * the guard saved, or by an agent since, is asked about again. Answers how to give the page back,
- * or `null` when the window stays.
+ * the guard saved, or by an agent since, is asked about again. Kition may wait for its other windows
+ * before it quits: then the agents write no more from before the question on. Answers how to give the
+ * page back, or `null` when the window stays.
  */
 async function holdToLeave(leave: DesktopLeave): Promise<(() => void) | null> {
+  const resume = leave === 'quit' && pause ? await pause() : () => undefined
+  if (!resume) return null
   while (await ask(leave)) {
     const release = holdPage()
     if (!hasUnsaved()) {
       await Promise.all([whenDesktopStateStored(), ...Array.from(leaveTasks, runLeaveTask)])
-      if (!hasUnsaved()) return release
+      if (!hasUnsaved()) {
+        return () => {
+          release()
+          resume()
+        }
+      }
     }
     release()
   }
+  resume()
   return null
 }
 
@@ -115,7 +142,12 @@ let releaseHeld: (() => void) | null = null
 export async function leaveDesktop(leave: DesktopLeave, act: () => unknown) {
   const release = await holdToLeave(leave)
   if (!release) return false
-  releaseHeld ??= release
+  // Asked again while it is held, the page is given back by both.
+  const earlier = releaseHeld
+  releaseHeld = () => {
+    earlier?.()
+    release()
+  }
   try {
     await act()
   } catch (error) {
@@ -127,6 +159,7 @@ export async function leaveDesktop(leave: DesktopLeave, act: () => unknown) {
 
 /** The window does not leave after all: its page is in use again. */
 export function stayInDesktop() {
-  releaseHeld?.()
+  const release = releaseHeld
   releaseHeld = null
+  release?.()
 }

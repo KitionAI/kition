@@ -1,22 +1,33 @@
-//! The main window: creation, navigation rules, and window actions.
+//! The windows on the screen: creation, navigation rules, and window actions.
 
-use serde_json::json;
+use std::sync::atomic::Ordering;
+
+use serde_json::{Value, json};
 use tauri::webview::{NewWindowResponse, PageLoadEvent};
 use tauri::window::Color;
-use tauri::{AppHandle, Manager, Runtime, Theme, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{
+    AppHandle, Emitter, LogicalPosition, Manager, Runtime, Theme, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder,
+};
 use tauri_plugin_opener::OpenerExt;
 use url::Url;
 
 use crate::desktop::{Desktop, MAIN_WINDOW};
 use crate::env::env_value;
 use crate::external::{is_trusted_navigation, normalize_external_url};
+use crate::windows::Windows;
+use crate::workspace_window::Screen;
 
+const SIZE: (f64, f64) = (1440.0, 900.0);
+/// How far a new window is from the front one, to the right and down.
+const STEP: f64 = 28.0;
 const LIGHT_BACKGROUND: Color = Color(0xff, 0xff, 0xff, 0xff);
 const DARK_BACKGROUND: Color = Color(0x1b, 0x1e, 0x22, 0xff);
 
 /// The saved theme: `light`, `dark`, or `auto`.
 fn saved_theme(desktop: &Desktop) -> String {
     desktop
+        .shared
         .saved_setting("/general/theme")
         .and_then(|theme| theme.as_str().map(str::to_owned))
         .filter(|theme| matches!(theme.as_str(), "light" | "dark" | "auto"))
@@ -50,43 +61,57 @@ fn open_externally<R: Runtime>(app: &AppHandle<R>, url: &Url) {
     }
 }
 
-pub fn create_main<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindow<R>> {
-    if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
-        return Ok(window);
-    }
-    let desktop = app.state::<Desktop>();
-    let theme = saved_theme(&desktop);
+/// Where a new window goes: a step from the front one, when it is all on the same screen there;
+/// otherwise the system chooses.
+fn beside_front<R: Runtime>(app: &AppHandle<R>) -> Option<LogicalPosition<f64>> {
+    let front = app.state::<Windows>().on_screen().into_iter().next()?;
+    let window = front.window(app)?;
+    let scale = window.scale_factor().ok()?;
+    let at = window.outer_position().ok()?.to_logical::<f64>(scale);
+    let at = LogicalPosition::new(at.x + STEP, at.y + STEP);
+    let monitor = window.current_monitor().ok()??;
+    let from = monitor.position().to_logical::<f64>(monitor.scale_factor());
+    let size = monitor.size().to_logical::<f64>(monitor.scale_factor());
+    let fits = at.x + SIZE.0 <= from.x + size.width && at.y + SIZE.1 <= from.y + size.height;
+    fits.then_some(at)
+}
+
+/// Creates the window of `desktop`, which is on the screen once its page has loaded.
+fn create<R: Runtime>(app: &AppHandle<R>, desktop: &Desktop) -> tauri::Result<()> {
+    let label = desktop.label.as_str();
+    let theme = saved_theme(desktop);
     let navigation_app = app.clone();
     let new_window_app = app.clone();
-    let mut builder =
-        WebviewWindowBuilder::new(app, MAIN_WINDOW, WebviewUrl::App("index.html".into()))
-            .title(desktop.window_title())
-            .inner_size(1440.0, 900.0)
-            .min_inner_size(1200.0, 760.0)
-            .visible(false)
-            .background_color(if theme == "dark" {
-                DARK_BACKGROUND
-            } else {
-                LIGHT_BACKGROUND
-            })
-            .initialization_script(bootstrap_script(&desktop))
-            // Agents work in Kition while the person is in another app: the kit editors in this
-            // window answer their tool calls, so the webview must keep running when the window is
-            // hidden or covered (WebKit suspends a hidden page's tasks otherwise).
-            .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
-            // Files dropped from the OS reach the page as HTML5 drops, so the
-            // workspace tree and the agent composer can import them.
-            .disable_drag_drop_handler()
-            .on_new_window(move |url, _features| {
-                open_externally(&new_window_app, &url);
-                NewWindowResponse::Deny
-            })
-            .on_page_load(|window, payload| match payload.event() {
-                PageLoadEvent::Started => crate::quit::QUIT.page_left(),
-                PageLoadEvent::Finished => {
-                    let _ = window.show();
-                }
-            });
+    let mut builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
+        .title("Kition")
+        .inner_size(SIZE.0, SIZE.1)
+        .min_inner_size(1200.0, 760.0)
+        .visible(false)
+        .background_color(if theme == "dark" {
+            DARK_BACKGROUND
+        } else {
+            LIGHT_BACKGROUND
+        })
+        .initialization_script(bootstrap_script(desktop))
+        // Agents work in Kition while the person is in another app: the kit editors in this
+        // window answer their tool calls, so the webview must keep running when the window is
+        // hidden or covered (WebKit suspends a hidden page's tasks otherwise).
+        .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
+        // Files dropped from the OS reach the page as HTML5 drops, so the
+        // workspace tree and the agent composer can import them.
+        .disable_drag_drop_handler()
+        .on_new_window(move |url, _features| {
+            open_externally(&new_window_app, &url);
+            NewWindowResponse::Deny
+        })
+        .on_page_load(|window, payload| match payload.event() {
+            PageLoadEvent::Started => {
+                crate::quit::page_left(window.app_handle(), window.label());
+            }
+            PageLoadEvent::Finished => {
+                let _ = window.show();
+            }
+        });
     // `tauri dev` serves the renderer from the dev server; packaged builds
     // serve it from the app's own scheme.
     let dev_url = app
@@ -109,10 +134,12 @@ pub fn create_main<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindo
         }
         trusted
     });
+    if let Some(at) = beside_front(app) {
+        builder = builder.position(at.x, at.y);
+    }
     if let Some(proxy) = desktop
-        .proxy
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .shared
+        .proxy()
         .active_url()
         .and_then(|url| Url::parse(&url).ok())
         .filter(|url| matches!(url.scheme(), "http" | "socks5"))
@@ -132,21 +159,22 @@ pub fn create_main<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindo
         builder = builder
             .on_permission_request(|_, kind| crate::web_permissions::linux_main_window(kind));
     }
-    if desktop.workspace_window_request.is_some() {
-        builder = workspace_window_storage(builder, &desktop);
+    if label != MAIN_WINDOW {
+        builder = own_storage(builder, desktop);
     }
     let window = builder.build()?;
     if theme == "auto" && window.theme().is_ok_and(|current| current == Theme::Dark) {
         let _ = window.set_background_color(Some(DARK_BACKGROUND));
     }
-    #[cfg(target_os = "macos")]
-    crate::window_menu::set_open(app, true);
-    Ok(window)
+    app.state::<Windows>().in_front(label);
+    front_changed(app);
+    name_all(app);
+    Ok(())
 }
 
-/// Gives each workspace window its own browser storage, so two windows do
+/// Gives each window but the first its own browser storage, so two windows do
 /// not overwrite each other's open tabs.
-fn workspace_window_storage<'a, R: Runtime, M: Manager<R>>(
+fn own_storage<'a, R: Runtime, M: Manager<R>>(
     builder: WebviewWindowBuilder<'a, R, M>,
     desktop: &Desktop,
 ) -> WebviewWindowBuilder<'a, R, M> {
@@ -165,16 +193,72 @@ fn workspace_window_storage<'a, R: Runtime, M: Manager<R>>(
     }
 }
 
-pub fn show_main<R: Runtime>(app: &AppHandle<R>) {
-    match create_main(app) {
-        Ok(window) => {
-            if window.is_minimized().unwrap_or(false) {
-                let _ = window.unminimize();
-            }
-            let _ = window.show();
-            let _ = window.set_focus();
+/// Brings the window of `desktop` to the front, on the screen first when it is not there.
+pub fn show<R: Runtime>(app: &AppHandle<R>, desktop: &Desktop) -> Result<(), String> {
+    if let Some(window) = desktop.window(app) {
+        if window.is_minimized().unwrap_or(false) {
+            let _ = window.unminimize();
         }
-        Err(error) => eprintln!("failed to show the main window: {error}"),
+        let _ = window.show();
+        let _ = window.set_focus();
+        return Ok(());
+    }
+    // Another call creates it at this moment: it comes to the front by itself.
+    if desktop.appears.swap(true, Ordering::AcqRel) {
+        return Ok(());
+    }
+    let created = create(app, desktop);
+    desktop.appears.store(false, Ordering::Release);
+    created.map_err(|error| error.to_string())
+}
+
+/// Shows the window last in front; the first one when none is on the screen.
+pub fn show_front<R: Runtime>(app: &AppHandle<R>) {
+    let Some(desktop) = app.state::<Windows>().front() else {
+        return;
+    };
+    if let Err(error) = show(app, &desktop) {
+        eprintln!("failed to show the window: {error}");
+    }
+}
+
+/// Another window is in front, or what the menu says of it changed.
+pub fn front_changed<R: Runtime>(app: &AppHandle<R>) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || crate::menu::follow_front(&handle));
+}
+
+/// Gives every window on the screen its title.
+pub fn name_all<R: Runtime>(app: &AppHandle<R>) {
+    for (label, title) in crate::open_windows::titles(&app.state::<Windows>()) {
+        if let Some(window) = app.get_webview_window(&label) {
+            let _ = window.set_title(&title);
+        }
+    }
+}
+
+impl<R: Runtime> Screen for AppHandle<R> {
+    fn show(&self, desktop: &Desktop) -> Result<(), String> {
+        show(self, desktop)
+    }
+
+    fn tell(&self, label: &str, event: &str, payload: Value) {
+        let _ = self.emit_to(label, event, payload);
+    }
+
+    fn is_shown(&self, label: &str) -> bool {
+        self.get_webview_window(label)
+            .is_none_or(|window| window.is_visible().unwrap_or(true))
+    }
+
+    fn reload(&self, label: &str) {
+        if let Some(window) = self.get_webview_window(label) {
+            let _ = window.reload();
+        }
+    }
+
+    fn name_windows(&self) {
+        name_all(self);
     }
 }
 
@@ -186,8 +270,12 @@ pub fn toggle_devtools<R: Runtime>(window: &WebviewWindow<R>) {
     }
 }
 
-pub fn window_action<R: Runtime>(app: &AppHandle<R>, action: &str) -> Result<(), String> {
-    let window = create_main(app).map_err(|error| error.to_string())?;
+pub fn window_action<R: Runtime>(
+    app: &AppHandle<R>,
+    desktop: &Desktop,
+    action: &str,
+) -> Result<(), String> {
+    let window = desktop.window(app).ok_or("the window is closed")?;
     let result = match action {
         "minimise" => window.minimize(),
         "toggle-maximise" => {
@@ -205,8 +293,8 @@ pub fn window_action<R: Runtime>(app: &AppHandle<R>, action: &str) -> Result<(),
         }
         "center" => window.center(),
         "front" => {
-            let app = app.clone();
-            window.run_on_main_thread(move || crate::app_focus::bring_to_front(&app))
+            let (app, label) = (app.clone(), desktop.label.clone());
+            window.run_on_main_thread(move || crate::app_focus::bring_to_front(&app, &label))
         }
         "quit" => {
             app.exit(0);

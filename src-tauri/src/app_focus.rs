@@ -3,51 +3,44 @@
 //! app raises its own window rather than relying on the page opening `kition://`, which another
 //! app (a development build, say) may have claimed.
 
-use tauri::{AppHandle, Runtime};
+use tauri::{AppHandle, Manager, Runtime};
 
-/// The runtime's sign-in callback raises the main window through this.
+use crate::windows::Windows;
+
+/// A runtime's sign-in callback raises its window through this.
 pub struct WindowFocus<R: Runtime>(pub AppHandle<R>);
 
 impl<R: Runtime> kition_desktop::AppFocus for WindowFocus<R> {
-    fn bring_to_front(&self) {
-        let app = self.0.clone();
-        let _ = self.0.run_on_main_thread(move || bring_to_front(&app));
+    fn bring_to_front(&self, window: &str) {
+        let (app, window) = (self.0.clone(), window.to_owned());
+        let _ = self
+            .0
+            .run_on_main_thread(move || bring_to_front(&app, &window));
     }
 }
 
-/// Brings this process's window in front of every other app. Runs on the main thread.
-pub fn bring_to_front<R: Runtime>(app: &AppHandle<R>) {
+/// Brings the window `label` in front of every other app, or Kition's front one when it is closed by
+/// now. Runs on the main thread.
+pub fn bring_to_front<R: Runtime>(app: &AppHandle<R>, label: &str) {
     #[cfg(target_os = "macos")]
     activate_app();
-    crate::window::show_main(app);
+    let windows = app.state::<Windows>();
+    let Some(desktop) = windows.of(label).or_else(|| windows.front()) else {
+        return;
+    };
+    if let Err(error) = crate::window::show(app, &desktop) {
+        eprintln!("failed to show the window: {error}");
+    }
 }
 
 /// Makes Kition the active application, so its window comes in front of the browser.
 #[cfg(target_os = "macos")]
-fn activate_app() {
+pub fn activate_app() {
     use objc2::MainThreadMarker;
     use objc2_app_kit::NSApplication;
     if let Some(mtm) = MainThreadMarker::new() {
         #[allow(deprecated)]
         NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
-    }
-}
-
-/// Lets `process`, another Kition window's, take the front from this one: from macOS 14 on, an app
-/// becomes active only when the active one yields to it. Runs on the main thread.
-#[cfg(target_os = "macos")]
-pub fn yield_to(process: u32) {
-    use objc2::{MainThreadMarker, sel};
-    use objc2_app_kit::{NSApplication, NSRunningApplication};
-    use objc2_foundation::NSObjectProtocol;
-    let target = i32::try_from(process)
-        .ok()
-        .and_then(NSRunningApplication::runningApplicationWithProcessIdentifier);
-    if let (Some(mtm), Some(target)) = (MainThreadMarker::new(), target) {
-        let app = NSApplication::sharedApplication(mtm);
-        if app.respondsToSelector(sel!(yieldActivationToApplication:)) {
-            app.yieldActivationToApplication(&target);
-        }
     }
 }
 

@@ -374,6 +374,7 @@
     "untitledNotSaved": "Não salvo: nenhum local foi escolhido para o novo documento.",
     "untitledGone": "Este novo documento não está mais aberto. Peça ao editor que o criou para abri-lo de novo.",
     "beforeCloseFailed": "O documento não conseguiu se preparar para fechar. Feche-o de novo para fechá-lo como está.",
+    "agentStillEditing": "O Kition continua aberto: um agente ainda está alterando um documento. Tente de novo em instantes.",
     "sendCopy": {
       "title": "Enviar uma cópia",
       "reveal": "Mostrar no Finder",

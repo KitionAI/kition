@@ -9,6 +9,9 @@ mod commands;
 mod copied_files;
 mod desktop;
 mod desktop_state;
+// The tests run on every system; the Dock is macOS's, and the menu names its row.
+#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+mod dock_menu;
 #[cfg(target_os = "macos")]
 mod edit_menu;
 mod env;
@@ -19,8 +22,6 @@ mod kit_files;
 mod mail;
 mod menu;
 mod open_files;
-// The tests run on every Unix; the menu that lists the windows is macOS's.
-#[cfg(any(target_os = "macos", all(test, unix)))]
 mod open_windows;
 mod originals;
 mod pdf;
@@ -30,6 +31,7 @@ mod powershell;
 mod printing;
 mod proxy;
 mod quit;
+mod reopen;
 mod request;
 mod scanning;
 mod secure_store;
@@ -41,22 +43,21 @@ mod updates;
 #[cfg(any(target_os = "linux", test))]
 mod web_permissions;
 mod window;
-#[cfg(target_os = "macos")]
-mod window_menu;
+mod windows;
 mod workspace;
 mod workspace_window;
 
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use tauri::async_runtime::JoinHandle;
-use tauri::{AppHandle, Emitter, Manager, RunEvent};
+use tauri::{AppHandle, Manager, RunEvent, WindowEvent};
 use tauri_plugin_opener::OpenerExt;
 
-use crate::desktop::{Desktop, MAIN_WINDOW};
+use crate::desktop::{Desktop, MAIN_WINDOW, Shared};
 use crate::env::{DesktopEnv, env_value};
 use crate::updates::UpdateManager;
+use crate::windows::Windows;
 
 static CLEANED_UP: AtomicBool = AtomicBool::new(false);
 /// The Help menu's star prompt answers still being stored: quitting waits for them.
@@ -87,60 +88,39 @@ impl Unfinished {
     }
 }
 
-fn on_second_instance(app: &AppHandle, argv: Vec<String>) {
-    if let Some(path) = workspace_window::read_request(&argv) {
-        let app = app.clone();
-        tauri::async_runtime::spawn(async move {
-            let desktop = app.state::<Desktop>();
-            if path != desktop.active_workspace() {
-                if let Err(error) = desktop.apply_active_vault(&app, &path).await {
-                    eprintln!("failed to focus workspace window: {error}");
-                    return;
-                }
-                if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
-                    let _ = window.reload();
-                }
-            }
-            window::show_main(&app);
-        });
-        return;
-    }
-    open_files::receive(app, open_files::arguments(&argv));
-}
-
 /// "Star Kition on GitHub" opened the page: the shell stores the star
-/// prompt's answer itself (no window may be open to do it), then tells the
-/// windows of this process, which read it again.
+/// prompt's answer itself (no window may be open to do it), then tells every
+/// window, which reads it again.
 fn answer_star_prompt(app: &AppHandle, action: &'static str) {
     let app = app.clone();
-    let data_dir = app.state::<Desktop>().shared_data_dir.clone();
+    let data_dir = app.state::<Windows>().shared.data_dir.clone();
     STAR_ANSWERS.track(tauri::async_runtime::spawn_blocking(move || {
         if let Err(error) = desktop_state::complete_star_prompt(&data_dir) {
             eprintln!("{error}");
         }
-        menu::emit_renderer_action(&app, action);
+        menu::emit_to_every_page(&app, action);
     }));
 }
 
 fn on_menu_event(app: &AppHandle, event: tauri::menu::MenuEvent) {
-    #[cfg(target_os = "macos")]
-    if window_menu::choose(app, event.id().as_ref()) {
-        return;
-    }
+    let front = app.state::<Windows>().front();
+    let front = front.filter(|desktop| desktop.window(app).is_some());
     match menu::action(&event) {
         Some(menu::MenuAction::Renderer(menu::QUIT)) => quit::ask(app),
         // A Help row with no window open: the window opens, and its page takes the row once it runs.
         Some(menu::MenuAction::Renderer(action))
-            if menu::opens_window(action) && app.get_webview_window(MAIN_WINDOW).is_none() =>
+            if menu::opens_window(action) && front.is_none() =>
         {
             menu::wait_for_window(action);
-            window::show_main(app);
+            window::show_front(app);
         }
         #[cfg(target_os = "macos")]
         Some(menu::MenuAction::Renderer(action)) if edit_menu::run(app, action) => {}
         Some(menu::MenuAction::Renderer(action)) => menu::emit_renderer_action(app, action),
         Some(menu::MenuAction::Window(action)) => {
-            if let Err(error) = window::window_action(app, &action) {
+            if let Some(front) = front
+                && let Err(error) = window::window_action(app, &front, &action)
+            {
                 eprintln!("{error}");
             }
         }
@@ -211,7 +191,7 @@ fn kit_packages<R: tauri::Runtime>(assets: tauri::AssetResolver<R>) -> kition_ap
 
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let handle = app.handle().clone();
-    // A browser sign-in brings this window to the front (the runtime serves its callback).
+    // A browser sign-in brings its window to the front (the window's runtime serves the callback).
     kition_desktop::register_app_focus(std::sync::Arc::new(app_focus::WindowFocus(handle.clone())));
     #[cfg(target_os = "macos")]
     app_focus::claim_url_scheme(&app.config().identifier);
@@ -221,20 +201,18 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.on_menu_event(on_menu_event);
     #[cfg(target_os = "macos")]
     {
-        window_menu::start(&handle);
+        menu::lists_windows(&handle)?;
         quit::take_questions(&handle);
+        dock_menu::start(&handle);
     }
 
-    let desktop = app.state::<Desktop>();
-    // `tauri dev` serves the renderer from the dev server, an origin the runtime must allow.
-    desktop.supervisor.set_dev_origin(
-        app.config()
-            .build
-            .dev_url
-            .as_ref()
-            .filter(|_| tauri::is_dev())
-            .map(|url| url.origin().ascii_serialization()),
-    );
+    let windows = app.state::<Windows>();
+    let shared = Arc::clone(&windows.shared);
+    // `tauri dev` serves the renderer from the dev server, an origin the runtimes must allow.
+    let dev_url = app.config().build.dev_url.as_ref();
+    if let Some(url) = dev_url.filter(|_| tauri::is_dev()) {
+        let _ = shared.dev_origin.set(url.origin().ascii_serialization());
+    }
     let manifests = kit_manifests(app.asset_resolver());
     // What a kit's files are (the workspace's file list) comes from the same manifests. A
     // development build bundles no kit package: its kits are in this checkout's `public/kits`.
@@ -248,62 +226,55 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         workspace::formats::install_kits(&manifests);
         kition_api::register_kit_packages(kit_packages(app.asset_resolver()));
     }
-    let is_workspace_window = desktop.workspace_window_request.is_some();
-    command::start(app.package_info(), &manifests, is_workspace_window);
-    desktop.supervisor.set_kit_manifests(manifests);
-    desktop.restore_workspace();
-    // A Kition that takes the store lock over, or loses it, tells the renderer.
-    let notices = handle.clone();
-    desktop.store_locks.on_change(move |status| {
-        let _ = notices.emit_to(
-            desktop::MAIN_WINDOW,
-            desktop::DOCUMENT_STORE_ACCESS_EVENT,
-            status,
-        );
-    });
-    app.state::<UpdateManager>().set_proxy(
-        desktop
-            .proxy
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .active_url(),
-    );
+    command::start(app.package_info(), &manifests);
+    let _ = shared.kit_manifests.set(manifests);
+    let list = reopen::prepare(&windows);
+    let updates = app.state::<UpdateManager>();
+    updates.set_proxy(shared.proxy().active_url());
 
-    if !is_workspace_window {
-        use tauri_plugin_deep_link::DeepLinkExt;
-        #[cfg(any(windows, target_os = "linux"))]
-        if let Err(error) = app.deep_link().register_all() {
-            eprintln!("failed to register the kition:// link handler: {error}");
-        }
-        let links = handle.clone();
-        app.deep_link().on_open_url(move |event| {
-            if event.urls().iter().any(|url| url.scheme() == "kition") {
-                window::show_main(&links);
-            }
-        });
+    use tauri_plugin_deep_link::DeepLinkExt;
+    #[cfg(any(windows, target_os = "linux"))]
+    if let Err(error) = app.deep_link().register_all() {
+        eprintln!("failed to register the kition:// link handler: {error}");
     }
+    let links = handle.clone();
+    app.deep_link().on_open_url(move |event| {
+        if event.urls().iter().any(|url| url.scheme() == "kition") {
+            window::show_front(&links);
+        }
+    });
 
     tauri::async_runtime::spawn(async move {
-        let desktop = handle.state::<Desktop>();
-        if let Err(error) = desktop.supervisor.start().await {
-            eprintln!("failed to start the Kition runtime: {error}");
-        }
-        if let Err(error) = window::create_main(&handle) {
-            eprintln!("failed to create the main window: {error}");
-        }
-        handle.state::<open_files::OpenFiles>().window_ready();
-        desktop.start_watcher(&handle);
-        if !is_workspace_window {
-            UpdateManager::start(handle.clone());
-        }
+        reopen::open(&handle.state::<Windows>(), &handle, list).await;
+        open_files::windows_ready(&handle);
+        UpdateManager::start(handle.clone());
     });
     Ok(())
 }
 
+/// The window `label` is closed. On macOS the first one's workspace goes on without it, so that Kition
+/// has it at once when its window opens again.
+fn on_window_closed(app: &AppHandle, label: &str) {
+    let windows = app.state::<Windows>();
+    if cfg!(target_os = "macos") && label == MAIN_WINDOW {
+        windows.off_screen(label);
+        if let Some(main) = windows.of(label) {
+            main.page_ended();
+        }
+        window::name_all(app);
+    } else if let Some(desktop) = windows.remove(label) {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            workspace_window::close(&app.state::<Windows>(), &app, &desktop).await;
+        });
+    }
+    quit::window_closed(app, label);
+    window::front_changed(app);
+}
+
 fn on_exit_requested(app: &AppHandle, code: Option<i32>, api: &tauri::ExitRequestApi) {
-    let is_workspace_window = app.state::<Desktop>().workspace_window_request.is_some();
     // Closing the last window keeps the app running on macOS.
-    if code.is_none() && cfg!(target_os = "macos") && !is_workspace_window {
+    if code.is_none() && cfg!(target_os = "macos") {
         api.prevent_exit();
         return;
     }
@@ -316,21 +287,21 @@ fn on_exit_requested(app: &AppHandle, code: Option<i32>, api: &tauri::ExitReques
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let desktop = app.state::<Desktop>();
-        if !desktop.supervisor.saves_end().await {
-            stay_for_a_save(&app);
-            return;
+        let windows = app.state::<Windows>();
+        while !windows.saves_end().await {
+            // With every window closed nobody waits for Kition: it ends once the file is saved.
+            if windows.front().is_some() {
+                stay_for_a_save(&app);
+                return;
+            }
         }
-        desktop.stop_watcher();
-        #[cfg(target_os = "macos")]
-        window_menu::leave(&app);
-        desktop.supervisor.stop().await;
-        // Another Kition writes the documents' data only once this one no longer does.
-        desktop.store_locks.release();
+        let ended = windows.all_end().await;
         // A star prompt answer the Help menu is still storing (it may wait for another
         // process's lock) is stored before the app quits.
         STAR_ANSWERS.finish().await;
         CLEANED_UP.store(true, Ordering::SeqCst);
+        // No page writes any more, however long the rest takes.
+        std::mem::forget(ended);
         // The system that asked Kition to quit ends it once it has its answer.
         if !quit::QUIT.ended(&app) {
             app.exit(code.unwrap_or(0));
@@ -343,7 +314,8 @@ fn on_exit_requested(app: &AppHandle, code: Option<i32>, api: &tauri::ExitReques
 fn stay_for_a_save(app: &AppHandle) {
     tracing::warn!("Kition stays open: a file is still being saved");
     quit::QUIT.stays(app);
-    if app.get_webview_window(MAIN_WINDOW).is_some() {
+    let front = app.state::<Windows>().front();
+    if front.is_some_and(|desktop| desktop.window(app).is_some()) {
         menu::emit_renderer_action(app, menu::STILL_SAVING);
     } else {
         menu::wait_for_window(menu::STILL_SAVING);
@@ -351,17 +323,13 @@ fn stay_for_a_save(app: &AppHandle) {
     let app = app.clone();
     let _ = app
         .clone()
-        .run_on_main_thread(move || window::show_main(&app));
+        .run_on_main_thread(move || window::show_front(&app));
 }
 
 /// Points every HTTP client in the process at the user's proxy. This runs
 /// before any other thread starts, so changing the environment is safe.
-fn apply_proxy_environment(desktop: &Desktop) {
-    let overrides = desktop
-        .proxy
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .env_overrides();
+fn apply_proxy_environment(shared: &Shared) {
+    let overrides = shared.proxy().env_overrides();
     for (key, value) in overrides {
         // SAFETY: called on the main thread before Tauri or the runtime spawn
         // any threads that could read the environment concurrently.
@@ -431,9 +399,8 @@ pub fn run() {
         return;
     }
     let context = context();
-    // The app session begins with the process (or is the opener's, for a workspace window).
+    // The app session begins with the process.
     desktop_state::session();
-    let workspace_request = workspace_window::read_request(&args);
     let env = match DesktopEnv::resolve(&args) {
         Ok(env) => env,
         Err(error) => {
@@ -441,36 +408,26 @@ pub fn run() {
             std::process::exit(1);
         }
     };
-    let shared_data_dir = match env_value("KITION_DESKTOP_SHARED_DATA_DIR") {
-        value if !value.is_empty() => PathBuf::from(value),
-        _ => env.data_dir.clone(),
-    };
-    let is_workspace_window = workspace_request.is_some();
     let app_version = context.package_info().version.to_string();
-    let desktop = Desktop::new(env, shared_data_dir, workspace_request, &app_version);
-    apply_proxy_environment(&desktop);
+    let shared = Arc::new(Shared::new(&env.data_dir, &app_version));
+    apply_proxy_environment(&shared);
     apply_locale_environment();
-    init_logging(&desktop.env().log_file);
+    init_logging(&env.log_file);
+    let main = Arc::new(Desktop::new(MAIN_WINDOW, env, Arc::clone(&shared)));
 
     let pending = open_files::OpenFiles::default();
-    if !is_workspace_window {
-        pending.enqueue(open_files::arguments(&args));
-    }
-    let mut builder = tauri::Builder::default();
-    if !is_workspace_window {
-        builder = builder
-            .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
-                on_second_instance(app, argv)
-            }))
-            .plugin(tauri_plugin_deep_link::init());
-    }
-    let app = builder
+    pending.enqueue(open_files::arguments(&args));
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            open_files::receive(app, open_files::arguments(&argv));
+        }))
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .manage(desktop)
+        .manage(Windows::new(shared, main))
         .manage(pending)
         .manage(UpdateManager::default())
         .invoke_handler(tauri::generate_handler![
@@ -567,6 +524,8 @@ pub fn run() {
             commands::set_active_vault,
             commands::choose_directory,
             commands::open_workspace_window,
+            commands::show_open_workspace,
+            commands::set_window_document,
             commands::choose_agent_analysis_directory,
             commands::store_secure_value,
             commands::read_secure_value,
@@ -599,13 +558,18 @@ pub fn run() {
             open_files::receive(app, open_files::file_urls(urls));
         }
         #[cfg(target_os = "macos")]
-        RunEvent::Reopen { .. } => window::show_main(app),
-        #[cfg(target_os = "macos")]
-        RunEvent::WindowEvent {
-            label,
-            event: tauri::WindowEvent::Destroyed,
+        RunEvent::Reopen {
+            has_visible_windows: false,
             ..
-        } if label == MAIN_WINDOW => window_menu::set_open(app, false),
+        } => window::show_front(app),
+        RunEvent::WindowEvent { label, event, .. } => match event {
+            WindowEvent::Focused(true) => {
+                app.state::<Windows>().in_front(&label);
+                window::front_changed(app);
+            }
+            WindowEvent::Destroyed => on_window_closed(app, &label),
+            _ => {}
+        },
         _ => {}
     });
 }

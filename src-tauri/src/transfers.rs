@@ -18,6 +18,7 @@ use tempfile::NamedTempFile;
 
 use crate::desktop::blocking;
 use crate::request::Request;
+use crate::windows::Here;
 use crate::workspace::safety::invalid;
 
 type CommandResult<T = Value> = Result<T, String>;
@@ -32,10 +33,12 @@ fn held<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 type Upload = Arc<Mutex<NamedTempFile>>;
+/// The files being received, by token, each with the window whose page sends it.
+type Uploads = HashMap<String, (String, Upload)>;
 
-/// The files being received, by token; dropped (and deleted) with the app.
-fn uploads() -> &'static Mutex<HashMap<String, Upload>> {
-    static UPLOADS: OnceLock<Mutex<HashMap<String, Upload>>> = OnceLock::new();
+/// Dropped (and deleted) with their window, or with the app.
+fn uploads() -> &'static Mutex<Uploads> {
+    static UPLOADS: OnceLock<Mutex<Uploads>> = OnceLock::new();
     UPLOADS.get_or_init(Mutex::default)
 }
 
@@ -47,17 +50,23 @@ fn downloads() -> &'static Mutex<Downloads> {
     DOWNLOADS.get_or_init(Mutex::default)
 }
 
-fn begin() -> io::Result<String> {
+fn begin(window: &str) -> io::Result<String> {
     let token = uuid::Uuid::new_v4().to_string();
     let file = NamedTempFile::with_prefix("kition-upload-")?;
-    held(uploads()).insert(token.clone(), Arc::new(Mutex::new(file)));
+    let upload = Arc::new(Mutex::new(file));
+    held(uploads()).insert(token.clone(), (window.to_owned(), upload));
     Ok(token)
+}
+
+/// The page of `window` is gone: no request takes what it was sending.
+pub fn forget_window(window: &str) {
+    held(uploads()).retain(|_, (sender, _)| sender != window);
 }
 
 fn append(token: &str, bytes: &[u8]) -> io::Result<()> {
     let upload = held(uploads())
         .get(token)
-        .cloned()
+        .map(|(_, upload)| Arc::clone(upload))
         .ok_or_else(|| invalid("no such upload"))?;
     held(&upload).write_all(bytes)
 }
@@ -87,7 +96,7 @@ fn read_whole(path: &Path) -> io::Result<Vec<u8>> {
 pub fn take_upload(token: &str) -> io::Result<Received> {
     held(uploads())
         .remove(token)
-        .map(Received)
+        .map(|(_, upload)| Received(upload))
         .ok_or_else(|| invalid("no such upload"))
 }
 
@@ -128,8 +137,8 @@ fn take(token: &str) -> Option<Vec<u8>> {
 
 /// `BeginUpload`: an empty file to send bytes to; its token.
 #[tauri::command]
-pub async fn begin_upload() -> CommandResult<String> {
-    blocking(begin).await
+pub async fn begin_upload(here: Here) -> CommandResult<String> {
+    blocking(move || begin(&here.label)).await
 }
 
 /// `WriteUpload`: the next piece of an upload, as the raw body; its token in a header.
@@ -170,7 +179,12 @@ pub(crate) mod tests {
 
     /// An upload of `bytes`, sent in two pieces, as the page sends one.
     pub(crate) fn uploaded(bytes: &[u8]) -> String {
-        let token = begin().unwrap_or_else(|err| panic!("{err}"));
+        uploaded_in("main", bytes)
+    }
+
+    /// The same by the page of `window`.
+    pub(crate) fn uploaded_in(window: &str, bytes: &[u8]) -> String {
+        let token = begin(window).unwrap_or_else(|err| panic!("{err}"));
         let (first, second) = bytes.split_at(bytes.len() / 2);
         for piece in [first, second] {
             append(&token, piece).unwrap_or_else(|err| panic!("{err}"));

@@ -18,7 +18,7 @@ const MIRROR_DEBOUNCE: Duration = Duration::from_millis(200);
 /// How long what another computer did may go unseen.
 const LOOK_EVERY: Duration = Duration::from_secs(60);
 
-/// How long Kition waits for the last look when it stops or leaves the workspace.
+/// How long the last look may take before the log says that it does.
 const LAST_LOOK: Duration = Duration::from_secs(3);
 
 /// Brings the chats of other computers in now, so that the first list has them, and goes on
@@ -61,16 +61,24 @@ pub fn start_mirroring(mirror: StateMirror) {
 }
 
 /// The last look before Kition stops or leaves the workspace: it writes what was done since the
-/// one before, a deletion above all, for the folder may never be opened again. What it does not
-/// come to in time, the next start of the workspace does.
+/// one before, a deletion above all, for the folder may never be opened again. It is over only when
+/// nothing writes there any more, however long that takes: another runtime may open the workspace
+/// then. Who cannot wait that long (a process that ends) stops waiting for it; what it did not come
+/// to, the next start of the workspace does.
 pub async fn last_look(mirror: StateMirror) {
-    let look = tokio::task::spawn_blocking(move || mirror.look());
-    match tokio::time::timeout(LAST_LOOK, look).await {
-        Ok(Ok(Ok(()))) => {}
-        Ok(Ok(Err(error))) => {
+    let mut look = tokio::task::spawn_blocking(move || mirror.look());
+    let looked = match tokio::time::timeout(LAST_LOOK, &mut look).await {
+        Ok(looked) => looked,
+        Err(_) => {
+            tracing::warn!("the last look at the workspace's chats takes long");
+            look.await
+        }
+    };
+    match looked {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => {
             tracing::warn!(%error, "the workspace's chats could not be looked at before Kition stops");
         }
-        Ok(Err(error)) => tracing::warn!(%error, "looking at the workspace's chats failed"),
-        Err(_) => tracing::warn!("the last look at the workspace's chats took too long"),
+        Err(error) => tracing::warn!(%error, "looking at the workspace's chats failed"),
     }
 }

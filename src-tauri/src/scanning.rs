@@ -12,9 +12,10 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use tauri::{AppHandle, State};
+use tauri::AppHandle;
 
 use crate::desktop::Desktop;
+use crate::windows::Here;
 
 type CommandResult<T = Value> = Result<T, String>;
 
@@ -591,15 +592,11 @@ pub async fn list_scanners(app: AppHandle) -> CommandResult {
 
 /// `ScanImages`: scans with `settings` and answers the pages as images (`{ name, mime, base64 }`).
 #[tauri::command]
-pub async fn scan_images(
-    app: AppHandle,
-    state: State<'_, Desktop>,
-    request: Option<Value>,
-) -> CommandResult {
+pub async fn scan_images(app: AppHandle, here: Here, request: Option<Value>) -> CommandResult {
     let settings: ScanSettings =
         serde_json::from_value(request.unwrap_or(Value::Null)).unwrap_or_default();
     let settings = checked(settings);
-    let folder = scan_folder(&state).map_err(|_| "the scan has no folder to go to".to_owned())?;
+    let folder = scan_folder(&here).map_err(|_| "the scan has no folder to go to".to_owned())?;
     let scanned = scan(&app, settings, &folder).await;
     let read = folder.clone();
     let images = tauri::async_runtime::spawn_blocking(move || read_images(&read))

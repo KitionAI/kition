@@ -7,6 +7,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 ;(globalThis as { __APP_VERSION__?: string }).__APP_VERSION__ = 'test'
 
 const mocks = vi.hoisted(() => ({
+  showOpenWorkspace: vi.fn(async (_path: string) => false),
   WorkspaceLauncherScreen: vi.fn((_props: { variant: string; onSelectVault: (path: string) => Promise<void> }) => null),
   DesktopSettingsPage: vi.fn((_props: { initialSection: string }) => null),
   CommandPalette: vi.fn((_props: { onNewWorkspace?: () => void; checklist?: unknown }) => null),
@@ -23,6 +24,7 @@ vi.mock('@/services/desktop', () => ({
   getDesktopInfo: vi.fn(async () => ({ platform: 'darwin', app_version: '1.0.0' })),
   getDesktopBackendStatus: vi.fn(async () => ({ runtime_label: '' })),
   openWorkspaceWindow: vi.fn(),
+  showOpenWorkspace: mocks.showOpenWorkspace,
   openExternalURL: mocks.openExternalURL,
   getApiBaseURL: () => 'http://localhost:3000',
   resolveApiURL: (path: string) => `http://localhost:3000${path}`,
@@ -156,19 +158,41 @@ describe('the Help menu in the window', () => {
     expect(lastProps<{ variant: string }>(mocks.WorkspaceLauncherScreen)?.variant).toBe('dialog')
   })
 
+  /** New workspace's launcher, with the workspace chosen there: it asks which window opens it. */
+  async function chooseWorkspace(path: string) {
+    await act(async () => menu({ action: 'help.gettingStarted' }))
+    await settle()
+    const { goToChecklistItem } = await import('@/features/checklist/public')
+    await act(async () => goToChecklistItem('commandPalette'))
+    await settle()
+    await act(async () => lastProps<{ onNewWorkspace?: () => void }>(mocks.CommandPalette)?.onNewWorkspace?.())
+    await settle()
+    await act(async () => lastProps<{ onSelectVault: (path: string) => Promise<void> }>(mocks.WorkspaceLauncherScreen)?.onSelectVault(path))
+    await settle()
+  }
+
+  it('shows the window that has the workspace open already, and asks nothing about this one', async () => {
+    const guard = vi.fn(async () => false)
+    const stop = setDesktopLeaveGuard(guard)
+    mocks.showOpenWorkspace.mockResolvedValueOnce(true)
+    try {
+      await chooseWorkspace('/tmp/other-vault')
+      await act(async () => lastProps<{ onOpenCurrent: () => void }>(mocks.WorkspaceOpenModeDialog)?.onOpenCurrent())
+      await settle()
+      expect(mocks.showOpenWorkspace.mock.calls).toEqual([['/tmp/other-vault']])
+      expect(guard).not.toHaveBeenCalled()
+      expect(mocks.setActiveVault).not.toHaveBeenCalled()
+      expect(lastProps<{ open: boolean }>(mocks.WorkspaceOpenModeDialog)?.open).toBe(false)
+    } finally {
+      stop()
+    }
+  })
+
   it("asks about unsaved edits before New workspace's launcher opens another workspace in this window", async () => {
     const guard = vi.fn(async () => false)
     const stop = setDesktopLeaveGuard(guard)
     try {
-      await act(async () => menu({ action: 'help.gettingStarted' }))
-      await settle()
-      const { goToChecklistItem } = await import('@/features/checklist/public')
-      await act(async () => goToChecklistItem('commandPalette'))
-      await settle()
-      await act(async () => lastProps<{ onNewWorkspace?: () => void }>(mocks.CommandPalette)?.onNewWorkspace?.())
-      await settle()
-      await act(async () => lastProps<{ onSelectVault: (path: string) => Promise<void> }>(mocks.WorkspaceLauncherScreen)?.onSelectVault('/tmp/other-vault'))
-      await settle()
+      await chooseWorkspace('/tmp/other-vault')
       expect(lastProps<{ open: boolean }>(mocks.WorkspaceOpenModeDialog)?.open).toBe(true)
       await act(async () => lastProps<{ onOpenCurrent: () => void }>(mocks.WorkspaceOpenModeDialog)?.onOpenCurrent())
       await settle()

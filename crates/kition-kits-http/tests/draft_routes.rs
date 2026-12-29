@@ -14,7 +14,7 @@ use http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use kition_http::AuthConfig;
 use kition_kits::{KitAgent, KitDefinition, KitManager, drafts};
-use kition_kits_http::{KitsState, router};
+use kition_kits_http::{KitsState, Saves, router};
 use kition_store::Db;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -102,7 +102,11 @@ fn app(workspace: &Path, binary: PathBuf) -> Router {
     let kits = KitManager::new(Some(workspace.to_path_buf()), vec![(&MOCK, Some(binary))]);
     let db = Db::open_in_memory().unwrap_or_else(|err| panic!("{err}"));
     let auth = AuthConfig { db };
-    router(KitsState { auth, kits })
+    router(KitsState {
+        auth,
+        kits,
+        saves: Saves::default(),
+    })
 }
 
 /// Validates an answer against one `$defs` entry of `contracts/runtime/kits.schema.json`.

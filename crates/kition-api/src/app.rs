@@ -31,6 +31,8 @@ pub struct Deps {
     pub chats: Option<StateMirror>,
     /// Kits for this workspace; they stop when the runtime restarts.
     pub kits: kition_kits::KitManager,
+    /// The files the kits' routes are saving.
+    pub saves: kition_kits_http::Saves,
     /// Tokens that open one route each, for agents the person started
     /// (`kition_http::gate::ScopedTokens`); they die with the launch.
     pub mcp_tokens: kition_http::gate::ScopedTokens,
@@ -114,6 +116,7 @@ pub fn build_deps(mut config: AppConfig) -> AppResult<Deps> {
     Ok(Deps {
         chats,
         kits,
+        saves: kition_kits_http::Saves::default(),
         portal,
         ai,
         config,
@@ -149,6 +152,7 @@ fn router_in(deps: &Deps, home: Option<PathBuf>) -> Router {
         .merge(kition_kits_http::router(kition_kits_http::KitsState {
             auth: deps.auth(),
             kits: deps.kits.clone(),
+            saves: deps.saves.clone(),
         }));
     let api = api.merge(kition_desktop::router(kition_desktop::DesktopState {
         auth: deps.auth(),
@@ -158,6 +162,7 @@ fn router_in(deps: &Deps, home: Option<PathBuf>) -> Router {
             deps.config.http_port, deps.config.api_prefix
         ),
         focus: kition_desktop::registered_app_focus(),
+        window: deps.config.window.clone(),
     }));
     let agent = crate::agent::build(deps);
     let api = api.merge(crate::kit_images::router(

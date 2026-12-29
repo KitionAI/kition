@@ -8,7 +8,7 @@ use http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use kition_http::AuthConfig;
 use kition_kits::KitManager;
-use kition_kits_http::{KitsState, router};
+use kition_kits_http::{KitsState, Saves, router};
 use kition_store::Db;
 use serde_json::{Value, json};
 use tower::ServiceExt;
@@ -21,6 +21,7 @@ fn app() -> (Router, KitManager) {
         router(KitsState {
             auth,
             kits: kits.clone(),
+            saves: Saves::default(),
         }),
         kits,
     )

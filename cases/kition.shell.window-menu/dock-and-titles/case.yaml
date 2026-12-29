@@ -1,0 +1,31 @@
+format: 1
+id: kition.shell.window-menu/dock-and-titles
+feature: kition.shell.window-menu
+intent: >-
+  macOS lists the windows in the Window menu and at Kition's Dock icon by their titles, so a title says
+  the workspace and the document in front and follows both, and is gone with its window. The Dock menu
+  also has the recent workspaces, the latest first, without those open now and those no longer on the
+  disk. Save As is on only while the window in front shows a document.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: KitionAI/kition#107
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-app, filter: "open_windows::tests" }
+  - cargo-test: { package: kition-app, filter: "dock_menu::" }
+  - cargo-test: { package: kition-app, filter: "menu::tests" }
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/workspace/hooks/useWindowDocument.spec.tsx, src/services/desktopClient/nativeMenu.spec.ts]
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [headless]
+since: "2026-12-29"
+timeout_s: 60

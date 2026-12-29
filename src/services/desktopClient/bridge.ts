@@ -22,6 +22,8 @@ type KitionDesktopBridge = {
   shell?: string
   backendOrigin?: string
   SetSaveAsEnabled?: (enabled: boolean) => Promise<void>
+  /** The file of the tab in front, with its extension, for the window's title; `null` without a tab. */
+  SetWindowDocument?: (name: string | null) => Promise<void>
   /** Names the menu bar's rows in the renderer's language, by row id (`nativeMenu.ts`; macOS has the menu bar). */
   SetMenuLabels?: (labels: Record<string, string>) => Promise<void>
   /** The Help row chosen while no window was open (macOS), once: the window opened for it. */
@@ -165,6 +167,8 @@ type KitionDesktopBridge = {
   SetActiveVault?: (request: VaultPathRequest) => Promise<SetActiveVaultResponse>
   ChooseDirectory?: (request?: ChooseDirectoryRequest) => Promise<ChooseDirectoryResponse>
   OpenWorkspaceWindow?: (request: VaultPathRequest) => Promise<OpenWorkspaceWindowResponse>
+  /** Brings another window that has the workspace open to the front; whether there is one. */
+  ShowOpenWorkspace?: (request: VaultPathRequest) => Promise<boolean>
   ChooseAgentAnalysisDirectory?: (request?: AgentAnalysisDirectoryRequest) => Promise<AgentLocalSource | null>
   StoreSecureValue?: (key: string, value: string) => Promise<void>
   ReadSecureValue?: (key: string) => Promise<string>

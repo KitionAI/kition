@@ -1791,20 +1791,46 @@ features:
       - regressions/issue-edit-menu-in-documents
     since: "2026-12-28"
   - id: kition.shell.window-menu
-    title: The Window menu of macOS lists every open Kition window by its workspace, with this one checked; choosing another brings it to the front
+    title: The Window menu of macOS and the menu of Kition's Dock icon list every open window by its workspace and the document in front, the current one checked; choosing one brings it to the front, and the Dock menu also opens a recent workspace
     dimension: [function, platform]
     priority: P2
     status: has
     paths:
       - src-tauri/src/open_windows.rs
-      - src-tauri/src/window_menu.rs
+      - src-tauri/src/dock_menu.rs
       - src-tauri/src/app_focus.rs
       - src-tauri/src/menu.rs
-      - src-tauri/src/workspace_window.rs
-    gap: "Each workspace window is its own process, so the Dock shows one Kition icon for each. No test presses the native menu (it needs a running app); the Rust tests cover the list and the request to come to the front."
+      - src-tauri/src/window.rs
+      - src/features/workspace/hooks/useWindowDocument.ts
+    gap: "macOS draws both lists itself, and no test presses a native menu (it needs a running app); the tests cover what each window is called, the recent workspaces and the Dock menu's items. Windows and Linux have neither menu."
     cases:
       - regressions/issue-107
+      - kition.shell.window-menu/dock-and-titles
     since: "2026-12-24"
+  - id: kition.shell.one-app
+    title: All workspace windows are one Kition with one icon; each has its own workspace, documents and AI chats, a workspace is open in one window at most, Quit asks every window about documents that are not saved before any of them ends, and a restart for an update or the proxy opens the same windows again
+    dimension: [function, data-safety, platform]
+    priority: P1
+    status: has
+    paths:
+      - src-tauri/src/windows.rs
+      - src-tauri/src/desktop.rs
+      - src-tauri/src/workspace_window.rs
+      - src-tauri/src/window.rs
+      - src-tauri/src/reopen.rs
+      - src-tauri/src/quit.rs
+      - src-tauri/src/open_files.rs
+      - src-tauri/src/commands.rs
+      - src/services/desktopClient/tauriBridge.ts
+      - src/services/desktopLeave.ts
+      - src/features/workspace/hooks/useUnsavedLeaveGuard.ts
+      - src/app/Shell.tsx
+      - crates/kition-api/src/server.rs
+      - crates/kition-kits-http/src/lib.rs
+    gap: "The tests run the windows' runtimes without their native windows; what the system does with those is checked by hand. A plain start opens the last workspace only, not all windows of the last time. A setting changed in one window shows in the others once they load again. A crash of Kition ends every window."
+    cases:
+      - kition.shell.one-app/windows-apart
+    since: "2026-12-29"
   - id: kition.support.feedback
     title: Send feedback opens one dialog from the Help menu, Settings › Help & feedback and the command palette; the draft stays on this computer until it is sent, one report is sent at a time, a failed send keeps the dialog and says what happened, and a toast names the ticket
     dimension: [function, data-safety]

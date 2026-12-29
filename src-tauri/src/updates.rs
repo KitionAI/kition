@@ -237,6 +237,10 @@ impl UpdateManager {
         let endpoint = url::Url::parse(endpoint).map_err(|error| error.to_string())?;
         let mut builder = app
             .updater_builder()
+            // Windows ends the process as its installer starts, the windows closed and the data written
+            // before that (`reopen.rs`). The usual way clears what the app holds first, also when the
+            // person refuses the installer and Kition goes on.
+            .on_before_exit(|| {})
             .pubkey(pubkey())
             .endpoints(vec![endpoint])
             .map_err(|error| error.to_string())?;

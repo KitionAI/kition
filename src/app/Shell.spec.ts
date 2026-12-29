@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   readWorkspaceDocument: vi.fn(),
   writeWorkspaceDocument: vi.fn(),
   openWorkspaceWindow: vi.fn(),
+  showOpenWorkspace: vi.fn(async () => false),
   chooseParentDirectory: vi.fn(),
   addVault: vi.fn(),
   removeVault: vi.fn(),
@@ -51,6 +52,7 @@ vi.mock('@/services/desktop', () => ({
   readWorkspaceDocument: mocks.readWorkspaceDocument,
   writeWorkspaceDocument: mocks.writeWorkspaceDocument,
   openWorkspaceWindow: mocks.openWorkspaceWindow,
+  showOpenWorkspace: mocks.showOpenWorkspace,
   // Modules the shell imports read the API base at module-evaluation time.
   getApiBaseURL: () => 'http://localhost:3000',
   resolveApiURL: (path: string) => `http://localhost:3000${path}`,

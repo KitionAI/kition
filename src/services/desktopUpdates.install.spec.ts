@@ -26,4 +26,12 @@ describe('installing the downloaded update', () => {
       stop()
     }
   })
+
+  it('says so and gives the page back when another window of Kition stays', async () => {
+    const answers = vi.fn(async () => 'stayed')
+    Object.assign(globalThis, { kitionDesktop: { UpdatesInstall: answers } })
+    await expect(installUpdate()).resolves.toBe('stayed')
+    expect(answers).toHaveBeenCalledOnce()
+    expect(document.body.hasAttribute('inert')).toBe(false)
+  })
 })

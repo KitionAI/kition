@@ -2,25 +2,26 @@
 //! request object and returns what the bridge contract promises.
 
 use std::path::{Path, PathBuf};
-use std::sync::PoisonError;
 
 use kition_document_store::Access;
 use serde_json::{Value, json};
-use tauri::{AppHandle, Manager, State, WebviewWindow};
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::{DialogExt, FilePath};
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 use tokio::sync::oneshot;
 
-use crate::desktop::{Desktop, MAIN_WINDOW, blocking, io_error};
+use crate::desktop::{Desktop, blocking, io_error};
 use crate::external::normalize_external_url;
 use crate::images::image_bytes;
 use crate::proxy::ProxyManager;
 use crate::request::Request;
-use crate::supervisor::{STILL_SAVING, portal_base_url};
+use crate::supervisor::portal_base_url;
 use crate::updates::UpdateManager;
+use crate::windows::{Here, Windows};
 use crate::workspace::{assets, docstore, files, package, viewstate};
+use crate::workspace_window::Placed;
 use crate::{desktop_state, feedback, pdf, window, workspace_window};
 
 pub(crate) type CommandResult<T = Value> = Result<T, String>;
@@ -37,12 +38,9 @@ async fn receive<T>(receiver: oneshot::Receiver<T>) -> CommandResult<T> {
     receiver.await.map_err(|_| "dialog was closed".to_owned())
 }
 
-fn main_window(app: &AppHandle) -> Option<WebviewWindow> {
-    app.get_webview_window(MAIN_WINDOW)
-}
-
 async fn save_dialog(
     app: &AppHandle,
+    here: &Desktop,
     title: &str,
     default_path: &Path,
 ) -> CommandResult<Option<PathBuf>> {
@@ -54,7 +52,7 @@ async fn save_dialog(
     if let Some(name) = default_path.file_name() {
         builder = builder.set_file_name(name.to_string_lossy());
     }
-    if let Some(window) = main_window(app) {
+    if let Some(window) = here.window(app) {
         builder = builder.set_parent(&window);
     }
     builder.save_file(move |path| {
@@ -65,6 +63,7 @@ async fn save_dialog(
 
 async fn pick_folder(
     app: &AppHandle,
+    here: &Desktop,
     title: &str,
     directory: Option<&Path>,
 ) -> CommandResult<Option<PathBuf>> {
@@ -77,7 +76,7 @@ async fn pick_folder(
     if let Some(directory) = directory {
         builder = builder.set_directory(directory);
     }
-    if let Some(window) = main_window(app) {
+    if let Some(window) = here.window(app) {
         builder = builder.set_parent(&window);
     }
     builder.pick_folder(move |path| {
@@ -89,8 +88,8 @@ async fn pick_folder(
 // --- Runtime, app, and window -------------------------------------------
 
 #[tauri::command]
-pub fn desktop_info(app: AppHandle, state: State<'_, Desktop>) -> Value {
-    let env = state.env();
+pub fn desktop_info(app: AppHandle, here: Here) -> Value {
+    let env = here.env();
     json!({
         "is_desktop": true,
         "platform": env.platform,
@@ -107,13 +106,13 @@ pub fn desktop_info(app: AppHandle, state: State<'_, Desktop>) -> Value {
 }
 
 #[tauri::command]
-pub fn backend_status(state: State<'_, Desktop>) -> Value {
-    state.supervisor.status()
+pub fn backend_status(here: Here) -> Value {
+    here.supervisor.status()
 }
 
 #[tauri::command]
-pub async fn retry_backend_start(state: State<'_, Desktop>) -> CommandResult {
-    state.supervisor.retry().await
+pub async fn retry_backend_start(here: Here) -> CommandResult {
+    here.supervisor.retry().await
 }
 
 #[tauri::command]
@@ -133,8 +132,12 @@ pub fn show_notification(app: AppHandle, title: String, message: String) -> Comm
 }
 
 #[tauri::command]
-pub fn window_action(app: AppHandle, action: String) -> CommandResult<()> {
-    window::window_action(&app, &action)
+pub async fn window_action(app: AppHandle, here: Here, action: String) -> CommandResult<()> {
+    if action == "reload" {
+        // The page may have agreed to quit: another one would open its documents again.
+        crate::quit::QUIT.idle().await;
+    }
+    window::window_action(&app, &here, &action)
 }
 
 fn kits_folder(home: Option<PathBuf>) -> CommandResult<PathBuf> {
@@ -144,12 +147,8 @@ fn kits_folder(home: Option<PathBuf>) -> CommandResult<PathBuf> {
 }
 
 #[tauri::command]
-pub fn open_runtime_path(
-    app: AppHandle,
-    state: State<'_, Desktop>,
-    kind: String,
-) -> CommandResult<()> {
-    let env = state.env();
+pub fn open_runtime_path(app: AppHandle, here: Here, kind: String) -> CommandResult<()> {
+    let env = here.env();
     let target = match kind.as_str() {
         "data" => env.data_dir,
         "cache" => env.cache_dir,
@@ -165,15 +164,15 @@ pub fn open_runtime_path(
 }
 
 #[tauri::command]
-pub async fn bootstrap_status(state: State<'_, Desktop>) -> CommandResult {
-    state.bootstrap.status().map_err(io_error)
+pub async fn bootstrap_status(here: Here) -> CommandResult {
+    here.shared.bootstrap.status().map_err(io_error)
 }
 
 /// `{ state, revision }`: the install-level usage state, `null` before the
 /// first write, and the revision a change names.
 #[tauri::command]
-pub async fn read_desktop_state(state: State<'_, Desktop>) -> CommandResult {
-    let data_dir = state.shared_data_dir.clone();
+pub async fn read_desktop_state(here: Here) -> CommandResult {
+    let data_dir = here.shared.data_dir.clone();
     blocking(move || desktop_state::read(&data_dir)).await
 }
 
@@ -187,11 +186,8 @@ pub async fn desktop_session() -> CommandResult {
 /// `expected_revision`; answers `{ written, state, revision }` (on a lost
 /// swap, what is stored now).
 #[tauri::command]
-pub async fn update_desktop_state(
-    state: State<'_, Desktop>,
-    request: Option<Value>,
-) -> CommandResult {
-    let data_dir = state.shared_data_dir.clone();
+pub async fn update_desktop_state(here: Here, request: Option<Value>) -> CommandResult {
+    let data_dir = here.shared.data_dir.clone();
     let request = req(request);
     let expected_revision = request.value("expected_revision").and_then(Value::as_u64);
     let next = request.value("state").cloned();
@@ -199,8 +195,8 @@ pub async fn update_desktop_state(
 }
 
 #[tauri::command]
-pub async fn submit_feedback(state: State<'_, Desktop>, request: Option<Value>) -> CommandResult {
-    feedback::submit(&state.http(), &portal_base_url(), &req(request)).await
+pub async fn submit_feedback(here: Here, request: Option<Value>) -> CommandResult {
+    feedback::submit(&here.shared.http(), &portal_base_url(), &req(request)).await
 }
 
 /// The name configured on this system account, for the author of a document comment.
@@ -243,12 +239,8 @@ pub async fn print_pdf(
 }
 
 #[tauri::command]
-pub async fn copy_image(
-    app: AppHandle,
-    state: State<'_, Desktop>,
-    request: Option<Value>,
-) -> CommandResult<bool> {
-    let bytes = image_bytes(&state.http(), &req(request).str("url")).await?;
+pub async fn copy_image(app: AppHandle, here: Here, request: Option<Value>) -> CommandResult<bool> {
+    let bytes = image_bytes(&here.shared.http(), &req(request).str("url")).await?;
     let decoded = image::load_from_memory(&bytes).map_err(|_| "image data is empty".to_owned())?;
     let rgba = decoded.to_rgba8();
     let (width, height) = rgba.dimensions();
@@ -277,10 +269,12 @@ pub async fn clipboard_pictures() -> CommandResult {
 macro_rules! workspace_command {
     ($name:ident, $op:path) => {
         #[tauri::command]
-        pub async fn $name(state: State<'_, Desktop>, request: Option<Value>) -> CommandResult {
-            let root = state.workspace_root();
+        pub async fn $name(here: Here, request: Option<Value>) -> CommandResult {
+            let writing = here.writing().await?;
+            let root = here.workspace_root();
             let request = req(request);
             blocking(move || {
+                let _writing = writing;
                 $op(&root, &request).map(|value| serde_json::to_value(value).unwrap_or_default())
             })
             .await
@@ -300,37 +294,39 @@ workspace_command!(delete_workspace_folder, files::delete_folder);
 
 /// `files::import_file`, with the document store a package's comments part goes to.
 #[tauri::command]
-pub async fn import_workspace_file(app: AppHandle, request: Option<Value>) -> CommandResult {
+pub async fn import_workspace_file(here: Here, request: Option<Value>) -> CommandResult {
+    let writing = here.writing().await?;
     blocking(move || {
-        let state = app.state::<Desktop>();
-        let root = state.workspace_root();
-        let access = Access::of(&state.store_locks.lock_for(&root));
+        let _writing = writing;
+        let root = here.workspace_root();
+        let access = Access::of(&here.store_locks.lock_for(&root));
         files::import_file(&root, &req(request), access)
     })
     .await
 }
 
 #[tauri::command]
-pub async fn list_workspace_documents(state: State<'_, Desktop>) -> CommandResult {
-    state.document_list().await
+pub async fn list_workspace_documents(here: Here) -> CommandResult {
+    here.document_list().await
 }
 
 #[tauri::command]
-pub async fn write_workspace_document(app: AppHandle, request: Option<Value>) -> CommandResult {
+pub async fn write_workspace_document(here: Here, request: Option<Value>) -> CommandResult {
+    let writing = here.writing().await?;
     blocking(move || {
-        let state = app.state::<Desktop>();
-        let root = state.workspace_root();
+        let _writing = writing;
+        let root = here.workspace_root();
         let request = req(request);
         let resolved = files::writable_document(&root, &request)?;
-        state.mark_self_write(&resolved.absolute);
+        here.mark_self_write(&resolved.absolute);
         let expected = request.exact_string("expected_content");
         let content = request.str("content");
         let response = if request.bool("expected_missing") {
-            state.guarded.write_missing(&resolved.absolute, || {
+            here.shared.guarded.write_missing(&resolved.absolute, || {
                 files::write_missing_document(&resolved, &content)
             })?
         } else {
-            state
+            here.shared
                 .guarded
                 .write(&resolved.absolute, expected.as_deref(), || {
                     files::write_document(&resolved, &content)
@@ -346,12 +342,13 @@ pub async fn write_workspace_document(app: AppHandle, request: Option<Value>) ->
 macro_rules! document_store_command {
     ($name:ident, $op:path) => {
         #[tauri::command]
-        pub async fn $name(app: AppHandle, request: Option<Value>) -> CommandResult {
+        pub async fn $name(here: Here, request: Option<Value>) -> CommandResult {
+            let writing = here.writing().await?;
             blocking(move || {
-                let state = app.state::<Desktop>();
-                let root = state.workspace_root();
+                let _writing = writing;
+                let root = here.workspace_root();
                 // Only the Kition holding the store lock writes (one writer per store).
-                let access = Access::of(&state.store_locks.lock_for(&root));
+                let access = Access::of(&here.store_locks.lock_for(&root));
                 $op(&root, access, &req(request))
             })
             .await
@@ -398,7 +395,11 @@ fn workspace_file(root: &Path, request: &Request) -> std::io::Result<(files::Res
 /// copy, and writes it there. Answers `{ path, name, assets, missing, linked, unlinked }`;
 /// `path` is null when the person cancelled.
 #[tauri::command]
-pub async fn send_workspace_copy(app: AppHandle, request: Option<Value>) -> CommandResult {
+pub async fn send_workspace_copy(
+    app: AppHandle,
+    here: Here,
+    request: Option<Value>,
+) -> CommandResult {
     let request = req(request);
     let kit = request.trimmed("kit");
     if kit.is_empty() || kit.len() > 64 || !kit.bytes().all(|byte| byte.is_ascii_graphic()) {
@@ -422,10 +423,8 @@ pub async fn send_workspace_copy(app: AppHandle, request: Option<Value>) -> Comm
         })
         .unwrap_or_default();
     let packing = request.clone();
-    let handle = app.clone();
+    let root = here.workspace_root();
     let packed = blocking(move || {
-        let state = handle.state::<Desktop>();
-        let root = state.workspace_root();
         let (resolved, bytes) = workspace_file(&root, &packing)?;
         // The assets it refers to and, when they live only in Kition, its comments.
         let carried = package::carried(&root, &resolved.relative, &bytes)?;
@@ -456,8 +455,8 @@ pub async fn send_workspace_copy(app: AppHandle, request: Option<Value>) -> Comm
     })
     .await?;
     let (packed, linked, unlinked) = packed;
-    let default_path = app.state::<Desktop>().env().exports_dir.join(&packed.name);
-    let Some(path) = save_dialog(&app, &title, &default_path).await? else {
+    let default_path = here.env().exports_dir.join(&packed.name);
+    let Some(path) = save_dialog(&app, &here, &title, &default_path).await? else {
         return Ok(
             json!({ "path": null, "name": packed.name, "assets": packed.assets.len(), "missing": packed.missing, "linked": linked, "unlinked": unlinked }),
         );
@@ -466,7 +465,7 @@ pub async fn send_workspace_copy(app: AppHandle, request: Option<Value>) -> Comm
     let bytes = packed.bytes;
     blocking(move || crate::workspace::safety::write_atomically(&target, &bytes)).await?;
     // The toast's Show in Finder reveals the copy by this token (`reveal_chosen_file`).
-    let reveal = crate::kit_files::remember_written(path.clone());
+    let reveal = here.places.remember_written(path.clone());
     Ok(json!({
         "path": path.to_string_lossy(),
         "reveal": reveal,
@@ -486,10 +485,11 @@ pub async fn send_workspace_copy(app: AppHandle, request: Option<Value>) -> Comm
 /// itself when it holds a file that is not written);
 /// any other file is left as it is (`{ unpacked: false }`).
 #[tauri::command]
-pub async fn unpack_workspace_package(app: AppHandle, request: Option<Value>) -> CommandResult {
+pub async fn unpack_workspace_package(here: Here, request: Option<Value>) -> CommandResult {
+    let writing = here.writing().await?;
     blocking(move || {
-        let state = app.state::<Desktop>();
-        let root = state.workspace_root();
+        let _writing = writing;
+                let root = here.workspace_root();
         let request = req(request);
         files::ensure_initialized(&root)?;
         files::check_expected_root(&root, &request)?;
@@ -503,14 +503,14 @@ pub async fn unpack_workspace_package(app: AppHandle, request: Option<Value>) ->
             return not_a_package();
         }
         // Read, unpack and replace as one step, so that two opens of the file unpack it once.
-        state.guarded.exclusive(&resolved.absolute, || {
+        here.shared.guarded.exclusive(&resolved.absolute, || {
             let bytes = std::fs::read(&resolved.absolute)?;
             let Some(unpacked) = package::unpack(&root, &bytes)? else {
                 return not_a_package();
             };
             // The document's data before the document: when the store is another Kition's, nothing changes.
             if unpacked.comments.is_some() || unpacked.history.is_some() {
-                let access = Access::of(&state.store_locks.lock_for(&root));
+                let access = Access::of(&here.store_locks.lock_for(&root));
                 package::receive_data(&root, access, &resolved.relative, &unpacked.kit, unpacked.comments.as_deref(), unpacked.history.as_ref())?;
             }
             // The files the document links, where its links name them (existing ones kept), or in a folder
@@ -520,7 +520,7 @@ pub async fn unpack_workspace_package(app: AppHandle, request: Option<Value>) ->
             if package::holds_more(&unpacked.linked) {
                 aside.push(package::keep_package(&root, &resolved.relative, &bytes)?);
             }
-            state.mark_self_write(&resolved.absolute);
+            here.mark_self_write(&resolved.absolute);
             crate::workspace::safety::write_atomically(&resolved.absolute, &unpacked.document)?;
             Ok(json!({ "unpacked": true, "kit": unpacked.kit, "assets": unpacked.assets, "added": unpacked.added, "linked": linked, "aside": aside, "comments": unpacked.comments.is_some() }))
         })
@@ -532,11 +532,17 @@ macro_rules! view_state_command {
     ($name:ident, $op:path) => {
         /// A document's view state, in the app's own data (Kit UI protocol section 7n).
         #[tauri::command]
-        pub async fn $name(app: AppHandle, request: Option<Value>) -> CommandResult {
+        pub async fn $name(here: Here, request: Option<Value>) -> CommandResult {
+            let writing = here.writing().await?;
             blocking(move || {
-                let state = app.state::<Desktop>();
-                let root = state.workspace_root();
-                $op(&state.shared_data_dir, &root, &state.guarded, &req(request))
+                let _writing = writing;
+                let root = here.workspace_root();
+                $op(
+                    &here.shared.data_dir,
+                    &root,
+                    &here.shared.guarded,
+                    &req(request),
+                )
             })
             .await
         }
@@ -549,11 +555,12 @@ view_state_command!(write_view_state, viewstate::write_request);
 /// `{ writable, holder }`: whether this Kition writes the workspace's document
 /// store, or which Kition does.
 #[tauri::command]
-pub async fn document_store_status(app: AppHandle) -> CommandResult {
+pub async fn document_store_status(here: Here) -> CommandResult {
+    let writing = here.writing().await?;
     blocking(move || {
-        let state = app.state::<Desktop>();
-        let root = state.workspace_root();
-        Ok(state.store_locks.lock_for(&root).status())
+        let _writing = writing;
+        let root = here.workspace_root();
+        Ok(here.store_locks.lock_for(&root).status())
     })
     .await
 }
@@ -561,10 +568,10 @@ pub async fn document_store_status(app: AppHandle) -> CommandResult {
 #[tauri::command]
 pub async fn open_workspace_file(
     app: AppHandle,
-    state: State<'_, Desktop>,
+    here: Here,
     request: Option<Value>,
 ) -> CommandResult<String> {
-    let root = state.workspace_root();
+    let root = here.workspace_root();
     let request = req(request);
     let resolved = blocking(move || {
         files::ensure_initialized(&root)?;
@@ -583,10 +590,10 @@ pub async fn open_workspace_file(
 #[tauri::command]
 pub async fn reveal_workspace_folder(
     app: AppHandle,
-    state: State<'_, Desktop>,
+    here: Here,
     request: Option<Value>,
 ) -> CommandResult<String> {
-    let root = state.workspace_root();
+    let root = here.workspace_root();
     let request = req(request);
     let target = blocking(move || {
         files::ensure_initialized(&root)?;
@@ -609,10 +616,10 @@ pub async fn reveal_workspace_folder(
 }
 
 #[tauri::command]
-pub async fn choose_files_to_import(app: AppHandle) -> CommandResult {
+pub async fn choose_files_to_import(app: AppHandle, here: Here) -> CommandResult {
     let (sender, receiver) = oneshot::channel();
     let mut builder = app.dialog().file().set_title("Select files to import");
-    if let Some(window) = main_window(&app) {
+    if let Some(window) = here.window(&app) {
         builder = builder.set_parent(&window);
     }
     builder.pick_files(move |paths| {
@@ -634,68 +641,89 @@ pub async fn choose_files_to_import(app: AppHandle) -> CommandResult {
 // --- Workspaces ---------------------------------------------------------
 
 #[tauri::command]
-pub async fn choose_workspace_folder(app: AppHandle, state: State<'_, Desktop>) -> CommandResult {
-    let Some(path) = pick_folder(&app, "Open documents folder", None).await? else {
+pub async fn choose_workspace_folder(app: AppHandle, here: Here) -> CommandResult {
+    let Some(path) = pick_folder(&app, &here, "Open documents folder", None).await? else {
         return Ok(Value::Null);
     };
-    state
-        .apply_active_vault(&app, &path.to_string_lossy())
-        .await?;
-    state.document_list().await
+    show_workspace(&app, &here, &path.to_string_lossy()).await?;
+    here.document_list().await
 }
 
 #[tauri::command]
 pub async fn set_workspace_folder(
     app: AppHandle,
-    state: State<'_, Desktop>,
+    here: Here,
     request: Option<Value>,
 ) -> CommandResult {
     let path = req(request).trimmed("path");
     if path.is_empty() || path.contains('\0') {
         return Err("workspace path is required".into());
     }
-    state.apply_active_vault(&app, &path).await?;
-    state.document_list().await
+    show_workspace(&app, &here, &path).await?;
+    here.document_list().await
 }
 
 #[tauri::command]
-pub async fn choose_directory(app: AppHandle, request: Option<Value>) -> CommandResult {
+pub async fn choose_directory(app: AppHandle, here: Here, request: Option<Value>) -> CommandResult {
     let title = match req(request).str("title") {
         value if value.is_empty() => "Choose folder".to_owned(),
         value => value,
     };
-    Ok(match pick_folder(&app, &title, None).await? {
+    Ok(match pick_folder(&app, &here, &title, None).await? {
         Some(path) => json!({ "canceled": false, "path": path }),
         None => json!({ "canceled": true, "path": "" }),
     })
 }
 
+/// The page's window shows `path`, unless another window has it, which is in front then.
+async fn show_workspace(app: &AppHandle, here: &Here, path: &str) -> CommandResult<Placed> {
+    crate::quit::QUIT.idle().await;
+    workspace_window::switch(&app.state::<Windows>(), app, here, path).await
+}
+
 #[tauri::command]
 pub async fn open_workspace_window(
-    state: State<'_, Desktop>,
+    app: AppHandle,
+    here: Here,
     request: Option<Value>,
 ) -> CommandResult {
     let path = req(request).trimmed("path");
-    if path.is_empty() || path.contains('\0') {
-        return Err("workspace path is required".into());
-    }
-    if !std::fs::metadata(&path).map_err(io_error)?.is_dir() {
-        return Err("workspace path must be a directory".into());
-    }
-    state
-        .registry
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .add(&path, "", "")
-        .map_err(io_error)?;
-    workspace_window::open(&path, &state.shared_data_dir).map_err(io_error)?;
+    crate::quit::QUIT.idle().await;
+    let windows = app.state::<Windows>();
+    workspace_window::open(&windows, &app, &path, Some(&here), None).await?;
     Ok(json!({ "opened": true }))
+}
+
+/// Brings the window to the front that has the workspace `path`, when another one than the page's
+/// has it; answers whether one has. The page asks before it lets its own workspace go.
+#[tauri::command]
+pub async fn show_open_workspace(
+    app: AppHandle,
+    here: Here,
+    request: Option<Value>,
+) -> CommandResult<bool> {
+    let path = PathBuf::from(req(request).trimmed("path"));
+    let Some(desktop) = app.state::<Windows>().showing(&path) else {
+        return Ok(false);
+    };
+    if desktop.label == here.label {
+        return Ok(false);
+    }
+    window::show(&app, &desktop)?;
+    Ok(true)
+}
+
+/// The file of the tab in front, for the window's title; none without a tab.
+#[tauri::command]
+pub fn set_window_document(app: AppHandle, here: Here, name: Option<String>) {
+    here.show_document(name.unwrap_or_default().trim());
+    window::name_all(&app);
 }
 
 #[tauri::command]
 pub async fn choose_agent_analysis_directory(
     app: AppHandle,
-    state: State<'_, Desktop>,
+    here: Here,
     request: Option<Value>,
 ) -> CommandResult {
     let request = req(request);
@@ -711,7 +739,7 @@ pub async fn choose_agent_analysis_directory(
             let candidate = if candidate.is_absolute() {
                 candidate.to_path_buf()
             } else {
-                state.workspace_root().join(candidate)
+                here.workspace_root().join(candidate)
             };
             crate::workspace::safety::lexical_resolve(&candidate)
         })
@@ -721,7 +749,7 @@ pub async fn choose_agent_analysis_directory(
     if let Some(directory) = &default_path {
         builder = builder.set_directory(directory);
     }
-    if let Some(window) = main_window(&app) {
+    if let Some(window) = here.window(&app) {
         builder = builder.set_parent(&window);
     }
     builder.pick_folder(move |path| {
@@ -748,104 +776,87 @@ pub async fn choose_agent_analysis_directory(
 }
 
 #[tauri::command]
-pub async fn list_vaults(state: State<'_, Desktop>) -> CommandResult {
-    state
-        .registry
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .reload();
-    Ok(state.registry_snapshot())
+pub async fn list_vaults(here: Here) -> CommandResult {
+    here.shared.registry().reload();
+    Ok(here.registry_snapshot())
 }
 
 #[tauri::command]
-pub async fn add_vault(state: State<'_, Desktop>, request: Option<Value>) -> CommandResult {
+pub async fn add_vault(here: Here, request: Option<Value>) -> CommandResult {
     let request = req(request);
-    let vault = state
-        .registry
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
+    let vault = here
+        .shared
+        .registry()
         .add(
             &request.str("path"),
             &request.str("parent_path"),
             &request.str("name"),
         )
         .map_err(io_error)?;
-    Ok(json!({ "vault": vault, "registry": state.registry_snapshot() }))
+    Ok(json!({ "vault": vault, "registry": here.registry_snapshot() }))
 }
 
 /// Adds the sample workspace, `Kition Samples` in the home folder, making the folder when it is not
 /// there; the renderer then opens it, and an empty one gets the sample files as any new workspace.
 #[tauri::command]
-pub async fn add_sample_workspace(state: State<'_, Desktop>) -> CommandResult {
-    let vault = state
-        .registry
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
+pub async fn add_sample_workspace(here: Here) -> CommandResult {
+    let vault = here
+        .shared
+        .registry()
         .add_sample(&crate::env::home_dir())
         .map_err(io_error)?;
-    Ok(json!({ "vault": vault, "registry": state.registry_snapshot() }))
+    Ok(json!({ "vault": vault, "registry": here.registry_snapshot() }))
 }
 
 #[tauri::command]
-pub async fn remove_vault(state: State<'_, Desktop>, request: Option<Value>) -> CommandResult {
-    state
-        .registry
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
+pub async fn remove_vault(here: Here, request: Option<Value>) -> CommandResult {
+    here.shared
+        .registry()
         .remove(&req(request).trimmed("path"))
         .map_err(io_error)?;
-    Ok(state.registry_snapshot())
+    Ok(here.registry_snapshot())
 }
 
 #[tauri::command]
-pub async fn rename_vault(state: State<'_, Desktop>, request: Option<Value>) -> CommandResult {
+pub async fn rename_vault(here: Here, request: Option<Value>) -> CommandResult {
     let request = req(request);
     let path = request.trimmed("path");
     if path.is_empty() {
         return Err("vault path is required".into());
     }
-    let vault = state
-        .registry
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
+    let vault = here
+        .shared
+        .registry()
         .rename(&path, &request.trimmed("name"))
         .map_err(io_error)?;
-    Ok(json!({ "vault": vault, "registry": state.registry_snapshot() }))
+    Ok(json!({ "vault": vault, "registry": here.registry_snapshot() }))
 }
 
 #[tauri::command]
-pub async fn set_active_vault(
-    app: AppHandle,
-    state: State<'_, Desktop>,
-    request: Option<Value>,
-) -> CommandResult {
+pub async fn set_active_vault(app: AppHandle, here: Here, request: Option<Value>) -> CommandResult {
     let path = req(request).trimmed("path");
     if path.is_empty() {
         return Err("vault path is required".into());
     }
-    state.apply_active_vault(&app, &path).await?;
-    Ok(json!({ "list": state.document_list().await?, "registry": state.registry_snapshot() }))
+    show_workspace(&app, &here, &path).await?;
+    Ok(json!({ "list": here.document_list().await?, "registry": here.registry_snapshot() }))
 }
 
 // --- Secure store -------------------------------------------------------
 
 #[tauri::command]
-pub async fn store_secure_value(
-    state: State<'_, Desktop>,
-    key: String,
-    value: String,
-) -> CommandResult<()> {
-    state.secure.set(&key, &value).map_err(io_error)
+pub async fn store_secure_value(here: Here, key: String, value: String) -> CommandResult<()> {
+    here.shared.secure.set(&key, &value).map_err(io_error)
 }
 
 #[tauri::command]
-pub async fn read_secure_value(state: State<'_, Desktop>, key: String) -> CommandResult<String> {
-    state.secure.get(&key).map_err(io_error)
+pub async fn read_secure_value(here: Here, key: String) -> CommandResult<String> {
+    here.shared.secure.get(&key).map_err(io_error)
 }
 
 #[tauri::command]
-pub async fn delete_secure_value(state: State<'_, Desktop>, key: String) -> CommandResult<()> {
-    state.secure.delete(&key).map_err(io_error)
+pub async fn delete_secure_value(here: Here, key: String) -> CommandResult<()> {
+    here.shared.secure.delete(&key).map_err(io_error)
 }
 
 // --- Updates ------------------------------------------------------------
@@ -868,24 +879,13 @@ pub async fn updates_download(
     updates.download(&app).await
 }
 
+/// Installs the downloaded update and starts Kition anew (`installed`, which the page may not live to
+/// hear), once every window may go; `stayed` when one stays, and nothing is installed. The page that
+/// asks for it has asked its own person already.
 #[tauri::command]
-pub async fn updates_install(
-    app: AppHandle,
-    state: State<'_, Desktop>,
-    updates: State<'_, UpdateManager>,
-) -> CommandResult<()> {
-    if !state.supervisor.saves_end().await {
-        return Err(STILL_SAVING.into());
-    }
-    state.supervisor.stop().await;
-    if let Err(error) = updates.install().await {
-        // The app stays: bring its runtime back, so the window keeps working and Retry can install.
-        if let Err(restart) = state.supervisor.start().await {
-            tracing::error!(error = %restart, "runtime failed to restart after a failed update install");
-        }
-        return Err(error);
-    }
-    app.restart();
+pub async fn updates_install(app: AppHandle, here: Here) -> CommandResult<&'static str> {
+    let updates = app.state::<UpdateManager>();
+    crate::reopen::restart(&app, &here.label, updates.install()).await
 }
 
 #[tauri::command]
@@ -912,24 +912,26 @@ pub fn instance_set_sharing(enabled: bool) {
 // --- Proxy --------------------------------------------------------------
 
 #[tauri::command]
-pub async fn proxy_get(state: State<'_, Desktop>) -> CommandResult {
-    let mut proxy = state.proxy.lock().unwrap_or_else(PoisonError::into_inner);
-    proxy.load(&state.secure);
+pub async fn proxy_get(here: Here) -> CommandResult {
+    let mut proxy = here.shared.proxy();
+    proxy.load(&here.shared.secure);
     Ok(proxy.state())
 }
 
 #[tauri::command]
 pub async fn proxy_save(
-    state: State<'_, Desktop>,
+    here: Here,
     updates: State<'_, UpdateManager>,
     payload: Option<Value>,
 ) -> CommandResult {
     let payload = payload.unwrap_or(Value::Null);
     let (next, requires_restart, active) = {
-        let mut proxy = state.proxy.lock().unwrap_or_else(PoisonError::into_inner);
-        proxy.load(&state.secure);
+        let mut proxy = here.shared.proxy();
+        proxy.load(&here.shared.secure);
         let previous = proxy.state();
-        let next = proxy.save(&payload, &state.secure).map_err(io_error)?;
+        let next = proxy
+            .save(&payload, &here.shared.secure)
+            .map_err(io_error)?;
         let password_changed = payload.get("password").is_some();
         let requires_restart = ProxyManager::requires_restart(&previous, &next, password_changed);
         (next, requires_restart, proxy.active_url())
@@ -939,10 +941,10 @@ pub async fn proxy_save(
 }
 
 #[tauri::command]
-pub async fn proxy_test(state: State<'_, Desktop>, payload: Option<Value>) -> CommandResult {
+pub async fn proxy_test(here: Here, payload: Option<Value>) -> CommandResult {
     let config = {
-        let mut proxy = state.proxy.lock().unwrap_or_else(PoisonError::into_inner);
-        proxy.load(&state.secure);
+        let mut proxy = here.shared.proxy();
+        proxy.load(&here.shared.secure);
         proxy.config().clone()
     };
     let target = match payload {
@@ -952,18 +954,11 @@ pub async fn proxy_test(state: State<'_, Desktop>, payload: Option<Value>) -> Co
     Ok(crate::proxy::test_connection(&target).await)
 }
 
+/// Starts Kition anew, once every window may go: proxy variables are read once at launch.
 #[tauri::command]
-pub async fn proxy_restart_backend(app: AppHandle, state: State<'_, Desktop>) -> CommandResult {
-    if !state.supervisor.saves_end().await {
-        return Err(STILL_SAVING.into());
-    }
-    // Proxy variables are read once at launch, so the whole app restarts.
-    tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-        app.state::<Desktop>().supervisor.stop().await;
-        app.restart();
-    });
-    Ok(json!({ "ok": true }))
+pub async fn proxy_restart_backend(app: AppHandle, here: Here) -> CommandResult {
+    let restarted = crate::reopen::restart(&app, &here.label, async { Ok(()) }).await?;
+    Ok(json!({ "ok": restarted == "installed", "stayed": restarted == "stayed" }))
 }
 
 #[cfg(test)]

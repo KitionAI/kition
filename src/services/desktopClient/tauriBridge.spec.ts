@@ -9,7 +9,7 @@ import { createTauriBridge, installTauriBridge, isWindowDragTarget } from './tau
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn().mockResolvedValue(undefined) }))
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn().mockResolvedValue(() => undefined) }))
-vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ onCloseRequested: vi.fn().mockResolvedValue(() => undefined) }) }))
+vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ label: 'workspace-2', onCloseRequested: vi.fn().mockResolvedValue(() => undefined) }) }))
 
 const globals = { shell: 'tauri' as const, backendOrigin: 'http://127.0.0.1:18101', platform: 'darwin' }
 
@@ -90,6 +90,7 @@ describe('createTauriBridge', () => {
       SetActiveVault: 'set_active_vault',
       ChooseDirectory: 'choose_directory',
       OpenWorkspaceWindow: 'open_workspace_window',
+      ShowOpenWorkspace: 'show_open_workspace',
       ChooseAgentAnalysisDirectory: 'choose_agent_analysis_directory',
       ChooseKitFiles: 'choose_kit_files',
       PrinterOptions: 'printer_options',
@@ -341,9 +342,86 @@ describe('a Quit the shell asks the page about', () => {
     }
   })
 
+  it('gives the page back when another window stays, by the number this one agreed to', async () => {
+    const ask = page()
+    const stays = (question: number) => {
+      const heard = vi.mocked(listen).mock.calls.find(([event]) => event === 'desktop:menu')?.[1]
+      heard?.({ event: 'desktop:menu', id: 2, payload: { action: 'quit-stays', question } })
+    }
+    const held = () => document.body.hasAttribute('inert')
+    ask(1)
+    await vi.waitFor(() => expect(answers()).toEqual([told(1, 'asking'), told(1, 'leave')]))
+    stays(1)
+    expect(held()).toBe(false)
+
+    ask(2)
+    await vi.waitFor(() => expect(answers()).toHaveLength(4))
+    expect(held()).toBe(true)
+    // The end of the round before comes late.
+    stays(1)
+    expect(held()).toBe(true)
+    // Asked again while it is held: the number it agreed to last frees it.
+    ask(3)
+    await vi.waitFor(() => expect(answers()).toHaveLength(6))
+    stays(2)
+    expect(held()).toBe(true)
+    stays(3)
+    expect(held()).toBe(false)
+  })
+
+  it('is over for the page also when the news comes before the answer', async () => {
+    window.__KITION_DESKTOP__ = globals
+    vi.mocked(listen).mockClear()
+    const heard = () => vi.mocked(listen).mock.calls.find(([event]) => event === 'desktop:menu')?.[1]
+    vi.mocked(invoke).mockReset().mockImplementation((async (command: string, args?: { question: number; answer: string }) => {
+      if (command === 'quit_page_runs') return null
+      if (args?.answer === 'leave') heard()?.({ event: 'desktop:menu', id: 2, payload: { action: 'quit-stays', question: args.question } })
+      return true
+    }) as never)
+    installTauriBridge()
+    heard()?.({ event: 'desktop:menu', id: 1, payload: { action: 'quit', question: 5 } })
+    await vi.waitFor(() => expect(answers()).toHaveLength(2))
+    await Promise.resolve()
+    expect(document.body.hasAttribute('inert')).toBe(false)
+  })
+
   it('takes the Quit that waited for a page', async () => {
     page({ waiting: 7 })
     await vi.waitFor(() => expect(answers()).toEqual([told(7, 'asking'), told(7, 'leave')]))
+  })
+})
+
+describe('what the shell sends the windows', () => {
+  /** Tauri's own rule: one sent to a window reaches the listeners of that label and those without one. */
+  function shell() {
+    const listeners: Array<{ event: string; label?: string; handler: (event: never) => void }> = []
+    vi.mocked(listen).mockReset().mockImplementation((async (event: string, handler: (event: never) => void, options?: { target?: string }) => {
+      listeners.push({ event, label: options?.target, handler })
+      return () => undefined
+    }) as never)
+    return (event: string, payload: unknown, label?: string) =>
+      listeners
+        .filter((listener) => listener.event === event && (!label || !listener.label || listener.label === label))
+        .forEach(({ handler }) => handler({ event, id: 1, payload } as never))
+  }
+
+  afterEach(() => void vi.mocked(listen).mockReset().mockResolvedValue(() => undefined))
+
+  it('is heard by the window it is for, and by every window when it is for all', async () => {
+    const send = shell()
+    const bridge = createTauriBridge(globals, vi.fn().mockResolvedValue(undefined))
+    const heard: string[] = []
+    bridge.EventsOn(bridge.documentExternalChangeEvent, () => heard.push('changed'))
+    bridge.EventsOn(bridge.updatesEvent, () => heard.push('update'))
+    await bridge.ListenForFileOpens(() => heard.push('files'))
+    for (const label of ['main', 'workspace-2']) {
+      send(bridge.documentExternalChangeEvent, {}, label)
+      send('desktop:open-files', {}, label)
+    }
+    expect(heard).toEqual(['changed', 'files'])
+    send(bridge.updatesEvent, {})
+    expect(heard).toEqual(['changed', 'files', 'update'])
+    for (const [, , options] of vi.mocked(listen).mock.calls) expect(options).toEqual({ target: 'workspace-2' })
   })
 })
 

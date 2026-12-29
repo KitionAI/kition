@@ -9,50 +9,56 @@
 
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde_json::{Value, json};
-use tauri::{AppHandle, Manager, State};
+use tauri::AppHandle;
 use tauri_plugin_dialog::{DialogExt, FilePath};
 use tauri_plugin_opener::OpenerExt;
 use tokio::sync::oneshot;
 
-use crate::desktop::{Desktop, MAIN_WINDOW, blocking};
+use crate::desktop::blocking;
 use crate::request::Request;
+use crate::windows::Here;
 use crate::workspace::safety::{lexical_resolve, write_atomically};
 
 type CommandResult<T = Value> = Result<T, String>;
 
-/// Places outside the workspace the person chose to save to, by token; each is written once.
-fn chosen_places() -> &'static Mutex<HashMap<String, PathBuf>> {
-    static PLACES: OnceLock<Mutex<HashMap<String, PathBuf>>> = OnceLock::new();
-    PLACES.get_or_init(Mutex::default)
+/// Places by token.
+type ByToken = Mutex<HashMap<String, PathBuf>>;
+
+fn held(places: &ByToken) -> MutexGuard<'_, HashMap<String, PathBuf>> {
+    places.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Read-only receipts for exports, released when their editor closes.
-fn written_places() -> &'static Mutex<HashMap<String, PathBuf>> {
-    static PLACES: OnceLock<Mutex<HashMap<String, PathBuf>>> = OnceLock::new();
-    PLACES.get_or_init(Mutex::default)
+/// The places outside the workspace the person chose in one window.
+#[derive(Default)]
+pub struct Places {
+    /// Those to save to; each is written once.
+    chosen: ByToken,
+    /// Read-only receipts for exports, released when their editor closes.
+    written: ByToken,
 }
 
-/// Keeps `path`, a file Kition just wrote outside the workspace, for `reveal_chosen_file`: the page
-/// gets the token, never the path.
-pub(crate) fn remember_written(path: PathBuf) -> String {
-    let token = uuid::Uuid::new_v4().to_string();
-    written_places()
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .insert(token.clone(), path);
-    token
+impl Places {
+    /// Keeps `path`, a file Kition just wrote outside the workspace, for `reveal_chosen_file`: the
+    /// page gets the token, never the path.
+    pub fn remember_written(&self, path: PathBuf) -> String {
+        let token = uuid::Uuid::new_v4().to_string();
+        held(&self.written).insert(token.clone(), path);
+        token
+    }
+
+    /// The page is gone, and all its editors.
+    pub fn forget_all(&self) {
+        held(&self.chosen).clear();
+        held(&self.written).clear();
+    }
 }
 
 #[tauri::command]
-pub fn reveal_chosen_file(app: AppHandle, token: String) -> CommandResult<bool> {
-    let path = written_places()
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .get(&token)
-        .cloned();
+pub fn reveal_chosen_file(app: AppHandle, here: Here, token: String) -> CommandResult<bool> {
+    let path = held(&here.places.written).get(&token).cloned();
     let Some(path) = path.filter(|path| path.is_file()) else {
         return Ok(false);
     };
@@ -63,10 +69,8 @@ pub fn reveal_chosen_file(app: AppHandle, token: String) -> CommandResult<bool> 
 }
 
 #[tauri::command]
-pub fn forget_chosen_files(tokens: Vec<String>) {
-    let mut places = written_places()
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
+pub fn forget_chosen_files(here: Here, tokens: Vec<String>) {
+    let mut places = held(&here.places.written);
     for token in tokens {
         places.remove(&token);
     }
@@ -121,7 +125,7 @@ fn into_path(path: FilePath) -> Option<PathBuf> {
 }
 
 /// What the person chose, as the renderer may see it.
-fn answer(root: &Path, mode: &str, paths: Vec<PathBuf>) -> Value {
+fn answer(places: &Places, root: &Path, mode: &str, paths: Vec<PathBuf>) -> Value {
     let chosen: Vec<Value> = paths
         .into_iter()
         .map(|path| match (workspace_relative(root, &path), mode) {
@@ -133,10 +137,7 @@ fn answer(root: &Path, mode: &str, paths: Vec<PathBuf>) -> Value {
                     .file_name()
                     .map(|name| name.to_string_lossy().into_owned())
                     .unwrap_or_default();
-                chosen_places()
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .insert(token.clone(), path);
+                held(&places.chosen).insert(token.clone(), path);
                 json!({ "token": token, "name": name })
             }
             (None, _) => json!({ "refused": true }),
@@ -148,13 +149,9 @@ fn answer(root: &Path, mode: &str, paths: Vec<PathBuf>) -> Value {
 /// `ChooseKitFiles`: the system's dialog for a kit's pick, starting in the workspace. `mode` is
 /// `open` (`multiple` files), `folder`, or `save` (`suggested_name`); `accept` filters by extension.
 #[tauri::command]
-pub async fn choose_kit_files(
-    app: AppHandle,
-    state: State<'_, Desktop>,
-    request: Option<Value>,
-) -> CommandResult {
+pub async fn choose_kit_files(app: AppHandle, here: Here, request: Option<Value>) -> CommandResult {
     let request = Request::new(request);
-    let root = state.workspace_root();
+    let root = here.workspace_root();
     let mode = request.str("mode");
     let accept = accepted(&request);
     let title = match request.trimmed("title") {
@@ -166,7 +163,7 @@ pub async fn choose_kit_files(
         let extensions: Vec<&str> = accept.iter().map(String::as_str).collect();
         builder = builder.add_filter("Files", &extensions);
     }
-    if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
+    if let Some(window) = here.window(&app) {
         builder = builder.set_parent(&window);
     }
     let (sender, receiver) = oneshot::channel::<Vec<PathBuf>>();
@@ -206,13 +203,16 @@ pub async fn choose_kit_files(
         }
     }
     let paths = receiver.await.map_err(|_| "dialog was closed".to_owned())?;
-    Ok(answer(&root, &mode, paths))
+    Ok(answer(&here.places, &root, &mode, paths))
 }
 
 /// `WriteChosenFile`: writes the bytes (the raw body) to the place outside the workspace the person
 /// chose to save to (`kition-chosen-file`, the token `choose_kit_files` answered), once, atomically.
 #[tauri::command]
-pub async fn write_chosen_file(request: tauri::ipc::Request<'_>) -> CommandResult<bool> {
+pub async fn write_chosen_file(
+    here: Here,
+    request: tauri::ipc::Request<'_>,
+) -> CommandResult<bool> {
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
         return Err("write_chosen_file takes the file as raw bytes".into());
     };
@@ -221,9 +221,8 @@ pub async fn write_chosen_file(request: tauri::ipc::Request<'_>) -> CommandResul
         .get("kition-chosen-file")
         .and_then(|value| value.to_str().ok())
         .unwrap_or_default();
-    let place = chosen_places()
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
+    let writing = here.writing().await?;
+    let place = held(&here.places.chosen)
         .remove(token)
         .ok_or_else(|| "this place was not chosen, or was written already".to_owned())?;
     let bytes = bytes.clone();
@@ -232,12 +231,10 @@ pub async fn write_chosen_file(request: tauri::ipc::Request<'_>) -> CommandResul
         .contains_key("kition-reveal-receipt")
         .then(|| token.to_owned());
     blocking(move || {
+        let _writing = writing;
         write_atomically(&place, &bytes)?;
         if let Some(token) = receipt {
-            written_places()
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .insert(token, place);
+            held(&here.places.written).insert(token, place);
         }
         Ok(())
     })
@@ -275,7 +272,9 @@ mod tests {
     #[test]
     fn a_place_outside_the_workspace_is_a_token_written_once() {
         let root = Path::new("/home/test-user/Workspace");
+        let places = Places::default();
         let saved = answer(
+            &places,
             root,
             "save",
             vec![PathBuf::from("/home/test-user/Desktop/Out.pdf")],
@@ -286,18 +285,12 @@ mod tests {
             .to_owned();
         assert_eq!(saved["chosen"][0]["name"], "Out.pdf");
         assert!(!saved.to_string().contains("Desktop"));
-        assert!(
-            chosen_places()
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .remove(&token)
-                .is_some()
-        );
+        assert!(held(&places.chosen).remove(&token).is_some());
         assert_eq!(
-            answer(root, "folder", vec![PathBuf::from("/tmp/x")])["chosen"][0]["refused"],
+            answer(&places, root, "folder", vec![PathBuf::from("/tmp/x")])["chosen"][0]["refused"],
             true
         );
-        assert_eq!(answer(root, "open", vec![])["canceled"], true);
+        assert_eq!(answer(&places, root, "open", vec![])["canceled"], true);
     }
 
     #[test]

@@ -39,11 +39,17 @@ function asError(error: unknown) {
   return error instanceof Error ? error : new Error(String(error))
 }
 
+/**
+ * Hears what the shell sends this window, and what it sends every window. Without a target a page would hear
+ * what is sent to the other windows of Kition too.
+ */
+const listenHere: Listen = (event, handler) => listen(event, handler, { target: getCurrentWindow().label })
+
 /** Builds the bridge object; `call` and `subscribe` are injectable for tests. */
 export function createTauriBridge(
   globals: TauriDesktopGlobals,
   call: Invoke = invoke,
-  subscribe: Listen = listen,
+  subscribe: Listen = listenHere,
 ) {
   // Results are typed by the bridge contract in bridge.ts.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -59,6 +65,7 @@ export function createTauriBridge(
     documentExternalChangeEvent: DESKTOP_DOCUMENT_EXTERNAL_CHANGE_EVENT,
     documentStoreAccessEvent: DESKTOP_DOCUMENT_STORE_ACCESS_EVENT,
     SetSaveAsEnabled: (enabled: boolean) => command<void>('set_save_as_enabled', { enabled: Boolean(enabled) }),
+    SetWindowDocument: (name: string | null) => command<void>('set_window_document', { name }),
     SetMenuLabels: (labels: Record<string, string>) => command<void>('set_menu_labels', { labels }),
     TakeMenuAction: () => command<string | null>('take_menu_action'),
     LocalDisplayName: () => command<string>('local_display_name'),
@@ -166,6 +173,7 @@ export function createTauriBridge(
     SetActiveVault: request('set_active_vault'),
     ChooseDirectory: request('choose_directory'),
     OpenWorkspaceWindow: request('open_workspace_window'),
+    ShowOpenWorkspace: request('show_open_workspace'),
     // The system dialog's title in the interface language.
     ChooseAgentAnalysisDirectory: (payload?: AgentAnalysisDirectoryRequest) => request('choose_agent_analysis_directory')(
       payload ? { ...payload, title: getI18nInstance().t('analysisFolderDialog.title', { ns: 'workspace' }) } : payload,
@@ -177,7 +185,7 @@ export function createTauriBridge(
     UpdatesGetState: () => command('updates_get_state'),
     UpdatesCheck: () => command('updates_check'),
     UpdatesDownload: () => command<void>('updates_download'),
-    UpdatesInstall: () => command<void>('updates_install'),
+    UpdatesInstall: () => command<'installed' | 'stayed'>('updates_install'),
     UpdatesSetBetaChannel: (enabled: boolean) => command<void>('updates_set_beta_channel', { enabled: Boolean(enabled) }),
     UpdatesSetAutoCheck: (enabled: boolean) => command<void>('updates_set_auto_check', { enabled: Boolean(enabled) }),
     InstanceSetSharing: (enabled: boolean) => command<void>('instance_set_sharing', { enabled: Boolean(enabled) }),
@@ -264,20 +272,25 @@ function installLeaveGuard(bridge: ReturnType<typeof createTauriBridge>) {
   bridge.EventsOn(bridge.menuEvent, (payload: { action?: string; question?: number } | null) => {
     if (runEditStep(payload?.action)) return
     if (payload?.action === 'file.saveAs') window.dispatchEvent(new Event('kition:workspace:save-as'))
-    else if (payload?.action === 'quit') void quit(payload.question)
+    else if (payload?.action === 'quit') void quit.asked(payload.question)
+    else if (payload?.action === 'quit-stays') quit.stays(payload.question)
     else if (payload?.action === 'reload-window') void leaveDesktop('reload', () => bridge.WindowAction('reload')).catch(failed('reload the window'))
   })
   // Quit may have been chosen while no page ran, or while the page before this one did.
-  void bridge.QuitPageRuns().then(quit, failed('take a Quit'))
+  void bridge.QuitPageRuns().then(quit.asked, failed('take a Quit'))
 }
 
 /**
  * Answers the shell's questions whether Kition may quit (`src-tauri/src/quit.rs`), by their
  * numbers: it hears at once that the page asks the person, and then whether Kition leaves or
  * stays. One asked meanwhile (the Dock's Quit after the menu's) gets the answer to the first.
+ *
+ * Every window is asked in turn. Once this one agreed its page stays held, until Kition quits or
+ * another window stays: the shell says that by the number this one agreed to.
  */
 function answersQuit(bridge: ReturnType<typeof createTauriBridge>) {
   let asked: number | null = null
+  let agreed: number | null = null
   const answer = (question: number, word: 'asking' | 'leave' | 'stay') =>
     bridge.AnswerQuit(question, word).catch((error: unknown) => {
       console.warn('[desktop] could not answer Quit', error)
@@ -286,9 +299,17 @@ function answersQuit(bridge: ReturnType<typeof createTauriBridge>) {
   const answerLast = async (word: 'leave' | 'stay') => {
     const question = asked
     asked = null
-    return question !== null && answer(question, word)
+    if (question === null) return false
+    // Before the word is sent: that Kition stays may be heard before the answer to it.
+    if (word === 'leave') agreed = question
+    return answer(question, word)
   }
-  return async (question: number | null | undefined) => {
+  const stays = (question: number | undefined) => {
+    if (question === undefined || question !== agreed) return
+    agreed = null
+    stayInDesktop()
+  }
+  const quit = async (question: number | null | undefined) => {
     if (!question || !(await answer(question, 'asking'))) return
     const joins = asked !== null
     asked = question
@@ -298,6 +319,7 @@ function answersQuit(bridge: ReturnType<typeof createTauriBridge>) {
     })
     if (!left) await answerLast('stay')
   }
+  return { asked: quit, stays }
 }
 
 export function installTauriBridge() {

@@ -1,4 +1,4 @@
-import { leaveDesktop } from '@/services/desktopLeave'
+import { leaveDesktop, stayInDesktop } from '@/services/desktopLeave'
 
 type UpdatePhase =
   | 'idle' | 'unsupported' | 'checking' | 'up-to-date'
@@ -20,7 +20,7 @@ type Bridge = {
   UpdatesGetState?: () => Promise<UpdateState>
   UpdatesCheck?: () => Promise<UpdateState>
   UpdatesDownload?: () => Promise<void>
-  UpdatesInstall?: () => Promise<void>
+  UpdatesInstall?: () => Promise<'installed' | 'stayed' | void>
   UpdatesSetBetaChannel?: (enabled: boolean) => Promise<void>
   UpdatesSetAutoCheck?: (enabled: boolean) => Promise<void>
   InstanceSetSharing?: (enabled: boolean) => Promise<void>
@@ -49,12 +49,20 @@ export async function downloadUpdate(): Promise<void> {
 /**
  * Installs the downloaded update; a successful install restarts Kition. Restarting drops the
  * unsaved edits of open editors as quitting does, so it asks first through the same guard
- * (`leaveDesktop('quit')`) and installs nothing when the person stays. Answers `installed`, or
- * `stayed` when the person kept their edits: nothing was installed and the updater keeps the
- * download for the next try (its phase stays `downloaded`).
+ * (`leaveDesktop('quit')`) and installs nothing when the person stays; the shell then asks Kition's
+ * other windows the same. Answers `installed`, or `stayed` when the person kept their edits in one of
+ * them: nothing was installed and the updater keeps the download for the next try (its phase stays
+ * `downloaded`).
  */
 export async function installUpdate(): Promise<'installed' | 'stayed'> {
-  return (await leaveDesktop('quit', () => bridge()?.UpdatesInstall?.())) ? 'installed' : 'stayed'
+  let answer: 'installed' | 'stayed' | void
+  const leaves = await leaveDesktop('quit', async () => {
+    answer = await bridge()?.UpdatesInstall?.()
+  })
+  if (!leaves) return 'stayed'
+  if (answer !== 'stayed') return 'installed'
+  stayInDesktop()
+  return 'stayed'
 }
 
 /** Chooses the channel of the next check; what the other one offered, downloaded or not, is let go. */

@@ -125,6 +125,9 @@
       "developerTools": "Afficher/masquer les outils de développement",
       "minimize": "Placer dans le Dock"
     },
+    "dock": {
+      "recentWorkspaces": "Espaces de travail récents"
+    },
     "help": {
       "title": "Aide",
       "keyboardShortcuts": "Raccourcis clavier",
