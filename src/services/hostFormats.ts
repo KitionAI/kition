@@ -1,7 +1,7 @@
 import type { HostDocumentFormat } from './desktopClient/bridge'
 
 /** Kition's own formats and their extensions; the first extension is the format's usual one. */
-export const HOST_FORMATS: readonly { format: Exclude<HostDocumentFormat, 'binary'>; extensions: readonly string[]; label: string }[] = [
+export const HOST_FORMATS: readonly { format: Exclude<HostDocumentFormat, 'retired' | 'binary'>; extensions: readonly string[]; label: string }[] = [
   { format: 'markdown', extensions: ['md', 'markdown'], label: 'MD' },
   { format: 'docx', extensions: ['docx'], label: 'Doc' },
   { format: 'xlsx', extensions: ['xlsx', 'xls'], label: 'Excel' },

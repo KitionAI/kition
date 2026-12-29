@@ -8,8 +8,11 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{PoisonError, RwLock};
 
-/// The extensions the kits of this build open, lowercase with the dot, each with its kit's name.
-static KIT_FORMATS: RwLock<Option<HashMap<String, String>>> = RwLock::new(None);
+use kition_workspace::earlier_design::is_retired;
+
+/// The extensions the kits of this build open, lowercase with the dot, each with its kit's name and
+/// whether the kit edits it.
+static KIT_FORMATS: RwLock<Option<HashMap<String, (String, bool)>>> = RwLock::new(None);
 
 /// The extensions of Kition's own document formats (`native_extensions`), lowercase with the dot.
 static NATIVE_FORMATS: RwLock<Option<HashSet<String>>> = RwLock::new(None);
@@ -93,14 +96,14 @@ pub fn install_kits<S: AsRef<str>>(manifests: &[S]) {
         for extension in edits {
             formats
                 .entry(extension.clone())
-                .or_insert_with(|| name.clone());
+                .or_insert_with(|| (name.clone(), true));
         }
     }
     for (name, _, views) in &kits {
         for extension in views {
             formats
                 .entry(extension.clone())
-                .or_insert_with(|| name.clone());
+                .or_insert_with(|| (name.clone(), false));
         }
     }
     *KIT_FORMATS.write().unwrap_or_else(PoisonError::into_inner) = Some(formats);
@@ -128,8 +131,9 @@ pub fn manifests_in(dir: &std::path::Path) -> Vec<String> {
         .collect()
 }
 
-/// The name of the kit that opens files of `extension` (lowercase, with the dot).
-fn kit_format(extension: &str) -> Option<String> {
+/// The name of the kit that opens files of `extension` (lowercase, with the dot), and whether it edits
+/// them.
+fn kit_format(extension: &str) -> Option<(String, bool)> {
     #[cfg(test)]
     tests::install_test_kits();
     KIT_FORMATS
@@ -166,12 +170,17 @@ fn host_format(extension: &str) -> Option<&'static str> {
     })
 }
 
-/// Kition's own format for the path, or the name of the kit that opens it, or `binary`.
+/// Kition's own format for the path, or the name of the kit that opens it, or `retired` for a file
+/// only an earlier Kition opened, or `binary`. Kition only shows images: one that a kit edits (`.svg`)
+/// is that kit's.
 pub fn infer_format(path: &str) -> String {
     let extension = extension(path);
-    match host_format(&extension) {
-        Some(format) => format.to_owned(),
-        None => kit_format(&extension).unwrap_or_else(|| "binary".to_owned()),
+    let kit = kit_format(&extension);
+    match (host_format(&extension), kit) {
+        (Some("image"), Some((kit, true))) | (None, Some((kit, _))) => kit,
+        (Some(format), _) => format.to_owned(),
+        (None, None) if is_retired(extension.trim_start_matches('.')) => "retired".to_owned(),
+        (None, None) => "binary".to_owned(),
     }
 }
 
@@ -281,6 +290,34 @@ mod tests {
             "kslide",
         ] {
             assert!(!is_native(path), "{path}");
+        }
+    }
+
+    /// regressions/issue-svg-from-the-tree: the list said `image`, so the tree opened an SVG file in the
+    /// Viewer, not in the kit that edits it.
+    #[test]
+    fn an_image_a_kit_edits_is_that_kits_and_every_other_is_shown() {
+        assert_eq!(infer_format("art/Logo.SVG"), "design");
+        for shown in ["art/a.png", "art/b.jpg", "art/c.gif", "art/d.webp"] {
+            assert_eq!(infer_format(shown), "image", "{shown}");
+        }
+    }
+
+    /// regressions/issue-files-of-kits-that-are-gone: they were in no list, as if they were lost.
+    #[test]
+    fn a_file_only_an_earlier_kition_opened_stays_listed() {
+        for path in [
+            "art/Logo.kvector",
+            "Book.KLAYOUT",
+            "a.ai",
+            "b.eps",
+            "c.idml",
+        ] {
+            assert_eq!(infer_format(path), "retired", "{path}");
+            assert!(
+                is_supported(path) && !is_text(path) && !is_native(path),
+                "{path}"
+            );
         }
     }
 

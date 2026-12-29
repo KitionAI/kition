@@ -758,8 +758,10 @@ features:
     status: has
     paths:
       - crates/kition-workspace/src/assets.rs
+      - src-tauri/src/workspace/formats.rs
     cases:
       - kition.workspace.opening/damaged-files
+      - regressions/issue-svg-from-the-tree
     since: "2026-12-25"
   - id: kition.workspace.earlier-files
     title: A file an earlier Kition made stays as it is, a design of the earlier Design opens as its Mockup copy, and a file no kit opens any more stays listed
@@ -779,6 +781,7 @@ features:
     gap: "The copy starts with no undo history. A copy whose library was converted after it still names the library's old file: the design keeps the library's content, and the person links the copy again to get updates."
     cases:
       - regressions/issue-earlier-design-keeps-its-file
+      - regressions/issue-files-of-kits-that-are-gone
     since: "2026-12-28"
   - id: kition.agent.model-replies
     title: A model's reply that stops in the middle is never taken for a finished one, on every provider wire

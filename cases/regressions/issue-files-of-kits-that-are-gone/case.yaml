@@ -1,0 +1,27 @@
+format: 1
+id: regressions/issue-files-of-kits-that-are-gone
+feature: kition.workspace.earlier-files
+intent: >-
+  The files that only an earlier Kition opened (.kvector, .klayout, .ai, .eps, .idml) stay in the workspace tree
+  and the recent files, and opening one says that Kition no longer opens it, that it is unchanged, and shows its
+  folder. They were in no list after the update, as if they were lost.
+layer: gate
+dimension: data-safety
+source:
+  kind: probe
+  from: review before the launch 2026-12-28
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-app, filter: formats }
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/lib/kitCatalog.spec.ts, src/features/workspace/components/WorkspaceFileViewerPane.spec.tsx]
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-28"
+timeout_s: 900

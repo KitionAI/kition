@@ -159,9 +159,8 @@ export function ExternalFileViewer({ untitledId, name, format, active }: { untit
   return source ? <WorkspaceFileViewer path={name} format={format} active={active} source={source} untitledId={untitledId} /> : null
 }
 
-/** A workspace file's actions in the Viewer: the kits' imports, the system's app, and its folder. */
-function WorkspaceFileActions({ path, opening, onOpen }: { path: string; opening: boolean; onOpen: () => void }) {
-  const { t } = useTranslation('workspace')
+/** Shows the folder of the workspace file `path` in the system's file manager; `revealing` while it does. */
+function useRevealFolder(path: string) {
   const [revealing, setRevealing] = useState(false)
   const reveal = async () => {
     try {
@@ -171,6 +170,37 @@ function WorkspaceFileActions({ path, opening, onOpen }: { path: string; opening
       setRevealing(false)
     }
   }
+  return { reveal: () => void reveal(), revealing }
+}
+
+/** What a file of a kit that is gone says: nothing here opens it, it is as it was, and where it is. */
+function RetiredFileCard({ path, filename, inWorkspace }: { path: string; filename: string; inWorkspace: boolean }) {
+  const { t } = useTranslation('workspace')
+  const { reveal, revealing } = useRevealFolder(path)
+  return (
+    <div className="workspace-file-viewer__stage">
+      <div className="workspace-file-viewer__card" data-testid="file-retired">
+        <FileText className="size-8 text-muted-foreground" aria-hidden="true" />
+        <p className="workspace-file-viewer__placeholder-title">{filename}</p>
+        <p className="workspace-file-viewer__placeholder-tip">
+          {t('fileViewer.retired', { extension: filename.slice(filename.lastIndexOf('.')).toLowerCase() })}
+        </p>
+        <p className="workspace-file-viewer__placeholder-path">{path}</p>
+        {inWorkspace ? (
+          <button type="button" className="workspace-file-viewer__primary" onClick={reveal} disabled={revealing} data-testid="file-retired-reveal">
+            <FolderOpen className="size-3.5" aria-hidden="true" />
+            <span>{t('fileViewer.showInFinder', fileManagerContext())}</span>
+          </button>
+        ) : null}
+      </div>
+    </div>
+  )
+}
+
+/** A workspace file's actions in the Viewer: the kits' imports, the system's app, and its folder. */
+function WorkspaceFileActions({ path, opening, onOpen }: { path: string; opening: boolean; onOpen: () => void }) {
+  const { t } = useTranslation('workspace')
+  const { reveal, revealing } = useRevealFolder(path)
   return (
     <>
       <KitImportButtons path={path} />
@@ -178,7 +208,7 @@ function WorkspaceFileActions({ path, opening, onOpen }: { path: string; opening
         <ExternalLink className="size-3.5" aria-hidden="true" />
         <span>{t('fileViewer.openInSystem')}</span>
       </button>
-      <button type="button" className="workspace-file-viewer__action" onClick={() => void reveal()} disabled={revealing}>
+      <button type="button" className="workspace-file-viewer__action" onClick={reveal} disabled={revealing}>
         <FolderOpen className="size-3.5" aria-hidden="true" />
         <span>{t('fileViewer.showInFinder', fileManagerContext())}</span>
       </button>
@@ -339,6 +369,8 @@ function WorkspaceFileViewer({ path, format, active, source, untitledId }: Works
               <pre className="workspace-file-viewer__text" tabIndex={0} data-testid="file-viewer-text">{fileText.text}</pre>
             </div>
           )
+        ) : format === 'retired' ? (
+          <RetiredFileCard path={path} filename={filename} inWorkspace={!source} />
         ) : (
           <div className="workspace-file-viewer__stage">
             <div className="workspace-file-viewer__card">

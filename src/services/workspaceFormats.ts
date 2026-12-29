@@ -5,10 +5,12 @@
  * kits). No kit's extension is written here.
  */
 import { kitByName, kitEditingExtension, kitExtensions, kitViewingExtension, type KitCatalogEntry } from '@/lib/kitCatalog'
+import earlier from '../../kits/earlier-files.json'
 import { HOST_FORMATS } from './hostFormats'
 import type { WorkspaceDocumentFormat } from './desktopClient/bridge'
 
 const hostFormatByExtension = new Map(HOST_FORMATS.flatMap(({ format, extensions }) => extensions.map((extension) => [extension, format] as const)))
+const retiredExtensions = new Set(earlier.retired)
 const hostFormats = new Map(HOST_FORMATS.map((each) => [each.format as string, each]))
 
 /** The path's extension, lowercase, without the dot; empty for a name without one or a dotfile. */
@@ -19,7 +21,8 @@ function workspacePathExtension(path: string) {
 }
 
 /**
- * Kition's own format for the path, or the name of the kit that edits (or only views) it, or `binary`.
+ * Kition's own format for the path, or the name of the kit that edits (or only views) it, or `retired` for a file only
+ * an earlier Kition opened (`kits/earlier-files.json`), or `binary`.
  * Kition only shows images; an image extension a kit of this build edits (a drawing kit's `.svg`) opens
  * in that kit.
  */
@@ -28,7 +31,7 @@ export function inferWorkspaceItemFormat(path: string): WorkspaceDocumentFormat 
   const host = hostFormatByExtension.get(extension)
   const editing = kitEditingExtension(extension)
   if (host === 'image' && editing) return editing.name
-  return host ?? editing?.name ?? kitViewingExtension(extension)?.name ?? 'binary'
+  return host ?? editing?.name ?? kitViewingExtension(extension)?.name ?? (retiredExtensions.has(extension) ? 'retired' : 'binary')
 }
 
 /**

@@ -277,7 +277,10 @@ export type WorkspaceDocumentExternalChange = {
   mtimeMs?: number
 }
 
-/** The kinds of file Kition knows itself. `binary` is a file neither Kition nor a kit of this build knows. */
+/**
+ * The kinds of file Kition knows itself. `retired` is a file only an earlier Kition opened, `binary` one that neither
+ * Kition nor a kit of this build knows.
+ */
 export type HostDocumentFormat =
   | 'markdown'
   | 'docx'
@@ -291,6 +294,7 @@ export type HostDocumentFormat =
   | 'image'
   | 'video'
   | 'audio'
+  | 'retired'
   | 'binary'
 
 /** A file only a kit knows: the kit's name (its id without `kit.`), from the kit's manifest. */

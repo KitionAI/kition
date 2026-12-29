@@ -963,6 +963,15 @@ same design in another size, which follows the first. The create menu's Design
 item makes `Untitled design.kdesign` (one 1080 x 1440 page) with the engine in the
 page, and the agent's `design_*` tools run on the headless `kition-design`.
 
+The earlier Design, which is Mockup now, wrote `.kdesign` files too (until Kition 0.2.2026122801), and only their
+content tells them from today's. Kition never gives such a file to the Design editor, which would show an empty
+page: opened by a person, it opens as a `.kmockup` copy beside it, with its comments, its version history and
+the libraries that have a copy too, and the file itself stays as it is. A copy names the file it was made of by
+its hash, so the same file opens the same copy again. An agent is told that a person has to open the file first.
+The files that no kit of today opens (`.kvector`, `.klayout`, `.ai`, `.eps`, `.idml`) stay in the tree, and
+opening one says so. `kits/earlier-files.json` lists both kinds; `crates/kition-workspace/src/earlier_design.rs`
+makes the copy.
+
 ### The Music kit
 
 `kit.music` (`KitionAI/kition-music`, package `public/kits/music-ui`) is the

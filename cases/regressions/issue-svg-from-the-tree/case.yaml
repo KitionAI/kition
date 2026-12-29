@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-svg-from-the-tree
+feature: kition.workspace.opening
+intent: >-
+  An SVG file opened from the workspace tree opens in the kit that edits SVG files, as one opened by its path
+  does. The desktop listed it as an image, so the tree opened it in the read-only Viewer.
+layer: gate
+dimension: function
+source:
+  kind: probe
+  from: review before the launch 2026-12-28
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-app, filter: an_image_a_kit_edits }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+since: "2026-12-28"
+timeout_s: 900

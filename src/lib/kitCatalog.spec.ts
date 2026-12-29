@@ -93,6 +93,14 @@ describe('the kit catalog', () => {
     expect(knownWorkspaceExtensions()).toEqual(expect.arrayContaining(['md', 'png', 'kink', 'oink']))
   })
 
+  it('knows the files only an earlier Kition opened, unless a kit opens them again', () => {
+    installKitCatalog([INK, MEMO])
+    for (const path of ['Logo.kvector', 'Book.KLAYOUT', 'art/a.ai', 'b.eps', 'c.idml']) expect(inferWorkspaceItemFormat(path), path).toBe('retired')
+    expect(workspaceFormatLabel('retired')).toBe('File')
+    installKitCatalog([{ ...INK, formats: [...INK.formats, { id: 'ai', extensions: ['ai'], role: 'view' }] }, MEMO])
+    expect(inferWorkspaceItemFormat('art/a.ai')).toBe('ink')
+  })
+
   it('opens an image a kit edits in that kit, and every other image in Kition\'s viewer', () => {
     installKitCatalog([{ ...INK, formats: [...INK.formats, { id: 'svg', extensions: ['svg'], mime: 'image/svg+xml', role: 'edit' }] }, MEMO])
     expect(inferWorkspaceItemFormat('art/Logo.svg')).toBe('ink')
