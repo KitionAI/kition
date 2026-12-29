@@ -74,8 +74,12 @@ const revision = 'f86d5fab253c595c437a017d99d24af787db2229'
 // host-refused-files: a host names the files an agent's call never has opened, with why
 // (`KitManager::with_refused_files`), for a file that only a person's opening makes today's.
 //
-// It is for kition-base, whose crates these are, and goes when Kition copies a revision whose shared crates have it.
-const backports = ['host-refused-files.patch']
+// unified-tool-schemas: a `kit_<action>` tool takes what any of the server's kits takes, whichever kit comes first
+// (`union_of`); they were the first kit's arguments alone. And the test of every published tool passes on its own.
+//
+// Both are for kition-base, whose crates these are, and go when Kition copies a revision whose shared crates have
+// them.
+const backports = ['host-refused-files.patch', 'unified-tool-schemas.patch']
 let sdk = checkout
 if (fs.existsSync(path.join(checkout, '.git'))) {
   sdk = fs.mkdtempSync(path.join(os.tmpdir(), 'kition-sdk-snapshot-'))

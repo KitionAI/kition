@@ -836,6 +836,7 @@ features:
     cases:
       - regressions/issue-kition-sdk-62
       - regressions/issue-unified-tool-texts
+      - regressions/issue-unified-tool-arguments
     since: "2026-12-28"
   - id: kition.kits.npm-packages
     title: Each kit's Package workflow publishes the kit version's editor package and its headless executable for every platform on npm, checked by kit.initialize, each version once; Kition pins the packages from the registry and fetches them from npm or a mirror, checked by integrity
