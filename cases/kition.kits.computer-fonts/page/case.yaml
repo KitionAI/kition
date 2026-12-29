@@ -2,9 +2,8 @@ format: 1
 id: kition.kits.computer-fonts/page
 feature: kition.kits.computer-fonts
 intent: >-
-  The page gives a kit's editor a family of the computer with its names in other languages, both as the
-  kits that read one name and as those that read all of them expect it, so a document that names the font
-  by such a name finds it.
+  The page gives a kit's editor a family of the computer with all its names in other languages, so a
+  document that names the font by such a name finds it.
 layer: gate
 dimension: function
 source:

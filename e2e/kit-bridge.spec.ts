@@ -33,7 +33,7 @@ function bridgeEvents(file: string) {
     { jsonrpc: '2.0', method: 'bridge.ready', params: { session: 7 } },
     { jsonrpc: '2.0', id: 1, method: 'kit/documents', params: {} },
     { jsonrpc: '2.0', id: 2, method: 'kit/call', params: { path: file, kit: 'kit.cad', tool: 'commands', arguments: { query: 'ellipse' } } },
-    { jsonrpc: '2.0', id: 3, method: 'kit/call', params: { path: file, kit: 'kit.cad', tool: 'run', arguments: { steps: [{ command: 'ellipse.add', params: { center: [260, 160], major: [60, 0], ratio: 0.5 } }], save: false } } },
+    { jsonrpc: '2.0', id: 3, method: 'kit/call', params: { path: file, kit: 'kit.cad', tool: 'run', arguments: { steps: [{ command: 'ellipse.add', params: { center: { x: 260, y: 160 }, major: { x: 60, y: 0 }, ratio: 0.5 } }], save: false } } },
     { jsonrpc: '2.0', id: 4, method: 'kit/preview', params: { path: file, maxSize: 200 } },
     { jsonrpc: '2.0', id: 5, method: 'kit/call', params: { path: file, kit: 'kit.cad', tool: 'run', arguments: { steps: [{ command: 'no.such.command' }], save: false } } },
     { jsonrpc: '2.0', id: 6, method: 'kit/call', params: { path: 'other.dxf', kit: 'kit.cad', tool: 'inspect', arguments: {} } },
