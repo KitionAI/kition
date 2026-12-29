@@ -158,7 +158,10 @@
     "renameLabel": "对话名称"
   },
   "agentSidebar": {
-    "empty": "开始新对话，或从历史中打开已有对话。"
+    "starting": "正在新建对话…",
+    "failed": "无法开始对话。",
+    "retry": "重试",
+    "none": "当前没有打开的对话。"
   },
   "fileViewer": {
     "imageActions": "图片操作",

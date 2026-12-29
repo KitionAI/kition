@@ -146,8 +146,13 @@
   @apply flex items-center gap-2 rounded-md border border-dashed px-3 py-3 text-sm text-muted-foreground;
 }
 
-.workspace-agent-sidebar-empty.is-body {
-  @apply mx-4 mt-4 justify-center py-6 text-center;
+/* The panel with no chat in it: a sentence and its buttons where the conversation would be. */
+.workspace-agent-no-chat {
+  @apply flex h-full flex-col items-center justify-center gap-3 px-6 text-center text-sm text-muted-foreground;
+}
+
+.workspace-agent-no-chat-actions {
+  @apply flex flex-wrap justify-center gap-2;
 }
 
 /*

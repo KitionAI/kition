@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react'
 
-import { askAiChoiceAgain, type useWorkspaceAgent } from '@/features/agent/public'
+import { askAiChoiceAgain, focusAgentComposer, type useWorkspaceAgent } from '@/features/agent/public'
 import type { WorkspaceTreeNode } from '@/features/workspace/lib/workspace'
 
 type WorkspaceAgent = ReturnType<typeof useWorkspaceAgent>
@@ -19,9 +19,8 @@ type UseWorkspaceAgentChatEntryPointsOptions = {
 }
 
 function focusComposer(deferred = false) {
-  const dispatch = () => window.dispatchEvent(new CustomEvent('kition:agent:focus-composer'))
-  if (deferred) window.requestAnimationFrame(dispatch)
-  else dispatch()
+  if (deferred) window.requestAnimationFrame(focusAgentComposer)
+  else focusAgentComposer()
 }
 
 /**

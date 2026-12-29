@@ -403,6 +403,7 @@ export function WorkspaceScreen({
       rootPath={rootPath}
       agent={workspaceAgent}
       session={activeWorkspaceAgentSession}
+      emptyState={agentPanel.emptyState}
       activeWorkspaceTab={activeWorkspaceTab}
       activeWorkspaceDocumentPath={activeWorkspaceDocumentPath}
       kitionAccount={kitionAccount}

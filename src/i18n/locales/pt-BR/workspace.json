@@ -158,7 +158,10 @@
     "renameLabel": "Nome do chat"
   },
   "agentSidebar": {
-    "empty": "Inicie um novo chat ou abra um existente a partir do histórico."
+    "starting": "Iniciando um chat…",
+    "failed": "Não foi possível iniciar um chat.",
+    "retry": "Tentar novamente",
+    "none": "Nenhum chat está aberto."
   },
   "fileViewer": {
     "imageActions": "Ações da imagem",

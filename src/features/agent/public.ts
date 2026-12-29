@@ -25,6 +25,7 @@ export { agentSessionChanges } from './lib/agentTurnChanges'
 export { agentCreditsOf } from './lib/agentCredits'
 export { setAgentKitEditMode, useAgentKitEditMode } from './lib/agentKitEditMode'
 export { askAiChoiceAgain, useAiChoice } from './hooks/useAiChoice'
+export { focusAgentComposer } from './lib/composerFocus'
 
 /** An agent's own command line (Claude Code, Codex), loaded with xterm.js only when a session shows it. */
 export const AgentTerminalPanel = lazy(() =>

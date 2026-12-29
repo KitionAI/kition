@@ -1,5 +1,6 @@
 import type { ComponentProps } from 'react'
 
+import { focusAgentComposer } from '@/features/agent/public'
 import type { WorkspaceAgentPanelState } from '@/features/workspace/components/WorkspaceAgentChrome'
 import { WorkspaceEditorContent } from '@/features/workspace/components/WorkspaceEditorContent'
 import { WorkspaceEditorPane } from '@/features/workspace/components/WorkspaceEditorPane'
@@ -44,7 +45,7 @@ export function buildWorkspaceEditorContentProps(input: WorkspaceScreenEditorInp
     onCreateDocument: () => templateDialogs.openDocumentTemplateDialog(''),
     onOpenAgent: () => {
       openAgentPanel()
-      window.dispatchEvent(new CustomEvent('kition:agent:focus-composer'))
+      focusAgentComposer()
     },
     kitFileActions: input.kitFileActions,
     preparing: input.preparing,

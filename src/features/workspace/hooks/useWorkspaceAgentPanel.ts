@@ -12,6 +12,9 @@ const CHATS_LISTED_EVERY_MS = 30_000
 type WorkspaceAgent = ReturnType<typeof useWorkspaceAgent>
 type NewChatOptions = Parameters<WorkspaceAgent['createNewAgentChat']>[0]
 
+/** What the open panel says while it shows no chat: one is being made, it could not be made, or none is open. */
+export type AgentPanelEmptyState = 'starting' | 'failed' | 'none'
+
 type UseWorkspaceAgentPanelOptions = {
   rootPath: string
   agentSessions: WorkspaceAgent['agentSessions']
@@ -38,8 +41,9 @@ function without(set: Set<number>, id: number) {
 /**
  * The Agent sidebar as a panel: open/closed and history state, which
  * sessions show as tabs (closed ones are hidden, not deleted), which one is
- * active, and the per-workspace persistence of that choice. Also creates a
- * first chat when the panel opens on an empty workspace and publishes the
+ * active, and the per-workspace persistence of that choice. An opened panel
+ * always has a chat to type in, whichever button opened it: the last one closed
+ * comes back, and an empty workspace gets its first. Also publishes the
  * sidebar width as a CSS variable for the layout.
  */
 export function useWorkspaceAgentPanel({
@@ -59,6 +63,9 @@ export function useWorkspaceAgentPanel({
   const [historyOpen, setHistoryOpen] = useState(false)
   const [activeSessionId, setActiveSessionId] = useState<number | null>(null)
   const [closedSessionIds, setClosedSessionIds] = useState<Set<number>>(() => new Set())
+  /** The workspace's chat being made, or the one that could not be made; null once a chat came of it. */
+  const [chatStart, setChatStart] = useState<{ rootPath: string; state: 'starting' | 'failed' } | null>(null)
+  const lastClosedSessionIdRef = useRef<number | null>(null)
 
   const openSessions = useMemo(
     () => agentSessions.filter((session) => !closedSessionIds.has(session.id)),
@@ -79,7 +86,14 @@ export function useWorkspaceAgentPanel({
   const pendingChatRef = useRef<{ rootPath: string; chat: ReturnType<WorkspaceAgent['createNewAgentChat']> } | null>(null)
   const startChat = useCallback((options?: NewChatOptions) => {
     if (pendingChatRef.current?.rootPath === rootPath) return pendingChatRef.current.chat
-    const chat = createNewAgentChat(options).finally(() => {
+    setChatStart({ rootPath, state: 'starting' })
+    const chat = createNewAgentChat(options).then((session) => {
+      setChatStart((current) => {
+        if (current?.rootPath !== rootPath) return current
+        return session ? null : { rootPath, state: 'failed' }
+      })
+      return session
+    }).finally(() => {
       if (pendingChatRef.current?.chat === chat) pendingChatRef.current = null
     })
     pendingChatRef.current = { rootPath, chat }
@@ -89,6 +103,8 @@ export function useWorkspaceAgentPanel({
   useEffect(() => {
     if (!open) {
       setHistoryOpen(false)
+      // Opening the panel again tries again.
+      setChatStart((current) => (current?.state === 'failed' ? null : current))
       return
     }
     void refreshAgentSessions()
@@ -102,6 +118,31 @@ export function useWorkspaceAgentPanel({
       window.removeEventListener('focus', listAgain)
     }
   }, [refreshAgentSessions, open])
+
+  /** The chat an opened panel shows: the one it had, else the last one closed, else the latest. */
+  const restoreChat = useCallback(() => {
+    const chat = activeSession
+      || openSessions[0]
+      || agentSessions.find((session) => session.id === lastClosedSessionIdRef.current)
+      || agentSessions[0]
+    if (!chat) return
+    setClosedSessionIds((current) => without(current, chat.id))
+    setActiveSessionId(chat.id)
+  }, [activeSession, agentSessions, openSessions])
+
+  // Ask Agent, the empty home and the checklist only open the panel. With every chat closed it would show none, so
+  // one comes back, once per open: a chat deleted while the panel is open is not replaced. Whoever opened the panel
+  // for a new chat has it being made already.
+  const restoredRef = useRef(false)
+  useEffect(() => {
+    if (!open) {
+      restoredRef.current = false
+      return
+    }
+    if (restoredRef.current) return
+    restoredRef.current = true
+    if (pendingChatRef.current?.rootPath !== rootPath) restoreChat()
+  }, [open, restoreChat, rootPath])
 
   // Opening the panel on a workspace with no chats starts one, once per open and workspace. A workspace emptied by a
   // delete is not one that had none: Undo would bring the chat back beside a new one. The workspace the panel did
@@ -174,13 +215,9 @@ export function useWorkspaceAgentPanel({
       setHistoryOpen(false)
       return
     }
-    const sessionToRestore = activeSession || openSessions[0] || agentSessions[0] || null
-    if (sessionToRestore) {
-      setClosedSessionIds((current) => without(current, sessionToRestore.id))
-      setActiveSessionId(sessionToRestore.id)
-    }
+    restoreChat()
     setOpen(true)
-  }, [activeSession, agentSessions, open, openSessions])
+  }, [open, restoreChat])
 
   const createChat = useCallback(async () => {
     setOpen(true)
@@ -193,6 +230,7 @@ export function useWorkspaceAgentPanel({
     const closingIds = new Set(sessionIds)
     if (!closingIds.size) return
     const activeIndex = openSessions.findIndex((session) => session.id === activeSessionId)
+    lastClosedSessionIdRef.current = activeSessionId && closingIds.has(activeSessionId) ? activeSessionId : sessionIds[0]
     const remaining = openSessions.filter((session) => !closingIds.has(session.id))
     setClosedSessionIds((current) => {
       const next = new Set(current)
@@ -209,9 +247,12 @@ export function useWorkspaceAgentPanel({
     }
   }, [activeSessionId, openSessions])
 
+  const emptyState: AgentPanelEmptyState = chatStart?.rootPath === rootPath ? chatStart.state : 'none'
+
   return {
     open,
     setOpen,
+    emptyState,
     historyOpen,
     setHistoryOpen,
     activeSessionId,

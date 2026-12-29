@@ -158,7 +158,10 @@
     "renameLabel": "Nom de la discussion"
   },
   "agentSidebar": {
-    "empty": "Commencez une nouvelle discussion ou ouvrez-en une existante depuis l'historique."
+    "starting": "Démarrage d'une discussion…",
+    "failed": "Impossible de démarrer une discussion.",
+    "retry": "Réessayer",
+    "none": "Aucune discussion n'est ouverte."
   },
   "fileViewer": {
     "imageActions": "Actions sur l’image",

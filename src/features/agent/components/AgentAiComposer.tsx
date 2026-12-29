@@ -4,6 +4,7 @@ import {
 } from '@kition/tessera/icons/react'
 import type { ClipboardEvent as ReactClipboardEvent, KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { COMPOSER_FOCUS_EVENT, takeComposerFocusRequest } from '@/features/agent/lib/composerFocus'
 import { useTranslation } from 'react-i18next'
 
 import { cn } from '@/lib/cn'
@@ -218,7 +219,7 @@ export function AgentAiComposer({
   })
   const currentDocument = documentsByPath.get(resolvedCurrentDocumentPath)
   useEffect(() => {
-    function handle() {
+    function focus() {
       requestAnimationFrame(() => {
         const el = textareaRef.current
         if (!el) return
@@ -227,9 +228,15 @@ export function AgentAiComposer({
         el.setSelectionRange(end, end)
       })
     }
-    window.addEventListener('kition:agent:focus-composer', handle)
+    function handle() {
+      takeComposerFocusRequest()
+      focus()
+    }
+    // Asked for before this box was here: the panel was closed, or its chat was still being made.
+    if (takeComposerFocusRequest()) focus()
+    window.addEventListener(COMPOSER_FOCUS_EVENT, handle)
     return () => {
-      window.removeEventListener('kition:agent:focus-composer', handle)
+      window.removeEventListener(COMPOSER_FOCUS_EVENT, handle)
     }
   }, [])
 

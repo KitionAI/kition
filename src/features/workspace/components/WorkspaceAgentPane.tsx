@@ -10,6 +10,7 @@ import {
 import type { WorkspaceAgentSidebar as WorkspaceAgentSidebarComponent } from '@/features/workspace/components/WorkspaceAgentSidebar'
 import { deriveAgentPaneContext } from '@/features/workspace/lib/agentPaneContext'
 import type { WorkspaceTab } from '@/features/workspace/lib/workspace'
+import type { AgentPanelEmptyState } from '@/features/workspace/hooks/useWorkspaceAgentPanel'
 import { getWorkspaceDisplayName } from '@/features/workspace/lib/workspacePersistence'
 import { isDesktopRuntime, openExternalURL } from '@/services/desktop'
 
@@ -25,6 +26,8 @@ export type WorkspaceAgentPaneProps = {
   rootPath: string
   agent: WorkspaceAgent
   session: WorkspaceAgent['agentSessions'][number] | null
+  /** What the pane says while `session` is null. */
+  emptyState?: AgentPanelEmptyState
   activeWorkspaceTab: WorkspaceTab | undefined
   activeWorkspaceDocumentPath: string
   /** The design editor supplies its own empty-state copy for the chat. */
@@ -58,6 +61,7 @@ export function WorkspaceAgentPane({
   rootPath,
   agent,
   session,
+  emptyState = 'none',
   activeWorkspaceTab,
   activeWorkspaceDocumentPath,
   kitionAccount,
@@ -203,6 +207,9 @@ export function WorkspaceAgentPane({
         rootPath={rootPath}
         panelProps={panelProps}
         terminalProps={terminalProps}
+        emptyState={emptyState}
+        onNewChat={onNewChat}
+        onOpenHistory={agent.agentSessions.length ? onOpenHistory : undefined}
       />
     </Suspense>
   )
