@@ -279,5 +279,17 @@
       "command": "shape.rectangle",
       "params": { "x": 0, "y": 0, "width": 40, "height": 40 }
     }
+  },
+  "mockup": {
+    "repository": "KitionAI/kition-mockup",
+    "crate": "kition-mockup-kit",
+    "module": "kition_mockup_kit",
+    "class": "MockupDocument",
+    "name": "Screen.kmockup",
+    "optional": true,
+    "edit": {
+      "command": "shape.rectangle",
+      "params": { "x": 0, "y": 0, "width": 40, "height": 40 }
+    }
   }
 }
