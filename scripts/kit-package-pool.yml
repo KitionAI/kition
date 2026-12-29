@@ -23,7 +23,7 @@ on:
         description: The kit
         required: true
         type: choice
-        options: [board, cad, design, doc, film, html, layout, motion, note, pdf, photo, scene, sheet, slide, table, vector]
+        options: [board, cad, mockup, doc, film, html, layout, motion, note, pdf, photo, scene, sheet, slide, table, vector]
       sha:
         description: The commit of KitionAI/kition-<kit> to build (the full 40-character SHA of its main)
         required: true

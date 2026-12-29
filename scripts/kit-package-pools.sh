@@ -50,7 +50,7 @@ workspace="${KITION_WORKSPACE:-$(cd "$scripts/../.." && pwd)}"
 pools_file="${KIT_CI_POOLS:-$scripts/kit-ci-pools.json}"
 poll="${KIT_CI_POLL:-60}"
 HOME_ORG=KitionAI
-KITS="board cad design doc film html layout motion note pdf photo scene sheet slide table vector"
+KITS="board cad mockup doc film html layout motion note pdf photo scene sheet slide table vector"
 
 [ $# -ge 2 ] || usage
 command="$1"
