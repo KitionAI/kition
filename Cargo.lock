@@ -3276,6 +3276,7 @@ dependencies = [
  "kition-kit-process-protocol",
  "kition-kits",
  "kition-store",
+ "kition-workspace",
  "serde",
  "serde_json",
  "sha2",

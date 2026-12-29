@@ -8,7 +8,7 @@ use axum::body::Body;
 use http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use kition_http::AuthConfig;
-use kition_kits::{KitDefinition, KitManager};
+use kition_kits::{Caller, KitDefinition, KitManager};
 use kition_kits_http::{KitsState, Saves, router};
 use kition_store::Db;
 use serde_json::{Value, json};
@@ -83,19 +83,31 @@ async fn speaks_mcp_over_http() {
     );
 }
 
-/// The Design kit's executable, when it is built in the sibling kit checkout or named by its
-/// environment variable.
-fn design_binary() -> Option<PathBuf> {
-    if let Some(path) =
-        std::env::var_os("KITION_KIT_DESIGN_BINARY").filter(|value| !value.is_empty())
-    {
-        return Some(PathBuf::from(path));
+/// The executable of the kit `name`, when it is built in the sibling kit checkout or named by its
+/// environment variable, with the kit its `kit.json` declares.
+fn real_kit(name: &str) -> Option<(PathBuf, &'static KitDefinition)> {
+    let variable = format!("KITION_KIT_{}_BINARY", name.to_uppercase());
+    let named = std::env::var_os(variable).filter(|value| !value.is_empty());
+    let binary = named.map(PathBuf::from).or_else(|| {
+        let sibling = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!(
+            "../../../kition-{name}/target/debug/kition-{name}{}",
+            std::env::consts::EXE_SUFFIX
+        ));
+        sibling.is_file().then_some(sibling)
+    });
+    let found = binary.and_then(|binary| {
+        let manifest = kition_kits::definitions::manifest_beside(&binary)?;
+        Some((binary, KitDefinition::from_manifest_text(&manifest).ok()?))
+    });
+    if found.is_none() {
+        // CI fetches the pinned kits and sets KITION_REQUIRE_KITS=1 (.github/workflows/ci.yml).
+        assert!(
+            std::env::var_os("KITION_REQUIRE_KITS").is_none_or(|value| value != "1"),
+            "kit.{name}: no executable with a kit.json beside it (KITION_REQUIRE_KITS=1)"
+        );
+        eprintln!("skipped: build kition-{name} (cargo build -p kition-{name} in its repository)");
     }
-    let sibling = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!(
-        "../../../kition-design/target/debug/kition-design{}",
-        std::env::consts::EXE_SUFFIX
-    ));
-    sibling.is_file().then_some(sibling)
+    found
 }
 
 /// Whether a call's structured content is what the tool's `outputSchema` in `tools/list` says
@@ -121,16 +133,7 @@ fn conforms(listed: &Value, name: &str, result: &Value) {
 
 #[tokio::test]
 async fn calls_a_real_kit_and_returns_its_preview() {
-    let Some((binary, kit)) = design_binary().and_then(|binary| {
-        let manifest = kition_kits::definitions::manifest_beside(&binary)?;
-        Some((binary, KitDefinition::from_manifest_text(&manifest).ok()?))
-    }) else {
-        // CI fetches the pinned kits and sets KITION_REQUIRE_KITS=1 (.github/workflows/ci.yml).
-        assert!(
-            std::env::var_os("KITION_REQUIRE_KITS").is_none_or(|value| value != "1"),
-            "kit.design: no executable with a kit.json beside it (KITION_REQUIRE_KITS=1)"
-        );
-        eprintln!("skipped: build kition-design (cargo build -p kition-design in its repository)");
+    let Some((binary, kit)) = real_kit("design") else {
         return;
     };
     let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
@@ -251,4 +254,77 @@ async fn calls_a_real_kit_and_returns_its_preview() {
         );
     }
     kits.shutdown().await;
+}
+
+/// A design of the earlier editor and the library it links, as that editor saved them: Kition makes
+/// their Mockup copies, and the real Mockup opens the document, reads the library through its copy's
+/// name, changes it and saves it, and the design still knows its copy. The two files were made with
+/// the editor's engine before its name changed (Kition 0.2.2026122801).
+/// Case: regressions/issue-earlier-design-keeps-its-file.
+#[tokio::test]
+async fn an_earlier_design_and_its_library_open_in_mockup() {
+    let Some((binary, kit)) = real_kit("mockup") else {
+        return;
+    };
+    let earlier = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../kition-workspace/tests/fixtures/earlier");
+    let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+    let work = dir.path().join("work");
+    std::fs::create_dir(&work).unwrap_or_else(|err| panic!("{err}"));
+    let copied = |name: &str| {
+        kition_workspace::earlier_design::to_mockup(&work.join(name), Some(dir.path()))
+            .unwrap_or_else(|err| panic!("{name}: {err}"))
+            .unwrap_or_else(|| panic!("{name} is an earlier design"))
+    };
+    for name in ["Design System.kdesign", "App.kdesign"] {
+        std::fs::copy(earlier.join(name), work.join(name)).unwrap_or_else(|err| panic!("{err}"));
+        assert!(copied(name).made);
+    }
+
+    let path = "work/App.kmockup";
+    let kits = KitManager::new(Some(dir.path().to_path_buf()), vec![(kit, Some(binary))]);
+    let opened = kits
+        .open(Caller::User, path)
+        .await
+        .unwrap_or_else(|err| panic!("open: {err}"));
+    let run = async |command: &str, params: Value| {
+        let params = params.as_object().cloned().unwrap_or_default();
+        kits.execute(
+            Caller::User,
+            "kit.mockup",
+            &opened.document_id,
+            command,
+            params,
+        )
+        .await
+        .unwrap_or_else(|err| panic!("{command}: {err}"))
+        .result
+        .unwrap_or_default()
+    };
+    let listed = run("library.list", json!({})).await;
+    let library = &listed["libraries"][0];
+    assert_eq!(library["path"], "Design System.kmockup", "{listed}");
+    assert_eq!(library["version"], 1, "{listed}");
+    assert!(library.get("error").is_none(), "the copy is read: {listed}");
+    kits.shutdown().await;
+
+    let edit = json!({ "path": path, "steps": [{ "command": "node.add", "params": {
+        "kind": "rectangle", "parent": "page:1", "frame": { "x": 10, "y": 10, "width": 40, "height": 40 },
+    } }] });
+    let edited = kition_kits::tools::call(&kits, "mockup_run", &edit).await;
+    assert!(matches!(edited, Some(Ok(_))), "{edited:?}");
+    kits.shutdown().await;
+    let again = copied("App.kdesign");
+    assert_eq!(
+        (again.path, again.made),
+        (work.join("App.kmockup"), false),
+        "Mockup keeps what the copy says of its origin"
+    );
+    for name in ["Design System.kdesign", "App.kdesign"] {
+        assert_eq!(
+            std::fs::read(work.join(name)).ok(),
+            std::fs::read(earlier.join(name)).ok(),
+            "{name}"
+        );
+    }
 }
