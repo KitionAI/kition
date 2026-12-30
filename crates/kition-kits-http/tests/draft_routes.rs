@@ -288,3 +288,41 @@ async fn a_draft_changed_since_its_review_is_neither_merged_nor_discarded() {
         b"hello again"
     );
 }
+
+#[tokio::test]
+async fn a_failed_discard_is_not_a_success() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let workspace = dir.path();
+    write(&workspace.join(FILE), b"hello");
+    make_draft(workspace, FILE, b"hello", b"hello world");
+    let app = app(
+        workspace,
+        mock_binary().ok_or("build kition-kit-mock first")?,
+    );
+    let folder = drafts::folder(workspace, FILE)?;
+    // A directory in place of the lock file prevents removal even for a privileged user.
+    let entry = folder.parent().ok_or("missing document entry")?;
+    let lock = entry.with_extension("drafts.lock");
+    std::fs::create_dir(&lock)?;
+    let uri = "/kits/drafts/discard";
+    let body = json!({ "path": FILE });
+    let (status, refused) = call(&app, "POST", uri, Some(body.clone())).await;
+    assert!(
+        status.is_client_error() || status.is_server_error(),
+        "{status}: {refused}"
+    );
+    assert_eq!(refused["data"]["reason"], "failed");
+    assert_eq!(
+        std::fs::read(folder.join("draft.mocktext"))?,
+        b"hello world"
+    );
+    assert_eq!(std::fs::read(workspace.join(FILE))?, b"hello");
+
+    std::fs::remove_dir(lock)?;
+    let (status, discarded) = call(&app, "POST", uri, Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{discarded}");
+    check_contract("draftDiscardResult", &discarded["data"]);
+    assert!(!folder.exists());
+    assert_eq!(std::fs::read(workspace.join(FILE))?, b"hello");
+    Ok(())
+}

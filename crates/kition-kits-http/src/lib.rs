@@ -1000,5 +1000,11 @@ async fn discard_draft(
         kition_kits::drafts::discard_version(&state.kits, &body.path, body.version.as_deref())
             .await
             .map_err(draft_error)?;
+    // The kit can return a warning instead of removing the draft. Only a completed
+    // discard is a draftDiscardResult. The warning can contain a local store path.
+    if answer["discarded"] != true {
+        return Err(AppError::internal("The draft could not be removed")
+            .with_data(json!({ "reason": "failed" })));
+    }
     Ok(ok(answer))
 }
