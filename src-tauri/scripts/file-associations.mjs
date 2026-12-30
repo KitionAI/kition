@@ -1,6 +1,7 @@
 // The same extensions for Finder and Explorer, from the packages actually bundled with the app.
 import fs from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { HOST_FORMATS } from '../../src/services/hostFormats.ts'
 import { PLACE_COMMAND_HOOK, REMOVE_COMMAND_HOOK } from './bundled-command.mjs'
 
@@ -53,13 +54,17 @@ function macAssociation([extension, { role, mime }]) {
   return association
 }
 
+/** What Setup and the uninstaller do in a folder only an administrator may change. */
+const FOLDER_RIGHTS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'windows', 'folder-rights.nsh')
+
 // Tauri's NSIS fileAssociations macro writes the default file class. OpenWithProgids only
 // adds Kition to the list, leaving the person's choice and every other handler untouched. The
-// installer takes one file of hooks: the kition command's is here too.
+// installer takes one file of hooks: the kition command's is here too, and that of Kition's folder.
 function installerHooks(extensions) {
   const keys = extensions.map((ext) => `"Software\\Classes\\.${ext}\\OpenWithProgids" "Kition.Document"`)
   const changed = "  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'"
   return [
+    `!include "${FOLDER_RIGHTS}"`,
     '!macro NSIS_HOOK_POSTINSTALL',
     '  WriteRegStr SHCTX "Software\\Classes\\Kition.Document" "" "Kition Document"',
     '  WriteRegStr SHCTX "Software\\Classes\\Kition.Document\\Application" "ApplicationName" "Kition"',
@@ -69,6 +74,7 @@ function installerHooks(extensions) {
     ...PLACE_COMMAND_HOOK,
     '!macroend',
     '!macro NSIS_HOOK_PREUNINSTALL',
+    '  Call un.KitionBeforeUninstall',
     ...REMOVE_COMMAND_HOOK,
     '!macroend',
     '!macro NSIS_HOOK_POSTUNINSTALL',
