@@ -1,7 +1,9 @@
 {
-  "$comment": "The files one kit wrote under an extension another kit has today. Kition makes such a file one of the kit that wrote it before it opens (src-tauri/src/workspace/earlier_design.rs). `written` is what the file says of itself, `is` what it becomes; `root` is the object that holds the document, by id and type; `with` is the type of an object only the earlier kit's files hold, `without` one only today's hold.",
-  "written": { "extension": "kdesign", "kit": "kit.design", "format": "kition.design", "mimetype": "application/vnd.kition.design+zip", "root": { "id": "design", "type": "Design" } },
-  "is": { "extension": "kmockup", "kit": "kit.mockup", "format": "kition.mockup", "mimetype": "application/vnd.kition.mockup+zip", "root": { "id": "mockup", "type": "Mockup" } },
+  "$comment": "The files one kit wrote under an extension another kit has today. Kition makes a copy of such a file for the kit that wrote it, which opens in its place (crates/kition-workspace/src/earlier_design.rs). `written` is what the file says of itself, `is` what it becomes; `root` is the object that holds the document, by id and type; `with` is the type of an object only the earlier kit's files hold, `without` one only today's hold, `library` the type of the object that names a library by its file. `retired` lists the extensions that the kits of an earlier Kition opened and none opens now: the workspace still lists such a file, and says so when it is opened.",
+  "written": { "name": "Kition Design", "extension": "kdesign", "kit": "kit.design", "format": "kition.design", "mimetype": "application/vnd.kition.design+zip", "root": { "id": "design", "type": "Design" } },
+  "is": { "name": "Kition Mockup", "extension": "kmockup", "kit": "kit.mockup", "format": "kition.mockup", "mimetype": "application/vnd.kition.mockup+zip", "root": { "id": "mockup", "type": "Mockup" } },
   "with": "Node",
-  "without": "Page"
+  "without": "Page",
+  "library": "Library",
+  "retired": ["kvector", "klayout", "ai", "eps", "idml"]
 }

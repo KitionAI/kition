@@ -6,7 +6,8 @@
 //! A file that cannot be had is so for now only: asked for again a little later, it is tried again.
 
 use std::collections::HashMap;
-use std::fs::File;
+use std::fs::OpenOptions;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -16,7 +17,8 @@ use crate::{Folder, Lock, LockedFile, Sound, sha256_of};
 /// Where the packages come from.
 pub trait Source: Send + Sync + 'static {
     /// Writes each of `files`, which the package `from` (`<name>@<version>`) holds at their paths,
-    /// into the empty folder `into`, named by its SHA-256 alone. Their bytes are checked afterwards;
+    /// into the folder `into`, which this download has to itself and which holds nothing yet but the mark of
+    /// such a folder (`.kition-work`), named by its SHA-256 alone. Their bytes are checked afterwards;
     /// a source with several places to ask gives up on one whose bytes are wrong (`checked`).
     fn get(&self, from: &str, files: &[LockedFile], into: &Path, checked: &dyn Fn(&LockedFile, &Path) -> bool) -> Result<(), String>;
 
@@ -79,6 +81,11 @@ pub enum Given {
 /// registry, and a person who reconnects does not notice.
 const PAUSE: Duration = Duration::from_secs(2);
 
+/// The file in each folder that a download works in: by it alone, never by the folder's name, is the work of a
+/// program that died known from what somebody keeps there. `kition` marks its own work in the same folder with a
+/// file of this name, and deletes what is a day old.
+const WORK_MARK: &str = ".kition-work";
+
 /// Gets files into a [`Folder`].
 #[derive(Clone)]
 pub struct Fetches(Arc<Inner>);
@@ -100,8 +107,10 @@ enum Package {
 }
 
 impl Fetches {
+    /// `tmp` is a folder on the same disk as `folder` for what is on its way, the program's own.
     pub fn new(folder: Folder, tmp: impl Into<PathBuf>, source: impl Source) -> Self {
-        let (tmp, source) = (tmp.into(), Box::new(source));
+        // Without a `/` or `/.` at its end, by which the system looks behind a link of that name.
+        let (tmp, source) = (tmp.into().components().collect(), Box::new(source));
         Self(Arc::new(Inner { folder, tmp, source, packages: Mutex::default(), changed: Condvar::new(), sound: Sound::default() }))
     }
 
@@ -228,27 +237,61 @@ impl Inner {
         self.sound.open(&path, hash).map(|_| path)
     }
 
-    /// Brings `files` of the package `from` into the folder, unless another program did meanwhile.
+    /// Brings `files` of the package `from` into the folder, unless another program did meanwhile. Not by way
+    /// of a link in the place of `tmp`: the folder it leads to is not the host's to write in.
     fn get(&self, from: &str, files: &[LockedFile]) -> Result<(), String> {
+        if std::fs::symlink_metadata(&self.tmp).is_ok_and(|there| there.file_type().is_symlink()) {
+            return Err(format!(
+                "{} is a link, and files are made whole in a folder of the program's own there: remove the link",
+                self.tmp.display()
+            ));
+        }
         std::fs::create_dir_all(&self.tmp).map_err(|error| format!("cannot write {}: {error}", self.tmp.display()))?;
         let key = &sha256_of(from.as_bytes())[..16];
         // Held until the end of the download; the system lets go of it when the program dies.
         let lock_file = self.tmp.join(format!("resource-{key}.lock"));
-        let held = File::create(&lock_file).map_err(|error| format!("cannot write {}: {error}", lock_file.display()))?;
+        // As it is: a file of that name may be somebody's.
+        let held = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(&lock_file);
+        let held = held.map_err(|error| format!("cannot write {}: {error}", lock_file.display()))?;
         held.lock().map_err(|error| format!("cannot lock {}: {error}", lock_file.display()))?;
         let missing: Vec<LockedFile> = files.iter().filter(|file| !self.here(file)).cloned().collect();
         if missing.is_empty() {
             return Ok(());
         }
-        // One name for each package: what a program that died left is taken away by the next.
-        let work = self.tmp.join(format!("resource-{key}"));
-        let _ = std::fs::remove_dir_all(&work);
-        std::fs::create_dir_all(&work).map_err(|error| format!("cannot write {}: {error}", work.display()))?;
+        let work = self.work(key)?;
         let checked = |file: &LockedFile, at: &Path| std::fs::read(at).is_ok_and(|bytes| sha256_of(&bytes) == file.sha256);
         let got = self.source.get(from, &missing, &work, &checked);
         // Those that came are kept also when another of the package did not.
         let placed = got.and_then(|()| missing.iter().map(|file| self.folder.place(&work.join(&file.sha256), file)).fold(Ok(()), Result::and));
         let _ = std::fs::remove_dir_all(&work);
         placed
+    }
+
+    /// A new folder in `tmp` for the download of the package `key`, whose lock this program holds. One name for
+    /// each package, so what a program that died left is taken away by the next; what is there without the mark
+    /// of such work ([`WORK_MARK`]) is somebody's and stays, and the work is in a folder beside it.
+    fn work(&self, key: &str) -> Result<PathBuf, String> {
+        let mut work = self.tmp.join(format!("resource-{key}"));
+        let mut beside = 1;
+        loop {
+            // Neither a link to a folder nor a link in the place of the mark.
+            let itself = |path: &Path| std::fs::symlink_metadata(path).ok();
+            if itself(&work).is_some_and(|there| there.is_dir()) && itself(&work.join(WORK_MARK)).is_some_and(|mark| mark.is_file()) {
+                let _ = std::fs::remove_dir_all(&work);
+            }
+            match std::fs::create_dir(&work) {
+                Ok(()) => break,
+                Err(error) if error.kind() == ErrorKind::AlreadyExists => {
+                    beside += 1;
+                    work = self.tmp.join(format!("resource-{key}-{beside}"));
+                }
+                Err(error) => return Err(format!("cannot write {}: {error}", work.display())),
+            }
+        }
+        std::fs::write(work.join(WORK_MARK), "kition works in this folder, and deletes it.\n").map_err(|error| {
+            let _ = std::fs::remove_dir_all(&work);
+            format!("cannot write {}: {error}", work.display())
+        })?;
+        Ok(work)
     }
 }

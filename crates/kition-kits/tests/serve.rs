@@ -293,6 +293,62 @@ async fn a_second_write_to_a_document_waits_for_the_first_and_another_document_d
     assert_eq!(std::fs::read_to_string(workspace.join("a.example")).unwrap(), "hello one two");
 }
 
+/// regressions/issue-serve-answer-order: the document's next call begins once the answer of the one before it is in
+/// line for the host. Its turn ended with the call: an edit asked for after a save could be answered before it, and
+/// a host that read the save's `dirty: false` last dropped the edit. The host here reads nothing for a while, so no
+/// answer has a place in line, and the file tells whether the calls after the save went on.
+#[tokio::test]
+async fn a_call_on_a_document_begins_once_the_answer_before_it_is_in_line() {
+    let mock = mock_binary().expect("build kition-kit-mock first (cargo build -p kition-kit-mock)");
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path().join("work");
+    std::fs::create_dir_all(&workspace).unwrap();
+    std::fs::write(workspace.join("a.example"), "hello").unwrap();
+    let mut service = Service::start(&workspace, &kits_dir(dir.path(), &mock));
+    let opened = service.call("documents.open", json!({ "path": "a.example" })).await.unwrap();
+    let document = json!({ "kit": "kit.example", "documentId": opened["documentId"] });
+    let append =
+        |text: &str| json!({ "kit": "kit.example", "documentId": opened["documentId"], "command": "text.append", "params": { "text": text } });
+    service.call("command.execute", append(" one")).await.unwrap();
+
+    let written = async |name: &str, text: &str| {
+        for _ in 0..2000 {
+            if std::fs::read_to_string(workspace.join(name)).is_ok_and(|found| found == text) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("{name} was not written in 20 seconds");
+    };
+    // More than the pipe holds and the answers in line are (128): each answer names its method.
+    for _ in 0..400 {
+        service.send(&"x".repeat(1 << 13), json!({})).await;
+    }
+    // Asked after them and done: they have been answered as far as they can be.
+    service.send("documents.create", json!({ "path": "after.example" })).await;
+    written("after.example", "").await;
+
+    let saving = service.send("documents.save", document.clone()).await;
+    let editing = service.send("command.execute", append(" two")).await;
+    let again = service.send("documents.save", document).await;
+    written("a.example", "hello one").await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let now = std::fs::read_to_string(workspace.join("a.example")).unwrap();
+    assert_eq!(now, "hello one", "the edit and the save after it began before the first save's answer was in line");
+
+    let mut answered = Vec::new();
+    while answered.len() < 3 {
+        let answer = service.answer().await;
+        let id = answer["id"].as_i64().unwrap();
+        if id >= saving {
+            let result = &answer["result"];
+            answered.push((id, result["dirty"].as_bool().or(result["document"]["dirty"].as_bool())));
+        }
+    }
+    assert_eq!(answered, [(saving, Some(false)), (editing, Some(true)), (again, Some(false))]);
+    assert_eq!(std::fs::read_to_string(workspace.join("a.example")).unwrap(), "hello one two");
+}
+
 /// regressions/issue-serve-unread-answers: a host that ends the service's input and does not read its
 /// answers any more loses no unsaved work. The last answer was written without end, and what the kits
 /// held is saved only after it.

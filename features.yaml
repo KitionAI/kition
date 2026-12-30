@@ -543,6 +543,7 @@ features:
     gap: Text is shown plain, without syntax colours, and only its first 512 KB; a picture has no pan by drag or pinch zoom; archives, fonts and 3D files get the card only.
     cases:
       - kition.shell.viewer/read-only-files
+      - regressions/issue-picture-its-editor-refuses
     since: "2026-11-30"
   - id: kition.kit-protocol.theme
     title: Kits follow Kition's colour scheme at open and on every switch (`ui/theme`, UI-H6)
@@ -758,9 +759,41 @@ features:
     status: has
     paths:
       - crates/kition-workspace/src/assets.rs
+      - src-tauri/src/workspace/formats.rs
     cases:
       - kition.workspace.opening/damaged-files
+      - regressions/issue-svg-from-the-tree
     since: "2026-12-25"
+  - id: kition.workspace.earlier-files
+    title: A file an earlier Kition made stays as it is, a design of the earlier Design opens as its Mockup copy, and a file no kit opens any more stays listed
+    dimension: [data-safety, function, ai]
+    priority: P0
+    status: has
+    paths:
+      - kits/earlier-files.json
+      - crates/kition-workspace/src/earlier_design.rs
+      - crates/kition-workspace/tests/fixtures/earlier/**
+      - crates/kition-core/src/claimed.rs
+      - src-tauri/src/workspace/renewal.rs
+      - src-tauri/src/workspace/package.rs
+      - src-tauri/src/workspace/formats.rs
+      - src-tauri/src/workspace/files.rs
+      - src-tauri/src/open_files.rs
+      - src/lib/documentIndex.ts
+      - src/features/kits/kition/untitledDocuments.ts
+      - src/features/workspace/components/kits/useRenewedFile.ts
+      - src/features/workspace/components/kits/RenewalFailure.tsx
+      - src/features/workspace/components/WorkspaceFileViewerPane.tsx
+      - src/services/workspaceFormats.ts
+    gap: "The copy starts with no undo history. A copy whose library was converted after it still names the library's old file: the design keeps the library's content, and the person links the copy again to get updates. A design whose folder or name changed since its copy was made gets a new copy. The copy that opens unsaved, where none can be written beside the file, has no versions."
+    cases:
+      - regressions/issue-earlier-design-keeps-its-file
+      - regressions/issue-files-of-kits-that-are-gone
+      - regressions/issue-earlier-design-adopts-anothers-copy
+      - regressions/issue-earlier-design-copied-without-bound
+      - regressions/issue-unsaved-copy-has-no-place
+      - regressions/issue-retired-file-beside-a-folder
+    since: "2026-12-28"
   - id: kition.agent.model-replies
     title: A model's reply that stops in the middle is never taken for a finished one, on every provider wire
     dimension: [ai, data-safety, robustness]
@@ -814,6 +847,7 @@ features:
     cases:
       - regressions/issue-kition-sdk-62
       - regressions/issue-unified-tool-texts
+      - regressions/issue-unified-tool-arguments
     since: "2026-12-28"
   - id: kition.kits.npm-packages
     title: Each kit's Package workflow publishes the kit version's editor package and its headless executable for every platform on npm, checked by kit.initialize, each version once; Kition pins the packages from the registry and fetches them from npm or a mirror, checked by integrity
@@ -1204,6 +1238,7 @@ features:
     cases:
       - kition.kits.files-desktop/open-pick-save
       - regressions/issue-first-save-over-open-edits
+      - regressions/issue-first-save-over-an-unseen-file
       - regressions/issue-save-on-an-exfat-disk
       - regressions/issue-space-around-name
       - regressions/issue-open-file-moved-or-deleted
@@ -1286,10 +1321,12 @@ features:
       - src/features/workspace/components/WorkspaceAgentChrome.tsx
       - src/features/workspace/components/WorkspaceAgentChrome.spec.tsx
       - src/features/workspace/components/WorkspaceAgentTabBar.tsx
+      - src/lib/useMenuDismiss.ts
       - docs/kits.md
     gap: "Kition Desktop has no quick open, so it serves no `file.open`."
     cases:
       - kition.kits.file-menu/host-services
+      - regressions/issue-new-menu-escape
       - kition.kits.file-menu/agent-launcher
       - kition.kits.file-menu/save-as-native
     since: "2026-12-02"

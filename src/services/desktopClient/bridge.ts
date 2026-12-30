@@ -7,10 +7,18 @@ import type { AgentLocalSource } from '@/types/agentLocalSource'
 /**
  * One file Finder or Explorer asked Kition to open: a workspace file by its path, a copy someone sent by
  * the path it was unpacked to in the workspace (`received`; `aside` and `incomplete` as an import answers them), a file outside
- * the workspace by the token its tab reads and saves it through (`external`; the page never sees its path),
- * or one that cannot open.
+ * the workspace by the token its tab reads and saves it through (`external`; the page never sees its path;
+ * `earlier` is the design it is the copy of), one there that no Kition opens any more (`retired`, its token), the
+ * copy of a design outside that could not be written beside it
+ * (`unsaved`, the design's token for `ReadRenewedDocument`; `name` is the copy's), or one that cannot open.
  */
-export type DesktopFileOpen = { path: string } | { received: string; aside: string[]; incomplete?: boolean } | { external: string; name: string; version?: string | null; earlier?: string } | { name: string; error: string }
+export type DesktopFileOpen = { path: string } | { received: string; aside: string[]; incomplete?: boolean } | { external: string; name: string; version?: string | null; earlier?: string } | { retired: string; name: string } | { unsaved: string; name: string; earlier: string; error: string } | { name: string; error: string }
+
+/**
+ * What opens for a workspace file: itself or, with `earlier`, its copy, once made. `versions_left`: the copy came
+ * without versions the file has.
+ */
+export type RenewedDocument = { path: string; earlier: boolean; versions_left: boolean }
 
 /** The stored usage state (`null` before the first write) and the revision a change names. */
 export type DesktopStateRead = { state: Record<string, unknown> | null; revision: number }
@@ -120,8 +128,11 @@ type KitionDesktopBridge = {
   CreateWorkspaceFolder?: (request: WorkspaceFolderCreateRequest) => Promise<WorkspaceFolderCreateResponse>
   MoveWorkspaceDocument?: (request: WorkspaceDocumentMoveRequest) => Promise<WorkspaceDocument>
   MoveWorkspaceFolder?: (request: WorkspaceFolderMoveRequest) => Promise<WorkspaceFolderMoveResponse>
+  /** What opens for a workspace file an earlier editor wrote: its copy with `make`; without, the file is only looked at. */
+  RenewWorkspaceDocument?: (request: WorkspaceDocumentPathRequest & { make?: boolean }) => Promise<RenewedDocument>
+  /** The bytes of that copy, for a file whose folder takes none: a workspace file, or an outside one by its token. */
+  ReadRenewedDocument?: (request: { path: string } | { external: string }) => Promise<ArrayBuffer>
   /** `with_folder`: the folder of its child pages (named as it, without the extension) goes to the Trash too. */
-  RenewWorkspaceDocument?: (request: WorkspaceDocumentPathRequest) => Promise<{ path: string }>
   DeleteWorkspaceDocument?: (request: WorkspaceDocumentPathRequest & { with_folder?: boolean }) => Promise<WorkspaceDocumentListResponse>
   /** Every file the folder holds, those the tree does not list included. */
   CountWorkspaceFolderFiles?: (request: WorkspaceFolderRequest) => Promise<{ files: number }>
@@ -139,6 +150,8 @@ type KitionDesktopBridge = {
   ListFileOriginals?: (request: FileOriginalsOf) => Promise<{ originals: FileOriginal[] }>
   /** Writes one of those as a new file beside it; `reveal` is the token `RevealChosenFile` shows the copy by. */
   CopyFileOriginal?: (request: FileOriginalsOf & { sha256: string }) => Promise<{ name: string; reveal: string }>
+  /** Shows that file in the system's file manager; `false` when it is not there. */
+  RevealExternalFile?: (token: string) => Promise<boolean>
   /** Its tab closed: the token reads and saves nothing any more. */
   ForgetExternalFile?: (token: string) => Promise<void>
   OpenWorkspaceFile?: (request: WorkspaceDocumentPathRequest) => Promise<string>
@@ -154,6 +167,8 @@ type KitionDesktopBridge = {
   ChooseKitFiles?: (request: KitFilesChooseRequest) => Promise<KitFilesChooseResponse>
   /** Writes a file to the place outside the workspace the person chose in `ChooseKitFiles` (its token), once. */
   WriteChosenFile?: (token: string, bytes: Uint8Array, keepForReveal?: boolean) => Promise<boolean>
+  /** Keeps the file written there with `keepForReveal` (its token) for the tab that wrote it, as a file outside the workspace it saves to. */
+  KeepWrittenFile?: (token: string) => Promise<{ external: string; version: string | null }>
   RevealChosenFile?: (token: string) => Promise<boolean>
   ForgetChosenFiles?: (tokens: string[]) => Promise<void>
   RevealWorkspaceFolder?: (request?: Partial<WorkspaceDocumentPathRequest>) => Promise<string>
@@ -267,7 +282,10 @@ export type WorkspaceDocumentExternalChange = {
   mtimeMs?: number
 }
 
-/** The kinds of file Kition knows itself. `binary` is a file neither Kition nor a kit of this build knows. */
+/**
+ * The kinds of file Kition knows itself. `retired` is a file only an earlier Kition opened, `binary` one that neither
+ * Kition nor a kit of this build knows.
+ */
 export type HostDocumentFormat =
   | 'markdown'
   | 'docx'
@@ -281,6 +299,7 @@ export type HostDocumentFormat =
   | 'image'
   | 'video'
   | 'audio'
+  | 'retired'
   | 'binary'
 
 /** A file only a kit knows: the kit's name (its id without `kit.`), from the kit's manifest. */

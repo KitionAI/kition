@@ -510,8 +510,10 @@ build menu tabs).
     bytes stay in memory, and nothing is written until the person saves it.
     Its first save asks where in the picker, as Save As does; saved in the
     workspace, the tab becomes the file's tab (the kit opens again from the
-    file), saved outside it, the tab stays a new document and the next save
-    asks again. Closing the tab asks first (Save, Don't save, Cancel). A
+    file), saved outside it, the tab is that file's and saves it there from
+    then on. A file it would replace is named first, and is left as it is
+    when it changed since the picker asked (since the answer of the system's
+    dialog, which does not say which version it asked about). Closing the tab asks first (Save, Don't save, Cancel). A
     handle's file opens in its tab. Kition opens both placements as a tab (a
     Kition window is a whole workspace), and its tabs need no browser
     gesture, so a lapsed gesture changes nothing. Until it is saved, the
@@ -620,9 +622,9 @@ build menu tabs).
   extension host (`@kition/sdk/extensions`). `node scripts/sync-kit-host.mjs`
   copies from a kition-sdk checkout (and, for a revision that has Kition Base as its submodule, a
   kition-base checkout beside it) what no npm package ships, and
-  `pnpm check:kit-host` fails when those copies drift (it copies a fixed
-  kition-sdk revision, plus any later kition-sdk commits it lists as patches
-  in `scripts/kit-host-backports/`): kition-sdk's `kit.json`
+  `pnpm check:kit-host` fails when those copies drift from the one kition-sdk
+  revision the script names (what Kition needs of them is changed in
+  kition-base first, never here): kition-sdk's `kit.json`
   schema into `contracts/kit/kit.schema.json`, which the conformance suite
   checks manifests against, the other schemas of `contracts/kit/`, the
   Rust crates (`crates/kition-kdm`, the Kit Process Protocol's host side,
@@ -962,6 +964,23 @@ pages of any size with texts, shapes, pictures and frames; `page.adapt` makes th
 same design in another size, which follows the first. The create menu's Design
 item makes `Untitled design.kdesign` (one 1080 x 1440 page) with the engine in the
 page, and the agent's `design_*` tools run on the headless `kition-design`.
+
+The earlier Design, which is Mockup now, wrote `.kdesign` files too (until Kition 0.2.2026122801), and only their
+content tells them from today's. Kition never gives such a file to the Design editor, which would show an empty
+page: opened by a person, it opens as a `.kmockup` copy beside it, with its comments, its newest versions (up to
+256 MiB; the older ones, and any with pictures of their own, stay with the original, and the person is told) and
+the libraries that have a copy too, and the file itself stays as it is. The copy has its name only once it is
+whole and has all that. It names the file it was made of, by content and place (on this computer, and in its
+workspace, by the workspace's id): the same file opens the same copy again, also after the workspace moved, and a
+duplicate, in this workspace or another, or a file that was moved, gets a copy of its own. Where no copy can be saved beside the file,
+the person can open it unsaved, without the versions, and choose where it goes. A file that nobody can read for
+certain is an error, for neither editor. An agent is told that a person has to open the file first, or that Kition
+cannot tell what the file is; the kits' tools ask before they open anything, and before they make something else of
+such a file: a document from a template, a photo from a picture, a video from its sources.
+The files that no kit of today opens (`.kvector`, `.klayout`, `.ai`, `.eps`, `.idml`) stay in the tree, and
+opening one, from outside the workspace too, says so without reading it and shows where it is. Such a file has no
+child pages: a folder with its name is a folder of its own. `kits/earlier-files.json` lists both kinds;
+`crates/kition-workspace/src/earlier_design.rs` makes the copy.
 
 ### The Music kit
 

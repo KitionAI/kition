@@ -326,29 +326,144 @@ fn refuse_unrouted(kits: &KitManager, name: &str, action: Action, input: &Value)
     })
 }
 
-/// The kit the unified tools' texts are generated from: the one kit of `on` under the unified
-/// names, or, of several, the first one's tools with words that hold for every kit. What each kit
-/// opens and exports is listed by [`unified_specs`].
-fn worded_for(on: &[&'static KitDefinition]) -> KitDefinition {
-    let mut worded = on[0].clone();
+/// `kit` as the unified tools speak of it: under the unified names, and, one of several (`on`), in words
+/// that hold for every kit. The examples are those of `on`'s first. What each kit opens and exports is
+/// listed by [`unified_specs`].
+fn worded_for(kit: &KitDefinition, on: &[&'static KitDefinition]) -> KitDefinition {
+    let mut worded = kit.clone();
     worded.agent.prefix = "kit";
     if on.len() > 1 {
         worded.name = "its kit";
         worded.agent.noun = "file";
         worded.agent.covers = "those of the kit that opens `path`";
+        worded.agent.queries = on[0].agent.queries;
+        worded.agent.command = on[0].agent.command;
         worded.agent.batch = on.iter().all(|kit| kit.agent.batch);
         worded.agent.export = None;
     }
     worded
 }
 
-/// The unified tool set: one kit's tools, worded for all the installed kits.
-fn unified_specs(on: &[&'static KitDefinition]) -> Vec<KitToolSpec> {
+/// One schema that takes what any of `schemas` takes, each by the name of its kit: the properties of all,
+/// and of two that differ in how they take a value, both ways. A text that is not the same for all, and a
+/// property that not all have, says which kits it is for. A kit still refuses what it does not take, and
+/// says so itself.
+fn union_of(schemas: &[(&str, &Value)]) -> Value {
+    let first = schemas[0].1;
+    if schemas.iter().all(|(_, schema)| *schema == first) {
+        return first.clone();
+    }
+    let mut union = serde_json::Map::new();
+    for key in schemas.iter().filter_map(|(_, schema)| schema.as_object()).flat_map(serde_json::Map::keys) {
+        if union.contains_key(key) {
+            continue;
+        }
+        let given: Vec<(&str, &Value)> = schemas.iter().filter_map(|(kit, schema)| Some((*kit, schema.get(key)?))).collect();
+        let in_all = given.len() == schemas.len();
+        let value = match key.as_str() {
+            "description" => Some(texts_of(&given)),
+            "properties" => Some(properties_of(&given)),
+            "items" => Some(union_of(&given)),
+            // Asked for only where every kit asks for it.
+            "required" => Some(Value::Array(
+                listed_once(&given).into_iter().filter(|name| in_all && given.iter().all(|(_, names)| holds(names, name))).collect(),
+            )),
+            _ if in_all && given.iter().all(|(_, value)| *value == given[0].1) => Some(given[0].1.clone()),
+            // A value one kit takes is taken; a kit that names none takes any.
+            "type" | "enum" if in_all => Some(Value::Array(listed_once(&given))),
+            "pattern" if in_all => {
+                let patterns: Vec<String> = listed_once(&given).iter().filter_map(Value::as_str).map(|pattern| format!("(?:{pattern})")).collect();
+                Some(json!(patterns.join("|")))
+            }
+            // A limit of some kits only is theirs to say.
+            _ => None,
+        };
+        if let Some(value) = value {
+            union.insert(key.clone(), value);
+        }
+    }
+    Value::Object(union)
+}
+
+/// The properties of an object that any of `objects` has. One that not all of them have says whose it is: a
+/// model that reads one schema for every kit has to know it before it calls, not from the refusal.
+fn properties_of(objects: &[(&str, &Value)]) -> Value {
+    let mut union = serde_json::Map::new();
+    for name in objects.iter().filter_map(|(_, properties)| properties.as_object()).flat_map(serde_json::Map::keys) {
+        if !union.contains_key(name) {
+            let given: Vec<(&str, &Value)> = objects.iter().filter_map(|(kit, properties)| Some((*kit, properties.get(name)?))).collect();
+            let mut property = union_of(&given);
+            if given.len() < objects.len()
+                && let Some(property) = property.as_object_mut()
+            {
+                let whose = format!("For {} only", given.iter().map(|(kit, _)| *kit).collect::<Vec<_>>().join(", "));
+                let text = property.get("description").and_then(Value::as_str);
+                let said = text.map_or_else(|| format!("{whose}."), |text| format!("{whose}: {text}"));
+                property.insert("description".into(), said.into());
+            }
+            union.insert(name.clone(), property);
+        }
+    }
+    Value::Object(union)
+}
+
+fn holds(list: &Value, item: &Value) -> bool {
+    list.as_array().map_or(list == item, |list| list.contains(item))
+}
+
+/// What the lists hold (a value that is no list is a list of one), each once.
+fn listed_once(lists: &[(&str, &Value)]) -> Vec<Value> {
+    let mut all: Vec<Value> = Vec::new();
+    for (_, list) in lists {
+        for item in list.as_array().map_or_else(|| std::slice::from_ref(*list), Vec::as_slice) {
+            if !all.contains(item) {
+                all.push(item.clone());
+            }
+        }
+    }
+    all
+}
+
+/// The one text of all, or each text after the names of the kits it is for.
+fn texts_of(texts: &[(&str, &Value)]) -> Value {
+    let mut said: Vec<(&Value, Vec<&str>)> = Vec::new();
+    for (kit, text) in texts {
+        match said.iter_mut().find(|(other, _)| other == text) {
+            Some((_, kits)) => kits.push(kit),
+            None => said.push((text, vec![kit])),
+        }
+    }
+    if let [(text, _)] = said.as_slice() {
+        return (*text).clone();
+    }
+    let each = said.iter().map(|(text, kits)| format!("{}: {}", kits.join(", "), text.as_str().unwrap_or_default()));
+    json!(each.collect::<Vec<_>>().join(" "))
+}
+
+/// The unified tool set: each tool takes what any of the kits `on` takes that offers it here (`offer`),
+/// whichever comes first. None for no kit.
+fn unified_specs(on: &[&'static KitDefinition], offer: impl Fn(&KitDefinition, Action) -> bool) -> Vec<KitToolSpec> {
+    if on.is_empty() {
+        return Vec::new();
+    }
+    let mut on = on.to_vec();
+    on.sort_by_key(|kit| kit.id);
+    let on = on.as_slice();
+    let each: Vec<[KitToolSpec; 10]> = on.iter().map(|kit| specs_described(&worded_for(kit, on), None)).collect();
     let opens = on.iter().map(|kit| format!("{}: {}", kit.name, kit.agent.formats)).collect::<Vec<_>>().join("; ");
-    let creating: Vec<&&KitDefinition> = on.iter().filter(|kit| !kit.creates.is_empty()).collect();
-    specs_described(&worded_for(on), None)
-        .into_iter()
-        .map(|mut unified| {
+    let creating: Vec<&&KitDefinition> = on.iter().filter(|kit| offer(kit, Action::Create)).collect();
+    each[0]
+        .iter()
+        .enumerate()
+        .map(|(tool, unified)| {
+            let mut unified = unified.clone();
+            // What a kit that does not offer the tool here would take says nothing: none of its files gets there. A tool
+            // no kit offers is of them all, and is not listed ([`unified_here`]).
+            let here = |kit: &KitDefinition| parse_unified(&unified.name).is_none_or(|action| offer(kit, action));
+            let offered = on.iter().any(|kit| here(kit));
+            let schemas: Vec<(&str, &Value)> =
+                on.iter().zip(&each).filter(|(kit, _)| !offered || here(kit)).map(|(kit, specs)| (kit.name, &specs[tool].input_schema)).collect();
+            unified.input_schema = union_of(&schemas);
             if on.len() > 1 {
                 unified.input_schema["properties"]["path"]["description"] =
                     json!(format!("Workspace-relative path to a file. Its extension picks the kit: {opens}."));
@@ -356,6 +471,7 @@ fn unified_specs(on: &[&'static KitDefinition]) -> Vec<KitToolSpec> {
             if unified.name == "kit_export" && on.len() > 1 {
                 let exports = on
                     .iter()
+                    .filter(|kit| offer(kit, Action::Export))
                     .filter_map(|kit| kit.agent.export.as_ref().map(|export| format!("{} {}", kit.name, export::listed(export))))
                     .collect::<Vec<_>>()
                     .join("; ");
@@ -756,14 +872,9 @@ pub fn installed(kits: &KitManager) -> Vec<KitToolSpec> {
     if unified() {
         let on: Vec<&'static KitDefinition> = kits.definitions().filter(|kit| editors || installed.contains(&kit.id)).collect();
         if !on.is_empty() {
-            let headless: Vec<&'static KitDefinition> = on.iter().copied().filter(|kit| installed.contains(&kit.id)).collect();
-            let headless_specs = unified_offered(&headless);
-            let mut specs = unified_offered(&on);
-            // An action no editor runs is offered only when a kit with its executable offers it.
-            specs.retain(|spec| {
-                parse_unified(&spec.name).is_none_or(|action| runs_in_editor(kits, action))
-                    || headless_specs.iter().any(|offered| offered.name == spec.name)
-            });
+            // An action no editor runs is offered only by a kit with its executable.
+            let mut specs =
+                unified_here(&on, |kit, action| offers_action(kit, action) && (installed.contains(&kit.id) || runs_in_editor(kits, action)));
             if installed.contains(&"kit.motion") {
                 specs.push(media::spec());
             }
@@ -841,28 +952,32 @@ async fn refuse_without_executable(kits: &KitManager, kit: &KitDefinition, actio
     ))
 }
 
-/// The unified tools of the kits `on`, without the tools none of them offers; none for no kit
-/// (a host with editors that has no kit's executable).
-fn unified_offered(on: &[&'static KitDefinition]) -> Vec<KitToolSpec> {
-    if on.is_empty() {
-        return Vec::new();
+/// A call that names a file the host lets no agent have opened ([`KitManager::with_refused_files`]), as its document
+/// or as what a new one is made from: refused before anything is read for the call, whether the kit has an
+/// executable here or an editor. A document an editor has open is there for the agent as any other; what a new
+/// file is made from (`from`, `source`) is read from the disk, open or not.
+async fn refuse_host_file(kits: &KitManager, kit: &KitDefinition, action: Action, input: &Value) -> Result<(), KitToolError> {
+    if action == Action::Create {
+        ["from", "source"].into_iter().filter_map(|name| input[name].as_str()).try_for_each(|path| kits.refuse_to_agent(path))?;
+        return Ok(());
     }
-    let exports = on.iter().any(|kit| kit.agent.export.is_some());
-    let creates = on.iter().any(|kit| !kit.creates.is_empty());
-    let drafts = on.iter().any(|kit| kit.agent.drafts);
-    let models = on.iter().any(|kit| kit.agent.object_model);
-    let batches = on.iter().any(|kit| kit.agent.batch);
-    unified_specs(on)
-        .into_iter()
-        .filter(|spec| match parse_unified(&spec.name) {
-            Some(Action::Export) => exports,
-            Some(Action::Create) => creates,
-            Some(Action::DraftReady | Action::DraftReopen) => drafts,
-            Some(Action::Query) => models,
-            Some(Action::Batch) => batches,
-            _ => true,
-        })
-        .collect()
+    let Ok(path) = kit_path(input, kit) else { return Ok(()) };
+    match kits.refuse_to_agent(&path) {
+        Err(refused) if live(kits, kit, &path).await.is_none() => Err(refused.into()),
+        _ => Ok(()),
+    }
+}
+
+/// The unified tools of the kits `on`, without the tools none of them offers once installed; none for no kit.
+fn unified_offered(on: &[&'static KitDefinition]) -> Vec<KitToolSpec> {
+    unified_here(on, offers_action)
+}
+
+/// The unified tools of the kits `on`, without those that `offer` says none of them offers here.
+fn unified_here(on: &[&'static KitDefinition], offer: impl Fn(&KitDefinition, Action) -> bool) -> Vec<KitToolSpec> {
+    let mut specs = unified_specs(on, &offer);
+    specs.retain(|spec| on.iter().any(|kit| parse_unified(&spec.name).is_none_or(|action| offer(kit, action))));
+    specs
 }
 
 /// The tools a server offers: [`installed`], and, when the manager has a kit supply
@@ -911,18 +1026,25 @@ pub fn offered(kits: &KitManager) -> Vec<KitToolSpec> {
     specs
 }
 
-/// Whether `kit` offers the tool `name` once installed (KHP A35, A41): `<prefix>_export` only
+/// Whether `kit` offers the tool `name` once installed ([`offers_action`]).
+fn offers(kit: &KitDefinition, name: &str) -> bool {
+    Action::ALL.into_iter().find(|action| name == tool_name(kit, *action)).is_none_or(|action| offers_action(kit, action))
+}
+
+/// Whether `kit` offers the tool of `action` once installed (KHP A35, A41): `<prefix>_export` only
 /// when it exports for the agent, `<prefix>_create` only when it creates files, the draft tools
 /// only when its manifest declares drafts (`agent.drafts`), `<prefix>_query` only when it has an
 /// object model (`agent.objectModel`), and `<prefix>_batch` only when it also offers it
 /// (`agent.batch`, default false); every other tool always.
-fn offers(kit: &KitDefinition, name: &str) -> bool {
-    let is = |action: Action| name == tool_name(kit, action);
-    (kit.agent.export.is_some() || !is(Action::Export))
-        && (!kit.creates.is_empty() || !is(Action::Create))
-        && (kit.agent.drafts || !(is(Action::DraftReady) || is(Action::DraftReopen)))
-        && (kit.agent.object_model || !is(Action::Query))
-        && (kit.agent.batch || !is(Action::Batch))
+fn offers_action(kit: &KitDefinition, action: Action) -> bool {
+    match action {
+        Action::Export => kit.agent.export.is_some(),
+        Action::Create => !kit.creates.is_empty(),
+        Action::DraftReady | Action::DraftReopen => kit.agent.drafts,
+        Action::Query => kit.agent.object_model,
+        Action::Batch => kit.agent.batch,
+        Action::Inspect | Action::Commands | Action::Run | Action::Check => true,
+    }
 }
 
 /// The tools `kit` offers the agent once installed, by name (`<prefix>_inspect`, ...), as its
@@ -2373,6 +2495,9 @@ async fn call_timed(kits: &KitManager, name: &str, input: &Value, options: CallO
         Err(refused) => return Some(Err(refused)),
     };
     if let Err(refused) = refuse_unknown_arguments(kit, name, action, input).and_then(|()| refuse_malformed_arguments(kit, action, input)) {
+        return Some(Err(refused));
+    }
+    if let Err(refused) = refuse_host_file(kits, kit, action, input).await {
         return Some(Err(refused));
     }
     // An export's times are in its `options`; one without options asks the kit for nothing here (a
@@ -7448,6 +7573,11 @@ fn lean_completed(answer: &mut Value) {
 mod tests {
     use super::*;
 
+    /// The unified tools of kits that are all installed.
+    fn unified_specs(on: &[&'static KitDefinition]) -> Vec<KitToolSpec> {
+        super::unified_specs(on, offers_action)
+    }
+
     /// A kit that answers its own `content` has it passed on: whole and with the formats named, cut
     /// where it is long and saying so, and one table or paragraph alone when the target names it.
     #[test]
@@ -8387,7 +8517,7 @@ mod tests {
     /// to give instead.
     #[test]
     fn every_published_tool_is_closed_to_other_arguments() {
-        let kits: Vec<&'static KitDefinition> = known();
+        let kits = crate::definitions::fixture_kits();
         let mut specs = specs();
         specs.extend(unified_specs(&kits));
         specs.push(media::spec());
@@ -9317,7 +9447,7 @@ mod tests {
     fn unified_texts_name_every_kits_files_whichever_kit_is_first() {
         let mut kits = crate::definitions::fixture_kits();
         assert!(kits.len() > 1);
-        assert!(unified_offered(&[]).is_empty());
+        assert!(unified_specs(&[]).is_empty() && unified_offered(&[]).is_empty());
         let described = |specs: &[KitToolSpec]| specs.iter().map(|spec| (spec.name.clone(), spec.description.clone())).collect::<Vec<_>>();
         for _ in 0..kits.len() {
             let first = kits[0];
@@ -9350,14 +9480,89 @@ mod tests {
             assert_eq!(inspect.input_schema["properties"]["path"], path_property(first));
             assert!(inspect.description.starts_with(&format!("Inspect a {} in {}.", first.agent.noun, first.name)), "{}", inspect.description);
 
-            // Which kit is first changes the order of the lists and nothing else in the descriptions.
+            // Which kit is first changes the order of the lists and nothing else in the descriptions, and
+            // nothing at all in the arguments.
             kits.rotate_left(1);
-            for ((name, one), (_, other)) in described(&specs).into_iter().zip(described(&unified_specs(&kits))) {
+            let rotated = unified_specs(&kits);
+            for ((name, one), (_, other)) in described(&specs).into_iter().zip(described(&rotated)) {
                 if name != "kit_create" && name != "kit_export" {
                     assert_eq!(one, other, "{name}");
                 }
             }
+            for (one, other) in specs.iter().zip(&rotated) {
+                assert_eq!(one.input_schema, other.input_schema, "{}", one.name);
+            }
         }
+    }
+
+    /// A unified tool takes every argument that a kit's own tool takes: they were the first kit's alone, so
+    /// Board, which takes no `on`, hid it from the agent for every file.
+    #[test]
+    fn a_unified_tool_takes_what_every_kits_own_tool_takes() {
+        /// The names of the arguments in `schema`, those inside them after a dot.
+        fn arguments(schema: &Value, within: &str, all: &mut std::collections::BTreeSet<String>) {
+            for (name, argument) in schema["properties"].as_object().into_iter().flatten() {
+                let name = format!("{within}{name}");
+                arguments(argument, &format!("{name}."), all);
+                arguments(&argument["items"], &format!("{name}."), all);
+                all.insert(name);
+            }
+        }
+        let listed = |schema: &Value| {
+            let mut all = std::collections::BTreeSet::new();
+            arguments(schema, "", &mut all);
+            all
+        };
+        let kits = crate::definitions::fixture_kits();
+        let unified = unified_specs(&kits);
+        let mut every = vec![std::collections::BTreeSet::new(); unified.len()];
+        for kit in &kits {
+            for ((own, unified), every) in specs_of(kit).iter().zip(&unified).zip(&mut every) {
+                let (own, all) = (listed(&own.input_schema), listed(&unified.input_schema));
+                assert!(own.is_subset(&all), "{} of {}: {:?}", unified.name, kit.id, own.difference(&all));
+                every.extend(own);
+            }
+        }
+        for (unified, every) in unified.iter().zip(every) {
+            assert_eq!(listed(&unified.input_schema), every, "{}", unified.name);
+            assert_eq!(unified.input_schema["required"][0], "path", "{}", unified.name);
+        }
+        let kinds = kits.iter().map(|kit| kit.takes_no_run_context()).collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(kinds.len(), 2, "the kits differ in what a run takes, or this says nothing");
+    }
+
+    #[test]
+    fn a_union_takes_both_ways_to_give_a_value_and_says_which_kit_each_is_for() {
+        let ids = json!({ "type": "array", "items": { "type": ["string", "integer"] }, "minItems": 1, "description": "Ids." });
+        let ranges = json!({ "type": "array", "items": { "type": "object" }, "minItems": 1, "description": "Ranges." });
+        let schema = |on: &Value, id: &str, required: Value| json!({ "type": "object", "properties": { "on": on, "id": { "type": "string", "pattern": id } }, "required": required, "additionalProperties": false });
+        let (one, two) = (schema(&ids, "^a:", json!(["on", "id"])), schema(&ranges, "^b:", json!(["id"])));
+        assert_eq!(
+            union_of(&[("One", &one), ("Two", &two), ("Three", &one)]),
+            json!({
+                "type": "object",
+                "properties": {
+                    "on": { "type": "array", "items": { "type": ["string", "integer", "object"] }, "minItems": 1, "description": "One, Three: Ids. Two: Ranges." },
+                    "id": { "type": "string", "pattern": "(?:^a:)|(?:^b:)" }
+                },
+                "required": ["id"],
+                "additionalProperties": false
+            })
+        );
+        // What only some have says whose it is, whatever text it has.
+        let object = |properties: Value| json!({ "type": "object", "properties": properties });
+        let (one, two, three) = (
+            object(json!({ "all": { "type": "string", "description": "All." }, "on": ids, "bare": { "type": "boolean" } })),
+            object(json!({ "all": { "type": "string", "description": "All." }, "on": ranges })),
+            object(json!({ "all": { "type": "string", "description": "All." } })),
+        );
+        let union = union_of(&[("One", &one), ("Two", &two), ("Three", &three)]);
+        assert_eq!(union["properties"]["all"]["description"], "All.");
+        assert_eq!(union["properties"]["on"]["description"], "For One, Two only: One: Ids. Two: Ranges.");
+        assert_eq!(union["properties"]["bare"], json!({ "type": "boolean", "description": "For One only." }));
+        // What only some limit is not limited for all.
+        let (free, listed) = (json!({ "type": "string" }), json!({ "type": "string", "enum": ["a"], "maxLength": 2 }));
+        assert_eq!(union_of(&[("One", &free), ("Two", &listed)]), json!({ "type": "string" }));
     }
 
     #[test]

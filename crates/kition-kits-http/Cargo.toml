@@ -29,6 +29,7 @@ tokio-stream = { workspace = true }
 http-body-util = { workspace = true }
 jsonschema = { workspace = true }
 kition-store = { workspace = true }
+kition-workspace = { workspace = true }
 sha2 = { workspace = true }
 tempfile = { workspace = true }
 tower = { workspace = true }

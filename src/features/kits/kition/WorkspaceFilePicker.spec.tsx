@@ -2,6 +2,7 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { i18nReady } from '@/i18n'
+import { KITION_KIT_HOST } from './kitionHost'
 import { useWorkspacePicker, type WorkspacePickRequest } from './WorkspaceFilePicker'
 
 vi.mock('@/services/desktop', async (original) => ({
@@ -35,6 +36,8 @@ beforeEach(async () => {
 afterEach(() => {
   act(() => root.unmount())
   host.remove()
+  delete window.kitionDesktop
+  vi.restoreAllMocks()
 })
 
 /** Asks the picker; `answered` is what it gave the kit, `null` while it is open. */
@@ -66,5 +69,38 @@ describe('a place whose path begins or ends with a space', () => {
     await click(rows().find((row) => row.textContent?.endsWith(' Reports')), 'dblclick')
     expect(byTestId('kit-file-picker-space')).not.toBeNull()
     expect(answer.answered).toBeNull()
+  })
+})
+
+describe('a place to save that has a file', () => {
+  const save = (confirmReplacement: (path: string, version?: string) => void) =>
+    asked({ purpose: 'Export', mode: 'save', accept: ['pdf'], suggestedName: 'A.pdf', confirmReplacement })
+  const confirm = () => byTestId('kit-file-picker-confirm') as HTMLButtonElement
+
+  it('is replaced only in the version the person was asked about', async () => {
+    let answer = (_version: string | null) => {}
+    vi.spyOn(KITION_KIT_HOST, 'stamp').mockImplementation(() => new Promise((resolve) => { answer = resolve }))
+    const replaced = vi.fn()
+    await save(replaced)
+    // Nobody can answer a question about a file whose version is not known yet.
+    expect(confirm().disabled).toBe(true)
+    await act(async () => answer('v1'))
+    expect(byTestId('kit-file-picker-replaces')?.textContent).toContain('A.pdf')
+    vi.mocked(KITION_KIT_HOST.stamp).mockResolvedValue('v2')
+    await click(confirm())
+    expect(replaced.mock.calls).toEqual([['A.pdf', 'v1']])
+  })
+
+  it('is refused with the reason when its name has a backslash, whose file is not the one in that folder', async () => {
+    vi.spyOn(KITION_KIT_HOST, 'stamp').mockResolvedValue('v1')
+    const ChooseKitFiles = vi.fn(async () => ({ canceled: false, chosen: [{ workspace: 'Reports\\A.pdf' }] }))
+    window.kitionDesktop = { ChooseKitFiles }
+    const replaced = vi.fn()
+    const answer = await save(replaced)
+    await click(byTestId('kit-file-picker-import'))
+    expect(ChooseKitFiles).toHaveBeenCalledOnce()
+    expect(byTestId('kit-file-picker-space')?.textContent).toContain('“Reports\\A.pdf” has a backslash in its name')
+    expect(answer.answered).toBeNull()
+    expect(replaced).not.toHaveBeenCalled()
   })
 })

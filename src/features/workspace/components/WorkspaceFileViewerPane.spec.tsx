@@ -2,13 +2,14 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { WorkspaceFileViewerPane } from './WorkspaceFileViewerPane'
+import { forgetUntitledDocument, openExternalDocument } from '@/features/kits/public'
+import { UntitledPane, WorkspaceFileViewerPane } from './WorkspaceFileViewerPane'
 
-const { copyImage, openFile, success, error } = vi.hoisted(() => ({
-  copyImage: vi.fn(), openFile: vi.fn(), success: vi.fn(), error: vi.fn(),
+const { copyImage, openFile, revealFolder, success, error } = vi.hoisted(() => ({
+  copyImage: vi.fn(), openFile: vi.fn(), revealFolder: vi.fn(), success: vi.fn(), error: vi.fn(),
 }))
 vi.mock('@/services/desktop', () => ({
-  copyImageToClipboard: copyImage, openWorkspaceFile: openFile, revealWorkspaceFolder: vi.fn(),
+  copyImageToClipboard: copyImage, openWorkspaceFile: openFile, revealWorkspaceFolder: revealFolder, getDesktopBridge: () => window.kitionDesktop,
 }))
 vi.mock('@/services/workspaceFiles', () => ({
   resolveWorkspaceFileURL: (path: string) => `/workspace-files/${path.split('/').map(encodeURIComponent).join('/')}`,
@@ -156,6 +157,37 @@ describe('WorkspaceFileViewerPane read-only Viewer', () => {
     await renderFile('Archive/data.bin', 'binary')
     expect(container.querySelector('.workspace-file-viewer__placeholder-path')?.textContent).toBe('Archive/data.bin')
     expect(container.querySelector('.workspace-file-viewer__primary')?.textContent).toBe('Open in system')
+  })
+
+  it('says that a file of an earlier Kition no longer opens, that it is unchanged, and where it is', async () => {
+    await renderFile('Brand/Logo.kvector', 'retired')
+    const card = container.querySelector('[data-testid="file-retired"]')
+    expect(card?.textContent).toContain('Kition no longer opens .kvector files')
+    expect(card?.textContent).toContain('unchanged')
+    expect(card?.textContent).toContain('Brand/Logo.kvector')
+    await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="file-retired-reveal"]')!.click())
+    expect(revealFolder).toHaveBeenCalledExactlyOnceWith('Brand')
+    expect(openFile).not.toHaveBeenCalled()
+  })
+
+  it('shows where such a file is outside the workspace too', async () => {
+    const reveal = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false)
+    window.kitionDesktop = { RevealExternalFile: reveal, ForgetExternalFile: async () => {} }
+    const { id } = openExternalDocument({ token: 'outside-1', name: 'Brand.ai', bytes: new ArrayBuffer(0) })
+    try {
+      await act(async () => root.render(createElement(UntitledPane, { untitledId: id, name: 'Brand.ai', format: 'retired', active: true })))
+      expect(container.querySelector('[data-testid="file-retired"]')?.textContent).toContain('Kition no longer opens .ai files')
+      const click = () => act(async () => container.querySelector<HTMLButtonElement>('[data-testid="file-retired-reveal"]')!.click())
+      await click()
+      expect(reveal).toHaveBeenCalledWith('outside-1')
+      expect(error).not.toHaveBeenCalled()
+      await click()
+      expect(error).toHaveBeenCalledExactlyOnceWith('“Brand.ai” is not there any more. It was moved, renamed or deleted.')
+      expect(revealFolder).not.toHaveBeenCalled()
+    } finally {
+      forgetUntitledDocument(id)
+      delete window.kitionDesktop
+    }
   })
 
   it('says in the interface language which file the system app could not open, with the reason under it', async () => {

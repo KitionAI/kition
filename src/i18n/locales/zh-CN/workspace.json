@@ -174,6 +174,7 @@
     "showInFinder_linux": "在文件管理器中显示",
     "previewUnsupported": "{{label}} · 暂不支持应用内预览",
     "previewTip": "你仍可以用 @ 提及此文件，让 AI 直接解析，或点击“用系统应用打开”使用原生应用查看。",
+    "retired": "Kition 不再支持打开 {{extension}} 文件。这个文件仍在原处，没有改动。",
     "readOnly": "只读",
     "zoomIn": "放大",
     "zoomOut": "缩小",
@@ -181,6 +182,8 @@
     "actualSize": "实际大小",
     "loading": "加载中…",
     "textTruncated": "文件较大，只显示前 512 KB。用系统应用打开可查看全部内容。",
+    "editorRefused": "编辑器无法打开这张图片，因此在这里以只读方式显示。",
+    "gone": "“{{name}}”已不在原处，可能被移动、重命名或删除了。",
     "clipboardRefused": "系统剪贴板没有接收这张图片。"
   },
   "folderDialog": {
@@ -267,6 +270,7 @@
     "tryAgain": "重试",
     "saveFailed": {
       "changed": "保存时，另一个程序改了这个文件，那份改动没有被覆盖。你的改动还在。",
+      "taken": "这里已有同名文件，没有替换它。你的更改仍保留；请再次保存，换一个名称，或选择替换那个文件。",
       "diskFull": "磁盘空间已满。请清理出空间后再保存。",
       "notAllowed": "Kition 没有写入这个文件的权限。请检查文件权限后再保存。",
       "unreachable": "Kition 暂时无法连接文件服务。你的改动还在，请稍后再保存。",
@@ -385,7 +389,15 @@
       "failed": "无法生成副本：{{reason}}"
     },
     "receivedCopy": "{{name}} 自带图片和文件，已复制到工作区。修改会保存在这份副本里：{{path}}",
-    "earlierDesign": "“{{name}}”是旧版 Design 的文件，旧版 Design 现在叫 Mockup。已转换为 {{path}} 并打开，旧文件在废纸篓里。",
+    "earlierDesign": "“{{name}}”是旧版 Design 的文件，旧版 Design 现在叫 Mockup。已打开它的 Mockup 副本 {{path}}，“{{name}}”本身没有改动。",
+    "earlierVersionsLeft": "有些历史版本没能复制过来，它们仍保留在原文件那里。",
+    "earlierDesignFailed": "这个文件是旧版 Design 创建的，旧版 Design 现在叫 Mockup，但没能在它旁边保存 Mockup 副本。原文件没有改动。请在所在文件夹可以写入后重试，或者打开副本并自己选择保存位置；这样历史版本会留在这个文件这里。",
+    "earlierDesignTooLarge": "这个文件是旧版 Kition 创建的，超出了 Kition 能为现在的编辑器复制的大小。原文件没有改动。",
+    "earlierDesignUnread": "Kition 无法读取这个文件，因此不知道它属于哪个编辑器。文件没有改动。",
+    "earlierDesignUnsaved": "“{{name}}”是旧版 Design 的文件，旧版 Design 现在叫 Mockup。原文件没有改动，但没能在它旁边保存副本。副本已打开，请把 {{path}} 保存到你想要的位置。",
+    "openEarlierCopy": "打开副本",
+    "earlierVersionsStay": "这个副本没有历史版本。“{{name}}”的历史版本仍保留在原文件那里。",
+    "earlierCopyNoEditor": "这个 Kition 没有能打开 {{name}} 的编辑器，因此没有打开副本。没有任何改动。",
     "linkedAside_one": "{{name}} 链接的 {{count}} 个文件没能放到文档要找的位置，现在在“{{folder}}”里，请在文档中重新选择。",
     "linkedAside_other": "{{name}} 链接的 {{count}} 个文件没能放到文档要找的位置，现在在“{{folder}}”里，请在文档中重新选择。",
     "dataLeft": "{{name}} 带来的批注和历史版本没能一起导入，它们仍在你导入的那份文件里。"
@@ -616,6 +628,7 @@
     "saveAsTooLarge": "文档太大，无法保存。",
     "saveAsDestinationUnsaved": "所选文件已打开且有未保存的修改。请先保存或关闭它。",
     "saveAsDestinationChanged": "所选文件的批注或其他数据在你选择之后有了变化，因此没有替换它。请再次保存，以替换它现在的内容。",
+    "saveAsFileChanged": "所选文件在你选择之后有了变化，因此没有替换它。请再次保存，以替换它现在的内容。",
     "saveAsNotSaved": "编辑器无法保存该文档。",
     "chooseFile": "选择一个文件",
     "chooseFilesForPdf": "选择要转换为 PDF 的文件",
@@ -624,6 +637,7 @@
     "beforeCloseTimedOut": "文档准备关闭用时过长。",
     "beforeCloseNotRun": "文档没能在关闭前完成它的步骤。",
     "spaceAroundName": "“{{name}}”的名称以空格开头或结尾，编辑器无法把它和不带空格的文件分开。请先重命名。",
+    "backslashInName": "“{{name}}”的名称里有反斜杠，编辑器会把它当成某个文件夹里的文件。请换一个名称，或先重命名该文件。",
     "ai": {
       "noModel": "还没有设置 AI 模型。请在“设置 › 模型与服务商”里登录 Kition，或保存你自己服务商的 API Key。",
       "noImageModel": "还没有设置图片模型。请在“设置 › 模型与服务商”里连接能生成图片的服务商，并选择 gpt-image-1 这样的图片模型。DeepSeek 和 Kimi 只能生成文字。",

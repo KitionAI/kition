@@ -27,6 +27,7 @@ kition-desktop = { workspace = true }
 kition-http = { workspace = true }
 kition-document-store = { path = "../crates/kition-document-store" }
 kition-kdm = { path = "../crates/kition-kdm" }
+kition-workspace = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 tauri = { version = "2.12", features = ["devtools", "image-png", "macos-proxy"] }

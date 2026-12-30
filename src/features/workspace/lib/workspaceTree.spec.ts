@@ -38,6 +38,20 @@ describe('buildPrivateSectionTreeNodes Board files', () => {
   })
 })
 
+describe('buildPrivateSectionTreeNodes files no Kition opens any more', () => {
+  it('lists one beside the folder with its name, not as the page that folder belongs to', () => {
+    const nodes = buildPrivateSectionTreeNodes([
+      { type: 'file', path: 'Brand.ai', name: 'Brand.ai' },
+      { type: 'folder', path: 'Brand', name: 'Brand', children: [file('Brand/Notes.md', 'Notes.md')] },
+    ], emptyMetadata)
+
+    expect(nodes.map(({ type, path, folderPath }) => ({ type, path, folderPath }))).toEqual([
+      expect.objectContaining({ type: 'folder', path: 'Brand' }),
+      { type: 'file', path: 'Brand.ai', folderPath: undefined },
+    ])
+  })
+})
+
 describe('insertWorkspaceTreeDocumentItem', () => {
   const doc = (path: string, name: string) => ({
     path,

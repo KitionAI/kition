@@ -174,6 +174,7 @@
     "showInFinder_linux": "Afficher dans le gestionnaire de fichiers",
     "previewUnsupported": "{{label}} · L'aperçu dans l'application n'est pas encore pris en charge",
     "previewTip": "Vous pouvez toujours mentionner ce fichier avec @ pour que l'IA l'analyse directement, ou cliquer sur « Ouvrir dans le système » pour le consulter avec une application native.",
+    "retired": "Kition n’ouvre plus les fichiers {{extension}}. Celui-ci est resté à sa place, inchangé.",
     "readOnly": "Lecture seule",
     "zoomIn": "Zoom avant",
     "zoomOut": "Zoom arrière",
@@ -181,6 +182,8 @@
     "actualSize": "Taille réelle",
     "loading": "Chargement…",
     "textTruncated": "Ce fichier est volumineux : seuls ses 512 premiers Ko sont affichés. Ouvrez-le dans l’application système pour voir la suite.",
+    "editorRefused": "L’éditeur n’a pas pu ouvrir cette image : elle est affichée ici en lecture seule.",
+    "gone": "« {{name}} » n’est plus là : il a été déplacé, renommé ou supprimé.",
     "clipboardRefused": "Le presse-papiers du système n'a pas accepté l'image."
   },
   "folderDialog": {
@@ -267,6 +270,7 @@
     "tryAgain": "Réessayer",
     "saveFailed": {
       "changed": "Un autre programme a modifié ce fichier pendant l’enregistrement, et cette modification n’a pas été remplacée. Vos modifications sont conservées.",
+      "taken": "Un fichier porte déjà ce nom et il n'a pas été remplacé. Vos modifications sont conservées ; enregistrez à nouveau pour choisir un autre nom ou pour remplacer ce fichier.",
       "diskFull": "Il n'y a plus d'espace sur ce disque. Libérez de l'espace, puis enregistrez à nouveau.",
       "notAllowed": "Kition n'est pas autorisé à écrire ce fichier. Vérifiez ses autorisations, puis enregistrez à nouveau.",
       "unreachable": "Kition ne parvient pas à joindre son service de fichiers pour le moment. Vos modifications sont conservées ; réessayez dans un instant.",
@@ -385,7 +389,15 @@
       "failed": "La copie n'a pas pu être créée : {{reason}}"
     },
     "receivedCopy": "{{name}} contient ses propres images et fichiers et a donc été copié dans l’espace de travail. Les modifications sont enregistrées dans la copie : {{path}}",
-    "earlierDesign": "« {{name}} » vient de l’ancien Design, qui s’appelle maintenant Mockup. Il s’ouvre sous le nom {{path}} ; l’ancien fichier est dans la corbeille.",
+    "earlierDesign": "« {{name}} » vient de l’ancien Design, qui s’appelle maintenant Mockup. Sa copie pour Mockup, {{path}}, s’ouvre à sa place ; « {{name}} » reste inchangé.",
+    "earlierVersionsLeft": "Certaines de ses versions antérieures n’ont pas pu être copiées. Elles restent avec l’original.",
+    "earlierDesignFailed": "Ce fichier vient de l’ancien Design, qui s’appelle maintenant Mockup, et aucune copie pour Mockup n’a pu être enregistrée à côté de lui. Le fichier est inchangé. Réessayez quand son dossier acceptera l’écriture, ou ouvrez la copie et choisissez où l’enregistrer ; les versions antérieures restent alors avec ce fichier.",
+    "earlierDesignTooLarge": "Ce fichier vient d’un ancien Kition et dépasse la taille que Kition peut copier pour l’éditeur qui l’ouvre maintenant. Le fichier est inchangé.",
+    "earlierDesignUnread": "Kition n’a pas pu lire ce fichier pour savoir à quel éditeur il appartient. Le fichier est inchangé.",
+    "earlierDesignUnsaved": "« {{name}} » vient de l’ancien Design, qui s’appelle maintenant Mockup. Il est inchangé, mais aucune copie n’a pu être enregistrée à côté de lui. La copie est ouverte : enregistrez {{path}} où vous voulez la garder.",
+    "openEarlierCopy": "Ouvrir la copie",
+    "earlierVersionsStay": "La copie commence sans versions antérieures. Celles de « {{name}} », s’il en a, restent avec ce fichier.",
+    "earlierCopyNoEditor": "Ce Kition n’a pas d’éditeur pour {{name}} : la copie n’a donc pas été ouverte. Rien n’a été modifié.",
     "linkedAside_one": "{{count}} fichier lié par {{name}} n’a pas pu être placé là où le document le cherche. Il est dans « {{folder}} » : choisissez-le à nouveau dans le document.",
     "linkedAside_other": "{{count}} fichiers liés par {{name}} n’ont pas pu être placés là où le document les cherche. Ils sont dans « {{folder}} » : choisissez-les à nouveau dans le document.",
     "dataLeft": "Les commentaires et les versions précédentes joints à {{name}} n’ont pas pu être repris. Ils sont toujours dans la copie que vous avez importée."
@@ -616,6 +628,7 @@
     "saveAsTooLarge": "Le document est trop volumineux pour être enregistré.",
     "saveAsDestinationUnsaved": "Le fichier choisi est ouvert avec des modifications non enregistrées. Enregistrez-le ou fermez-le d'abord.",
     "saveAsDestinationChanged": "Les commentaires ou d'autres données du fichier choisi ont changé après votre choix ; il n'a donc pas été remplacé. Enregistrez à nouveau pour le remplacer tel qu'il est maintenant.",
+    "saveAsFileChanged": "Le fichier choisi a changé après votre choix ; il n'a donc pas été remplacé. Enregistrez à nouveau pour le remplacer tel qu'il est maintenant.",
     "saveAsNotSaved": "L'éditeur n'a pas pu enregistrer le document.",
     "chooseFile": "Choisissez un fichier",
     "chooseFilesForPdf": "Choisissez les fichiers à convertir en PDF",
@@ -624,6 +637,7 @@
     "beforeCloseTimedOut": "Le document a mis trop de temps à se préparer à la fermeture.",
     "beforeCloseNotRun": "Le document n'a pas pu exécuter son étape avant la fermeture.",
     "spaceAroundName": "« {{name}} » commence ou se termine par une espace, et l'éditeur ne peut pas le distinguer du fichier sans elle. Renommez-le d'abord.",
+    "backslashInName": "« {{name}} » contient une barre oblique inverse, et l'éditeur le prendrait pour un fichier dans un dossier. Choisissez un autre nom ou renommez d'abord le fichier.",
     "ai": {
       "noModel": "Aucun modèle d’IA n’est configuré. Dans Paramètres › Modèles et fournisseurs, connectez-vous à Kition ou enregistrez une clé API de votre propre fournisseur.",
       "noImageModel": "Aucun modèle d’image n’est configuré. Dans Paramètres › Modèles et fournisseurs, connectez un fournisseur qui crée des images et choisissez un modèle d’image comme gpt-image-1. DeepSeek et Kimi ne créent que du texte.",

@@ -5,7 +5,9 @@ import { ContextMenu, MenuItem } from '@kition/tessera/ui'
 import { cn } from '@/lib/cn'
 import { fileManagerContext } from '@/lib/fileManager'
 import { copyImageToClipboard, openWorkspaceFile, revealWorkspaceFolder } from '@/services/desktop'
+import { getDesktopBridge } from '@/services/desktopClient/bridge'
 import { resolveWorkspaceFileURL } from '@/services/workspaceFiles'
+import { isPicture } from '@/services/workspaceFormats'
 import type { WorkspaceDocumentFormat } from '@/services/desktop'
 import { untitledDocument, type KitFileActions } from '@/features/kits/public'
 import {
@@ -28,6 +30,8 @@ type WorkspaceFileViewerPaneProps = {
   fileActions?: KitFileActions
   /** The file's bytes as an object URL, for a file outside the workspace: no workspace actions then. */
   source?: string
+  /** What the person should know of why the Viewer shows the file. */
+  notice?: string
 }
 
 function basenameFromPath(path: string) {
@@ -44,9 +48,11 @@ function parentFolderFromPath(path: string) {
 }
 
 export function WorkspaceFileViewerPane(props: WorkspaceFileViewerPaneProps) {
+  const { t } = useTranslation('workspace')
   const kit = kitEditorFor(props.format)
   if (kit) {
-    return <KitFilePane kit={kit} path={props.path} active={props.active} onOpenAgent={props.onOpenAgent} fileActions={props.fileActions} />
+    const picture = isPicture(props.path) ? <WorkspaceFileViewer path={props.path} active={props.active} format="image" notice={t('fileViewer.editorRefused')} /> : undefined
+    return <KitFilePane kit={kit} path={props.path} active={props.active} onOpenAgent={props.onOpenAgent} fileActions={props.fileActions} refused={picture} />
   }
   return <WorkspaceFileViewer {...props} />
 }
@@ -56,7 +62,10 @@ export function WorkspaceFileViewerPane(props: WorkspaceFileViewerPaneProps) {
  * workspace, in the kit that opens its format, else (only such a file) in the read-only Viewer.
  */
 export function UntitledPane(props: { untitledId: string; name: string; format: WorkspaceDocumentFormat; active: boolean }) {
-  return kitEditorFor(props.format) ? <UntitledKitPane {...props} /> : <ExternalFileViewer {...props} />
+  const { t } = useTranslation('workspace')
+  if (!kitEditorFor(props.format)) return <ExternalFileViewer {...props} />
+  const picture = isPicture(props.name) ? <ExternalFileViewer {...props} format="image" notice={t('fileViewer.editorRefused')} /> : undefined
+  return <UntitledKitPane {...props} refused={picture} />
 }
 
 /** Formats the Viewer shows as plain text. */
@@ -152,25 +161,62 @@ function sourceType(name: string, format: WorkspaceDocumentFormat) {
  * A file Open With opened from outside the workspace that no kit of this build opens: the read-only
  * Viewer on the bytes read from it, without the actions on a workspace file.
  */
-export function ExternalFileViewer({ untitledId, name, format, active }: { untitledId: string; name: string; format: WorkspaceDocumentFormat; active: boolean }) {
+export function ExternalFileViewer({ untitledId, name, format, active, notice }: { untitledId: string; name: string; format: WorkspaceDocumentFormat; active: boolean; notice?: string }) {
   const bytes = untitledDocument(untitledId)?.bytes
   const source = useMemo(() => (bytes ? URL.createObjectURL(new Blob([bytes], { type: sourceType(name, format) })) : ''), [bytes, name, format])
   useEffect(() => () => { if (source) URL.revokeObjectURL(source) }, [source])
-  return source ? <WorkspaceFileViewer path={name} format={format} active={active} source={source} untitledId={untitledId} /> : null
+  return source ? <WorkspaceFileViewer path={name} format={format} active={active} source={source} untitledId={untitledId} notice={notice} /> : null
 }
 
-/** A workspace file's actions in the Viewer: the kits' imports, the system's app, and its folder. */
-function WorkspaceFileActions({ path, opening, onOpen }: { path: string; opening: boolean; onOpen: () => void }) {
+/**
+ * Shows the folder of the workspace file `path`, or of the file outside it that the untitled document `untitledId` is, in the
+ * system's file manager; `revealing` while it does.
+ */
+function useRevealFolder(path: string, untitledId?: string) {
   const { t } = useTranslation('workspace')
   const [revealing, setRevealing] = useState(false)
   const reveal = async () => {
     try {
       setRevealing(true)
-      await revealWorkspaceFolder(parentFolderFromPath(path) || path)
+      if (!untitledId) return void (await revealWorkspaceFolder(parentFolderFromPath(path) || path))
+      const external = untitledDocument(untitledId)?.external
+      const shown = external ? await getDesktopBridge()?.RevealExternalFile?.(external) : false
+      if (!shown) notify.error(t('fileViewer.gone', { name: path }))
+    } catch (error) {
+      notify.error(error instanceof Error ? error.message : String(error))
     } finally {
       setRevealing(false)
     }
   }
+  return { reveal: () => void reveal(), revealing }
+}
+
+/** What a file of a kit that is gone says: nothing here opens it, it is as it was, and where it is. */
+function RetiredFileCard({ path, filename, untitledId }: { path: string; filename: string; untitledId?: string }) {
+  const { t } = useTranslation('workspace')
+  const { reveal, revealing } = useRevealFolder(path, untitledId)
+  return (
+    <div className="workspace-file-viewer__stage">
+      <div className="workspace-file-viewer__card" data-testid="file-retired">
+        <FileText className="size-8 text-muted-foreground" aria-hidden="true" />
+        <p className="workspace-file-viewer__placeholder-title">{filename}</p>
+        <p className="workspace-file-viewer__placeholder-tip">
+          {t('fileViewer.retired', { extension: filename.slice(filename.lastIndexOf('.')).toLowerCase() })}
+        </p>
+        <p className="workspace-file-viewer__placeholder-path">{path}</p>
+        <button type="button" className="workspace-file-viewer__primary" onClick={reveal} disabled={revealing} data-testid="file-retired-reveal">
+          <FolderOpen className="size-3.5" aria-hidden="true" />
+          <span>{t('fileViewer.showInFinder', fileManagerContext())}</span>
+        </button>
+      </div>
+    </div>
+  )
+}
+
+/** A workspace file's actions in the Viewer: the kits' imports, the system's app, and its folder. */
+function WorkspaceFileActions({ path, opening, onOpen }: { path: string; opening: boolean; onOpen: () => void }) {
+  const { t } = useTranslation('workspace')
+  const { reveal, revealing } = useRevealFolder(path)
   return (
     <>
       <KitImportButtons path={path} />
@@ -178,7 +224,7 @@ function WorkspaceFileActions({ path, opening, onOpen }: { path: string; opening
         <ExternalLink className="size-3.5" aria-hidden="true" />
         <span>{t('fileViewer.openInSystem')}</span>
       </button>
-      <button type="button" className="workspace-file-viewer__action" onClick={() => void reveal()} disabled={revealing}>
+      <button type="button" className="workspace-file-viewer__action" onClick={reveal} disabled={revealing}>
         <FolderOpen className="size-3.5" aria-hidden="true" />
         <span>{t('fileViewer.showInFinder', fileManagerContext())}</span>
       </button>
@@ -192,7 +238,7 @@ function WorkspaceFileActions({ path, opening, onOpen }: { path: string; opening
  * file shows (its picture, clip, sound, PDF or text loaded), it says so (`markViewerShown`): the
  * workspace file `path`, or the file from outside the workspace of untitled document `untitledId`.
  */
-function WorkspaceFileViewer({ path, format, active, source, untitledId }: WorkspaceFileViewerPaneProps & { untitledId?: string }) {
+function WorkspaceFileViewer({ path, format, active, source, untitledId, notice }: WorkspaceFileViewerPaneProps & { untitledId?: string }) {
   const { t } = useTranslation('workspace')
   const url = source ?? resolveWorkspaceFileURL(path)
   const filename = basenameFromPath(path)
@@ -281,6 +327,7 @@ function WorkspaceFileViewer({ path, format, active, source, untitledId }: Works
           {source ? null : <WorkspaceFileActions path={path} opening={busy === 'open'} onOpen={handleOpenExternal} />}
         </div>
       </div>
+      {notice ? <p className="workspace-file-viewer__notice" role="status" data-testid="file-viewer-notice">{notice}</p> : null}
       <div className="workspace-file-viewer__body">
         {isImage ? (
           <div className={cn('workspace-file-viewer__stage', zoom !== null && 'is-zoomed')}>
@@ -339,6 +386,8 @@ function WorkspaceFileViewer({ path, format, active, source, untitledId }: Works
               <pre className="workspace-file-viewer__text" tabIndex={0} data-testid="file-viewer-text">{fileText.text}</pre>
             </div>
           )
+        ) : format === 'retired' ? (
+          <RetiredFileCard path={path} filename={filename} untitledId={untitledId} />
         ) : (
           <div className="workspace-file-viewer__stage">
             <div className="workspace-file-viewer__card">

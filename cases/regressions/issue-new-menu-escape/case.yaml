@@ -1,0 +1,22 @@
+format: 1
+id: regressions/issue-new-menu-escape
+feature: kition.kits.file-menu
+intent: >-
+  Escape closes the New menu that a kit's File menu opened. The keys stayed in the kit's frame, so only a press
+  beside the menu closed it; the frame has them again after Escape.
+layer: gate
+dimension: interaction
+source:
+  kind: probe
+  from: review before the launch 2026-12-28
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/lib/useMenuDismiss.spec.tsx]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-28"
+timeout_s: 300

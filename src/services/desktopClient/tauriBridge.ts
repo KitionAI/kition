@@ -134,6 +134,7 @@ export function createTauriBridge(
     MoveWorkspaceDocument: request('move_workspace_document'),
     MoveWorkspaceFolder: request('move_workspace_folder'),
     RenewWorkspaceDocument: request('renew_workspace_document'),
+    ReadRenewedDocument: request('read_renewed_document'),
     DeleteWorkspaceDocument: request('delete_workspace_document'),
     CountWorkspaceFolderFiles: request('count_workspace_folder_files'),
     DeleteWorkspaceFolder: request('delete_workspace_folder'),
@@ -146,6 +147,7 @@ export function createTauriBridge(
       call('write_external_file', bytes, { headers: { 'kition-external-file': token, ...(expected ? { 'kition-external-expected': expected } : {}), ...(protects ? { 'kition-external-protects': 'true' } : {}) } }).then((version) => String(version), (error: unknown) => { throw asError(error) }),
     ListFileOriginals: request('list_file_originals'),
     CopyFileOriginal: request('copy_file_original'),
+    RevealExternalFile: (token: string) => command<boolean>('reveal_external_file', { token }),
     ForgetExternalFile: (token: string) => command<void>('forget_external_file', { token }),
     OpenWorkspaceFile: request('open_workspace_file'),
     ImportWorkspaceFile: request('import_workspace_file'),
@@ -160,6 +162,7 @@ export function createTauriBridge(
     // The file as the raw body; the chosen place's token in a header.
     WriteChosenFile: (token: string, bytes: Uint8Array, keepForReveal?: boolean) =>
       call('write_chosen_file', bytes, { headers: { 'kition-chosen-file': token, ...(keepForReveal ? { 'kition-reveal-receipt': '1' } : {}) } }).then((written) => written === true, (error: unknown) => { throw asError(error) }),
+    KeepWrittenFile: (token: string) => command<{ external: string; version: string | null }>('keep_written_file', { token }),
     RevealChosenFile: (token: string) => command<boolean>('reveal_chosen_file', { token }),
     ForgetChosenFiles: (tokens: string[]) => command<void>('forget_chosen_files', { tokens }),
     RevealWorkspaceFolder: request('reveal_workspace_folder'),

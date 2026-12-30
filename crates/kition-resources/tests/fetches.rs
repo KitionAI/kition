@@ -106,6 +106,79 @@ fn a_file_is_asked_for_at_once_and_comes_with_its_package() {
     assert_eq!((machine.downloads(), machine.kept()), (1, 2), "and the other package was not touched");
 }
 
+/// The folder for what is not whole yet is the host's own: nothing is written in one that a link leads to.
+#[cfg(unix)]
+#[test]
+fn nothing_is_written_through_a_link_in_the_place_of_the_temporary_folder() {
+    let machine = Machine::new();
+    let (shared, tmp) = (machine.root.path().join("shared"), machine.root.path().join("tmp"));
+    std::fs::create_dir(&shared).unwrap();
+    std::os::unix::fs::symlink(&shared, &tmp).unwrap();
+    let (fetches, lock) = (machine.fetches(), lock());
+    let State::Unavailable(why) = fetches.wait(&lock, &lock.files[0], LIMIT) else { panic!("it was got by way of the link") };
+    assert!(why.contains("is a link"), "{why}");
+    assert_eq!((machine.downloads(), machine.kept(), std::fs::read_dir(&shared).unwrap().count()), (0, 0, 0));
+
+    // Nor when its path is written as that of what is in it, which the system reads as the folder behind the link.
+    for written in ["tmp/", "tmp/.", "tmp//./"] {
+        let fetches = Fetches::new(Folder::new(machine.root.path().join("resources")), machine.root.path().join(written), machine.source.clone());
+        let State::Unavailable(why) = fetches.wait(&lock, &lock.files[0], LIMIT) else { panic!("{written}: it was got by way of the link") };
+        assert!(why.contains("is a link"), "{written}: {why}");
+        assert_eq!((machine.downloads(), machine.kept(), std::fs::read_dir(&shared).unwrap().count()), (0, 0, 0), "{written}");
+    }
+
+    // Another attempt once the link is gone, as after any failure.
+    std::fs::remove_file(&tmp).unwrap();
+    std::thread::sleep(Duration::from_millis(2100));
+    assert_eq!(fetches.wait(&lock, &lock.files[0], LIMIT), State::Here);
+}
+
+/// A name proves nothing: only a folder with the mark of a download's work in it is a dead program's, which the
+/// next download of the package takes away. Any other is somebody's, as is a file that has the lock's name.
+#[test]
+fn what_is_in_the_place_of_a_downloads_work_is_kept_without_the_mark_of_one() {
+    let machine = Machine::new();
+    let (fetches, lock) = (machine.fetches(), lock());
+    let tmp = machine.root.path().join("tmp");
+    let place = |file: &LockedFile| format!("resource-{}", &sha256_of(file.from.as_deref().unwrap().as_bytes())[..16]);
+    let (mine, dead) = (place(&lock.files[0]), place(&lock.files[2]));
+    std::fs::create_dir_all(tmp.join(&mine)).unwrap();
+    std::fs::write(tmp.join(&mine).join("notes.txt"), "mine").unwrap();
+    std::fs::write(tmp.join(format!("{mine}.lock")), "mine").unwrap();
+    // Of a program that died: one beside what is somebody's, and one in its usual place.
+    for work in [format!("{mine}-2"), dead.clone()] {
+        std::fs::create_dir(tmp.join(&work)).unwrap();
+        std::fs::write(tmp.join(&work).join(".kition-work"), "").unwrap();
+        std::fs::write(tmp.join(&work).join("package.tgz"), "half").unwrap();
+    }
+    for file in &lock.files {
+        assert_eq!(fetches.wait(&lock, file, LIMIT), State::Here, "{}", file.path);
+    }
+    let mut left: Vec<_> = std::fs::read_dir(&tmp).unwrap().map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect();
+    left.sort();
+    let mut kept = [mine.clone(), format!("{mine}.lock"), format!("{dead}.lock")];
+    kept.sort();
+    assert_eq!(left, kept, "the work is taken away, and nothing else");
+    assert_eq!(std::fs::read_to_string(tmp.join(&mine).join("notes.txt")).unwrap(), "mine");
+    assert_eq!(std::fs::read_to_string(tmp.join(format!("{mine}.lock"))).unwrap(), "mine");
+}
+
+/// Every folder a download works in has the mark from the start, by which `kition` takes away what is a day old.
+#[test]
+fn a_download_marks_the_folder_it_works_in() {
+    struct Looks;
+    impl Source for Looks {
+        fn get(&self, _: &str, _: &[LockedFile], into: &Path, _: &dyn Fn(&LockedFile, &Path) -> bool) -> Result<(), String> {
+            let there: Vec<_> = std::fs::read_dir(into).unwrap().map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect();
+            Err(there.join(", "))
+        }
+    }
+    let machine = Machine::new();
+    let lock = lock();
+    let fetches = Fetches::new(Folder::new(machine.root.path().join("resources")), machine.root.path().join("tmp"), Looks);
+    assert_eq!(fetches.wait(&lock, &lock.files[0], LIMIT), State::Unavailable(".kition-work".into()));
+}
+
 #[test]
 fn many_requests_are_one_download() {
     let machine = Machine::new();

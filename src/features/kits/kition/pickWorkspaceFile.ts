@@ -18,12 +18,15 @@ export function chosenPlaceRef(token: string, name: string) {
   return `${CHOSEN_PREFIX}${token}/${name}`
 }
 
-/** The token of a chosen place's reference, or `null` for any other reference. */
-export function chosenPlaceToken(ref: string) {
+/** The token of a chosen place's reference and its file's name, or `null` for any other reference. */
+export function chosenPlace(ref: string) {
   if (!ref.startsWith(CHOSEN_PREFIX)) return null
   const [token, name, ...rest] = ref.slice(CHOSEN_PREFIX.length).split('/')
-  return token && name && !rest.length ? token : null
+  return token && name && !rest.length ? { token, name } : null
 }
+
+/** The token of a chosen place's reference, or `null` for any other reference. */
+export const chosenPlaceToken = (ref: string) => chosenPlace(ref)?.token ?? null
 
 /** Writes a file to a place outside the workspace the person chose (once): the desktop shell holds its path. */
 export async function writeChosenPlace(token: string, bytes: Uint8Array, keepForReveal = false) {

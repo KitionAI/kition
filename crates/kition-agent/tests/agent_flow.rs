@@ -3055,3 +3055,92 @@ async fn an_agent_reads_a_closed_file_out_of_sight_and_does_not_bring_back_what_
     );
     assert_eq!(asked(), [json!({ "path": "Shut.pptx", "asked": true })]);
 }
+
+/// regressions/issue-earlier-design-keeps-its-file: an agent that read a closed design of the earlier editor
+/// had the window convert it and brought it to the front. It is told that a person has to open it first; the
+/// window is asked for nothing, and the folder holds what it did.
+#[tokio::test]
+async fn an_agent_never_has_an_earlier_design_opened() {
+    const DESIGN: &[u8] =
+        include_bytes!("../../kition-workspace/tests/fixtures/earlier/App.kdesign");
+    let design = kition_kits::definitions::fixture_kit("kit.design");
+    let made = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let kept = made.clone();
+    let Fixture { app, workspace, .. } = app_with(move |root| {
+        let kits = kition_kits::KitManager::new(Some(root.to_path_buf()), vec![(design, None)])
+            .with_editors()
+            .with_opener(kition_agent::OPEN_DOCUMENT_TOOL)
+            .with_refused_files({
+                let root = root.to_path_buf();
+                std::sync::Arc::new(move |path| {
+                    kition_workspace::earlier_design::refusal(path, Some(&root))
+                })
+            });
+        let bridge = kits.bridge().clone();
+        let kits = kits.with_unseen_opener(kition_agent::unseen_opener(bridge));
+        *kept
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(kits.clone());
+        Some(kits)
+    });
+    let kits = made
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+        .unwrap_or_else(|| panic!("no kits"));
+    std::fs::create_dir(workspace.path().join("Work")).unwrap_or_else(|error| panic!("{error}"));
+    std::fs::write(workspace.path().join("Work/App.kdesign"), DESIGN)
+        .unwrap_or_else(|error| panic!("{error}"));
+    let bridge = kits.bridge().clone();
+    let (window, mut messages) = bridge.connect();
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::<Value>::new()));
+    let requests = asked.clone();
+    tokio::spawn(async move {
+        while let Some(message) = messages.recv().await {
+            if message["method"] == "kit/documents" {
+                let _ = bridge.receive(
+                    window,
+                    &json!({ "jsonrpc": "2.0", "id": message["id"], "result": { "documents": [] } }),
+                );
+                continue;
+            }
+            // The bridge's own first word.
+            if message["method"] == "bridge.ready" {
+                continue;
+            }
+            requests
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(message);
+        }
+    });
+
+    let read = json!({ "path": "Work/App.kdesign" });
+    let Some(Err(refused)) = kition_kits::tools::call(&kits, "design_inspect", &read).await else {
+        panic!("an earlier design is not read");
+    };
+    let (_, bytes) = call(&app, "POST", "/agent/sessions", json!({ "agent": "codex" })).await;
+    let session = data(&bytes)["id"].as_i64().unwrap_or_default();
+    let message = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "show_document", "arguments": read } });
+    let mcp = format!("/agent/sessions/{session}/mcp");
+    let (_, bytes) = call(&app, "POST", &mcp, message).await;
+    let shown = serde_json::from_slice::<Value>(&bytes).unwrap_or_default()["result"].clone();
+    assert_eq!(shown["isError"], true, "{shown}");
+    for text in [
+        refused.message.as_str(),
+        shown["content"][0]["text"].as_str().unwrap_or_default(),
+    ] {
+        assert!(
+            text.starts_with("`Work/App.kdesign`: ")
+                && text.contains("A person has to open it once in Kition"),
+            "{text}"
+        );
+    }
+    let asked = asked
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    assert!(asked.is_empty(), "{asked:?}");
+    let files =
+        std::fs::read_dir(workspace.path().join("Work")).unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(files.count(), 1);
+}

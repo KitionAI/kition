@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { forgetUntitledDocument, openExternalDocument, openUntitledDocument, readExternalDocument, registerUntitledSave, saveExternalDocument, saveUntitledDocument, untitledDocument, untitledDocumentSaved, untitledHasEdits, UNTITLED_OPEN_EVENT, UNTITLED_SAVED_EVENT } from './untitledDocuments'
+import { forgetUntitledDocument, openExternalDocument, openUntitledDocument, readExternalDocument, registerUntitledSave, saveExternalDocument, saveUntitledDocument, untitledDocument, untitledDocumentPlaced, untitledDocumentSaved, untitledHasEdits, UNTITLED_OPEN_EVENT, UNTITLED_SAVED_EVENT } from './untitledDocuments'
 import { openKitDocument } from './kitionFiles'
+import { notify } from '@/lib/notify'
 
 const encode = (text: string) => new TextEncoder().encode(text)
 
@@ -29,6 +30,25 @@ describe('documents a kit made (KitFiles 1.2 FA19)', () => {
     expect(new Uint8Array(made.bytes)[0]).toBe(37)
     forgetUntitledDocument(detail!.id)
     expect(untitledDocument(detail!.id)).toBeNull()
+  })
+
+  it('says once, when the document has a place, what the person is to know then', () => {
+    const opened = listen(UNTITLED_OPEN_EVENT)
+    stops.push(opened.stop)
+    const told = vi.spyOn(notify, 'info').mockReturnValue('')
+    const open = (name: string) => {
+      openUntitledDocument({ bytes: encode('%PDF'), name, whenSaved: 'The versions stay.' })
+      return untitledDocument((opened.heard.at(-1) as { id: string }).id)!
+    }
+    const [inside, outside] = [open('In.pdf'), open('Out.pdf')]
+    expect(told).not.toHaveBeenCalled()
+    untitledDocumentSaved(inside.id, 'exports/In.pdf')
+    expect(told).toHaveBeenCalledTimes(1)
+    untitledDocumentPlaced(outside, 'Out.pdf', outside.bytes, { external: 'file-9', version: 'v1' })
+    untitledDocumentPlaced(outside, 'Out.pdf', outside.bytes, { external: 'file-9', version: 'v1' })
+    expect(told.mock.calls.map(([text]) => text)).toEqual(['The versions stay.', 'The versions stay.'])
+    forgetUntitledDocument(outside.id)
+    told.mockRestore()
   })
 
   it('answers false for a type no kit of this build opens', () => {

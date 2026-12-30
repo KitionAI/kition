@@ -1,0 +1,28 @@
+format: 1
+id: regressions/issue-retired-file-beside-a-folder
+feature: kition.workspace.earlier-files
+intent: >-
+  A file that no Kition opens any more stands alone, for the tree, the mover and the document index: Brand.ai beside
+  the folder Brand/ is no page with child pages. Renaming it moved the folder, and deleting it took the documents in
+  the folder for deleted. Opened from outside the workspace it is only named, never read, and its folder can be shown.
+layer: gate
+dimension: data-safety
+source:
+  kind: probe
+  from: second review before the launch 2026-12-28
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-app, filter: a_file_no_kition_opens_any_more_has_no_child_folder }
+  - cargo-test: { package: kition-app, filter: a_file_kition_no_longer_opens_is_only_named }
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/lib/documentIndex.spec.ts, src/features/workspace/lib/workspaceTree.spec.ts, src/features/workspace/components/WorkspaceFileViewerPane.spec.tsx, src/features/workspace/hooks/useDesktopFileOpens.spec.tsx]
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-29"
+timeout_s: 1200

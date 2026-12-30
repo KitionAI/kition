@@ -2975,6 +2975,7 @@ dependencies = [
  "kition-document-store",
  "kition-http",
  "kition-kdm",
+ "kition-workspace",
  "notify",
  "objc2",
  "objc2-app-kit",
@@ -3275,6 +3276,7 @@ dependencies = [
  "kition-kit-process-protocol",
  "kition-kits",
  "kition-store",
+ "kition-workspace",
  "serde",
  "serde_json",
  "sha2",
@@ -3356,6 +3358,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
+ "zip 4.6.1",
 ]
 
 [[package]]

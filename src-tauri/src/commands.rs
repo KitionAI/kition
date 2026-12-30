@@ -20,7 +20,7 @@ use crate::request::Request;
 use crate::supervisor::portal_base_url;
 use crate::updates::UpdateManager;
 use crate::windows::{Here, Windows};
-use crate::workspace::{assets, docstore, files, package, viewstate};
+use crate::workspace::{assets, docstore, files, package, renewal, viewstate};
 use crate::workspace_window::Placed;
 use crate::{desktop_state, feedback, pdf, window, workspace_window};
 
@@ -295,10 +295,47 @@ workspace_command!(create_workspace_document, files::create_document);
 workspace_command!(create_workspace_folder, files::create_folder);
 workspace_command!(move_workspace_document, files::move_document);
 workspace_command!(move_workspace_folder, files::move_folder);
-workspace_command!(renew_workspace_document, files::renew_document);
 workspace_command!(delete_workspace_document, files::delete_document);
 workspace_command!(count_workspace_folder_files, files::count_folder_files);
 workspace_command!(delete_workspace_folder, files::delete_folder);
+
+/// `renewal::renew_document`, with the document store a copy's versions go to.
+#[tauri::command]
+pub async fn renew_workspace_document(here: Here, request: Option<Value>) -> CommandResult {
+    let writing = here.writing().await?;
+    blocking(move || {
+        let _writing = writing;
+        let root = here.workspace_root();
+        let access = Access::of(&here.store_locks.lock_for(&root));
+        renewal::renew_document(&root, &req(request), access)
+            .map(|renewed| serde_json::to_value(renewed).unwrap_or_default())
+    })
+    .await
+}
+
+/// `renewal::renewed_bytes` of the workspace file `path`, or of the file outside the workspace
+/// `external` names.
+#[tauri::command]
+pub async fn read_renewed_document(
+    here: Here,
+    request: Option<Value>,
+) -> CommandResult<tauri::ipc::Response> {
+    let root = here.workspace_root();
+    let request = req(request);
+    let external = request
+        .string("external")
+        .map(|token| here.external.path(&token))
+        .transpose()?;
+    let bytes = blocking(move || match external {
+        Some(path) => renewal::renewed_bytes(&path, None),
+        None => {
+            let source = files::resolve_safe(&root, &request.str("path"), false, false)?;
+            renewal::renewed_bytes(&source.absolute, Some(&root))
+        }
+    })
+    .await?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
 
 /// `files::import_file`, with the document store a package's comments part goes to.
 #[tauri::command]

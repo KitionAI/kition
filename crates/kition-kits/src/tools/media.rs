@@ -70,12 +70,19 @@ fn failed(error: impl std::fmt::Display) -> KitToolError {
 
 /// The CLI accepts local filesystem paths explicitly supplied by its caller.
 pub async fn local(kits: &KitManager, input: &Value) -> KitToolResult {
-    run(kits, input, |path| Ok(PathBuf::from(path))).await
+    let local = |path: &str| Ok(PathBuf::from(path));
+    run(kits, input, local, local).await
 }
 
-/// Every file argument from the MCP client goes through the workspace's path checks.
+/// Every file argument from the MCP client goes through the workspace's path checks, and none is read that the
+/// host lets no agent have opened ([`KitManager::with_refused_files`]).
 pub(super) async fn workspace(kits: &KitManager, input: &Value) -> KitToolResult {
-    run(kits, input, |path| Ok(kits.resolve(path)?)).await
+    let resolve = |path: &str| Ok(kits.resolve(path)?);
+    let read = |path: &str| {
+        kits.refuse_to_agent(path)?;
+        resolve(path)
+    };
+    run(kits, input, read, resolve).await
 }
 
 /// One of the tool's commands on its scratch project, run as the tool (the host's feature
@@ -144,7 +151,13 @@ async fn source_frame(kits: &KitManager, project: &DocumentView, mut params: Map
     Ok(answer)
 }
 
-async fn run(kits: &KitManager, input: &Value, resolve: impl Fn(&str) -> Result<PathBuf, KitToolError>) -> KitToolResult {
+/// Runs the command `input` names on its sources, each where `read` says it is, and writes where `resolve` says.
+async fn run(
+    kits: &KitManager,
+    input: &Value,
+    read: impl Fn(&str) -> Result<PathBuf, KitToolError>,
+    resolve: impl Fn(&str) -> Result<PathBuf, KitToolError>,
+) -> KitToolResult {
     let Request { command, file, output, mut params } = serde_json::from_value(input.clone()).map_err(|e| KitToolError::invalid(e.to_string()))?;
     let (_, id, source) =
         *COMMANDS.iter().find(|(name, ..)| *name == command).ok_or_else(|| KitToolError::invalid(format!("unknown media command {command}")))?;
@@ -200,10 +213,10 @@ async fn run(kits: &KitManager, input: &Value, resolve: impl Fn(&str) -> Result<
             return Err(KitToolError::invalid(format!("use .{expected} for this output")));
         }
     }
+    let files = sources.iter().map(|name| read(name)).collect::<Result<Vec<_>, _>>()?;
     let dir = tempfile::tempdir().map_err(failed)?;
     let mut staged = Vec::with_capacity(sources.len());
-    for (i, name) in sources.iter().enumerate() {
-        let src = resolve(name)?;
+    for (i, (name, src)) in sources.iter().zip(files).enumerate() {
         if !src.is_file() {
             return Err(KitToolError::invalid(format!("{name} is not a regular file")));
         }

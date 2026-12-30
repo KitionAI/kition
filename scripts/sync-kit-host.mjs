@@ -67,10 +67,6 @@ const checkout = process.env.KITION_SDK || path.join(repo, '..', 'kition-sdk')
 // comment permission rule by role) and phases 3 to 5A (KDM state names, the document store, the
 // comments part).
 const revision = 'f86d5fab253c595c437a017d99d24af787db2229'
-// What Kition carries on top of `revision`: patches in scripts/kit-host-backports/, made on
-// `revision`'s sources and applied in this order before anything is copied. One whose name starts with
-// a kition-sdk commit is that commit, and goes when Kition copies a revision that has it.
-const backports = []
 let sdk = checkout
 if (fs.existsSync(path.join(checkout, '.git'))) {
   sdk = fs.mkdtempSync(path.join(os.tmpdir(), 'kition-sdk-snapshot-'))
@@ -89,7 +85,6 @@ if (fs.existsSync(path.join(checkout, '.git'))) {
     if (!from) throw new Error(`kition-sdk ${revision} has its shared crates in KitionPkg/kition-base: check that repository out beside this one, or set KITION_BASE`)
     extract(from, base, shared)
   }
-  for (const name of backports) execFileSync('git', ['apply', path.join(repo, 'scripts', 'kit-host-backports', name)], { cwd: sdk })
 }
 if (!fs.existsSync(path.join(sdk, 'schemas')) || !fs.existsSync(path.join(sdk, 'crates/kition-kdm'))) {
   if (process.argv.includes('--check')) {

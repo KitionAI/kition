@@ -8,15 +8,17 @@ import { hasSpaceAround } from '@/services/workspaceFiles'
 import { extensionOf, sanitizeFileName } from '@kition/sdk/host'
 import type { KitFilesPickParams, KitLinksPickParams } from '@kition/sdk/protocol'
 import { visiblePath } from './kitionFiles'
-import { hasSystemPicker, pickFromComputer } from './pickWorkspaceFile'
+import { KITION_KIT_HOST } from './kitionHost'
+import { chosenPlaceToken, hasSystemPicker, pickFromComputer } from './pickWorkspaceFile'
 
 type Entry = { path: string; name: string; folder: string; kind: 'file' | 'folder' }
 
 /**
  * What a kit asks the picker for: files, a folder, or a place to save (`files/pick`), or existing
- * files to link where they are (`links/pick`, mode `link`).
+ * files to link where they are (`links/pick`, mode `link`). `confirmReplacement` hears the one file the person
+ * was asked about and chose to replace, and the version it had when they were asked; without it, nothing may be replaced.
  */
-export type WorkspacePickRequest = (KitFilesPickParams & { workspaceOnly?: boolean; confirmReplacement?: (path: string) => void }) | ({ mode: 'link' } & KitLinksPickParams)
+export type WorkspacePickRequest = (KitFilesPickParams & { workspaceOnly?: boolean; confirmReplacement?: (path: string, version?: string) => void }) | ({ mode: 'link' } & KitLinksPickParams)
 
 const parentOf = (path: string) => path.split('/').slice(0, -1).join('/')
 
@@ -27,6 +29,15 @@ function flatten(items: WorkspaceDocumentTreeItem[], out: Entry[] = []) {
     if (item.type === 'folder') flatten(item.children ?? [], out)
   }
   return out
+}
+
+/** The version of the file at `path` now, as the file system finds it: under another case where names have none, or made since the workspace was listed. */
+const versionOf = (path: string) => KITION_KIT_HOST.stamp(path).catch(() => null)
+
+/** Why no editor is given the file `path`: Kition's paths would name its neighbour without the spaces around it, or the file in the folder its backslash stands for. */
+function refusal(path: string) {
+  if (hasSpaceAround(path)) return 'spaceAroundName'
+  return chosenPlaceToken(path) || visiblePath(path) ? null : 'backslashInName'
 }
 
 /**
@@ -49,7 +60,7 @@ function WorkspaceFilePicker({ request, documentPath, onSettle }: { request: Wor
   const multiple = files && Boolean(request.multiple)
   const [importing, setImporting] = useState(false)
   const [outsideFolder, setOutsideFolder] = useState(false)
-  const [spaced, setSpaced] = useState<string | null>(null)
+  const [refused, setRefused] = useState<{ name: string; why: NonNullable<ReturnType<typeof refusal>> } | null>(null)
   const accept = request.accept.map((extension) => extension.toLowerCase())
 
   useEffect(() => {
@@ -75,14 +86,21 @@ function WorkspaceFilePicker({ request, documentPath, onSettle }: { request: Wor
       .sort((a, b) => a.path.localeCompare(b.path))
   }, [accept, documentPath, entries, files, query, request.mode])
 
-  /** Answers the kit with `paths`, unless one would be taken for its neighbour (`hasSpaceAround`): the person hears why. */
-  const settle = (paths: string[]) => {
-    const refused = paths.find(hasSpaceAround) ?? null
-    setSpaced(refused)
-    if (refused === null) onSettle(paths)
+  /** Answers the kit with `paths`, unless one would be taken for another file (`refusal`): the person hears why. `replaced` is the version of the file they chose to replace. */
+  const settle = (paths: string[], replaces = false, replaced: string | null = null) => {
+    for (const name of paths) {
+      const why = refusal(name)
+      if (why) return setRefused({ name, why })
+    }
+    setRefused(null)
+    if (request.mode === 'save' && replaces) {
+      if (replaced === null) request.confirmReplacement?.(paths[0]!)
+      else request.confirmReplacement?.(paths[0]!, replaced)
+    }
+    onSettle(paths)
   }
   const choose = (path: string) => {
-    setSpaced(null)
+    setRefused(null)
     if (request.mode === 'save') setFolder(path)
     else setChosen((current) => (multiple ? (current.includes(path) ? current.filter((item) => item !== path) : [...current, path]) : [path]))
   }
@@ -90,10 +108,24 @@ function WorkspaceFilePicker({ request, documentPath, onSettle }: { request: Wor
   const saveExtension = extensionOf(savedName)
   const canSave = Boolean(name.trim()) && (!accept.length || accept.includes(saveExtension))
   const target = folder ? `${folder}/${savedName}` : savedName
-  const replaces = request.mode === 'save' && canSave && Boolean(entries?.some((entry) => entry.kind === 'file' && entry.path === target))
+  // What is at the place to save to, `null` for nothing. Nobody saves there before it is known: the version the person is
+  // asked about is the one that is replaced.
+  const [found, setFound] = useState<{ path: string; version: string | null } | null>(null)
+  const there = found?.path === target ? found : null
+  useEffect(() => {
+    if (request.mode !== 'save' || !canSave) return
+    let cancelled = false
+    void versionOf(target).then((version) => {
+      if (!cancelled) setFound({ path: target, version })
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [canSave, request.mode, target])
+  const replaces = request.mode === 'save' && canSave && (there?.version != null || Boolean(entries?.some((entry) => entry.kind === 'file' && entry.path === target)))
   const confirm = () => {
-    if (request.mode === 'save' && replaces && !hasSpaceAround(target)) request.confirmReplacement?.(target)
-    settle(request.mode === 'save' ? (canSave ? [target] : []) : chosen)
+    if (request.mode === 'save') settle(canSave ? [target] : [], replaces, there?.version)
+    else settle(chosen)
   }
   // The system's own dialog (KitFiles 1.2 FA6): files to open (copied in from outside the
   // workspace), a folder of the workspace, or a place to save anywhere on this computer.
@@ -103,9 +135,11 @@ function WorkspaceFilePicker({ request, documentPath, onSettle }: { request: Wor
     setImporting(true)
     setOutsideFolder(false)
     try {
-      const { refs, refused } = await pickFromComputer(documentPath, { ...request, accept, ...(savedName ? { suggestedName: savedName } : {}) })
-      if (refs.length) settle(multiple ? refs : refs.slice(0, 1))
-      else if (refused) setOutsideFolder(true)
+      const { refs, refused: outside } = await pickFromComputer(documentPath, { ...request, accept, ...(savedName ? { suggestedName: savedName } : {}) })
+      // The system's dialog asked before it answered with the name of a file that is there; which version it asked about, it does not say.
+      const version = request.mode === 'save' && refs[0] && !chosenPlaceToken(refs[0]) ? await versionOf(refs[0]) : null
+      if (refs.length) settle(multiple ? refs : refs.slice(0, 1), version !== null, version)
+      else if (outside) setOutsideFolder(true)
     } finally {
       setImporting(false)
     }
@@ -147,7 +181,7 @@ function WorkspaceFilePicker({ request, documentPath, onSettle }: { request: Wor
           ))}
         </div>
         {outsideFolder ? <p className="text-[13px] text-muted-foreground" data-testid="kit-file-picker-outside">{t('kitEditor.filePicker.outsideWorkspace')}</p> : null}
-        {spaced !== null ? <p className="text-[13px] text-muted-foreground" role="alert" data-testid="kit-file-picker-space">{t('kitHost.spaceAroundName', { name: spaced })}</p> : null}
+        {refused !== null ? <p className="text-[13px] text-muted-foreground" role="alert" data-testid="kit-file-picker-space">{t(`kitHost.${refused.why}`, { name: refused.name })}</p> : null}
         {replaces ? <p className="text-[13px] text-muted-foreground" data-testid="kit-file-picker-replaces">{t('kitEditor.filePicker.replaces', { name: savedName })}</p> : null}
         <ModalFooter>
           {fromComputer ? (
@@ -159,7 +193,7 @@ function WorkspaceFilePicker({ request, documentPath, onSettle }: { request: Wor
           <Button size="md" variant="subtle" onClick={() => onSettle([])} data-testid="kit-file-picker-cancel">
             {t('kitEditor.filePicker.cancel')}
           </Button>
-          <Button size="md" variant="primary" disabled={request.mode === 'save' ? entries === null || !canSave : !chosen.length} onClick={confirm} data-testid="kit-file-picker-confirm">
+          <Button size="md" variant="primary" disabled={request.mode === 'save' ? entries === null || !canSave || there === null : !chosen.length} onClick={confirm} data-testid="kit-file-picker-confirm">
             {t(`kitEditor.filePicker.confirm.${request.mode}`)}
           </Button>
         </ModalFooter>

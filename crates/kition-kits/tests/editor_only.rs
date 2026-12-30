@@ -200,6 +200,41 @@ async fn a_closed_file_names_the_host_s_own_opener() {
     assert!(!message.contains("Ask the person"), "{message}");
 }
 
+/// A file the host says no agent may have opened ([`KitManager::with_refused_files`]) is refused with the
+/// host's words before any editor is asked for it; every other file, and one that is not there, is as ever.
+#[tokio::test]
+async fn a_file_the_host_refuses_is_never_opened_for_a_call() {
+    let kit = kit("edrefused");
+    let dir = workspace();
+    for name in ["old.edrefused", "new.edrefused"] {
+        std::fs::write(dir.path().join(name), b"{}").unwrap_or_else(|error| panic!("{error}"));
+    }
+    let asked: Arc<Mutex<Vec<String>>> = Arc::default();
+    let asks = Arc::clone(&asked);
+    let kits = KitManager::new(Some(dir.path().to_path_buf()), vec![(kit, None)])
+        .with_editors()
+        .with_opener("show_document")
+        .with_unseen_opener(Arc::new(move |path| {
+            asks.lock().unwrap_or_else(|error| panic!("{error}")).push(path);
+            Box::pin(async { false })
+        }))
+        .with_refused_files(Arc::new(|file| file.ends_with("old.edrefused").then(|| "a person has to open it once".to_owned())));
+    let file = json!({ "path": "old.edrefused" });
+    let run = json!({ "path": "old.edrefused", "steps": [{ "command": "edit.rename" }] });
+    for (tool, input) in [("edrefused_inspect", file), ("edrefused_run", run)] {
+        let refused = call(&kits, tool, input).await;
+        let refused = refused.err().unwrap_or_else(|| panic!("{tool} read a refused file"));
+        assert_eq!(refused["error"]["code"], "unsupported", "{refused}");
+        assert_eq!(refused["error"]["message"], "`old.edrefused`: a person has to open it once.");
+    }
+    assert!(asked.lock().unwrap_or_else(|error| panic!("{error}")).is_empty());
+    for name in ["new.edrefused", "none.edrefused"] {
+        let refused = call(&kits, "edrefused_inspect", json!({ "path": name })).await;
+        assert_eq!(refused.err().map(|refused| refused["error"]["code"].clone()), Some(json!("not-open")), "{name}");
+    }
+    assert_eq!(*asked.lock().unwrap_or_else(|error| panic!("{error}")), ["new.edrefused"]);
+}
+
 /// A host that opens a file out of the person's sight ([`KitManager::with_unseen_opener`]) does so for a call
 /// on a file no editor has open, and the call runs in that editor. When it cannot, the call is refused as
 /// without it.

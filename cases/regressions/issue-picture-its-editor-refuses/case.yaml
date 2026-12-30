@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-picture-its-editor-refuses
+feature: kition.shell.viewer
+intent: >-
+  An SVG opens in the Design editor since Design edits it, and one that the editor cannot read (in UTF-16, or
+  over its size limit) opened nowhere, though the Viewer had always shown it. When the editor refuses a picture,
+  in the workspace or outside it, the Viewer shows it read-only and says why it is there; an editor that failed
+  for another reason, and a file that is no picture, say what they said before.
+layer: gate
+dimension: function
+source:
+  kind: probe
+  from: second review before the launch 2026-12-28
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/workspace/components/WorkspaceFileViewerPane.picture.spec.tsx, src/features/kits/kition/KitFrame.spec.tsx]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-29"
+timeout_s: 600

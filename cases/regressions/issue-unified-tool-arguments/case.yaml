@@ -1,0 +1,24 @@
+format: 1
+id: regressions/issue-unified-tool-arguments
+feature: kition.kits.unified-tools
+intent: >-
+  A kit_<action> tool takes every argument that any kit of the server takes, whichever kit comes first. The
+  arguments were the first kit's alone: with Board first, which takes no step `on`, an agent was never told that
+  every other kit does. The test of every published tool passes on its own.
+layer: gate
+dimension: ai
+source:
+  kind: probe
+  from: review before the launch 2026-12-28
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-kits, filter: unified }
+  - cargo-test: { package: kition-kits, filter: a_union_takes }
+  - cargo-test: { package: kition-kits, filter: every_published_tool_is_closed }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+since: "2026-12-28"
+timeout_s: 900

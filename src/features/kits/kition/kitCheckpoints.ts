@@ -167,7 +167,7 @@ export const KITION_VIEW_STATE = {
  * holds, read when the person chose that file. `refused` hears of each `conflict`, with the other file a Save As or a
  * first save wrote, if any.
  */
-export function kitHistoryHandlers({ path, kitId, preview, outside, lastBy, checkPath, saveDestination, held, replaced, refused: onConflict }: { refused?: (destination?: string) => void; held?: HeldDocumentData; replaced?: () => HeldDocumentData | undefined; saveDestination?: () => string | undefined; path: string; kitId: string; preview: boolean; outside?: boolean; lastBy: () => 'agent' | 'person'; checkPath: (wanted: string, path: string) => string }): Pick<KitHostHandlers, 'kdmStateWrite' | 'checkpoints' | 'viewState'> {
+export function kitHistoryHandlers({ path, kitId, preview, outside, lastBy, checkPath, saveDestination, held, replaced, refused: onConflict }: { refused?: (destination?: string) => void; held?: HeldDocumentData; replaced?: () => HeldDocumentData | undefined; saveDestination?: () => string | undefined; path: string; kitId: string; preview: boolean; outside?: boolean | (() => boolean); lastBy: () => 'agent' | 'person'; checkPath: (wanted: string, path: string) => string }): Pick<KitHostHandlers, 'kdmStateWrite' | 'checkpoints' | 'viewState'> {
   const confined = <P extends { path: string }, R>(run: (params: P) => R) => (params: P) => run({ ...params, path: checkPath(params.path, path) })
   return {
     kdmStateWrite: async ({ path: wanted, checkpoint: asked, ...kdmState }) => {
@@ -175,7 +175,7 @@ export function kitHistoryHandlers({ path, kitId, preview, outside, lastBy, chec
       const target = saveDestination?.()
       if (preview && !target) {
         const { comments } = kdmState
-        if (outside && comments?.role === 'home' && comments.threads.length) throw new Error(`${DOCUMENT_DATA_NOT_KEPT}: ${document} is outside the workspace, and its format has no place for comments`)
+        if ((typeof outside === 'function' ? outside() : outside) && comments?.role === 'home' && comments.threads.length) throw new Error(`${DOCUMENT_DATA_NOT_KEPT}: ${document} is outside the workspace, and its format has no place for comments`)
         return {}
       }
       const over = (target === undefined ? undefined : replaced?.()) ?? (target === undefined || target === document ? held : undefined)

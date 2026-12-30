@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { DELETED_KEPT_MS, duplicateDocumentIdentity, pruneDocumentStore } from './documentIndex'
+import { DELETED_KEPT_MS, duplicateDocumentIdentity, forgetDocument, pruneDocumentStore, renameDocument } from './documentIndex'
 
 const NOW = 1_800_000_000_000
 const DAY = 24 * 60 * 60 * 1000
@@ -112,5 +112,22 @@ describe('copying a file', () => {
     const state = desktop({ listed: ['a.md'], present: ['a.md'], entries: { 'a.md': 'd-a' } })
     await duplicateDocumentIdentity('a.md', 'a copy.md')
     expect(state.version).toBe('i0')
+  })
+})
+
+describe('a file no Kition opens any more, beside a folder with its name', () => {
+  const entries = { 'Brand.ai': 'd-file', 'Brand/Notes.md': 'd-notes' }
+
+  it('is renamed alone: the folder is not its child pages', async () => {
+    const state = desktop({ listed: ['Brand.ai', 'Brand/Notes.md'], entries })
+    await renameDocument('Brand.ai', 'Logo.ai')
+    expect(state.entries).toEqual({ 'Logo.ai': 'd-file', 'Brand/Notes.md': 'd-notes' })
+  })
+
+  it('is deleted alone: the documents in the folder keep theirs', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(NOW)
+    const state = desktop({ listed: ['Brand.ai', 'Brand/Notes.md'], entries })
+    await forgetDocument('Brand.ai')
+    expect(state.entries).toEqual({ [`.kition/data/deleted/d-file/${NOW}`]: 'd-file', 'Brand/Notes.md': 'd-notes' })
   })
 })

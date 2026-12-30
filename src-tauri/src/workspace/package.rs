@@ -76,7 +76,9 @@ use serde_json::{Value, json};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
-use kition_document_store::{Access, DocumentStore, INDEX_CONFLICT, Save, Write, is_damaged};
+use kition_document_store::{
+    Access, DocumentStore, Generation, INDEX_CONFLICT, Save, Write, is_damaged,
+};
 use kition_kdm::comments_part::{self, CommentsRole};
 
 use super::assets::{self, Asset, DEFAULT_MIME, clean_mime, is_hash, sha256_hex};
@@ -1054,23 +1056,8 @@ pub fn receive_entry(
     history: Option<&ReceivedHistory>,
 ) -> io::Result<String> {
     let file_id = uuid::Uuid::new_v4().to_string();
-    let meta = json!({ "fileId": file_id, "kit": kit, "path": path, "fileStamp": "" });
     let store = DocumentStore::new(root);
-    store.write_entry(
-        access,
-        &file_id,
-        Save {
-            write: Write {
-                meta: &meta,
-                snapshot: &[],
-                version: "",
-                blobs: Some(&[]),
-                comments,
-            },
-            checkpoint: None,
-            expected: None,
-        },
-    )?;
+    write_received(&store, access, &file_id, path, kit, comments, None)?;
     if let Some(history) = history {
         match store.receive_history(access, &file_id, &history.history, &history.states) {
             Ok(kept) => eprintln!("document data: {path} came with {kept} checkpoints"),
@@ -1084,15 +1071,67 @@ pub fn receive_entry(
     Ok(file_id)
 }
 
+/// Writes the entry `file_id` of [`receive_entry`] for the document at `path`, whose file the store
+/// then knows by its content; with `expected`, only while nobody else wrote it. Its history stays.
+pub fn write_received(
+    store: &DocumentStore,
+    access: Access,
+    file_id: &str,
+    path: &str,
+    kit: &str,
+    comments: Option<&[u8]>,
+    expected: Option<Generation>,
+) -> io::Result<()> {
+    let meta = json!({ "fileId": file_id, "kit": kit, "path": path, "fileStamp": "" });
+    let write = Write {
+        meta: &meta,
+        snapshot: &[],
+        version: "",
+        blobs: Some(&[]),
+        comments,
+    };
+    let save = Save {
+        write,
+        checkpoint: None,
+        expected,
+    };
+    store.write_entry(access, file_id, save).map(|_| ())
+}
+
 /// Binds `path` to the data entry `file_id` in the index; a binding `path` had is replaced.
 pub fn bind_entry(root: &Path, access: Access, path: &str, file_id: &str) -> io::Result<()> {
+    bind_when(root, access, path, file_id, |_| true).map(|_| ())
+}
+
+/// [`bind_entry`], unless the binding of `path` is no more `before`: the document got data of its own
+/// since, and keeps it. Answers whether `file_id` is bound.
+pub fn bind_unchanged(
+    root: &Path,
+    access: Access,
+    path: &str,
+    file_id: &str,
+    before: Option<&String>,
+) -> io::Result<bool> {
+    bind_when(root, access, path, file_id, |now| now == before)
+}
+
+fn bind_when(
+    root: &Path,
+    access: Access,
+    path: &str,
+    file_id: &str,
+    may: impl Fn(Option<&String>) -> bool,
+) -> io::Result<bool> {
     let store = DocumentStore::new(root);
     for _ in 0..INDEX_ATTEMPTS {
         let index = store.read_index()?;
         let mut entries = index.entries;
+        if !may(entries.get(path)) {
+            return Ok(false);
+        }
         entries.insert(path.to_owned(), file_id.to_owned());
         match docstore::write_index(root, access, &entries, index.version.as_deref()) {
-            Ok(_) => return Ok(()),
+            Ok(_) => return Ok(true),
             Err(error) if error.to_string().contains(INDEX_CONFLICT) => {}
             Err(error) => return Err(error),
         }

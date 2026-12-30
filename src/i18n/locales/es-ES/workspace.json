@@ -174,6 +174,7 @@
     "showInFinder_linux": "Mostrar en el gestor de archivos",
     "previewUnsupported": "{{label}} · La vista previa en la aplicación aún no es compatible",
     "previewTip": "Aún puedes mencionar este archivo con @ para que la IA lo analice directamente, o hacer clic en \"Abrir en el sistema\" para verlo con una aplicación nativa.",
+    "retired": "Kition ya no abre archivos {{extension}}. Este sigue donde estaba, sin cambios.",
     "readOnly": "Solo lectura",
     "zoomIn": "Acercar",
     "zoomOut": "Alejar",
@@ -181,6 +182,8 @@
     "actualSize": "Tamaño real",
     "loading": "Cargando…",
     "textTruncated": "Este archivo es grande: solo se muestran sus primeros 512 KB. Ábrelo en la aplicación del sistema para ver el resto.",
+    "editorRefused": "El editor no pudo abrir esta imagen, así que se muestra aquí en modo de solo lectura.",
+    "gone": "«{{name}}» ya no está ahí. Se movió, se renombró o se eliminó.",
     "clipboardRefused": "El portapapeles del sistema no aceptó la imagen."
   },
   "folderDialog": {
@@ -267,6 +270,7 @@
     "tryAgain": "Reintentar",
     "saveFailed": {
       "changed": "Otro programa cambió este archivo mientras se guardaba, y ese cambio no se reemplazó. Tus cambios se conservan.",
+      "taken": "Ya hay un archivo con este nombre y no se reemplazó. Tus cambios se conservan; guarda de nuevo para elegir otro nombre o para reemplazar ese archivo.",
       "diskFull": "No queda espacio en este disco. Libera espacio y vuelve a guardar.",
       "notAllowed": "Kition no tiene permiso para escribir este archivo. Revisa sus permisos y vuelve a guardar.",
       "unreachable": "Kition no puede conectar ahora con su servicio de archivos. Tus cambios se conservan; vuelve a guardar en un momento.",
@@ -385,7 +389,15 @@
       "failed": "No se pudo hacer la copia: {{reason}}"
     },
     "receivedCopy": "{{name}} trae sus propias imágenes y archivos, así que se copió en el espacio de trabajo. Los cambios se guardan en la copia: {{path}}",
-    "earlierDesign": "«{{name}}» se creó con el Design anterior, que ahora es Mockup. Se abre como {{path}}; el archivo antiguo está en la Papelera.",
+    "earlierDesign": "«{{name}}» se creó con el Design anterior, que ahora es Mockup. En su lugar se abre su copia para Mockup, {{path}}; «{{name}}» no ha cambiado.",
+    "earlierVersionsLeft": "Algunas de sus versiones anteriores no se pudieron copiar. Se quedan con el original.",
+    "earlierDesignFailed": "Este archivo se creó con el Design anterior, que ahora es Mockup, y no se pudo guardar una copia para Mockup a su lado. El archivo no ha cambiado. Inténtalo de nuevo cuando se pueda escribir en su carpeta, o abre la copia y elige dónde guardarla; en ese caso, las versiones anteriores se quedan con este archivo.",
+    "earlierDesignTooLarge": "Este archivo se creó con un Kition anterior y es más grande de lo que Kition puede copiar para el editor que lo abre ahora. El archivo no ha cambiado.",
+    "earlierDesignUnread": "Kition no pudo leer este archivo para saber a qué editor pertenece. El archivo no ha cambiado.",
+    "earlierDesignUnsaved": "«{{name}}» se creó con el Design anterior, que ahora es Mockup. No ha cambiado, pero no se pudo guardar una copia a su lado. La copia está abierta: guarda {{path}} donde quieras conservarla.",
+    "openEarlierCopy": "Abrir la copia",
+    "earlierVersionsStay": "La copia empieza sin versiones anteriores. Las que tenga «{{name}}» se quedan con ese archivo.",
+    "earlierCopyNoEditor": "Este Kition no tiene un editor para {{name}}, así que la copia no se abrió. No se cambió nada.",
     "linkedAside_one": "{{count}} archivo vinculado de {{name}} no se pudo poner donde el documento lo busca. Está en «{{folder}}»: elígelo de nuevo en el documento.",
     "linkedAside_other": "{{count}} archivos vinculados de {{name}} no se pudieron poner donde el documento los busca. Están en «{{folder}}»: elígelos de nuevo en el documento.",
     "dataLeft": "No se pudieron incorporar los comentarios ni las versiones anteriores que traía {{name}}. Siguen en la copia que importaste."
@@ -616,6 +628,7 @@
     "saveAsTooLarge": "El documento es demasiado grande para guardarlo.",
     "saveAsDestinationUnsaved": "El archivo elegido está abierto con cambios sin guardar. Guárdalo o ciérralo primero.",
     "saveAsDestinationChanged": "Los comentarios u otros datos del archivo elegido cambiaron después de elegirlo, así que no se reemplazó. Guarda de nuevo para reemplazarlo tal como está ahora.",
+    "saveAsFileChanged": "El archivo elegido cambió después de elegirlo, así que no se reemplazó. Guarda de nuevo para reemplazarlo tal como está ahora.",
     "saveAsNotSaved": "El editor no pudo guardar el documento.",
     "chooseFile": "Elige un archivo",
     "chooseFilesForPdf": "Elige los archivos para convertir en PDF",
@@ -624,6 +637,7 @@
     "beforeCloseTimedOut": "El documento tardó demasiado en prepararse para cerrarse.",
     "beforeCloseNotRun": "El documento no pudo ejecutar su paso antes de cerrarse.",
     "spaceAroundName": "«{{name}}» empieza o termina con un espacio y el editor no puede distinguirlo del archivo sin él. Cámbiale el nombre primero.",
+    "backslashInName": "«{{name}}» tiene una barra invertida en su nombre y el editor lo tomaría por un archivo dentro de una carpeta. Elige otro nombre o cambia antes el nombre del archivo.",
     "ai": {
       "noModel": "No hay ningún modelo de IA configurado. En Ajustes › Modelos y proveedores, inicia sesión en Kition o guarda una clave API de tu propio proveedor.",
       "noImageModel": "No hay ningún modelo de imagen configurado. En Ajustes › Modelos y proveedores, conecta un proveedor que cree imágenes y elige un modelo de imagen como gpt-image-1. DeepSeek y Kimi solo crean texto.",

@@ -28,6 +28,9 @@ export function openFailureLimit(reason: string): string | undefined {
 const DISK_FULL = /no space left|os error 28|disk (is )?full|enospc/i
 const NOT_ALLOWED = /permission denied|os error 13|read-only file system|os error 30|access denied|eacces|erofs/i
 
+/** The runtime's refusal of a new file where one is already (`write_file`, kition-kits). */
+const TAKEN = /a new file never replaces one/i
+
 /** Whether a save was refused because the file is not the version its editor holds: changed, moved or deleted. */
 function overAnotherVersion(error: unknown) {
   return (error as { response?: { status?: number } } | null)?.response?.status === 409 || (error instanceof Error ? error.message : String(error)).includes('WORKSPACE_SAVE_CONFLICT')
@@ -49,6 +52,7 @@ export function saveFailureText(error: unknown) {
   const reason = error instanceof Error ? error.message : String(error)
   console.warn('[kit save] failed:', reason)
   if (overAnotherVersion(error)) return t('workspace:kitEditor.saveFailed.changed')
+  if (TAKEN.test(reason)) return t('workspace:kitEditor.saveFailed.taken')
   if (status === 507 || DISK_FULL.test(reason)) return t('workspace:kitEditor.saveFailed.diskFull')
   if (status === 403 || NOT_ALLOWED.test(reason)) return t('workspace:kitEditor.saveFailed.notAllowed')
   if (!status && openFailureKind(reason) === 'unreachable') return t('workspace:kitEditor.saveFailed.unreachable')

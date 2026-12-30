@@ -41,7 +41,7 @@ export function useUnsavedLeaveGuard(askUnsavedClose: (scope: UnsavedCloseScope)
         const paths = openFilesWithUnsavedEdits()
         const untitled = untitledDocumentsWithEdits()
         if (!paths.length && !untitled.length) return runAllBeforeClose(failed)
-        const names = [...paths.map((path) => path.split('/').pop() ?? path), ...untitled.map((document) => document.name)]
+        const names = [...paths.map((path) => path.split('/').pop() ?? path), ...untitled.map((document) => document.title ?? document.name)]
         // Quit from the Dock or a logout may find the window minimized or behind another app's.
         void triggerWindowAction('front').catch((error: unknown) => console.warn('[desktop] could not bring the window to the front', error))
         const choice = await askUnsavedClose({ kind: 'window', names: names.map((name) => getWorkspaceItemTitle(name)) })

@@ -174,6 +174,7 @@
     "showInFinder_linux": "Show in File Manager",
     "previewUnsupported": "{{label}} · In-app preview is not supported yet",
     "previewTip": "You can still @-mention this file so the AI can parse it directly, or click \"Open in system\" to view it with a native app.",
+    "retired": "Kition no longer opens {{extension}} files. This one is where it was, unchanged.",
     "readOnly": "Read only",
     "zoomIn": "Zoom in",
     "zoomOut": "Zoom out",
@@ -181,6 +182,8 @@
     "actualSize": "Actual size",
     "loading": "Loading…",
     "textTruncated": "This file is large: only its first 512 KB are shown. Open it in the system app to see the rest.",
+    "editorRefused": "The editor could not open this picture, so it is shown here read-only.",
+    "gone": "“{{name}}” is not there any more. It was moved, renamed or deleted.",
     "clipboardRefused": "The system clipboard did not take the image."
   },
   "folderDialog": {
@@ -267,6 +270,7 @@
     "tryAgain": "Try again",
     "saveFailed": {
       "changed": "Another program changed this file while it was being saved, and that change was not replaced. Your changes are kept.",
+      "taken": "A file with this name is already there, and it was not replaced. Your changes are kept; save again to choose another name, or to replace that file.",
       "diskFull": "There is no space left on this disk. Free up some space, then save again.",
       "notAllowed": "Kition is not allowed to write this file. Check its permissions, then save again.",
       "unreachable": "Kition can't reach its file service right now. Your changes are kept; save again in a moment.",
@@ -385,7 +389,15 @@
       "failed": "The copy could not be made: {{reason}}"
     },
     "receivedCopy": "{{name}} came with its own pictures and files, so it was copied into the workspace. Changes are saved in the copy: {{path}}",
-    "earlierDesign": "“{{name}}” was made with the earlier Design, which is now Mockup. It opens as {{path}}; the old file is in the Trash.",
+    "earlierDesign": "“{{name}}” was made with the earlier Design, which is now Mockup. Its Mockup copy, {{path}}, opens in its place; “{{name}}” itself is unchanged.",
+    "earlierVersionsLeft": "Some of its earlier versions could not be copied. They stay with the original.",
+    "earlierDesignFailed": "This file was made with the earlier Design, which is now Mockup, and no copy for Mockup could be saved beside it. The file is unchanged. Try again when its folder can be written to, or open the copy and choose where to save it; earlier versions then stay with this file.",
+    "earlierDesignTooLarge": "This file was made with an earlier Kition and is larger than Kition can copy for the editor that opens it now. The file is unchanged.",
+    "earlierDesignUnread": "Kition could not read this file to see which editor it belongs to. The file is unchanged.",
+    "earlierDesignUnsaved": "“{{name}}” was made with the earlier Design, which is now Mockup. It is unchanged, but no copy could be saved beside it. The copy is open: save {{path}} where you want to keep it.",
+    "openEarlierCopy": "Open the copy",
+    "earlierVersionsStay": "The copy starts without earlier versions. Any that “{{name}}” has stay with it.",
+    "earlierCopyNoEditor": "This Kition has no editor for {{name}}, so the copy was not opened. Nothing was changed.",
     "linkedAside_one": "{{count}} file {{name}} links could not go where the document looks for it. It is in “{{folder}}”: choose it again in the document.",
     "linkedAside_other": "{{count}} files {{name}} links could not go where the document looks for them. They are in “{{folder}}”: choose them again in the document.",
     "dataLeft": "The comments and earlier versions that {{name}} came with could not be taken in. They are still in the copy you imported."
@@ -616,6 +628,7 @@
     "saveAsTooLarge": "The document is too large to save.",
     "saveAsDestinationUnsaved": "The chosen file is open with unsaved edits. Save or close it first.",
     "saveAsDestinationChanged": "The comments or other data of the chosen file changed after you chose it, so it was not replaced. Save again to replace it as it is now.",
+    "saveAsFileChanged": "The chosen file changed after you chose it, so it was not replaced. Save again to replace it as it is now.",
     "saveAsNotSaved": "The editor could not save the document.",
     "chooseFile": "Choose a file",
     "chooseFilesForPdf": "Choose files to make PDFs of",
@@ -624,6 +637,7 @@
     "beforeCloseTimedOut": "The document took too long to get ready to close.",
     "beforeCloseNotRun": "The document could not run its step before closing.",
     "spaceAroundName": "“{{name}}” begins or ends with a space, and an editor cannot tell it from the file without it. Rename it first.",
+    "backslashInName": "“{{name}}” has a backslash in its name, and an editor would take it for a file in a folder. Choose another name, or rename the file first.",
     "ai": {
       "noModel": "No AI model is set up. In Settings › Models & providers, sign in to Kition or save an API key of your own provider.",
       "noImageModel": "No image model is set up. In Settings › Models & providers, connect a provider that makes images and choose an image model such as gpt-image-1. DeepSeek and Kimi make text only.",
