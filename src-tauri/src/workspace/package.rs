@@ -76,7 +76,9 @@ use serde_json::{Value, json};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
-use kition_document_store::{Access, DocumentStore, INDEX_CONFLICT, Save, Write, is_damaged};
+use kition_document_store::{
+    Access, DocumentStore, Generation, INDEX_CONFLICT, Save, Write, is_damaged,
+};
 use kition_kdm::comments_part::{self, CommentsRole};
 
 use super::assets::{self, Asset, DEFAULT_MIME, clean_mime, is_hash, sha256_hex};
@@ -1054,23 +1056,8 @@ pub fn receive_entry(
     history: Option<&ReceivedHistory>,
 ) -> io::Result<String> {
     let file_id = uuid::Uuid::new_v4().to_string();
-    let meta = json!({ "fileId": file_id, "kit": kit, "path": path, "fileStamp": "" });
     let store = DocumentStore::new(root);
-    store.write_entry(
-        access,
-        &file_id,
-        Save {
-            write: Write {
-                meta: &meta,
-                snapshot: &[],
-                version: "",
-                blobs: Some(&[]),
-                comments,
-            },
-            checkpoint: None,
-            expected: None,
-        },
-    )?;
+    write_received(&store, access, &file_id, path, kit, comments, None)?;
     if let Some(history) = history {
         match store.receive_history(access, &file_id, &history.history, &history.states) {
             Ok(kept) => eprintln!("document data: {path} came with {kept} checkpoints"),
@@ -1082,6 +1069,33 @@ pub fn receive_entry(
         }
     }
     Ok(file_id)
+}
+
+/// Writes the entry `file_id` of [`receive_entry`] for the document at `path`, whose file the store
+/// then knows by its content; with `expected`, only while nobody else wrote it. Its history stays.
+pub fn write_received(
+    store: &DocumentStore,
+    access: Access,
+    file_id: &str,
+    path: &str,
+    kit: &str,
+    comments: Option<&[u8]>,
+    expected: Option<Generation>,
+) -> io::Result<()> {
+    let meta = json!({ "fileId": file_id, "kit": kit, "path": path, "fileStamp": "" });
+    let write = Write {
+        meta: &meta,
+        snapshot: &[],
+        version: "",
+        blobs: Some(&[]),
+        comments,
+    };
+    let save = Save {
+        write,
+        checkpoint: None,
+        expected,
+    };
+    store.write_entry(access, file_id, save).map(|_| ())
 }
 
 /// Binds `path` to the data entry `file_id` in the index; a binding `path` had is replaced.

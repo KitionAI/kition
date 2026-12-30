@@ -7,9 +7,9 @@
 //! The person's file is only ever read: it stays where it is, byte for byte, and the copy takes a
 //! name beside it that no file has, once it is whole. The copy names the file it was made of, by its
 //! bytes and its place (`converted-from.json`, which Mockup keeps when it saves). So the same file
-//! opened again opens the same copy, also after the person renamed the copy, and a duplicate of the
-//! file never opens the copy the person worked on. A file changed, moved or renamed since is given a
-//! copy of its own.
+//! opened again opens the same copy, also after the person renamed the copy or moved the whole
+//! workspace, and a duplicate of the file, in this workspace or another, never opens the copy the
+//! person worked on. A file changed, moved or renamed since is given a copy of its own.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -27,6 +27,8 @@ use sha2::{Digest, Sha256};
 use tempfile::TempPath;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
+
+use crate::assets::workspace_id_in;
 
 /// The object that holds a document.
 #[derive(Deserialize)]
@@ -94,59 +96,62 @@ const MIMETYPE: &str = "mimetype";
 const ORIGIN: &str = "converted-from.json";
 const MAX_ORIGIN: u64 = 4096;
 
-/// The file a copy was made of.
+/// An earlier design as its copy names it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct Origin {
     /// Of its bytes.
     sha256: String,
-    /// Where it was ([`places`]).
+    #[serde(flatten)]
+    place: Place,
+}
+
+impl Origin {
+    fn is(&self, other: &Self) -> bool {
+        self.sha256 == other.sha256 && self.place.is(&other.place)
+    }
+}
+
+/// Where a file is. As hashes, so that a copy the person sends to somebody names none of their folders.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct Place {
+    /// On this computer.
     place: String,
+    /// In its workspace, with the workspace's own id: the place holds when the workspace moves, and is
+    /// no file's of another one. `None` for a file in no workspace, or in one that has no id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    within: Option<String>,
 }
 
-/// An earlier design as a copy of it would name it.
-struct Source {
-    sha256: String,
-    /// Where it is, as a copy may say it; one made now says the first.
-    places: Vec<String>,
-}
-
-impl Source {
-    fn origin(&self) -> Origin {
-        Origin {
-            sha256: self.sha256.clone(),
-            place: self.places.first().cloned().unwrap_or_default(),
-        }
+impl Place {
+    fn of(path: &Path, root: Option<&Path>) -> io::Result<Self> {
+        let hash = |start: &str, path: &Path| {
+            let parts: Vec<_> = path
+                .components()
+                .map(|part| part.as_os_str().to_string_lossy())
+                .collect();
+            hex::encode(Sha256::digest(format!("{start}{}", parts.join("/"))))
+        };
+        let real = match fs::canonicalize(path) {
+            Ok(real) => real,
+            // A library may be gone; its folder is there.
+            Err(_) => fs::canonicalize(folder_of(path))?.join(path.file_name().unwrap_or_default()),
+        };
+        let within = match root.and_then(|root| Some((root, workspace_id_in(root)?))) {
+            Some((root, id)) => real
+                .strip_prefix(fs::canonicalize(root)?)
+                .ok()
+                .map(|within| hash(&format!("{id}:"), within)),
+            None => None,
+        };
+        Ok(Self {
+            place: hash("", &real),
+            within,
+        })
     }
 
-    fn is(&self, origin: &Origin) -> bool {
-        self.sha256 == origin.sha256 && self.places.contains(&origin.place)
+    fn is(&self, other: &Self) -> bool {
+        self.place == other.place || (self.within.is_some() && self.within == other.within)
     }
-}
-
-/// Where the file `path` is: from the folder `root` when it is in there, which holds when the
-/// workspace moves, and on this computer. As hashes, so that a copy the person sends to somebody
-/// names none of their folders.
-fn places(path: &Path, root: Option<&Path>) -> io::Result<Vec<String>> {
-    let place = |path: &Path| {
-        let parts: Vec<_> = path
-            .components()
-            .map(|part| part.as_os_str().to_string_lossy())
-            .collect();
-        hex::encode(Sha256::digest(parts.join("/").as_bytes()))
-    };
-    let real = match fs::canonicalize(path) {
-        Ok(real) => real,
-        // A library may be gone; its folder is there.
-        Err(_) => fs::canonicalize(folder_of(path))?.join(path.file_name().unwrap_or_default()),
-    };
-    let mut places = Vec::new();
-    if let Some(root) = root
-        && let Ok(within) = real.strip_prefix(fs::canonicalize(root)?)
-    {
-        places.push(place(within));
-    }
-    places.push(place(&real));
-    Ok(places)
 }
 
 /// The Mockup file of an earlier design.
@@ -168,7 +173,7 @@ pub struct Draft {
     file: TempPath,
     /// The design it was made of.
     path: PathBuf,
-    source: Source,
+    source: Origin,
     libraries: Libraries,
     _one: MutexGuard<'static, ()>,
 }
@@ -312,6 +317,11 @@ fn prepare_within(
 }
 
 impl Draft {
+    /// The finished file, under the hidden name it has until it is placed.
+    pub fn file(&self) -> &Path {
+        &self.file
+    }
+
     /// A kept state of the design (its content, as the document store has it) as Mockup reads it;
     /// `None` when it is no such state.
     pub fn state(&self, state: &[u8]) -> Option<Vec<u8>> {
@@ -346,7 +356,7 @@ fn has_extension(path: &Path, extension: &str) -> bool {
 /// Puts the finished file beside `path` under its name with `.kmockup`, a number after it when that
 /// is taken by anything but a copy of `source`. No file is ever replaced, and no part of this one is
 /// ever read under that name.
-fn place_beside(mut finished: TempPath, path: &Path, source: &Source) -> io::Result<Copy> {
+fn place_beside(mut finished: TempPath, path: &Path, source: &Origin) -> io::Result<Copy> {
     for number in 1..1000 {
         let target = path.with_file_name(numbered_name(path, number));
         let refused = match finished.persist_noclobber(&target) {
@@ -385,7 +395,7 @@ fn place_beside(mut finished: TempPath, path: &Path, source: &Source) -> io::Res
 
 /// The copy made of `source`, the file `path`, in its folder: the one with the name it was given, else
 /// the only one there is. Of several with other names none can be told to be the person's.
-fn copy_of(path: &Path, source: &Source) -> io::Result<Option<PathBuf>> {
+fn copy_of(path: &Path, source: &Origin) -> io::Result<Option<PathBuf>> {
     let stem = path.file_stem().unwrap_or_default().to_string_lossy();
     let number_of = |its: &str| match its.strip_prefix(&*stem)? {
         "" => Some(1),
@@ -446,12 +456,15 @@ struct End {
 }
 
 impl End {
-    /// Looked for in the last 64 KB, before the list is read: a file that says it has more files than
-    /// `limits` allow, or uses the 64-bit records Kition's files never have, is an error.
+    /// Looked for before the list is read: a file that says it has more files than `limits` allow, or
+    /// uses the 64-bit records Kition's files never have, is an error.
     fn of(file: &mut File, limits: &Limits) -> io::Result<Self> {
         const SIZE: usize = 22;
+        /// As far back from the end of the file as the kits' ZIP reader looks (zip 9: 64 KB, and an end
+        /// record with its signature as it holds one in memory).
+        const TAIL: u64 = (1 << 16) + 32 + 4;
         let length = file.metadata()?.len();
-        let tail = length.min(SIZE as u64 + u64::from(u16::MAX));
+        let tail = length.min(TAIL);
         file.seek(SeekFrom::Start(length - tail))?;
         let mut end = Vec::new();
         file.take(tail).read_to_end(&mut end)?;
@@ -483,10 +496,12 @@ impl End {
     }
 
     /// The ZIP `file` has this end, and no two readers read it differently: every name is there once,
-    /// and nothing else in the file passes for its end.
+    /// nothing else in the file passes for its end, and it begins where the file does (another one in
+    /// front of it would be read from there).
     fn open(&self, file: File) -> io::Result<ZipArchive<BufReader<File>>> {
         let archive = ZipArchive::new(BufReader::new(file)).map_err(unreadable)?;
-        if archive.central_directory_start() == self.list
+        if archive.offset() == 0
+            && archive.central_directory_start() == self.list
             && archive.len() == usize::from(self.files)
         {
             return Ok(archive);
@@ -519,6 +534,37 @@ impl Limits {
         Err(too_much(format!(
             "the file is larger than {} MB",
             self.file >> 20
+        )))
+    }
+
+    fn check_entries(&self, count: usize) -> io::Result<()> {
+        if count <= usize::from(self.entries) {
+            return Ok(());
+        }
+        Err(too_much(format!(
+            "it holds more than {} files",
+            self.entries
+        )))
+    }
+
+    /// `size` is what `name` has unpacked.
+    fn check_entry(&self, name: &str, size: u64) -> io::Result<()> {
+        if size <= self.entry {
+            return Ok(());
+        }
+        Err(too_much(format!(
+            "{name} in it is larger than {} MB",
+            self.entry >> 20
+        )))
+    }
+
+    fn check_total(&self, total: u64) -> io::Result<()> {
+        if total <= self.total {
+            return Ok(());
+        }
+        Err(too_much(format!(
+            "unpacked, it is larger than {} MB",
+            self.total >> 20
         )))
     }
 }
@@ -568,21 +614,10 @@ impl Earlier {
         let mut total = 0_u64;
         for index in 0..archive.len() {
             let entry = archive.by_index_raw(index).map_err(io::Error::other)?;
-            if entry.size() > limits.entry {
-                return Err(too_much(format!(
-                    "{} in it is larger than {} MB",
-                    entry.name(),
-                    limits.entry >> 20
-                )));
-            }
+            limits.check_entry(entry.name(), entry.size())?;
             total = total.saturating_add(entry.size());
         }
-        if total > limits.total {
-            return Err(too_much(format!(
-                "unpacked, it is larger than {} MB",
-                limits.total >> 20
-            )));
-        }
+        limits.check_total(total)?;
         Ok(Some(Self {
             path: path.to_owned(),
             file,
@@ -593,15 +628,15 @@ impl Earlier {
     }
 
     /// What the copy says it is made of, from the bytes it is made of.
-    fn source(&mut self, root: Option<&Path>) -> io::Result<Source> {
+    fn source(&mut self, root: Option<&Path>) -> io::Result<Origin> {
         let mut hasher = Sha256::new();
         // The archive reads the same open file, and goes to where it reads from each time.
         self.file.seek(SeekFrom::Start(0))?;
         io::copy(&mut self.file, &mut hasher)?;
         self.check_unchanged()?;
-        Ok(Source {
+        Ok(Origin {
             sha256: hex::encode(hasher.finalize()),
-            places: places(&self.path, root)?,
+            place: Place::of(&self.path, root)?,
         })
     }
 
@@ -619,13 +654,18 @@ impl Earlier {
     }
 
     /// Writes the Mockup file with this one's content. Every part but the JSON ones is copied as it
-    /// is packed.
+    /// is packed. The copy has a part more, and its JSON may be longer: it keeps to the limits too.
     fn write_copy<W: Write + Seek>(
         &mut self,
-        source: &Source,
+        source: &Origin,
         libraries: &Libraries,
         writer: W,
     ) -> io::Result<()> {
+        let limits = self.limits;
+        let has_origin = self.archive.index_for_name(ORIGIN).is_some();
+        limits.check_entries(self.archive.len() + usize::from(!has_origin))?;
+        let origin = [&serde_json::to_vec(source)?[..], b"\n"].concat();
+        let mut total = (EARLIER.is.mimetype.len() + origin.len()) as u64;
         let options = |method| SimpleFileOptions::default().compression_method(method);
         let mut writer = ZipWriter::new(writer);
         // `mimetype` comes first and is stored, so that a file's kind is read without unzipping it.
@@ -643,21 +683,25 @@ impl Earlier {
                 continue;
             }
             if !name.ends_with(".json") {
+                total = total.saturating_add(entry.size());
                 writer.raw_copy_file(entry).map_err(io::Error::other)?;
                 continue;
             }
             drop(entry);
             let entry = self.archive.by_index(index).map_err(io::Error::other)?;
-            let mut entry = Bounded::new(entry, self.limits.entry);
+            let mut entry = Bounded::new(entry, limits.entry);
             let mut data = Vec::new();
             entry.read_to_end(&mut data)?;
             entry.check(&name)?;
+            let data = part_today(&data, libraries).unwrap_or(data);
+            limits.check_entry(&name, data.len() as u64)?;
+            total = total.saturating_add(data.len() as u64);
             start(&mut writer, &name, method)?;
-            writer.write_all(part_today(&data, libraries).as_ref().unwrap_or(&data))?;
+            writer.write_all(&data)?;
         }
+        limits.check_total(total)?;
         start(&mut writer, ORIGIN, CompressionMethod::Stored)?;
-        writer.write_all(&serde_json::to_vec(&source.origin())?)?;
-        writer.write_all(b"\n")?;
+        writer.write_all(&origin)?;
         writer.finish().map_err(io::Error::other)?.flush()
     }
 }
@@ -801,10 +845,8 @@ impl Libraries {
             // The person has only the copy left, which says that it was made of the library.
             let copy = library.with_extension(&EARLIER.is.extension);
             let origin = made_of(&copy)?;
-            places(&library, root)
-                .ok()?
-                .contains(&origin.place)
-                .then_some(copy)?
+            let place = Place::of(&library, root).ok()?;
+            place.is(&origin.place).then_some(copy)?
         };
         Some(format!("{folder}{}", copy.file_name()?.to_str()?))
     }

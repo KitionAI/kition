@@ -6,14 +6,14 @@ use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
 
-use kition_document_store::{Access, DocumentStore, HISTORY_FORMAT};
+use kition_document_store::{Access, DocumentStore, Generation, HISTORY_FORMAT};
 use kition_workspace::earlier_design::{self, Draft, Prepared};
 use serde::Serialize;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
 use super::files::{Resolved, resolve_safe};
-use super::package::{ReceivedHistory, bind_unchanged, receive_entry};
+use super::package::{ReceivedHistory, bind_unchanged, receive_entry, write_received};
 use crate::request::Request;
 
 /// The most bytes of versions a copy takes with it: they are in memory together.
@@ -86,14 +86,20 @@ fn place_with_data(
             ..Carried::default()
         }
     });
-    let expected = beside(Path::new(&earlier_design::copy_name(&source.absolute)));
-    let entry = carried.store(root, access, &expected);
+    // The store takes the finished file's hash now: renamed before its first save, the copy is known by it.
+    let entry = carried.store(root, access, &beside(draft.file()));
     let before = store.read_index().map(|index| index.entries);
     let placed = draft.place();
     let attached = match (&entry, &placed, before) {
         (Ok(Some(entry)), Ok(copy), Ok(before)) if copy.made => {
             let path = beside(&copy.path);
-            bind_unchanged(root, access, &path, &entry.id, before.get(&path))
+            let bound = bind_unchanged(root, access, &path, &entry.id, before.get(&path));
+            if matches!(bound, Ok(true))
+                && let Err(error) = carried.name(&store, access, &path, entry)
+            {
+                tracing::warn!("the data of {path} names it from its next save on: {error}");
+            }
+            bound
         }
         _ => Ok(false),
     };
@@ -207,6 +213,7 @@ fn carry(
 /// An entry of the store with what a copy takes, which no file has yet.
 struct Stored {
     id: String,
+    generation: Generation,
     /// Whether the store took every version.
     is_whole: bool,
 }
@@ -219,10 +226,29 @@ impl Carried {
         }
         let (kit, comments) = (earlier_design::kit(), self.comments.as_deref());
         let id = receive_entry(root, access, path, kit, comments, self.history.as_ref())?;
-        let is_whole = DocumentStore::new(root)
+        let store = DocumentStore::new(root);
+        let is_whole = store
             .history(&id)
             .is_ok_and(|versions| versions.len() == self.count);
-        Ok(Some(Stored { id, is_whole }))
+        Ok(Some(Stored {
+            generation: store.generation(&id)?,
+            id,
+            is_whole,
+        }))
+    }
+
+    /// The copy with the data `entry` is at `path` now. Refused when somebody saved it by then: their
+    /// save says so too.
+    fn name(
+        &self,
+        store: &DocumentStore,
+        access: Access,
+        path: &str,
+        entry: &Stored,
+    ) -> io::Result<()> {
+        let (kit, comments) = (earlier_design::kit(), self.comments.as_deref());
+        let expected = Some(entry.generation);
+        write_received(store, access, &entry.id, path, kit, comments, expected)
     }
 }
 
@@ -457,6 +483,37 @@ mod tests {
         let labels: Vec<_> = store.history(&copy).unwrap();
         let labels: Vec<_> = labels.into_iter().filter_map(|it| it.label).collect();
         assert_eq!(labels, ["last", "first"]);
+    }
+
+    /// The copy is known by its content from the start: renamed outside Kition before its first save, it
+    /// has its versions still, also when its name was another file's.
+    #[test]
+    fn a_copy_renamed_before_its_first_save_keeps_its_versions() {
+        for taken in [false, true] {
+            let (_folder, root) = workspace();
+            with_versions(&root, &[("first", b""), ("second", b"")]);
+            let there = |name: &str| root.join("Work").join(name);
+            if taken {
+                fs::write(there("App.kmockup"), b"another").unwrap();
+            }
+            let name = if taken {
+                "App 2.kmockup"
+            } else {
+                "App.kmockup"
+            };
+            let made = renew_document(&root, &request("Work/App.kdesign", true), Access::Writer);
+            let path = format!("Work/{name}");
+            assert_eq!(made.unwrap(), renewed(&path, true, false));
+            let store = DocumentStore::new(&root);
+            let copy = store.file_id(&path).unwrap().unwrap();
+            let entry = store.read_entry(&copy).unwrap().unwrap();
+            assert_eq!(entry.meta["path"], path);
+
+            fs::rename(there(name), there("Final.kmockup")).unwrap();
+            let known = store.recognize("Work/Final.kmockup").unwrap();
+            assert_eq!(known.as_ref(), Some(&copy), "{name}");
+            assert_eq!(store.history(&copy).unwrap().len(), 2);
+        }
     }
 
     /// Whoever opens the copy the moment it is there may have saved versions of it: they are not

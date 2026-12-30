@@ -88,9 +88,12 @@ fn renamed(content: Vec<u8>) -> Vec<u8> {
 fn create_beside(path: &Path, bytes: &[u8]) -> io::Result<PathBuf> {
     let mut file = NamedTempFile::new_in(folder_of(path))?;
     file.write_all(bytes)?;
-    let nothing = Source {
+    let nothing = Origin {
         sha256: String::new(),
-        places: Vec::new(),
+        place: Place {
+            place: String::new(),
+            within: None,
+        },
     };
     Ok(place_beside(file.into_temp_path(), path, &nothing)?.path)
 }
@@ -545,6 +548,63 @@ fn a_design_has_one_copy_in_its_workspace_and_out_of_it() {
     );
 }
 
+/// Gives the folder `root` the id a workspace has.
+fn as_workspace(root: &Path) {
+    let store = crate::AssetStore::new(root, None).unwrap_or_else(|error| panic!("{error}"));
+    store
+        .ensure_manifest()
+        .unwrap_or_else(|error| panic!("{error}"));
+}
+
+/// Two workspaces with the same design at the same place in them: the copy the person worked on in one is
+/// no copy of the other's, wherever they put it. A workspace that moved is still the same one.
+#[test]
+fn the_same_design_in_another_workspace_gets_a_copy_of_its_own() {
+    let design = file("Node");
+    let folder = folder(&[
+        ("First/Work/Shop.kdesign", &design),
+        ("Second/Work/Shop.kdesign", &design),
+    ]);
+    let there = |path: &str| folder.path().join(path);
+    let open = |workspace: &str, root: bool| {
+        let root = root.then(|| there(workspace));
+        let path = there(workspace).join("Work/Shop.kdesign");
+        let copy = to_mockup(&path, root.as_deref()).unwrap().unwrap();
+        let name = copy.path.file_name().unwrap().to_str().unwrap().to_owned();
+        (name, copy.made)
+    };
+    as_workspace(&there("First"));
+    as_workspace(&there("Second"));
+    assert_eq!(open("First", true), ("Shop.kmockup".to_owned(), true));
+    // Opened from outside its workspace, it is the same design.
+    assert_eq!(open("First", false), ("Shop.kmockup".to_owned(), false));
+    fs::rename(
+        there("First/Work/Shop.kmockup"),
+        there("Second/Work/Final.kmockup"),
+    )
+    .unwrap();
+    assert_eq!(open("Second", true), ("Shop.kmockup".to_owned(), true));
+    // The library that is gone was the second workspace's, and the copy there is the first one's.
+    fs::remove_file(there("Second/Work/Shop.kdesign")).unwrap();
+    let library = || {
+        let document = there("Second/Work/App.kdesign");
+        Libraries::of(&document, Some(&there("Second"))).today("Shop.kdesign")
+    };
+    assert_eq!(library().as_deref(), Some("Shop.kmockup"));
+    fs::rename(
+        there("Second/Work/Final.kmockup"),
+        there("Second/Work/Shop.kmockup"),
+    )
+    .unwrap();
+    assert_eq!(library(), None);
+
+    assert_eq!(open("First", true), ("Shop.kmockup".to_owned(), true));
+    fs::rename(there("First"), there("Moved")).unwrap();
+    assert_eq!(open("Moved", true), ("Shop.kmockup".to_owned(), false));
+    // Without the workspace nobody can tell that it is the same design.
+    assert_eq!(open("Moved", false), ("Shop 2.kmockup".to_owned(), true));
+}
+
 /// Another program puts another design of the same size and time in its place while it is copied.
 #[test]
 fn a_copy_names_the_bytes_it_is_made_of() {
@@ -657,6 +717,11 @@ fn a_design_with_bytes_after_its_end_is_still_a_design() {
     design.extend(vec![0; 4096]);
     let padded = converted(&design).unwrap().unwrap();
     assert_eq!(part(&padded, CONTENT), part(&whole, CONTENT));
+    // As many as the kits' reader looks past.
+    let far = |design: Vec<u8>| [design, vec![0; 1 << 16]].concat();
+    let padded = converted(&far(file("Node"))).unwrap().unwrap();
+    assert_eq!(part(&padded, CONTENT), part(&whole, CONTENT));
+    assert!(converted(&far(file("Page"))).unwrap().is_none());
 }
 
 /// What begins as a design and cannot be read for certain is an error: taken for a design of today, it
@@ -666,6 +731,17 @@ fn a_design_nobody_can_read_for_certain_is_an_error() {
     let design = file("Node");
     let cut = design[..design.len() / 2].to_vec();
     let two = [design.clone(), file("Page")].concat();
+    // The second one's list of files is further from its beginning than all of the first is long.
+    let page = json!({ "kit": "kit.design", "objects": { "a": { "$type": "Page" } } });
+    let larger = packed(
+        &[
+            ("mimetype", EARLIER.written.mimetype.clone()),
+            (CONTENT, page.to_string()),
+            ("assets/1", "0".repeat(2 * design.len())),
+        ],
+        CompressionMethod::Stored,
+    );
+    let two_unlike = [design.clone(), larger].concat();
     let no_content = packed(
         &[("mimetype", EARLIER.written.mimetype.clone())],
         CompressionMethod::Stored,
@@ -680,6 +756,7 @@ fn a_design_nobody_can_read_for_certain_is_an_error() {
     for (what, bytes) in [
         ("cut", cut),
         ("two", two),
+        ("two unlike", two_unlike),
         ("none", no_content),
         ("garbled", garbled),
     ] {
@@ -718,4 +795,44 @@ fn a_copy_larger_than_its_editor_opens_is_not_made() {
     assert_eq!(error.kind(), io::ErrorKind::FileTooLarge);
     assert_eq!(names(&folder), ["Shop.kdesign"]);
     assert_eq!(LIMITS.file, 1 << 30);
+}
+
+/// The copy has a part more than the design, and its content may be longer: a design at a limit is refused
+/// before a copy past it is there, also one the person would save elsewhere.
+#[test]
+fn a_copy_past_a_limit_its_design_keeps_is_not_made() {
+    let design = with_objects(json!({
+        "a": { "$type": "Node" },
+        "design": { "$type": "Design" },
+    }));
+    let folder = folder(&[("Shop.kdesign", &design)]);
+    let path = folder.path().join("Shop.kdesign");
+    let mut archive = ZipArchive::new(Cursor::new(&design)).unwrap();
+    let content = archive.by_name(CONTENT).unwrap().size();
+    let total = (0..archive.len()).map(|index| archive.by_index(index).unwrap().size());
+    let total: u64 = total.sum();
+    for (limits, what) in [
+        (
+            Limits {
+                entries: 4,
+                ..LIMITS
+            },
+            "it holds more than 4 files",
+        ),
+        (Limits { total, ..LIMITS }, "unpacked, it is larger than"),
+        (
+            Limits {
+                entry: content,
+                ..LIMITS
+            },
+            "content.json in it is larger than",
+        ),
+    ] {
+        assert!(Earlier::open(&path, &limits).unwrap().is_some(), "{what}");
+        let error = copy_beside(&path, None, &limits).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::FileTooLarge);
+        assert!(error.to_string().contains(what), "{error}");
+        assert_eq!(names(&folder), ["Shop.kdesign"]);
+    }
+    assert_eq!(LIMITS.entries, 65_534);
 }

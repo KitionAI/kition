@@ -970,8 +970,9 @@ content tells them from today's. Kition never gives such a file to the Design ed
 page: opened by a person, it opens as a `.kmockup` copy beside it, with its comments, its newest versions (up to
 256 MiB; the older ones, and any with pictures of their own, stay with the original, and the person is told) and
 the libraries that have a copy too, and the file itself stays as it is. The copy has its name only once it is
-whole and has all that. It names the file it was made of, by content and place: the same file opens the same copy
-again, and a duplicate, or one that was moved, gets a copy of its own. Where no copy can be saved beside the file,
+whole and has all that. It names the file it was made of, by content and place (on this computer, and in its
+workspace, by the workspace's id): the same file opens the same copy again, also after the workspace moved, and a
+duplicate, in this workspace or another, or a file that was moved, gets a copy of its own. Where no copy can be saved beside the file,
 the person can open it unsaved, without the versions, and choose where it goes. A file that nobody can read for
 certain is an error, for neither editor. An agent is told that a person has to open the file first, or that Kition
 cannot tell what the file is; the kits' tools ask before they open anything.

@@ -5,8 +5,9 @@ intent: >-
   The copy of an earlier design is found again by the file it was made of, in its place, and by nothing less: a
   duplicate B of a design A opened the copy of A that a person had renamed and worked on, and the hash the copy
   names was of the file as it was read a second time. A copy names the bytes it was made of; a duplicate gets a copy
-  of its own; a copy that lost its original library links to that library's copy and to no other's. It has its name
-  only once it is whole and has its comments and versions, and data it got meanwhile is not replaced.
+  of its own, one at the same path in another workspace too; a copy that lost its original library links to that library's copy and to no other's. It has its name
+  only once it is whole and has its comments and versions, which stay its own when it is renamed before its first
+  save, and data it got meanwhile is not replaced.
 layer: gate
 dimension: data-safety
 source:
@@ -17,11 +18,13 @@ input: []
 steps:
   - cargo-test: { package: kition-workspace, filter: a_duplicate_of_a_design_never_opens_the_copy_the_person_worked_on }
   - cargo-test: { package: kition-workspace, filter: a_design_has_one_copy_in_its_workspace_and_out_of_it }
+  - cargo-test: { package: kition-workspace, filter: the_same_design_in_another_workspace_gets_a_copy_of_its_own }
   - cargo-test: { package: kition-workspace, filter: a_copy_names_the_bytes_it_is_made_of }
   - cargo-test: { package: kition-workspace, filter: a_library_that_is_gone_is_its_own_copy_and_no_others }
   - cargo-test: { package: kition-workspace, filter: a_copy_is_seen_once_it_is_whole_and_is_the_only_one }
   - cargo-test: { package: kition-core, filter: a_finished_file_takes_a_free_name_whole_and_replaces_none }
   - cargo-test: { package: kition-app, filter: a_copy_that_got_data_of_its_own_keeps_it }
+  - cargo-test: { package: kition-app, filter: a_copy_renamed_before_its_first_save_keeps_its_versions }
 expected:
   - actual: out:cargo-test
     compare: exit
