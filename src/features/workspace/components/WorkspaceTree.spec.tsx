@@ -253,6 +253,32 @@ describe('WorkspaceTree context menu', () => {
     document.querySelectorAll('.document-tree-menu').forEach((menu) => menu.remove())
   })
 
+  it.each(['F10', 'ContextMenu'])('opens the menu on the row from %s without a native contextmenu event', async (key) => {
+    const onOpen = vi.fn()
+    await mount(createElement(WorkspaceTree, makeProps({ nodes: [makeFileNode()], onOpen })))
+    const row = findRow('a.md')
+    row.focus()
+    const event = new KeyboardEvent('keydown', { key, shiftKey: key === 'F10', bubbles: true, cancelable: true })
+    await act(async () => {
+      row.dispatchEvent(event)
+    })
+    expect(event.defaultPrevented).toBe(true)
+    expect(document.querySelector('.document-tree-menu button')).toBe(document.activeElement)
+    expect(onOpen).not.toHaveBeenCalled()
+  })
+
+  it('leaves other shortcuts and child controls alone', async () => {
+    await mount(createElement(WorkspaceTree, makeProps({ nodes: [makeFileNode()] })))
+    const row = findRow('a.md')
+    const more = row.querySelector<HTMLElement>('[data-tree-more-trigger]')!
+    await act(async () => {
+      row.dispatchEvent(new KeyboardEvent('keydown', { key: 'F10', bubbles: true }))
+      row.dispatchEvent(new KeyboardEvent('keydown', { key: 'F10', shiftKey: true, ctrlKey: true, bubbles: true }))
+      more.dispatchEvent(new KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true }))
+    })
+    expect(document.querySelector('.document-tree-menu')).toBeNull()
+  })
+
   it('right-clicking a file row opens the same menu as the more button', async () => {
     const node = makeFileNode({ path: 'notes/a.md', name: 'a.md' })
     await mount(createElement(WorkspaceTree, makeProps({ nodes: [node] })))
