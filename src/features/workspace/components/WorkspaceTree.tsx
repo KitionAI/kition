@@ -373,11 +373,19 @@ export function WorkspaceTree({
                 }}
                 onKeyDown={(event) => {
                   // Keys of the row's own buttons and menus bubble here: those are theirs.
-                  if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) {
+                  if (event.target !== event.currentTarget) return
+                  // Some platforms send the keys without a contextmenu event.
+                  const menuKey = event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')
+                  if (hasMenu && !isRenaming && menuKey && !event.altKey && !event.ctrlKey && !event.metaKey) {
+                    event.preventDefault()
+                    event.stopPropagation()
+                    openActionMenu(node.path, event.currentTarget)
                     return
                   }
-                  event.preventDefault()
-                  activateRow()
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault()
+                    activateRow()
+                  }
                 }}
                 role="button"
                 tabIndex={0}

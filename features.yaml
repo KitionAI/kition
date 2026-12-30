@@ -1,6 +1,6 @@
 format: 1
 kit: kition
-updated: "2026-12-29"
+updated: "2026-12-30"
 gate_budget_s: 600
 features:
   - id: kition.platform.open-with
@@ -73,6 +73,7 @@ features:
       - regressions/issue-136
       - regressions/issue-menu-stays-over-the-editor
       - regressions/issue-tree-keyboard
+      - regressions/issue-tree-menu-key
       - regressions/issue-duplicate-letter-case
       - regressions/issue-folder-that-does-not-open
       - regressions/issue-trash-takes-a-folder
