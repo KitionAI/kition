@@ -124,6 +124,7 @@ features:
       - regressions/issue-editor-only-kit-tools
       - regressions/issue-agent-editor-steps
       - regressions/issue-headless-draft-overwrite-versions
+      - regressions/issue-draft-review-refresh
       - regressions/issue-headless-draft-reviewed-version
       - regressions/issue-draft-review-finds-the-kit
       - regressions/issue-draft-discard-failed

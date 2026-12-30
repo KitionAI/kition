@@ -1,0 +1,19 @@
+format: 1
+id: regressions/issue-draft-review-refresh
+feature: kition.agent.kit-adaptation
+intent: >-
+  A failed list refresh or an older reply must not dismiss the open comparison. A current
+  successful list without the draft still closes it.
+layer: gate
+dimension: function
+source:
+  kind: probe
+  from: Desktop draft review on 2026-12-30
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/HeadlessDraftReview.spec.tsx]
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-30"

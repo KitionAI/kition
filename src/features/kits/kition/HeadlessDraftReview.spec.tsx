@@ -1,7 +1,7 @@
 import { act, createElement, Fragment } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { KitsDraftComparison, KitsDraftVersions, KitsHeadlessDraft } from '@/api/kits'
+import { listKitDrafts, type KitsDraftComparison, type KitsDraftVersions, type KitsHeadlessDraft } from '@/api/kits'
 import { HeadlessDraftBadge, HeadlessDraftReviewHost } from './HeadlessDraftReview'
 import { refreshHeadlessDrafts, resetHeadlessDraftsForTest } from './headlessDrafts'
 
@@ -22,7 +22,7 @@ const api = vi.hoisted(() => ({
   refused: null as { reason: string; message: string } | null,
 }))
 vi.mock('@/api/kits', () => ({
-  listKitDrafts: async () => api.drafts,
+  listKitDrafts: vi.fn(async () => api.drafts),
   compareKitDraft: async () => {
     if (api.refused) throw Object.assign(new Error(api.refused.message), { response: { status: 409, data: { data: { reason: api.refused.reason } } } })
     return api.stored ? { ...api.comparison, versions: api.stored } : api.comparison
@@ -84,8 +84,14 @@ let root: Root
 let host: HTMLElement
 const byTestId = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)
 
+async function showWorkspace(workspace: string) {
+  await act(async () => root.render(
+    createElement(Fragment, null, createElement(HeadlessDraftBadge, { path: PATH }), createElement(HeadlessDraftReviewHost, { workspace })),
+  ))
+}
+
 async function render() {
-  await act(async () => root.render(createElement(Fragment, null, createElement(HeadlessDraftBadge, { path: PATH }), createElement(HeadlessDraftReviewHost))))
+  await showWorkspace('reports')
   await act(async () => refreshHeadlessDrafts())
 }
 
@@ -115,6 +121,64 @@ describe('headless drafts in the workspace', () => {
     expect(byTestId('headless-draft-after')?.textContent).toContain('1 cell more')
     expect(document.body.textContent).toContain('Q3')
     expect(byTestId('headless-draft-stale')).toBeNull()
+  })
+
+  it('keeps the comparison through a failed refresh until a successful list confirms removal', async () => {
+    await render()
+    await act(async () => byTestId('headless-draft-badge')?.click())
+    const review = byTestId('headless-draft-review')
+    expect(review?.textContent).toContain('Q3')
+    vi.mocked(listKitDrafts).mockRejectedValueOnce(new Error('unavailable'))
+    await act(async () => refreshHeadlessDrafts())
+    expect(byTestId('headless-draft-review')).toBe(review)
+    expect(byTestId('headless-draft-badge')).not.toBeNull()
+    await act(async () => refreshHeadlessDrafts())
+    expect(byTestId('headless-draft-review')).toBe(review)
+    api.drafts = []
+    await act(async () => refreshHeadlessDrafts())
+    expect(byTestId('headless-draft-review')).toBeNull()
+    expect(byTestId('headless-draft-badge')).toBeNull()
+    expect(api.merged).toEqual([])
+    expect(api.discarded).toEqual([])
+  })
+
+  it('ignores an older empty list that arrives after the draft was shown again', async () => {
+    await render()
+    await act(async () => byTestId('headless-draft-badge')?.click())
+    const pending = Promise.withResolvers<KitsHeadlessDraft[]>()
+    vi.mocked(listKitDrafts).mockReturnValueOnce(pending.promise)
+    const older = refreshHeadlessDrafts()
+    await act(async () => refreshHeadlessDrafts())
+    await act(async () => {
+      pending.resolve([])
+      await older
+    })
+    expect(byTestId('headless-draft-review')?.textContent).toContain('Q3')
+    expect(byTestId('headless-draft-badge')).not.toBeNull()
+  })
+
+  it('does not bring back a removed draft when an earlier list arrives late', async () => {
+    await render()
+    const pending = Promise.withResolvers<KitsHeadlessDraft[]>()
+    vi.mocked(listKitDrafts).mockReturnValueOnce(pending.promise)
+    const older = refreshHeadlessDrafts()
+    api.drafts = []
+    await act(async () => refreshHeadlessDrafts())
+    await act(async () => {
+      pending.resolve([draft()])
+      await older
+    })
+    expect(byTestId('headless-draft-badge')).toBeNull()
+  })
+
+  it('does not keep the previous workspace review when the new list fails', async () => {
+    await render()
+    await act(async () => byTestId('headless-draft-badge')?.click())
+    expect(byTestId('headless-draft-review')).not.toBeNull()
+    vi.mocked(listKitDrafts).mockRejectedValueOnce(new Error('unavailable'))
+    await showWorkspace('other')
+    expect(byTestId('headless-draft-review')).toBeNull()
+    expect(byTestId('headless-draft-badge')).toBeNull()
   })
 
   it('merges as the person decides, and a clean open editor reloads the file', async () => {
