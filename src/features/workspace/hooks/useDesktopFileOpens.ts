@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { openExternalDocument, openUntitledDocument, warnDataLeft, warnLinkedAside } from '@/features/kits/public'
+import { openExternalDocument, openUntitledDocument, warnDataLeft, warnLinkedAside, whenUntitledDocumentOpens } from '@/features/kits/public'
 import { recordOpenedOnceShown } from '@/features/workspace/lib/checklistOpens'
 import { notify } from '@/lib/notify'
 import { getDesktopBridge, type DesktopFileOpen } from '@/services/desktop'
@@ -20,9 +20,13 @@ export function useDesktopFileOpens(root: string, openDocument: (path: string) =
         try {
           const read = bridge?.ReadRenewedDocument
           if (!read) throw new Error('this build cannot copy the document')
-          const opened = openUntitledDocument({ bytes: new Uint8Array(await read({ external: file.unsaved })), name: file.name })
+          const id = crypto.randomUUID()
+          const opened = openUntitledDocument({ id, bytes: new Uint8Array(await read({ external: file.unsaved })), name: file.name, whenSaved: t('kitEditor.earlierVersionsStay', { name: file.earlier }) })
           if (!opened) throw new Error(t('kitEditor.earlierCopyNoEditor', { name: file.name }))
-          notify.error(t('kitEditor.earlierDesignUnsaved', { name: file.earlier, path: file.name }), { description: file.error, duration: 20_000 })
+          // Said once its editor has it: a tab closed before that, or one that says it could not open it, has no copy to save.
+          void whenUntitledDocumentOpens(id, 60_000).then((shown) => {
+            if (shown) notify.error(t('kitEditor.earlierDesignUnsaved', { name: file.earlier, path: file.name }), { description: file.error, duration: 20_000 })
+          })
         } catch (error) {
           notify.error(t('kitEditor.openFailedTitle', { name: file.earlier }), { description: error instanceof Error ? error.message : String(error) })
         }

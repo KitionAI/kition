@@ -1,7 +1,7 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { forgetUntitledDocument, openUntitledDocument, registerUntitledSave, UNTITLED_OPEN_EVENT } from '@/features/kits/kition/untitledDocuments'
+import { forgetUntitledDocument, openUntitledDocument, registerUntitledSave, UNTITLED_OPEN_EVENT, untitledDocument, untitledDocumentPlaced } from '@/features/kits/kition/untitledDocuments'
 import { registerBridgeEditor } from '@/features/kits/kition/kitBridge'
 import type { UnsavedCloseChoice } from '@/features/workspace/components/UnsavedCloseDialog'
 import { mayLeaveDesktop } from '@/services/desktopLeave'
@@ -64,6 +64,22 @@ describe('quitting from outside the window with a document not saved', () => {
     await expect(mayLeaveDesktop('quit')).resolves.toBe(false)
     expect(ask).toHaveBeenCalledOnce()
     expect(WindowAction.mock.calls).toEqual([['front']])
+  })
+})
+
+describe('quitting with edits in a new document that was saved outside the workspace', () => {
+  it('asks about the file it is now, not the name it was made with', async () => {
+    Object.assign(globalThis, { kitionDesktop: { WindowAction: async () => undefined } })
+    const id = openKitMadeDocument('Shop.pdf')
+    const stop = registerUntitledSave(id, async () => true, () => true)
+    try {
+      untitledDocumentPlaced(untitledDocument(id)!, 'Client final.pdf', new ArrayBuffer(1), { external: 'file-1', version: 'v1' })
+      const ask = await guard('cancel')
+      await expect(mayLeaveDesktop('quit')).resolves.toBe(false)
+      expect(ask).toHaveBeenCalledExactlyOnceWith({ kind: 'window', names: ['Client final'] })
+    } finally {
+      stop()
+    }
   })
 })
 

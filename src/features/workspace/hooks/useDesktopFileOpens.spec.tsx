@@ -1,13 +1,13 @@
 import { act, StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, expect, it, vi } from 'vitest'
-import { openExternalDocument, openUntitledDocument, warnDataLeft, warnLinkedAside } from '@/features/kits/public'
+import { openExternalDocument, openUntitledDocument, warnDataLeft, warnLinkedAside, whenUntitledDocumentOpens } from '@/features/kits/public'
 import { notify } from '@/lib/notify'
 import { createTauriBridge } from '@/services/desktopClient/tauriBridge'
 import { useDesktopFileOpens } from './useDesktopFileOpens'
 
 vi.mock('@/lib/notify', () => ({ notify: { info: vi.fn(), error: vi.fn() } }))
-vi.mock('@/features/kits/public', () => ({ openExternalDocument: vi.fn(() => ({ id: 'external-token-1', format: 'binary' })), openUntitledDocument: vi.fn(() => true), warnDataLeft: vi.fn(), warnLinkedAside: vi.fn() }))
+vi.mock('@/features/kits/public', () => ({ openExternalDocument: vi.fn(() => ({ id: 'external-token-1', format: 'binary' })), openUntitledDocument: vi.fn(() => true), warnDataLeft: vi.fn(), warnLinkedAside: vi.fn(), whenUntitledDocumentOpens: vi.fn() }))
 vi.mock('@/features/workspace/lib/checklistOpens', () => ({ recordOpenedOnceShown: vi.fn() }))
 
 ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -109,6 +109,8 @@ it('opens an earlier design as its copy, unsaved when its folder takes none, and
     ReadRenewedDocument: read,
     ForgetExternalFile: forget,
   }
+  const editor = deferred<boolean>()
+  vi.mocked(whenUntitledDocumentOpens).mockReturnValueOnce(editor.promise)
   function Surface() {
     useDesktopFileOpens('/one', vi.fn())
     return null
@@ -117,9 +119,31 @@ it('opens an earlier design as its copy, unsaved when its folder takes none, and
   expect(vi.mocked(notify.info).mock.calls[0][0]).toContain('Shop.kmockup')
   expect(vi.mocked(notify.info).mock.calls[0][0]).toContain('unchanged')
   expect(read).toHaveBeenCalledExactlyOnceWith({ external: 'token-2' })
-  expect(openUntitledDocument).toHaveBeenCalledExactlyOnceWith({ bytes: new Uint8Array([7]), name: 'App.kmockup' })
+  expect(openUntitledDocument).toHaveBeenCalledExactlyOnceWith({ id: expect.any(String), bytes: new Uint8Array([7]), name: 'App.kmockup', whenSaved: expect.stringContaining('“App.kdesign” has stay with it') })
+  // Nobody says that the copy is open before its editor has it.
+  expect(whenUntitledDocumentOpens).toHaveBeenCalledExactlyOnceWith(vi.mocked(openUntitledDocument).mock.calls[0]![0].id, 60_000)
+  expect(notify.error).not.toHaveBeenCalled()
+  await act(async () => editor.resolve(true))
   expect(notify.error).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('App.kdesign'), expect.objectContaining({ description: 'Read-only file system' }))
   expect(forget).toHaveBeenCalledExactlyOnceWith('token-2')
+  await act(async () => root.unmount())
+})
+
+it('does not say that the copy of an earlier design is open when its tab closed or its editor refused it', async () => {
+  const root = createRoot(document.createElement('div'))
+  window.kitionDesktop = {
+    ListenForFileOpens: async () => () => {},
+    TakeOpenFiles: vi.fn().mockResolvedValue([{ unsaved: 'token-2', name: 'App.kmockup', earlier: 'App.kdesign', error: 'Read-only file system' }]),
+    ReadRenewedDocument: vi.fn().mockResolvedValue(new ArrayBuffer(1)),
+  }
+  vi.mocked(whenUntitledDocumentOpens).mockResolvedValueOnce(false)
+  function Surface() {
+    useDesktopFileOpens('/one', vi.fn())
+    return null
+  }
+  await act(async () => root.render(<Surface />))
+  expect(openUntitledDocument).toHaveBeenCalledOnce()
+  expect(notify.error).not.toHaveBeenCalled()
   await act(async () => root.unmount())
 })
 

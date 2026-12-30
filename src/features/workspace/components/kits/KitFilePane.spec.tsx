@@ -65,10 +65,11 @@ it('opens the copy of an earlier design in its place and says that the design is
 it('says when versions of the design did not come with its copy', async () => {
   desktop({}, { path: 'Shop.kmockup', versions_left: true })
   await show('Shop.kdesign')
+  expect(notify.info).toHaveBeenCalledOnce()
   expect(vi.mocked(notify.info).mock.calls[0][1]).toHaveProperty('description', expect.stringContaining('stay with the original'))
 })
 
-it('says so also when the tab went out of sight while the copy was made', async () => {
+it('says so once the copy is there, also when its tab is out of sight by then', async () => {
   let finish = () => {}
   const made = new Promise<void>((resolve) => { finish = resolve })
   desktop({}, { path: 'Work/Late.kmockup', versions_left: true })
@@ -80,11 +81,15 @@ it('says so also when the tab went out of sight while the copy was made', async 
   await show('Work/Late.kdesign')
   await show('Work/Late.kdesign', false)
   await act(async () => finish())
-  expect(notify.info).not.toHaveBeenCalled()
-  // The copy is there by now: it is opened, not made.
+  // The person may never come back to this tab: they open the copy from the list, which says nothing of its versions.
+  expect(opened).not.toHaveBeenCalled()
+  expect(notify.info).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Late.kmockup'), expect.objectContaining({ description: expect.stringContaining('stay with the original') }))
+  // The copy is there by now: it is opened, not made, and nothing is said twice.
+  vi.mocked(notify.info).mockClear()
   desktop({}, { path: 'Work/Late.kmockup' })
   await show('Work/Late.kdesign')
-  expect(vi.mocked(notify.info).mock.calls[0][1]).toHaveProperty('description', expect.stringContaining('stay with the original'))
+  expect(opened).toHaveBeenCalledOnce()
+  expect(vi.mocked(notify.info).mock.calls[0][1]).not.toHaveProperty('description')
 })
 
 it("opens today's designs and every other file in their editor", async () => {

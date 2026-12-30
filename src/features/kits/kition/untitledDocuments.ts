@@ -75,12 +75,12 @@ export function untitledDocument(id: string) {
  * Opens `bytes` as a new, unsaved document named `name` in a new tab, in the kit of this build that
  * opens its extension (another kit than the one that made it, when that is the one: a page exported
  * as a PNG opens in the image editor). Answers whether a kit opens it: with `false` nothing opened. Nothing is
- * written until the person saves it, and `whenSaved` is what they are told then.
+ * written until the person saves it, and `whenSaved` is what they are told then. The caller gives an `id` to wait for its
+ * editor by (`whenUntitledDocumentOpens`).
  */
-export function openUntitledDocument({ bytes, name, whenSaved }: { bytes: Uint8Array; name: string; whenSaved?: string }) {
+export function openUntitledDocument({ id = crypto.randomUUID(), bytes, name, whenSaved }: { id?: string; bytes: Uint8Array; name: string; whenSaved?: string }) {
   const format = inferWorkspaceItemFormat(name)
   if (!kitForWorkspaceFormat(format, { views: true })) return false
-  const id = crypto.randomUUID()
   const copy = bytes.slice().buffer as ArrayBuffer
   documents.set(id, { id, name, format, bytes: copy, ...(whenSaved ? { whenSaved } : {}) })
   window.dispatchEvent(new CustomEvent(UNTITLED_OPEN_EVENT, { detail: { id, name, format } }))

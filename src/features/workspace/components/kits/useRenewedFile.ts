@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { WORKSPACE_RELOAD_EVENT } from '@/api/invalidation'
 import { notify } from '@/lib/notify'
@@ -16,18 +17,24 @@ export const copyName = (path: string) => `${fileName(path).replace(/\.[^.]*$/, 
 type Made = Awaited<ReturnType<typeof renewWorkspaceDocument>>
 
 const making = new Map<string, Promise<Made>>()
-/** The copies made without some of their versions, until the person was told: their tab may be out of sight by then. */
-const versionsLeft = new Set<string>()
 
-/** The copy of the earlier design `path`. Asked again while it is being made, it answers the same one. */
-function makeCopy(path: string) {
+/** Tells the person of the copy of the design `path`, and of versions that did not come with it (`left`). */
+function tellCopy(t: TFunction<'workspace'>, path: string, copy: string, left?: string) {
+  notify.info(t('kitEditor.earlierDesign', { name: fileName(path), path: fileName(copy) }), { duration: 10_000, ...(left ? { description: left } : {}) })
+}
+
+/**
+ * The copy of the earlier design `path`. Asked again while it is being made, it answers the same one. When versions stayed
+ * with the original the person hears it as soon as the copy is there, whatever tab they look at by then: nothing says it later.
+ */
+function makeCopy(path: string, t: TFunction<'workspace'>) {
   const under = making.get(path)
   if (under) return under
   const made = renewWorkspaceDocument(path, { make: true })
   making.set(path, made)
   const done = () => making.delete(path)
   void made.then((copy) => {
-    if (copy.versions_left) versionsLeft.add(copy.path)
+    if (copy.versions_left) tellCopy(t, path, copy.path, t('kitEditor.earlierVersionsLeft'))
     done()
   }, done)
   return made
@@ -58,16 +65,13 @@ export function useRenewedFile(path: string, active: boolean): Renewal {
       isEarlier = (await renewWorkspaceDocument(path)).earlier
       if (left || (isEarlier && !active)) return
       if (!isEarlier) return setKnown({ path, attempt, state: 'open' })
-      const made = await makeCopy(path)
+      const made = await makeCopy(path, t)
       if (left) return
       // Another program put today's file there meanwhile.
       if (!made.earlier) return setKnown({ path, attempt, state: 'open' })
       window.dispatchEvent(new CustomEvent(WORKSPACE_RELOAD_EVENT, { detail: { treeOnly: true } }))
       window.dispatchEvent(new CustomEvent('kition:workspace:open-path', { detail: { path: made.path, savedFrom: path } }))
-      notify.info(t('kitEditor.earlierDesign', { name: fileName(path), path: fileName(made.path) }), {
-        duration: 10_000,
-        ...(versionsLeft.delete(made.path) ? { description: t('kitEditor.earlierVersionsLeft') } : {}),
-      })
+      if (!made.versions_left) tellCopy(t, path, made.path)
     }
     renew().catch((error: unknown) => {
       if (!left) setKnown({ path, attempt, state: 'failed', error: error instanceof Error ? error.message : String(error), isEarlier })

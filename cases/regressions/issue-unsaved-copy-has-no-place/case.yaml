@@ -4,7 +4,9 @@ feature: kition.workspace.earlier-files
 intent: >-
   The unsaved copy of an earlier design, offered where none can be written beside it, says it opened only when an
   editor has it. Saved outside the workspace it becomes that file, and is saved there again without asking; it
-  stayed untitled for ever. Once it has a place the person is told that the earlier versions stayed with the original.
+  stayed untitled for ever, and quitting named it by its first name. Once it has a place the person is told that the
+  earlier versions stayed with the original, also when the design was opened from outside the workspace; and of a copy
+  that is made beside it as soon as it is made, whatever tab is shown by then.
 layer: gate
 dimension: data-safety
 source:
@@ -15,7 +17,7 @@ input: []
 steps:
   - cargo-test: { package: kition-app, filter: a_new_document_saved_outside_the_workspace_is_that_file }
   - exec:
-      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/KitFrame.spec.tsx, src/features/kits/kition/untitledDocuments.spec.ts, src/features/workspace/components/kits/KitFilePane.spec.tsx, src/features/workspace/hooks/useDesktopFileOpens.spec.tsx]
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/KitFrame.spec.tsx, src/features/kits/kition/untitledDocuments.spec.ts, src/features/workspace/components/kits/KitFilePane.spec.tsx, src/features/workspace/hooks/useDesktopFileOpens.spec.tsx, src/features/workspace/hooks/useUnsavedLeaveGuard.spec.tsx]
 expected:
   - actual: out:cargo-test
     compare: exit
