@@ -1,6 +1,6 @@
 format: 1
 kit: kition
-updated: "2026-12-29"
+updated: "2026-12-30"
 gate_budget_s: 600
 features:
   - id: kition.platform.open-with
@@ -126,6 +126,7 @@ features:
       - regressions/issue-headless-draft-overwrite-versions
       - regressions/issue-headless-draft-reviewed-version
       - regressions/issue-draft-review-finds-the-kit
+      - regressions/issue-draft-discard-failed
     since: "2026-10-31"
   - id: kition.kits.html-preview
     title: HTML previews run canvas interactions after the edited source is ready

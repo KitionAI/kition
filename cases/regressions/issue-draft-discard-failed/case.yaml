@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-draft-discard-failed
+feature: kition.agent.kit-adaptation
+intent: >-
+  When the draft folder cannot be removed, Discard must report a failure so the person
+  can retry. Only a successful removal may be reported as discarded.
+layer: gate
+dimension: data-safety
+source:
+  kind: probe
+  from: Desktop draft review on 2026-12-30
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-kits-http, test: draft_routes, filter: a_failed_discard_is_not_a_success }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-30"
