@@ -25,7 +25,9 @@ import { fileURLToPath } from 'node:url'
 
 const repo = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: path.dirname(fileURLToPath(import.meta.url)) }).toString().trim()
 const checkout = process.env.KITION_SDK || path.join(repo, '..', 'kition-sdk')
-// kition-sdk with one search of a kit's commands, for an open document as for a closed file, on one
+// kition-sdk with the fixes of the launch audit (the kit store changes no kit through a link and deletes only
+// work that kition made; a document can be read before its fonts came), on
+// one search of a kit's commands, for an open document as for a closed file, on one
 // implementation of the comment commands for every kit (an agent's comments are its own, a
 // comment is named by its own id), a review of a draft that runs the program a host names (`with_review_programs`),
 // one rule for what is unsaved, and one for a link to a file above the document, on
@@ -66,7 +68,7 @@ const checkout = process.env.KITION_SDK || path.join(repo, '..', 'kition-sdk')
 // person's own by that name; OwnComments), phases 6 and 7 (links name their target by fileId; one
 // comment permission rule by role) and phases 3 to 5A (KDM state names, the document store, the
 // comments part).
-const revision = 'f86d5fab253c595c437a017d99d24af787db2229'
+const revision = '8c845d46911244cb4f370c6215cef27be0bb2e45'
 let sdk = checkout
 if (fs.existsSync(path.join(checkout, '.git'))) {
   sdk = fs.mkdtempSync(path.join(os.tmpdir(), 'kition-sdk-snapshot-'))

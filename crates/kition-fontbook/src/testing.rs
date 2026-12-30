@@ -2,6 +2,42 @@
 //! Small fonts made in code, for the tests of this crate and of the kits (feature `testing`):
 //! every character is a box, so a test needs no font file and no licence.
 
+use crate::PackagedFont;
+use crate::packaged::describe;
+use crate::tables::{be, cmap, directory_head, font, long, maxp, names, number, padded, record};
+
+/// The description of `font` as the file `file` of a kit's package, as a kit compiles one in.
+/// It lives as long as the process.
+#[must_use]
+pub fn packaged(file: &str, font: &TestFont) -> Option<&'static PackagedFont> {
+    fn leak<T>(value: T) -> &'static T {
+        Box::leak(Box::new(value))
+    }
+    let about = leak(describe(file, &font.build())?);
+    let names: Vec<&'static str> = about.names.iter().map(String::as_str).collect();
+    let instances: Vec<(&'static str, u16)> = about.instances.iter().map(|(style, weight)| (style.as_str(), *weight)).collect();
+    let widths: Vec<(u16, &'static [u16])> = about.widths.iter().map(|(weight, widths)| (*weight, widths.as_slice())).collect();
+    Some(leak(PackagedFont {
+        file: &about.file,
+        size: about.size,
+        family: &about.family,
+        legacy_family: &about.legacy_family,
+        style: &about.style,
+        names: names.leak(),
+        weight: about.weight,
+        weights: about.weights,
+        instances: instances.leak(),
+        italic: about.italic,
+        other_width: about.other_width,
+        full_width: about.full_width,
+        head: &about.head,
+        hhea: &about.hhea,
+        os2: &about.os2,
+        widths: widths.leak(),
+        characters: &about.characters,
+    }))
+}
+
 /// A TrueType font to build. Every glyph is a filled box, 700 units high and 100 narrower than
 /// its advance, in an em of 1000.
 #[derive(Clone, Debug)]
@@ -109,13 +145,13 @@ impl TestFont {
         let glyph = if self.outlines { self.glyph() } else { Vec::new() };
         let mut tables: Vec<([u8; 4], Vec<u8>)> = vec![
             (*b"OS/2", self.os2(&chars)),
-            (*b"cmap", cmap(&chars)),
+            (*b"cmap", cmap(&chars.iter().copied().zip(1..).collect::<Vec<_>>())),
             (*b"glyf", glyph.repeat(usize::from(glyphs))),
             (*b"head", self.head()),
             (*b"hhea", self.hhea(glyphs)),
             (*b"hmtx", be(&[self.advance, 50]).repeat(usize::from(glyphs))),
             (*b"loca", (0..=u32::from(glyphs)).flat_map(|at| (at * u32::try_from(glyph.len()).unwrap_or(0)).to_be_bytes()).collect()),
-            (*b"maxp", maxp(glyphs)),
+            (*b"maxp", maxp(glyphs, 4, 1)),
             (*b"name", self.names()),
             (*b"post", [0x0003_0000u32.to_be_bytes().to_vec(), vec![0; 28]].concat()),
         ];
@@ -172,15 +208,7 @@ impl TestFont {
         let mut records: Vec<(u16, u16, String)> =
             vec![(0x0409, 1, self.family.clone()), (0x0409, 2, self.style.clone()), (0x0409, 4, full), (0x0409, 6, post_script)];
         records.extend(self.local_names.iter().map(|(language, name)| (*language, 1, name.clone())));
-        let mut strings = Vec::new();
-        let mut out = be(&[0, number(records.len()), number(6 + records.len() * 12)]);
-        for (language, id, text) in records {
-            let bytes: Vec<u8> = text.encode_utf16().flat_map(u16::to_be_bytes).collect();
-            out.extend(be(&[3, 1, language, id, number(bytes.len()), number(strings.len())]));
-            strings.extend(bytes);
-        }
-        out.extend(strings);
-        out
+        names(records)
     }
 
     fn fvar(&self, lightest: u16, heaviest: u16) -> Vec<u8> {
@@ -221,64 +249,5 @@ pub fn collection(fonts: &[TestFont]) -> Vec<u8> {
         }
     }
     out.extend(kept.into_iter().flat_map(|(_, table)| padded(table)));
-    out
-}
-
-/// A font file of `tables`, in the order of their tags.
-fn font(tables: &[([u8; 4], Vec<u8>)]) -> Vec<u8> {
-    let mut out = directory_head(tables.len());
-    let mut at = 12 + tables.len() * 16;
-    for (tag, table) in tables {
-        out.extend(record(tag, at, table.len()));
-        at += table.len().next_multiple_of(4);
-    }
-    out.extend(tables.iter().flat_map(|(_, table)| padded(table)));
-    out
-}
-
-fn directory_head(tables: usize) -> Vec<u8> {
-    [0x0001_0000u32.to_be_bytes().to_vec(), be(&[number(tables), 0, 0, 0])].concat()
-}
-
-fn record(tag: &[u8; 4], start: usize, length: usize) -> Vec<u8> {
-    [tag.to_vec(), vec![0; 4], long(start), long(length)].concat()
-}
-
-/// A table with the zeros up to the next one.
-fn padded(table: &[u8]) -> Vec<u8> {
-    let mut out = table.to_vec();
-    out.resize(table.len().next_multiple_of(4), 0);
-    out
-}
-
-fn long(n: usize) -> Vec<u8> {
-    u32::try_from(n).unwrap_or(u32::MAX).to_be_bytes().to_vec()
-}
-
-fn number(n: usize) -> u16 {
-    u16::try_from(n).unwrap_or(u16::MAX)
-}
-
-fn be(values: &[u16]) -> Vec<u8> {
-    values.iter().flat_map(|value| value.to_be_bytes()).collect()
-}
-
-fn maxp(glyphs: u16) -> Vec<u8> {
-    be(&[1, 0, glyphs, 4, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0])
-}
-
-/// One group of the characters that follow each other, for each run of them (`cmap` format 12).
-fn cmap(chars: &[u32]) -> Vec<u8> {
-    let mut groups: Vec<[u32; 3]> = Vec::new();
-    for (c, glyph) in chars.iter().zip(1u32..) {
-        match groups.last_mut() {
-            Some(group) if group[1] + 1 == *c => group[1] = *c,
-            _ => groups.push([*c, *c, glyph]),
-        }
-    }
-    let count = u32::try_from(groups.len()).unwrap_or(0);
-    let mut out = be(&[0, 1, 3, 10, 0, 12, 12, 0]);
-    out.extend([16 + count * 12, 0, count].into_iter().flat_map(u32::to_be_bytes));
-    out.extend(groups.into_iter().flatten().flat_map(u32::to_be_bytes));
     out
 }

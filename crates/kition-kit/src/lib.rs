@@ -1023,6 +1023,21 @@ pub trait KitDocument: Sized {
     fn add_package_resource(_path: &str, _bytes: Vec<u8>) -> bool {
         false
     }
+    /// The characters of its text whose fonts are among [`KitDocument::package_resources`] (engine contract
+    /// E9c), those the page did not draw yet: a page has the fonts of its system, so it draws them, and the
+    /// document can be read before its own fonts came. An engine picks and wants its fonts as before; it
+    /// only draws and measures with what it is given here ([`KitDocument::add_interim_glyphs`]) where it
+    /// would have left a gap. `kition_fontbook::Package` keeps both. Empty by default: a kit that brings no
+    /// fonts, or draws no text.
+    fn interim_text(&self) -> Vec<fonts::InterimText> {
+        Vec::new()
+    }
+    /// Takes characters the page drew for the font at `path` at `weight`, for every document of this process,
+    /// as `kition_fontbook::interim` describes them, and draws with them from its next call on (E9)
+    /// until the font came. Answers whether it took any; `false` by default.
+    fn add_interim_glyphs(_path: &str, _weight: u16, _glyphs: &[i32]) -> bool {
+        false
+    }
     /// Files the document asked for came, or could not be read (engine contract E9b, E9c): called
     /// after [`KitDocument::add_fonts`] and [`KitDocument::add_package_resource`], before the next
     /// request. A kit that keeps in the document what it drew or measured of a text (its pixels, the
@@ -1252,6 +1267,11 @@ pub fn __set_font_families<D: KitDocument>(families: &str) -> Result<(), String>
         serde_json::from_str(families).map_err(|error| format!("setFontFamilies takes [{{fontFamily, localNames?}}]: {error}"))?;
     D::set_font_families(&families);
     Ok(())
+}
+
+#[doc(hidden)]
+pub fn __interim_text<D: KitDocument>(document: &D) -> String {
+    serde_json::to_string(&document.interim_text()).unwrap_or_else(|_| "[]".into())
 }
 
 /// The commands as the JSON string the JavaScript interface returns.
@@ -1719,6 +1739,18 @@ macro_rules! __export_kit_document_paste {
                 #[wasm_bindgen(js_name = addPackageResource)]
                 pub fn add_package_resource(path: &str, bytes: Vec<u8>) -> bool {
                     <$document as $crate::KitDocument>::add_package_resource(path, bytes)
+                }
+
+                /// The characters of its text whose fonts did not come yet, as JSON (`KitDocument::interim_text`, E9c).
+                #[wasm_bindgen(js_name = interimText)]
+                pub fn interim_text(&self) -> String {
+                    $crate::__interim_text(&self.0)
+                }
+
+                /// Takes characters the page drew for a font still to come (`KitDocument::add_interim_glyphs`, E9c).
+                #[wasm_bindgen(js_name = addInterimGlyphs)]
+                pub fn add_interim_glyphs(path: &str, weight: u16, glyphs: &[i32]) -> bool {
+                    <$document as $crate::KitDocument>::add_interim_glyphs(path, weight, glyphs)
                 }
 
                 /// Files the document asked for came (`KitDocument::resources_came`, E9b, E9c).

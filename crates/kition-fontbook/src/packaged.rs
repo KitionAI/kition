@@ -6,11 +6,13 @@
 //! `cargo run -p kition-fontbook --example catalogue` writes these descriptions
 //! ([`describe`]); [`crate::kition_fonts`] holds those of kition-resources.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use ttf_parser::{PlatformId, Tag, name_id};
 
 use crate::face::{Traits, text};
+use crate::interim::{Interim, InterimText, is_drawn_alone};
 
 /// One font file of a kit's package: a single face, or a variable one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,6 +42,14 @@ pub struct PackagedFont {
     /// The width nearly all of its characters of Chinese, Japanese and Korean share, in thousandths of
     /// an em; `None` for a font without such.
     pub full_width: Option<u16>,
+    /// The tables that say its em and its line height, as the file has them: a font made to stand for it
+    /// ([`crate::interim`]) has the same, whichever of them a kit reads.
+    pub head: &'static [u8],
+    pub hhea: &'static [u8],
+    pub os2: &'static [u8],
+    /// How wide the characters from the space to `~` are, in its units, at its weight; at 400 and 700 for a
+    /// variable font. 0 for one it lacks.
+    pub widths: &'static [(u16, &'static [u16])],
     /// The characters it has, as ranges from first to last, in order.
     pub characters: &'static [(u32, u32)],
 }
@@ -69,6 +79,30 @@ impl PackagedFont {
         if is_full_width(c) { self.full_width.unwrap_or(1000) } else { 500 }
     }
 
+    /// The units its em has.
+    #[must_use]
+    pub fn units_per_em(&self) -> u16 {
+        let read = self.head.get(18..20).and_then(|bytes| bytes.try_into().ok()).map(u16::from_be_bytes);
+        read.filter(|units| *units > 0).unwrap_or(1000)
+    }
+
+    /// How wide `c` is at `weight`, in its units, when that is known before its file is there.
+    #[must_use]
+    pub fn advance(&self, c: char, weight: u16) -> Option<u16> {
+        let code = u32::from(c);
+        if let Some(at) = code.checked_sub(0x20).filter(|at| *at < 95) {
+            let of_weight = self.widths.iter().min_by_key(|(known, _)| known.abs_diff(weight))?.1;
+            return of_weight.get(usize::try_from(at).ok()?).copied().filter(|width| *width > 0);
+        }
+        let full = self.full_width.filter(|_| is_full_width(code))?;
+        u16::try_from((u32::from(full) * u32::from(self.units_per_em()) + 500) / 1000).ok()
+    }
+
+    /// The weight it is drawn in for text of `weight` until its file came: its own, regular or bold.
+    pub(crate) fn interim_weight(&self, weight: u16) -> u16 {
+        if self.weights.is_none() { self.weight } else { self.nearest_weight(if weight >= 600 { 700 } else { 400 }) }
+    }
+
     /// The weight text of `weight` gets in this font: a variable one goes there.
     pub(crate) fn nearest_weight(&self, weight: u16) -> u16 {
         self.weights.map_or(self.weight, |(lightest, heaviest)| weight.clamp(lightest.min(heaviest), heaviest.max(lightest)))
@@ -89,12 +123,14 @@ pub struct Package {
     fonts: &'static [&'static PackagedFont],
     wanted: BTreeSet<usize>,
     settled: BTreeSet<usize>,
+    /// The fonts drawn until the files came, by their place and weight.
+    interim: BTreeMap<(usize, u16), Interim>,
 }
 
 impl Package {
     #[must_use]
     pub const fn new(fonts: &'static [&'static PackagedFont]) -> Self {
-        Self { fonts, wanted: BTreeSet::new(), settled: BTreeSet::new() }
+        Self { fonts, wanted: BTreeSet::new(), settled: BTreeSet::new(), interim: BTreeMap::new() }
     }
 
     /// The fonts, in order, each with its place and whether its file is still to come.
@@ -107,6 +143,53 @@ impl Package {
         if at < self.fonts.len() && !self.settled.contains(&at) {
             self.wanted.insert(at);
         }
+    }
+
+    /// A text of `weight` needs these characters of the font at `at`: its file, and until that came a
+    /// drawing of those it has ([`Package::interim_text`]).
+    pub fn want_text(&mut self, at: usize, weight: u16, characters: impl IntoIterator<Item = char>) {
+        self.want(at);
+        let Some(font) = self.fonts.get(at).filter(|_| !self.settled.contains(&at)) else { return };
+        let interim = self.interim.entry((at, font.interim_weight(weight))).or_default();
+        for c in characters.into_iter().filter(|c| is_drawn_alone(*c) && font.covers(*c)) {
+            interim.need(c);
+        }
+    }
+
+    /// The characters texts need of the fonts still to come that the page did not draw yet. It draws them,
+    /// or a part of them, with the fonts of its system, and hands them over ([`Package::add_interim`]).
+    #[must_use]
+    pub fn interim_text(&self) -> Vec<InterimText> {
+        let asked = self.interim.iter().filter(|(_, interim)| !interim.asked.is_empty());
+        let text = |((at, weight), interim): (&(usize, u16), &Interim)| {
+            let font = self.fonts.get(*at)?;
+            Some(InterimText {
+                file: font.file,
+                family: font.family,
+                weight: *weight,
+                italic: font.italic,
+                characters: interim.asked.iter().collect(),
+            })
+        };
+        asked.filter_map(text).collect()
+    }
+
+    /// Takes what the page drew for `file` at `weight` (as [`crate::interim`] describes). Answers the font's place,
+    /// or `None` when there was nothing in it or the file is here already.
+    pub fn add_interim(&mut self, file: &str, weight: u16, drawn: &[i32]) -> Option<usize> {
+        let (at, font) = self.fonts.iter().enumerate().find(|(_, font)| font.file == file)?;
+        if self.settled.contains(&at) {
+            return None;
+        }
+        let weight = font.interim_weight(weight);
+        self.interim.entry((at, weight)).or_default().add(font, weight, drawn).then_some(at)
+    }
+
+    /// The font file to draw text of `weight` with until the one at `at` came: it has the characters the page
+    /// drew so far. A later one has them at the same glyphs.
+    #[must_use]
+    pub fn interim(&self, at: usize, weight: u16) -> Option<Arc<Vec<u8>>> {
+        self.interim.get(&(at, self.fonts.get(at)?.interim_weight(weight)))?.file.clone()
     }
 
     /// The files wanted that have not come, in order.
@@ -126,6 +209,7 @@ impl Package {
     pub fn settle(&mut self, file: &str) -> Option<usize> {
         let at = self.fonts.iter().position(|font| font.file == file)?;
         self.wanted.remove(&at);
+        self.interim.retain(|(of, _), _| *of != at);
         self.settled.insert(at).then_some(at)
     }
 }
@@ -145,6 +229,10 @@ pub struct Description {
     pub italic: bool,
     pub other_width: bool,
     pub full_width: Option<u16>,
+    pub head: Vec<u8>,
+    pub hhea: Vec<u8>,
+    pub os2: Vec<u8>,
+    pub widths: Vec<(u16, Vec<u16>)>,
     pub characters: Vec<(u32, u32)>,
 }
 
@@ -157,6 +245,8 @@ impl PartialEq<PackagedFont> for Description {
             && (self.weight, self.weights, self.italic, self.other_width, self.full_width)
                 == (font.weight, font.weights, font.italic, font.other_width, font.full_width)
             && self.instances.iter().map(|(style, weight)| (style.as_str(), *weight)).eq(font.instances.iter().copied())
+            && (self.head.as_slice(), self.hhea.as_slice(), self.os2.as_slice()) == (font.head, font.hhea, font.os2)
+            && self.widths.iter().map(|(weight, widths)| (*weight, widths.as_slice())).eq(font.widths.iter().copied())
             && self.characters == font.characters
     }
 }
@@ -171,6 +261,7 @@ pub fn describe(file: &str, data: &[u8]) -> Option<Description> {
     let font = ttf_parser::Face::parse(data, 0).ok()?;
     let traits = Traits::of(&font)?;
     let legacy = font.names().into_iter().filter(|name| name.name_id == name_id::FAMILY && name.platform_id == PlatformId::Windows);
+    let table = |tag: &[u8; 4]| font.raw_face().table(Tag::from_bytes(tag)).map(<[u8]>::to_vec).unwrap_or_default();
     let legacy_family = legacy.filter(|name| name.language_id == 0x0409).find_map(|name| text(&name)).unwrap_or_else(|| traits.family.clone());
     Some(Description {
         file: file.to_owned(),
@@ -186,7 +277,29 @@ pub fn describe(file: &str, data: &[u8]) -> Option<Description> {
         italic: traits.italic,
         other_width: traits.other_width,
         full_width: full_width(&font),
+        head: table(b"head"),
+        hhea: table(b"hhea"),
+        os2: table(b"OS/2"),
+        widths: widths(font, traits.weight, traits.weights),
     })
+}
+
+/// The widths of the characters from the space to `~`: at the font's weight, or at 400 and 700 when it is variable.
+fn widths(mut font: ttf_parser::Face<'_>, weight: u16, weights: Option<(u16, u16)>) -> Vec<(u16, Vec<u16>)> {
+    let mut at = |weight: u16| {
+        if weights.is_some() {
+            font.set_variation(Tag::from_bytes(b"wght"), f32::from(weight));
+        }
+        let width = |c: char| font.glyph_index(c).and_then(|glyph| font.glyph_hor_advance(glyph)).unwrap_or(0);
+        (weight, (' '..='~').map(width).collect::<Vec<u16>>())
+    };
+    let mut all = match weights {
+        None => vec![at(weight)],
+        Some((lightest, heaviest)) => [400, 700].map(|weight: u16| at(weight.clamp(lightest.min(heaviest), heaviest.max(lightest)))).into(),
+    };
+    all.dedup();
+    all.retain(|(_, widths)| widths.iter().any(|width| *width > 0));
+    all
 }
 
 /// The characters a font has a glyph for, as ranges.

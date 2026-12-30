@@ -308,13 +308,13 @@ fn read_package(home: &Home, package: &str, scope: &Scope) -> Result<(String, St
     // The registry that answered first, then the others.
     let mut order = vec![answered.clone()];
     order.extend(registries.0.into_iter().filter(|other| other != &answered));
-    std::fs::create_dir_all(home.tmp()).map_err(|error| format!("cannot write {}: {error}", home.tmp().display()))?;
-    let file = crate::fetch::scratch(&home.tmp(), "index");
+    let work = home.work("index")?;
+    let file = work.join("package.tgz");
     let got = registry::download_bounded(&Registries(order), package, &version, INDEX_LIMIT, &integrity, &file);
     let text = got.and_then(|from| {
         let text = registry::read_member(&file, "package/kits-index.json", INDEX_LIMIT).map_err(|why| format!("{package}@{version}: {why}"))?;
         Ok((text, format!("npm:{package}@{version} from {}", registry::shown(&from))))
     });
-    let _ = std::fs::remove_file(&file);
+    let _ = std::fs::remove_dir_all(&work);
     text
 }

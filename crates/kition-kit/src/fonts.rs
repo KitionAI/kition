@@ -11,6 +11,20 @@
 /// types (section 5.1a), so the engine, kition-headless and the host read one shape.
 pub use kition_kit_process_protocol::types::{FontFamilyEntry, FontUse};
 
+/// The characters of a document's text whose font is a file of the kit's package that did not come yet
+/// ([`crate::KitDocument::interim_text`], engine contract E9c), for the page to draw meanwhile.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InterimText {
+    /// The font's path among the files of the package (`fonts/inter/Inter-Variable.ttf`).
+    pub path: String,
+    pub family: String,
+    pub weight: u16,
+    pub italic: bool,
+    /// Each character once, in the order the text has them.
+    pub characters: String,
+}
+
 /// One font file the host lent, once however many of its faces were lent.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FontFile {
@@ -125,6 +139,13 @@ mod tests {
         let files = split_files(b"abcdefg", &[3, 4], &[-1, 2, 5, -1]);
         assert_eq!(files, vec![FontFile { bytes: b"abc".to_vec(), indices: vec![] }, FontFile { bytes: b"defg".to_vec(), indices: vec![2, 5] }]);
         assert_eq!(split_files(b"ab", &[5], &[]), vec![FontFile { bytes: b"ab".to_vec(), indices: vec![] }]);
+    }
+
+    #[test]
+    fn a_text_to_draw_reads_as_the_page_takes_it() {
+        let text = InterimText { path: "fonts/a/A.ttf".into(), family: "A".into(), weight: 700, italic: false, characters: "\u{4e09}A".into() };
+        let json = serde_json::json!([{ "path": "fonts/a/A.ttf", "family": "A", "weight": 700, "italic": false, "characters": "\u{4e09}A" }]);
+        assert_eq!(serde_json::to_value([text]).unwrap_or_default(), json);
     }
 
     #[test]

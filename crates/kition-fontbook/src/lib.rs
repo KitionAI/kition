@@ -43,7 +43,9 @@
 
 mod book;
 mod face;
+pub mod interim;
 pub mod packaged;
+mod tables;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 
