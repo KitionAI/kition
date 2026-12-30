@@ -396,18 +396,18 @@ function fileHandlers({ path, kitId, made, readOnly, exports, saveAs, firstSave,
 async function saveUntitled(made: UntitledKitDocument, kitId: string, bytes: ArrayBuffer, pick: (request: WorkspacePickRequest) => Promise<string[]>, notSaved: string, fileWritten: ReturnType<typeof untitledFirstSave>['fileWritten']) {
   const { name } = made
   const extension = /\.([^./]+)$/.exec(name)?.[1]?.toLowerCase()
-  let replacement: string | undefined
+  let replacement: { path: string; version?: string } | undefined
   const [target] = await pick({
     purpose: i18next.t('kitHost.saveNewDocument', { ns: 'workspace' }), mode: 'save', accept: extension ? [extension] : [], suggestedName: name,
-    confirmReplacement: (selected) => { replacement = selected },
+    confirmReplacement: (selected, version) => { replacement = { path: selected, version } },
   })
   if (!target) throw new Error(notSaved)
   const outside = chosenPlace(target)
   if (outside) return { path: name, version: await saveOutside(made, outside, bytes) }
   const checked = workspacePath(target)
-  // The version of the file the person chose to replace, as the picker asked about it. Any other file that is there by
-  // then is not theirs to lose: a new file is written, and the runtime writes one over nothing.
-  const replaced = replacement === target ? await KITION_KIT_HOST.stamp(checked) : null
+  // The version of the file the person chose to replace, as the picker asked about it: a later one is asked about again.
+  // Any other file that is there by then is not theirs to lose: a new file is written, and the runtime writes one over nothing.
+  const replaced = replacement?.path === target ? replacement.version : null
   let held: HeldDocumentData | undefined
   let refused: 'saveAsDestinationUnsaved' | 'saveAsFileChanged' | null = null
   try {

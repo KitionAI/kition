@@ -510,8 +510,10 @@ build menu tabs).
     bytes stay in memory, and nothing is written until the person saves it.
     Its first save asks where in the picker, as Save As does; saved in the
     workspace, the tab becomes the file's tab (the kit opens again from the
-    file), saved outside it, the tab stays a new document and the next save
-    asks again. Closing the tab asks first (Save, Don't save, Cancel). A
+    file), saved outside it, the tab is that file's and saves it there from
+    then on. A file it would replace is named first, and is left as it is
+    when it changed since the picker asked (since the answer of the system's
+    dialog, which does not say which version it asked about). Closing the tab asks first (Save, Don't save, Cancel). A
     handle's file opens in its tab. Kition opens both placements as a tab (a
     Kition window is a whole workspace), and its tabs need no browser
     gesture, so a lapsed gesture changes nothing. Until it is saved, the

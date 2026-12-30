@@ -5,8 +5,10 @@ intent: >-
   The first save of a new document replaces a workspace file only when the picker asked about that
   file: one its listing does not show (another case of the name, or made since) is named before it
   is replaced, one made after the person chose is left as it is and the save says that the name is
-  taken, and one that changed after the person chose it is not replaced either. It used to replace
-  whatever file was at that path when it wrote.
+  taken, and one that changed since the picker asked is not replaced either: the next save asks
+  again. A file chosen in the system's dialog whose name has a backslash is refused, as in Save As:
+  the kits would write the file in that folder instead. It used to replace whatever file was at that
+  path when it wrote.
 layer: gate
 source:
   kind: probe
@@ -15,7 +17,7 @@ source:
 input: []
 steps:
   - exec:
-      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/KitFrame.spec.tsx, src/features/kits/kition/kitFailures.spec.ts, -t, "a new document|a file of that name is there"]
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/KitFrame.spec.tsx, src/features/kits/kition/WorkspaceFilePicker.spec.tsx, src/features/kits/kition/kitFailures.spec.ts, -t, "a new document|a file of that name is there|a place to save that has a file"]
 expected:
   - actual: out:exec
     compare: exit

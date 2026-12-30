@@ -637,6 +637,7 @@
     "beforeCloseTimedOut": "The document took too long to get ready to close.",
     "beforeCloseNotRun": "The document could not run its step before closing.",
     "spaceAroundName": "“{{name}}” begins or ends with a space, and an editor cannot tell it from the file without it. Rename it first.",
+    "backslashInName": "“{{name}}” has a backslash in its name, and an editor would take it for a file in a folder. Choose another name, or rename the file first.",
     "ai": {
       "noModel": "No AI model is set up. In Settings › Models & providers, sign in to Kition or save an API key of your own provider.",
       "noImageModel": "No image model is set up. In Settings › Models & providers, connect a provider that makes images and choose an image model such as gpt-image-1. DeepSeek and Kimi make text only.",

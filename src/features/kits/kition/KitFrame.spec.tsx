@@ -1007,7 +1007,7 @@ describe('KitCommon host', () => {
       const saved = opened[0].write({ path: 'taken.ktest', bytes: new ArrayBuffer(1), mode: 'save' }).then(({ path }) => path, (error: Error) => error.message)
       await settle()
       expect(document.querySelector('[data-testid="kit-file-picker-replaces"]')?.textContent).toContain('taken.ktest')
-      let version = 1
+      let version = 2
       Object.defineProperty(fileState, 'stamp', { configurable: true, get: () => `v${version++}` })
       await act(async () => document.querySelector<HTMLButtonElement>('[data-testid="kit-file-picker-confirm"]')!.click())
       expect(await saved).toBe('The chosen file changed after you chose it, so it was not replaced. Save again to replace it as it is now.')
@@ -1015,6 +1015,58 @@ describe('KitCommon host', () => {
     } finally {
       Object.defineProperty(fileState, 'stamp', stamp)
       existing.delete('taken.ktest')
+    }
+  })
+
+  it('asks again before a new document replaces a file that was saved while the question was open', async () => {
+    const { openUntitledDocument, UNTITLED_OPEN_EVENT } = await import('./untitledDocuments')
+    let id = ''
+    window.addEventListener(UNTITLED_OPEN_EVENT, (event) => { id = (event as CustomEvent<{ id: string }>).detail.id }, { once: true })
+    openUntitledDocument({ bytes: new Uint8Array([1]), name: 'Asked.ktest' })
+    existing.add('Asked.ktest')
+    try {
+      await mount({ path: 'Asked.ktest', untitled: { id } })
+      const save = async (meanwhile?: () => void) => {
+        const saved = opened[0].write({ path: 'Asked.ktest', bytes: new ArrayBuffer(1), mode: 'save' }).then(({ path }) => path, (error: Error) => error.message)
+        await settle()
+        expect(document.querySelector('[data-testid="kit-file-picker-replaces"]')?.textContent).toContain('Asked.ktest')
+        meanwhile?.()
+        await act(async () => document.querySelector<HTMLButtonElement>('[data-testid="kit-file-picker-confirm"]')!.click())
+        return saved
+      }
+      // Its other tab saves it while the person reads the question.
+      expect(await save(() => { fileState.stamp = 'v2' })).toContain('Save again to replace it as it is now.')
+      expect(writes).toEqual([])
+      expect(await save()).toBe('Asked.ktest')
+      expect(writes.map((write) => write.document)).toEqual(['Asked.ktest'])
+    } finally {
+      fileState.stamp = 'v1'
+      existing.delete('Asked.ktest')
+    }
+  })
+
+  it('never saves a new document over the file in a folder when the person chose the one with a backslash in its name', async () => {
+    const { forgetUntitledDocument, openUntitledDocument, UNTITLED_OPEN_EVENT } = await import('./untitledDocuments')
+    let id = ''
+    window.addEventListener(UNTITLED_OPEN_EVENT, (event) => { id = (event as CustomEvent<{ id: string }>).detail.id }, { once: true })
+    openUntitledDocument({ bytes: new Uint8Array([1]), name: 'Shop.ktest' })
+    const files = ['Art/Shop.ktest', 'Art\\Shop.ktest']
+    files.forEach((path) => existing.add(path))
+    window.kitionDesktop = { ChooseKitFiles: async () => ({ canceled: false, chosen: [{ workspace: 'Art\\Shop.ktest' }] }) }
+    try {
+      await mount({ path: 'Shop.ktest', untitled: { id } })
+      const saved = opened[0].write({ path: 'Shop.ktest', bytes: new ArrayBuffer(1), mode: 'save' }).then(() => 'saved', () => 'not saved')
+      await settle()
+      await act(async () => document.querySelector<HTMLButtonElement>('[data-testid="kit-file-picker-import"]')!.click())
+      await settle()
+      expect(writes).toEqual([])
+      // The picker is still there, and says why.
+      expect(document.querySelector('[data-testid="kit-file-picker-space"]')?.textContent).toContain('backslash')
+      await act(async () => document.querySelector<HTMLButtonElement>('[data-testid="kit-file-picker-cancel"]')!.click())
+      expect(await saved).toBe('not saved')
+    } finally {
+      files.forEach((path) => existing.delete(path))
+      forgetUntitledDocument(id)
     }
   })
 

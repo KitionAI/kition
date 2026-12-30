@@ -637,6 +637,7 @@
     "beforeCloseTimedOut": "El documento tardó demasiado en prepararse para cerrarse.",
     "beforeCloseNotRun": "El documento no pudo ejecutar su paso antes de cerrarse.",
     "spaceAroundName": "«{{name}}» empieza o termina con un espacio y el editor no puede distinguirlo del archivo sin él. Cámbiale el nombre primero.",
+    "backslashInName": "«{{name}}» tiene una barra invertida en su nombre y el editor lo tomaría por un archivo dentro de una carpeta. Elige otro nombre o cambia antes el nombre del archivo.",
     "ai": {
       "noModel": "No hay ningún modelo de IA configurado. En Ajustes › Modelos y proveedores, inicia sesión en Kition o guarda una clave API de tu propio proveedor.",
       "noImageModel": "No hay ningún modelo de imagen configurado. En Ajustes › Modelos y proveedores, conecta un proveedor que cree imágenes y elige un modelo de imagen como gpt-image-1. DeepSeek y Kimi solo crean texto.",
