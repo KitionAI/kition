@@ -312,6 +312,9 @@ async fn a_failed_discard_is_not_a_success() -> Result<(), Box<dyn std::error::E
         "{status}: {refused}"
     );
     assert_eq!(refused["data"]["reason"], "failed");
+    // The store's diagnostic includes the lock path. It does not belong in the response.
+    assert!(refused["data"].get("warnings").is_none());
+    assert!(!refused.to_string().contains(".drafts.lock"));
     assert_eq!(
         std::fs::read(folder.join("draft.mocktext"))?,
         b"hello world"
