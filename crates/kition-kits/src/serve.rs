@@ -7,9 +7,9 @@
 //! same host Kition runs. The methods and their shapes are `contracts/kit/kits-service.schema.json`;
 //! `docs/sdk/hosts.md` is the guide.
 //!
-//! Requests are answered as they finish, not in order. When standard input closes, the calls end,
-//! every kit is shut down, which saves what it holds, and the process exits, whether or not its
-//! host still reads the answers.
+//! Requests are answered as they finish, not in order; those on one document run, and are answered, in
+//! the order they came. When standard input closes, the calls end, every kit is shut down, which saves
+//! what it holds, and the process exits, whether or not its host still reads the answers.
 
 use kition_kit_process_protocol::framing::{self, read_frame_async};
 use kition_kit_process_protocol::types::{Origin, Password};
@@ -354,14 +354,20 @@ where
                 let kits = kits.clone();
                 let send = send.clone();
                 running.spawn(async move {
-                    let outcome = match admission {
-                        Some((key, mut ticket)) => {
-                            ticket.enter().await;
+                    let (key, mut ticket) = admission.unzip();
+                    if let Some(ticket) = &mut ticket {
+                        ticket.enter().await;
+                    }
+                    let outcome = match key {
+                        Some(key) => {
                             crate::control::DOCUMENT.scope(crate::control::Operation::new(key), handle(&kits, &request.method, params)).await
                         }
                         None => handle(&kits, &request.method, params).await,
                     };
                     let _ = send.send(Response { id: Some(request.id), outcome }.to_value()).await;
+                    // The document's next call begins once this answer is in line: a host reads a save's
+                    // `dirty: false` before what an edit after it answers.
+                    drop(ticket);
                 });
             }
         }

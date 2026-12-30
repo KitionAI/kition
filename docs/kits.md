@@ -975,7 +975,8 @@ workspace, by the workspace's id): the same file opens the same copy again, also
 duplicate, in this workspace or another, or a file that was moved, gets a copy of its own. Where no copy can be saved beside the file,
 the person can open it unsaved, without the versions, and choose where it goes. A file that nobody can read for
 certain is an error, for neither editor. An agent is told that a person has to open the file first, or that Kition
-cannot tell what the file is; the kits' tools ask before they open anything.
+cannot tell what the file is; the kits' tools ask before they open anything, and before they make something else of
+such a file: a document from a template, a photo from a picture, a video from its sources.
 The files that no kit of today opens (`.kvector`, `.klayout`, `.ai`, `.eps`, `.idml`) stay in the tree, and
 opening one, from outside the workspace too, says so without reading it and shows where it is. Such a file has no
 child pages: a folder with its name is a folder of its own. `kits/earlier-files.json` lists both kinds;

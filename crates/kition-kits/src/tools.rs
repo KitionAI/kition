@@ -440,9 +440,9 @@ fn texts_of(texts: &[(&str, &Value)]) -> Value {
     json!(each.collect::<Vec<_>>().join(" "))
 }
 
-/// The unified tool set: each tool takes what any of the installed kits takes, whichever comes first. None
-/// for no kit.
-fn unified_specs(on: &[&'static KitDefinition]) -> Vec<KitToolSpec> {
+/// The unified tool set: each tool takes what any of the kits `on` takes that offers it here (`offer`),
+/// whichever comes first. None for no kit.
+fn unified_specs(on: &[&'static KitDefinition], offer: impl Fn(&KitDefinition, Action) -> bool) -> Vec<KitToolSpec> {
     if on.is_empty() {
         return Vec::new();
     }
@@ -451,13 +451,18 @@ fn unified_specs(on: &[&'static KitDefinition]) -> Vec<KitToolSpec> {
     let on = on.as_slice();
     let each: Vec<[KitToolSpec; 10]> = on.iter().map(|kit| specs_described(&worded_for(kit, on), None)).collect();
     let opens = on.iter().map(|kit| format!("{}: {}", kit.name, kit.agent.formats)).collect::<Vec<_>>().join("; ");
-    let creating: Vec<&&KitDefinition> = on.iter().filter(|kit| !kit.creates.is_empty()).collect();
+    let creating: Vec<&&KitDefinition> = on.iter().filter(|kit| offer(kit, Action::Create)).collect();
     each[0]
         .iter()
         .enumerate()
         .map(|(tool, unified)| {
             let mut unified = unified.clone();
-            let schemas: Vec<(&str, &Value)> = on.iter().zip(&each).map(|(kit, specs)| (kit.name, &specs[tool].input_schema)).collect();
+            // What a kit that does not offer the tool here would take says nothing: none of its files gets there. A tool
+            // no kit offers is of them all, and is not listed ([`unified_here`]).
+            let here = |kit: &KitDefinition| parse_unified(&unified.name).is_none_or(|action| offer(kit, action));
+            let offered = on.iter().any(|kit| here(kit));
+            let schemas: Vec<(&str, &Value)> =
+                on.iter().zip(&each).filter(|(kit, _)| !offered || here(kit)).map(|(kit, specs)| (kit.name, &specs[tool].input_schema)).collect();
             unified.input_schema = union_of(&schemas);
             if on.len() > 1 {
                 unified.input_schema["properties"]["path"]["description"] =
@@ -466,6 +471,7 @@ fn unified_specs(on: &[&'static KitDefinition]) -> Vec<KitToolSpec> {
             if unified.name == "kit_export" && on.len() > 1 {
                 let exports = on
                     .iter()
+                    .filter(|kit| offer(kit, Action::Export))
                     .filter_map(|kit| kit.agent.export.as_ref().map(|export| format!("{} {}", kit.name, export::listed(export))))
                     .collect::<Vec<_>>()
                     .join("; ");
@@ -866,14 +872,9 @@ pub fn installed(kits: &KitManager) -> Vec<KitToolSpec> {
     if unified() {
         let on: Vec<&'static KitDefinition> = kits.definitions().filter(|kit| editors || installed.contains(&kit.id)).collect();
         if !on.is_empty() {
-            let headless: Vec<&'static KitDefinition> = on.iter().copied().filter(|kit| installed.contains(&kit.id)).collect();
-            let headless_specs = unified_offered(&headless);
-            let mut specs = unified_offered(&on);
-            // An action no editor runs is offered only when a kit with its executable offers it.
-            specs.retain(|spec| {
-                parse_unified(&spec.name).is_none_or(|action| runs_in_editor(kits, action))
-                    || headless_specs.iter().any(|offered| offered.name == spec.name)
-            });
+            // An action no editor runs is offered only by a kit with its executable.
+            let mut specs =
+                unified_here(&on, |kit, action| offers_action(kit, action) && (installed.contains(&kit.id) || runs_in_editor(kits, action)));
             if installed.contains(&"kit.motion") {
                 specs.push(media::spec());
             }
@@ -952,36 +953,31 @@ async fn refuse_without_executable(kits: &KitManager, kit: &KitDefinition, actio
 }
 
 /// A call that names a file the host lets no agent have opened ([`KitManager::with_refused_files`]), as its document
-/// or as the template of a new one: refused before anything is read for the call, whether the kit has an
-/// executable here or an editor. A file an editor has open is there for the agent as any other.
+/// or as what a new one is made from: refused before anything is read for the call, whether the kit has an
+/// executable here or an editor. A document an editor has open is there for the agent as any other; what a new
+/// file is made from (`from`, `source`) is read from the disk, open or not.
 async fn refuse_host_file(kits: &KitManager, kit: &KitDefinition, action: Action, input: &Value) -> Result<(), KitToolError> {
-    let named = if action == Action::Create { input["from"].as_str().map(str::to_owned) } else { kit_path(input, kit).ok() };
-    let Some(path) = named else { return Ok(()) };
+    if action == Action::Create {
+        ["from", "source"].into_iter().filter_map(|name| input[name].as_str()).try_for_each(|path| kits.refuse_to_agent(path))?;
+        return Ok(());
+    }
+    let Ok(path) = kit_path(input, kit) else { return Ok(()) };
     match kits.refuse_to_agent(&path) {
         Err(refused) if live(kits, kit, &path).await.is_none() => Err(refused.into()),
         _ => Ok(()),
     }
 }
 
-/// The unified tools of the kits `on`, without the tools none of them offers; none for no kit
-/// (a host with editors that has no kit's executable).
+/// The unified tools of the kits `on`, without the tools none of them offers once installed; none for no kit.
 fn unified_offered(on: &[&'static KitDefinition]) -> Vec<KitToolSpec> {
-    let exports = on.iter().any(|kit| kit.agent.export.is_some());
-    let creates = on.iter().any(|kit| !kit.creates.is_empty());
-    let drafts = on.iter().any(|kit| kit.agent.drafts);
-    let models = on.iter().any(|kit| kit.agent.object_model);
-    let batches = on.iter().any(|kit| kit.agent.batch);
-    unified_specs(on)
-        .into_iter()
-        .filter(|spec| match parse_unified(&spec.name) {
-            Some(Action::Export) => exports,
-            Some(Action::Create) => creates,
-            Some(Action::DraftReady | Action::DraftReopen) => drafts,
-            Some(Action::Query) => models,
-            Some(Action::Batch) => batches,
-            _ => true,
-        })
-        .collect()
+    unified_here(on, offers_action)
+}
+
+/// The unified tools of the kits `on`, without those that `offer` says none of them offers here.
+fn unified_here(on: &[&'static KitDefinition], offer: impl Fn(&KitDefinition, Action) -> bool) -> Vec<KitToolSpec> {
+    let mut specs = unified_specs(on, &offer);
+    specs.retain(|spec| on.iter().any(|kit| parse_unified(&spec.name).is_none_or(|action| offer(kit, action))));
+    specs
 }
 
 /// The tools a server offers: [`installed`], and, when the manager has a kit supply
@@ -1030,18 +1026,25 @@ pub fn offered(kits: &KitManager) -> Vec<KitToolSpec> {
     specs
 }
 
-/// Whether `kit` offers the tool `name` once installed (KHP A35, A41): `<prefix>_export` only
+/// Whether `kit` offers the tool `name` once installed ([`offers_action`]).
+fn offers(kit: &KitDefinition, name: &str) -> bool {
+    Action::ALL.into_iter().find(|action| name == tool_name(kit, *action)).is_none_or(|action| offers_action(kit, action))
+}
+
+/// Whether `kit` offers the tool of `action` once installed (KHP A35, A41): `<prefix>_export` only
 /// when it exports for the agent, `<prefix>_create` only when it creates files, the draft tools
 /// only when its manifest declares drafts (`agent.drafts`), `<prefix>_query` only when it has an
 /// object model (`agent.objectModel`), and `<prefix>_batch` only when it also offers it
 /// (`agent.batch`, default false); every other tool always.
-fn offers(kit: &KitDefinition, name: &str) -> bool {
-    let is = |action: Action| name == tool_name(kit, action);
-    (kit.agent.export.is_some() || !is(Action::Export))
-        && (!kit.creates.is_empty() || !is(Action::Create))
-        && (kit.agent.drafts || !(is(Action::DraftReady) || is(Action::DraftReopen)))
-        && (kit.agent.object_model || !is(Action::Query))
-        && (kit.agent.batch || !is(Action::Batch))
+fn offers_action(kit: &KitDefinition, action: Action) -> bool {
+    match action {
+        Action::Export => kit.agent.export.is_some(),
+        Action::Create => !kit.creates.is_empty(),
+        Action::DraftReady | Action::DraftReopen => kit.agent.drafts,
+        Action::Query => kit.agent.object_model,
+        Action::Batch => kit.agent.batch,
+        Action::Inspect | Action::Commands | Action::Run | Action::Check => true,
+    }
 }
 
 /// The tools `kit` offers the agent once installed, by name (`<prefix>_inspect`, ...), as its
@@ -7569,6 +7572,11 @@ fn lean_completed(answer: &mut Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The unified tools of kits that are all installed.
+    fn unified_specs(on: &[&'static KitDefinition]) -> Vec<KitToolSpec> {
+        super::unified_specs(on, offers_action)
+    }
 
     /// A kit that answers its own `content` has it passed on: whole and with the formats named, cut
     /// where it is long and saying so, and one table or paragraph alone when the target names it.

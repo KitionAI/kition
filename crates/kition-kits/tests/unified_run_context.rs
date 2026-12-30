@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! A unified tool (`kit_*`) takes what any of the server's kits takes, and the kit of the file decides: a step's
 //! `on` runs in a kit that takes it, and a kit that takes no run context (`agent.on: "none"`) refuses it. What the
-//! tool lists says beforehand which kits take it.
+//! tool lists says beforehand which kits take it; a kit that does not offer the tool here is none of them.
 //!
 //! Its own test binary: the unified tool set is a switch for the whole process.
 //!
@@ -63,4 +63,41 @@ async fn a_steps_objects_go_to_the_kit_that_takes_them_and_are_refused_by_one_th
     assert!(refused["message"].as_str().unwrap_or_default().contains("`on` is not taken: the kit takes no run context"), "{refused}");
     assert_eq!(std::fs::read_to_string(dir.path().join("a.unctxa")).unwrap(), "a1|a2");
     kits.shutdown().await;
+}
+
+/// The arguments of `kit_create` are those of the kits that make files here. A kit that makes none was named as the
+/// one that takes `size`, beside one whose files have no size; and so was a kit that only an editor runs here, which
+/// makes no file either.
+#[test]
+fn an_argument_is_listed_for_a_kit_that_offers_the_tool_here() {
+    tools::set_unified(true);
+    let dir = tempfile::tempdir().unwrap();
+    let program = dir.path().join("kition-unoffer");
+    std::fs::write(&program, "").unwrap();
+    let kit = |name: &str, creates: bool, size: bool| {
+        let manifest = json!({
+            "khp": "1.0", "id": format!("kit.{name}"), "name": format!("Kition {name}"), "version": "0.0.0",
+            "formats": [{ "id": name, "extensions": [name], "role": "edit" }],
+            "creates": if creates { json!([{ "id": name, "extension": name }]) } else { json!([]) },
+            "agent": { "prefix": name, "tools": "document", "createSize": size },
+            "headless": { "executable": "kition-unoffer", "protocol": "kition-kit/1" }
+        });
+        KitDefinition::from_manifest(&manifest).unwrap_or_else(|error| panic!("{error}"))
+    };
+    let (plain, reader, sized) = (kit("unoffera", true, false), kit("unofferb", false, true), kit("unofferc", true, true));
+    let create = |kits: Vec<(&'static KitDefinition, bool)>, editors: bool| {
+        let kits = KitManager::new(None, kits.into_iter().map(|(kit, here)| (kit, here.then(|| program.clone()))).collect());
+        let kits = if editors { kits.with_editors() } else { kits };
+        tools::installed(&kits).into_iter().find(|spec| spec.name == "kit_create")
+    };
+
+    let made = create(vec![(plain, true), (reader, true)], false).unwrap_or_else(|| panic!("kit_create is offered"));
+    assert_eq!(made.input_schema["properties"].get("size"), None, "{}", made.input_schema);
+    let made = create(vec![(plain, true), (reader, true), (sized, false)], true).unwrap_or_else(|| panic!("kit_create is offered"));
+    assert_eq!(made.input_schema["properties"].get("size"), None, "{}", made.input_schema);
+    assert!(!made.description.contains("Kition unofferc"), "{}", made.description);
+    let made = create(vec![(plain, true), (reader, true), (sized, true)], true).unwrap_or_else(|| panic!("kit_create is offered"));
+    let said = made.input_schema["properties"]["size"]["description"].as_str().unwrap_or_default().to_owned();
+    assert!(said.starts_with("For Kition unofferc only: "), "{said}");
+    assert!(create(vec![(reader, true), (sized, false)], true).is_none(), "no kit makes a file here");
 }

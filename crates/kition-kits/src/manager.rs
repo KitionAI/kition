@@ -862,9 +862,12 @@ impl KitManager {
     }
 
     /// Names the files an agent never has opened, which only the host can tell from those a kit opens: one that a
-    /// person has to open first, for the host to make today's file of it. A call that names one is refused with
-    /// what `refuse` answers, before a kit's program or an editor is asked for anything. A host that cannot tell
-    /// answers so: that is a refusal too. Set once; a later call keeps the first.
+    /// person has to open first, for the host to make today's file of it. An agent's call on one that no editor has
+    /// open is refused with what `refuse` answers, before a kit's program or an editor is asked for anything; so is
+    /// one that reads it from the disk for something else, open or not: as the template of a new document or its
+    /// attachments, the picture a new photo is made of, or a source of Motion's media tool. A file that a command's
+    /// own parameter names is not asked about. A host that cannot tell answers so: that is a refusal too. Set once;
+    /// a later call keeps the first.
     #[must_use]
     pub fn with_refused_files(self, refuse: RefuseFile) -> Self {
         let _ = self.inner.refused_files.set(refuse);
@@ -1786,6 +1789,9 @@ impl KitManager {
                 return Err(KitError::NotAllowed("source must be a workspace-relative image path".into()));
             }
             let absolute = self.resolve(source)?;
+            if caller == Caller::Agent {
+                self.refuse_to_agent(source)?;
+            }
             if !absolute.is_file() {
                 return Err(KitError::InvalidPath(format!("source image `{source}` does not exist or is not a file")));
             }
@@ -2468,6 +2474,10 @@ impl KitManager {
         let target = inside(path)?;
         if self.resolve(&target)?.symlink_metadata().is_ok() {
             return Err(KitError::InvalidPath(format!("`{target}` exists: a new document never replaces a file")));
+        }
+        // Read from the disk, so an editor that has it open changes nothing.
+        if caller == Caller::Agent {
+            [Some(template.as_str()), request.assets.as_deref()].into_iter().flatten().try_for_each(|read| self.refuse_to_agent(read))?;
         }
         let running = self.running_at(kit, None).await?;
         // H19: a kit that does not list the feature is not asked; it makes no document from a template.

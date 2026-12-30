@@ -5,14 +5,17 @@
 //! refusal was asked for a kit without one only, and a batch, which has the kit describe itself first, opened the
 //! file before that. `editor_only.rs` tests the kit that is there as an editor alone.
 //!
+//! So is a file that a call reads for something else: what a new one is made from, open in an editor or not, and the
+//! sources of Motion's media tool.
+//!
 //! Case: `regressions/issue-refused-file-with-an-executable`.
 #![cfg(unix)]
 
 use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
 
-use kition_kits::{Caller, KitDefinition, KitManager, tools};
-use serde_json::{Value, json};
+use kition_kits::{Caller, KitDefinition, KitError, KitManager, TemplateRequest, tools};
+use serde_json::{Map, Value, json};
 
 #[path = "support/binary.rs"]
 mod binary;
@@ -22,10 +25,15 @@ const WHY: &str = "a person has to open it once";
 /// The mock kit as `kit.<name>` with its executable, in a workspace with `old.<name>`, which the host refuses, and
 /// `new.<name>`; the executable notes each start in `started`.
 fn headless(name: &str) -> (KitManager, tempfile::TempDir) {
+    headless_for(name, name)
+}
+
+/// [`headless`] for files of `extension`. The host refuses every file named `old`.
+fn headless_for(name: &str, extension: &str) -> (KitManager, tempfile::TempDir) {
     let manifest = json!({
         "khp": "1.0", "id": format!("kit.{name}"), "name": format!("Kition {name}"), "version": "0.0.0",
-        "formats": [{ "id": name, "extensions": [name], "role": "edit" }],
-        "creates": [{ "id": "mock.text", "extension": name }],
+        "formats": [{ "id": name, "extensions": [extension], "role": "edit" }],
+        "creates": [{ "id": "mock.text", "extension": extension }],
         "exports": [{ "extension": "txt" }],
         "agent": { "prefix": name, "tools": "document", "objectModel": true, "batch": true, "drafts": true, "export": { "command": "file.export", "data": "data" } },
         "headless": { "executable": "kition-kit-mock", "protocol": "kition-kit/1" }
@@ -35,16 +43,15 @@ fn headless(name: &str) -> (KitManager, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let script = dir.path().join("kition-mock.sh");
     let started = dir.path().join("started");
-    let program =
-        format!("#!/bin/sh\necho started >> '{}'\nKITION_KIT_MOCK_AS=kit.{name}:{name} exec '{}' \"$@\"\n", started.display(), mock.display());
+    let does = format!("KITION_KIT_MOCK_AS=kit.{name}:{extension} KITION_KIT_MOCK_TEMPLATES=1 KITION_KIT_MOCK_MEDIA=1");
+    let program = format!("#!/bin/sh\necho started >> '{}'\n{does} exec '{}' \"$@\"\n", started.display(), mock.display());
     std::fs::write(&script, program).unwrap();
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
     for file in ["old", "new"] {
-        std::fs::write(dir.path().join(format!("{file}.{name}")), "hello").unwrap();
+        std::fs::write(dir.path().join(format!("{file}.{extension}")), "hello").unwrap();
     }
-    let old = format!("old.{name}");
     let kits = KitManager::new(Some(dir.path().to_path_buf()), vec![(kit, Some(script))])
-        .with_refused_files(Arc::new(move |file| file.ends_with(&old).then(|| WHY.to_owned())));
+        .with_refused_files(Arc::new(|file| file.file_stem().is_some_and(|name| name == "old").then(|| WHY.to_owned())));
     (kits, dir)
 }
 
@@ -87,6 +94,92 @@ async fn nor_is_a_new_file_made_from_it() {
     let refused = made.expect("a kit tool").err().unwrap_or_else(|| panic!("made from a refused file")).structured();
     assert_eq!(refused["error"]["message"], format!("`old.rfcreate`: {WHY}."), "{refused}");
     assert!(!dir.path().join("made.rfcreate").exists() && !dir.path().join("started").exists());
+}
+
+/// The call's error message, when it is refused.
+async fn refusal(kits: &KitManager, tool: &str, input: Value) -> Option<String> {
+    let answer = tools::call(kits, tool, &input).await.unwrap_or_else(|| panic!("{tool} is not a kit tool"));
+    let refused = answer.err()?.structured();
+    Some(refused["error"]["message"].as_str().unwrap_or_default().to_owned())
+}
+
+/// The document an editor has open is there for the agent, by that editor. What a new file is made from is read from
+/// the disk by the kit's program all the same, so the host's refusal holds.
+#[tokio::test]
+async fn nor_is_a_new_file_made_from_it_while_an_editor_has_it_open() {
+    let (kits, dir) = headless("rflive");
+    let bridge = kits.bridge().clone();
+    let (session, mut asked) = bridge.connect();
+    tokio::spawn(async move {
+        while let Some(message) = asked.recv().await {
+            let Some(id) = message["id"].as_u64() else { continue };
+            let result = if message["method"] == "kit/documents" {
+                json!({ "documents": [{ "path": "old.rflive", "kit": "kit.rflive", "dirty": false, "revision": 1 }] })
+            } else {
+                json!({ "document": { "summary": "As the editor has it" } })
+            };
+            let _ = bridge.receive(session, &json!({ "jsonrpc": "2.0", "id": id, "result": result }));
+        }
+    });
+    let why = format!("`old.rflive`: {WHY}.");
+    let made = refusal(&kits, "rflive_create", json!({ "path": "made.rflive", "from": "old.rflive" })).await;
+    assert_eq!(made.as_deref(), Some(why.as_str()));
+    // A host's own call of the manager for an agent.
+    let make = async |caller, template: &str, assets: Option<&str>, path: &str| {
+        let request = TemplateRequest { assets: assets.map(str::to_owned), ..TemplateRequest::default() };
+        kits.instantiate(caller, Some("kit.rflive"), template, path, request).await.map_err(|error: KitError| error.to_string())
+    };
+    assert_eq!(make(Caller::Agent, "old.rflive", None, "made.rflive").await.err().as_deref(), Some(why.as_str()));
+    assert_eq!(make(Caller::Agent, "new.rflive", Some("old.rflive"), "made.rflive").await.err().as_deref(), Some(why.as_str()));
+    assert!(!dir.path().join("made.rflive").exists() && !dir.path().join("started").exists());
+
+    // The editor had it open all the while, and an agent's call on it goes there.
+    let read = tools::call(&kits, "rflive_inspect", &json!({ "path": "old.rflive" })).await.expect("a kit tool");
+    let read = read.unwrap_or_else(|error| panic!("{}", error.structured())).output;
+    assert_eq!((&read["live"], &read["document"]["summary"]), (&json!(true), &json!("As the editor has it")));
+
+    // The kit makes files from such files: for a person, and from any other for an agent.
+    make(Caller::User, "old.rflive", None, "theirs.rflive").await.unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(refusal(&kits, "rflive_create", json!({ "path": "made.rflive", "from": "new.rflive" })).await, None);
+    assert_eq!(std::fs::read(dir.path().join("made.rflive")).unwrap(), b"hello");
+    kits.shutdown().await;
+}
+
+/// Motion's media tool copies its sources for its program: no refused one, whichever of them it is.
+#[tokio::test]
+async fn nor_does_the_media_tool_read_it() {
+    let (kits, dir) = headless_for("motion", "kmotion");
+    for input in [
+        json!({ "command": "probe", "file": "old.kmotion" }),
+        json!({ "command": "concat", "file": "old.kmotion", "output": "all.mp4", "params": { "files": ["new.kmotion"] } }),
+        json!({ "command": "concat", "file": "new.kmotion", "output": "all.mp4", "params": { "files": ["new.kmotion", "old.kmotion"] } }),
+    ] {
+        let refused = refusal(&kits, "motion_media", input.clone()).await;
+        assert_eq!(refused, Some(format!("`old.kmotion`: {WHY}.")), "{input}");
+    }
+    assert!(!dir.path().join("started").exists(), "the kit was started");
+    assert_eq!(refusal(&kits, "motion_media", json!({ "command": "probe", "file": "new.kmotion" })).await, None);
+    kits.shutdown().await;
+}
+
+/// Nor is it the picture a new photo is made of, for the tool or for a host's own call for an agent.
+#[tokio::test]
+async fn nor_is_a_photo_made_of_it() {
+    let (kits, dir) = headless_for("photo", "psd");
+    std::fs::write(dir.path().join("old.png"), "a picture").unwrap();
+    let why = format!("`old.png`: {WHY}.");
+    let refused = refusal(&kits, "photo_create", json!({ "path": "made.psd", "source": "old.png" })).await;
+    assert_eq!(refused.as_deref(), Some(why.as_str()));
+    let make = async |caller| {
+        let options = Map::from_iter([("source".into(), json!("old.png"))]);
+        kits.create_at(caller, "made.psd", options).await.err().map(|error| error.to_string())
+    };
+    assert_eq!(make(Caller::Agent).await.as_deref(), Some(why.as_str()));
+    assert!(!dir.path().join("made.psd").exists() && !dir.path().join("started").exists());
+    // A person's reaches the kit, which this one, having no pictures, cannot place.
+    let placed = make(Caller::User).await.unwrap_or_default();
+    assert!(!placed.contains(WHY) && dir.path().join("started").exists(), "{placed}");
+    kits.shutdown().await;
 }
 
 /// What asks the manager itself, beside the tools, is refused the same; the person is not, nor is any other file.
