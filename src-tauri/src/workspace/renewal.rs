@@ -58,7 +58,7 @@ pub fn renew_document(root: &Path, request: &Request, access: Access) -> io::Res
     let (path, versions_left) = match earlier_design::prepare(&source.absolute, Some(root))? {
         None => return Ok(itself(false)),
         Some(Prepared::There(copy)) => (beside(&copy), false),
-        Some(Prepared::New(draft)) => place_with_data(root, access, &source, draft, beside)?,
+        Some(Prepared::New(draft)) => place_with_data(root, access, &source, *draft, beside)?,
     };
     Ok(Renewed {
         path,
@@ -423,7 +423,7 @@ mod tests {
     fn draft(root: &Path) -> (Resolved, Draft) {
         let source = resolve_safe(root, "Work/App.kdesign", false, false).unwrap();
         match earlier_design::prepare(&source.absolute, Some(root)).unwrap() {
-            Some(Prepared::New(draft)) => (source, draft),
+            Some(Prepared::New(draft)) => (source, *draft),
             _ => panic!("the design has no copy yet"),
         }
     }

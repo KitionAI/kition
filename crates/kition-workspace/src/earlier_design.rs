@@ -165,7 +165,7 @@ pub struct Copy {
 /// The copy of an earlier design: the one it has, or a new one nobody can see yet.
 pub enum Prepared {
     There(PathBuf),
-    New(Draft),
+    New(Box<Draft>),
 }
 
 /// A copy that is whole but has a hidden name, for what belongs to it to be made ready first.
@@ -307,13 +307,13 @@ fn prepare_within(
     }
     file.as_file().sync_all()?;
     earlier.check_unchanged()?;
-    Ok(Some(Prepared::New(Draft {
+    Ok(Some(Prepared::New(Box::new(Draft {
         file: file.into_temp_path(),
         path: path.to_owned(),
         source,
         libraries,
         _one: one,
-    })))
+    }))))
 }
 
 impl Draft {
