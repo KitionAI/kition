@@ -18,6 +18,7 @@ mod env;
 mod external;
 mod feedback;
 mod images;
+mod install_folder;
 mod kit_files;
 mod mail;
 mod menu;

@@ -68,3 +68,17 @@ describe('Open With', () => {
     expect(() => desktopFileAssociations({ os: 'windows', kitsDir, configDir })).toThrow(/extension/)
   })
 })
+
+describe('A folder only an administrator may change', () => {
+  it('is looked at before the uninstaller changes anything, and Setup brings what looks at it', () => {
+    const bundle = desktopFileAssociations({ os: 'windows', kitsDir, configDir })
+    const hooks = fs.readFileSync(bundle.windows.nsis.installerHooks, 'utf8')
+    // Above all before the kition command goes.
+    expect(hooks).toContain('!macro NSIS_HOOK_PREUNINSTALL\n  Call un.KitionBeforeUninstall\n')
+    // The packager runs in a folder of its own.
+    const included = hooks.match(/^!include "(.+)"$/m)?.[1] ?? ''
+    expect(path.isAbsolute(included)).toBe(true)
+    const looks = fs.readFileSync(included, 'utf8')
+    for (const name of ['Section "-Kition folder"', 'Function un.KitionBeforeUninstall']) expect(looks).toContain(name)
+  })
+})

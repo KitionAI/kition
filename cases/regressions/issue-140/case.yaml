@@ -1,0 +1,29 @@
+format: 1
+id: regressions/issue-140
+feature: kition.platform.install-folder
+intent: >-
+  A person installs Kition in a folder only an administrator may change, such as one in Program Files.
+  Setup and the uninstaller look at the folder before they change anything: an administrator's account is
+  asked by Windows once and they go on in that folder, any other account is told and nothing is changed, so
+  the uninstaller never removes half of Kition. An update in such a folder that the account cannot allow is
+  refused while Kition is still open. (Setup itself, in Windows, as both accounts:
+  check-installer-folders.mjs in the CI.)
+layer: gate
+dimension: platform
+source:
+  kind: issue
+  from: KitionAI/kition#140
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src-tauri/scripts/file-associations.spec.ts]
+  - exec:
+      cmd: [cargo, test, -p, kition-app, --lib, install_folder::tests]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [platform-windows]
+since: "2026-12-29"
+timeout_s: 900

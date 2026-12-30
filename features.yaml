@@ -1,6 +1,6 @@
 format: 1
 kit: kition
-updated: "2026-12-27"
+updated: "2026-12-29"
 gate_budget_s: 600
 features:
   - id: kition.platform.open-with
@@ -232,6 +232,22 @@ features:
     cases:
       - kition.platform.test-packages/no-update-offer
     since: "2026-11-29"
+  - id: kition.platform.install-folder
+    title: Setup, the uninstaller and updates on Windows work in any folder the person chooses; in one only an administrator may change, Windows asks for permission once and they go on there for the same account, and an account that cannot allow it is told before anything is changed
+    dimension: [platform, data-safety]
+    priority: P1
+    status: has
+    paths:
+      - src-tauri/windows/folder-rights.nsh
+      - src-tauri/src/install_folder.rs
+      - src-tauri/scripts/file-associations.mjs
+      - src-tauri/scripts/file-associations.spec.ts
+      - src-tauri/scripts/check-installer-folders.mjs
+      - src-tauri/scripts/installer-folders/**
+    gap: "The CI's Windows agrees to the permission without a question, so no test presses No in it. Without a window (/S) nobody is asked and nothing is changed."
+    cases:
+      - regressions/issue-140
+    since: "2026-12-29"
   - id: kition.agent.local-agents
     title: The agent sidebar switches between Kition Agent on the configured models and agents installed on this computer (Codex through its App Server; Gemini through agy and Grok over ACP; Claude Code and Codex's command line in a terminal)
     dimension: [ai, function, security]

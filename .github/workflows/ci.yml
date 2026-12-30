@@ -167,6 +167,34 @@ jobs:
       - name: Test the runtime and desktop shell
         run: cargo test --workspace --no-fail-fast
 
+  # Setup and the uninstaller for Windows, made by the packager from the app's own settings with a small
+  # program in Kition's place, run in folders their account may and may not change.
+  windows-setup:
+    name: Windows Setup and the folders it may change
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --prefer-offline
+
+      - name: Install, update and remove as an administrator and as another person
+        run: node src-tauri/scripts/check-installer-folders.mjs
+
   # The tests that open real kit files skip a kit whose executable they do not find, and no other
   # job has one. This job fetches the headless executables kits/kits.lock.json pins (checked against
   # their integrity and size) and the editor packages (whose check catalogues the Mockup test

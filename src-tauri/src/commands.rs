@@ -898,6 +898,7 @@ pub async fn updates_download(
 /// asks for it has asked its own person already.
 #[tauri::command]
 pub async fn updates_install(app: AppHandle, here: Here) -> CommandResult<&'static str> {
+    crate::install_folder::takes_update()?;
     let updates = app.state::<UpdateManager>();
     crate::reopen::restart(&app, &here.label, updates.install()).await
 }
