@@ -3,7 +3,8 @@ id: regressions/issue-draft-review-refresh
 feature: kition.agent.kit-adaptation
 intent: >-
   A failed list refresh or an older reply must not dismiss the open comparison. A current
-  successful list without the draft still closes it.
+  successful list without the draft still closes it. A draft the person merged or discarded is
+  gone at once, and one known from before the list was watched again goes when the list fails.
 layer: gate
 dimension: function
 source:

@@ -14,6 +14,8 @@ let reviewing: string | null = null
 let workspace = ''
 let requested = 0
 let settled = 0
+/** The drafts known were listed before this watch began: one may be gone since, or the workspace was another meanwhile. */
+let earlier = false
 const listeners = new Set<() => void>()
 /** How often the list is read again while it is watched. */
 const POLL_MS = 5_000
@@ -38,12 +40,14 @@ function sameDrafts(next: Map<string, KitsHeadlessDraft>) {
   return true
 }
 
-/** Focus and polling can overlap. Only a successful list can confirm a removal. */
+/** Focus and polling can overlap. A list that fails removes no draft, except those known from before this watch. */
 export async function refreshHeadlessDrafts() {
   const request = ++requested
   const listed: KitsHeadlessDraft[] | null = await listKitDrafts().catch(() => null)
   if (request < settled) return
   settled = request
+  if (!listed && earlier) forgetDrafts()
+  earlier = false
   if (!listed) return
   const next = new Map(listed.map((draft) => [draft.path, draft]))
   if (reviewing && !next.has(reviewing)) reviewing = null
@@ -63,6 +67,8 @@ export function watchHeadlessDrafts(root: string) {
   }
   watchers += 1
   if (watchers === 1) {
+    earlier = true
+    settled = ++requested
     void refreshHeadlessDrafts()
     const timer = window.setInterval(() => void refreshHeadlessDrafts(), POLL_MS)
     const onFocus = () => void refreshHeadlessDrafts()
@@ -128,6 +134,7 @@ export async function mergeHeadlessDraft(path: string, overwrite = false, review
     if (kitDraftRefusal(error) === 'stale') return 'stale'
     throw error
   }
+  if (kept === null) forgetDraft(path)
   if (open) {
     const stamp = await KITION_KIT_HOST.stamp(path)
     if (stamp) open.connection.fileChanged(stamp)
@@ -144,20 +151,34 @@ export async function discardHeadlessDraft(path: string, version?: string | null
     if (kitDraftRefusal(error) === 'stale') return 'stale'
     throw error
   }
+  forgetDraft(path)
   await refreshHeadlessDrafts()
   return 'discarded'
 }
 
-function clearDrafts() {
-  // Ignore any reply still on its way from the previous workspace.
+/** The runtime removed the draft of `path`: it is gone here too, even when the next list fails, and a list still on its way does not bring it back. */
+function forgetDraft(path: string) {
   settled = ++requested
+  drafts = new Map([...drafts].filter(([known]) => known !== path))
+  if (reviewing === path) reviewing = null
+  emit()
+}
+
+function forgetDrafts() {
   drafts = new Map()
   reviewing = null
   emit()
 }
 
+function clearDrafts() {
+  // Ignore any reply still on its way from the previous workspace.
+  settled = ++requested
+  forgetDrafts()
+}
+
 /** Forgets every draft (tests). */
 export function resetHeadlessDraftsForTest() {
   workspace = ''
+  earlier = false
   clearDrafts()
 }

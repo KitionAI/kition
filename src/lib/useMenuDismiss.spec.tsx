@@ -47,6 +47,22 @@ it("takes the keys from the kit's editor that asked for the menu, so Escape clos
   expect(document.activeElement).toBe(frame)
 })
 
+it.each(['F10', 'ContextMenu'])('closes at %s pressed beside it, which opens another menu, even one kept from this window', async (key) => {
+  const beside = document.querySelector<HTMLButtonElement>('#beside')!
+  beside.addEventListener('keydown', (event) => event.stopPropagation())
+  const pressIn = (target: Element, shiftKey = key === 'F10') =>
+    act(async () => { target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key, shiftKey })) })
+  await act(async () => setOpen(true))
+  await pressIn(document.querySelector('#menu button')!)
+  expect(isOpen()).toBe(true)
+  if (key === 'F10') {
+    await pressIn(beside, false)
+    expect(isOpen()).toBe(true)
+  }
+  await pressIn(beside)
+  expect(isOpen()).toBe(false)
+})
+
 it('leaves the focus in this window where it is, and closes at a press beside the menu only', async () => {
   const beside = document.querySelector<HTMLButtonElement>('#beside')!
   beside.focus()

@@ -5,6 +5,7 @@ import { useRef, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { HeadlessDraftBadge } from '@/features/kits/public'
+import { isAppShortcut } from '@/features/settings/public'
 import { WorkspaceCreateMenu, useAnchoredMenuCoords } from '@/features/workspace/components/WorkspaceCreateMenu'
 import {
   getWorkspaceItemIcon,
@@ -376,7 +377,7 @@ export function WorkspaceTree({
                   if (event.target !== event.currentTarget) return
                   // Some platforms send the keys without a contextmenu event.
                   const menuKey = event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')
-                  if (hasMenu && !isRenaming && menuKey && !event.altKey && !event.ctrlKey && !event.metaKey) {
+                  if (hasMenu && !isRenaming && menuKey && !event.altKey && !event.ctrlKey && !event.metaKey && !isAppShortcut(event.nativeEvent)) {
                     event.preventDefault()
                     event.stopPropagation()
                     openActionMenu(node.path, event.currentTarget)

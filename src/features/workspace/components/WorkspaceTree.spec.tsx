@@ -2,7 +2,9 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { useAppShortcut } from '@/features/settings/public'
 import type { WorkspaceTreeNode } from '@/features/workspace/lib/workspace'
+import { createDefaultDesktopSettings } from '@/services/desktopSettings'
 import { WorkspaceTree } from './WorkspaceTree'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
@@ -265,6 +267,29 @@ describe('WorkspaceTree context menu', () => {
     expect(event.defaultPrevented).toBe(true)
     expect(document.querySelector('.document-tree-menu button')).toBe(document.activeElement)
     expect(onOpen).not.toHaveBeenCalled()
+  })
+
+  it('leaves Shift+F10 to the app when the person made it a shortcut', async () => {
+    const onPalette = vi.fn()
+    const saved = (shortcuts: Record<string, string>) => act(async () => {
+      window.dispatchEvent(new CustomEvent('desktop-settings-updated', { detail: { ...createDefaultDesktopSettings(), shortcuts } }))
+    })
+    function App() {
+      useAppShortcut('commandPalette', onPalette)
+      return createElement(WorkspaceTree, makeProps({ nodes: [makeFileNode()] }))
+    }
+    await mount(createElement(App))
+    const press = () => act(async () => {
+      findRow('a.md').dispatchEvent(new KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true, cancelable: true }))
+    })
+    await saved({ commandPalette: 'Shift+F10' })
+    await press()
+    expect(onPalette).toHaveBeenCalledTimes(1)
+    expect(document.querySelector('.document-tree-menu')).toBeNull()
+    await saved({})
+    await press()
+    expect(onPalette).toHaveBeenCalledTimes(1)
+    expect(document.querySelector('.document-tree-menu')).not.toBeNull()
   })
 
   it('leaves other shortcuts and child controls alone', async () => {

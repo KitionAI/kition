@@ -181,6 +181,54 @@ describe('headless drafts in the workspace', () => {
     expect(byTestId('headless-draft-badge')).toBeNull()
   })
 
+  it.each(['discard', 'merge'])('takes a draft away after the %s even when no list answers any more', async (decision) => {
+    await render()
+    await act(async () => byTestId('headless-draft-badge')?.click())
+    const button = () => byTestId(`headless-draft-${decision}`) as HTMLButtonElement | null
+    await vi.waitFor(() => expect(button()?.disabled).toBe(false))
+    const pending = Promise.withResolvers<KitsHeadlessDraft[]>()
+    vi.mocked(listKitDrafts).mockReturnValueOnce(pending.promise).mockRejectedValueOnce(new Error('unavailable'))
+    const older = refreshHeadlessDrafts()
+    await act(async () => button()?.click())
+    await vi.waitFor(() => expect(notices).toHaveLength(1))
+    expect(notices[0][0]).not.toBe('error')
+    expect(byTestId('headless-draft-badge')).toBeNull()
+    expect(byTestId('headless-draft-review')).toBeNull()
+    // The list asked for before the decision still has the draft.
+    await act(async () => {
+      pending.resolve([draft()])
+      await older
+    })
+    expect(byTestId('headless-draft-badge')).toBeNull()
+  })
+
+  it('keeps a draft the merge left when the next list fails', async () => {
+    api.kept = ['Its comments could not be stored.']
+    await render()
+    await act(async () => byTestId('headless-draft-badge')?.click())
+    await vi.waitFor(() => expect((byTestId('headless-draft-merge') as HTMLButtonElement | null)?.disabled).toBe(false))
+    vi.mocked(listKitDrafts).mockRejectedValueOnce(new Error('unavailable'))
+    await act(async () => byTestId('headless-draft-merge')?.click())
+    await vi.waitFor(() => expect(notices[0]?.[0]).toBe('warning'))
+    expect(byTestId('headless-draft-badge')).not.toBeNull()
+  })
+
+  it('does not keep a draft from before the list was watched again when the new list fails', async () => {
+    const show = (watched: boolean) => act(async () => root.render(
+      createElement(Fragment, null, createElement(HeadlessDraftBadge, { path: PATH }), watched ? createElement(HeadlessDraftReviewHost, { workspace: 'reports' }) : null),
+    ))
+    await show(true)
+    await vi.waitFor(() => expect(byTestId('headless-draft-badge')).not.toBeNull())
+    // The sidebar is closed: nothing follows the list, and another workspace may be open meanwhile.
+    await show(false)
+    expect(byTestId('headless-draft-badge')).not.toBeNull()
+    vi.mocked(listKitDrafts).mockRejectedValueOnce(new Error('unavailable'))
+    await show(true)
+    await vi.waitFor(() => expect(byTestId('headless-draft-badge')).toBeNull())
+    await act(async () => refreshHeadlessDrafts())
+    expect(byTestId('headless-draft-badge')).not.toBeNull()
+  })
+
   it('merges as the person decides, and a clean open editor reloads the file', async () => {
     const fileChanged = vi.fn()
     open.document = { dirty: false, fileChanged }

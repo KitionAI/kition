@@ -70,6 +70,11 @@ export function useAppShortcut(id: AppShortcutId, handler: () => void, { enabled
   }, [enabled, parsed])
 }
 
+/** Whether `event` is a shortcut of the app now: a control with a use of its own for that key leaves it to the app. */
+export function isAppShortcut(event: KeyboardEvent): boolean {
+  return Object.values(current).some((combo) => matchesShortcut(event, combo))
+}
+
 /** The combo each app shortcut has now; follows every save. */
 export function useAppShortcuts(): Shortcuts {
   return useSyncExternalStore(subscribe, snapshot, snapshot)

@@ -3,7 +3,8 @@ id: regressions/issue-tree-menu-key
 feature: kition.workspace.organize-files
 intent: >-
   The file menu opens from the focused row even on platforms that send a keydown
-  without synthesizing a context menu event. The key does not open the document.
+  without synthesizing a context menu event. The key does not open the document. It closes
+  another menu that is open, and it stays the app's where the person made it a shortcut.
 layer: gate
 dimension: function
 source:
@@ -13,7 +14,7 @@ source:
 input: []
 steps:
   - exec:
-      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/workspace/components/WorkspaceTree.spec.tsx]
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/workspace/components/WorkspaceTree.spec.tsx, src/lib/useMenuDismiss.spec.tsx]
 expected:
   - { actual: exit, compare: exit, value: 0 }
 since: "2026-12-30"
