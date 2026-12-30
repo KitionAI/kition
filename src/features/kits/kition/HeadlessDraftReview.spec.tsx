@@ -3,7 +3,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { listKitDrafts, type KitsDraftComparison, type KitsDraftVersions, type KitsHeadlessDraft } from '@/api/kits'
 import { HeadlessDraftBadge, HeadlessDraftReviewHost } from './HeadlessDraftReview'
-import { refreshHeadlessDrafts, resetHeadlessDraftsForTest } from './headlessDrafts'
+import { openHeadlessDraftReview, refreshHeadlessDrafts, resetHeadlessDraftsForTest } from './headlessDrafts'
 
 const PATH = 'reports/Budget.xlsx'
 
@@ -16,6 +16,8 @@ const api = vi.hoisted(() => ({
   reviewed: [] as Array<KitsDraftVersions | undefined>,
   merged: [] as Array<{ path: string; overwrite: boolean }>,
   discarded: [] as string[],
+  // The answer of a discard waits for this.
+  answers: null as Promise<void> | null,
   // What the merge could not keep with the file: the draft stays then.
   kept: null as string[] | null,
   // Why there is no comparison, as the runtime says it.
@@ -38,6 +40,7 @@ vi.mock('@/api/kits', () => ({
   discardKitDraft: async (path: string) => {
     api.discarded.push(path)
     api.drafts = []
+    await api.answers
     return { path, discarded: true }
   },
   kitDraftRefusal: (error: unknown) => (error as { response?: { data?: { data?: { reason?: string } } } }).response?.data?.data?.reason ?? null,
@@ -97,7 +100,7 @@ async function render() {
 
 describe('headless drafts in the workspace', () => {
   beforeEach(() => {
-    Object.assign(api, { drafts: [draft()], comparison, stale: false, stored: null, reviewed: [], merged: [], discarded: [], kept: null, refused: null })
+    Object.assign(api, { drafts: [draft()], comparison, stale: false, stored: null, reviewed: [], merged: [], discarded: [], answers: null, kept: null, refused: null })
     open.document = null
     notices.length = 0
     host = document.createElement('div')
@@ -186,20 +189,56 @@ describe('headless drafts in the workspace', () => {
     await act(async () => byTestId('headless-draft-badge')?.click())
     const button = () => byTestId(`headless-draft-${decision}`) as HTMLButtonElement | null
     await vi.waitFor(() => expect(button()?.disabled).toBe(false))
-    const pending = Promise.withResolvers<KitsHeadlessDraft[]>()
-    vi.mocked(listKitDrafts).mockReturnValueOnce(pending.promise).mockRejectedValueOnce(new Error('unavailable'))
+    const [before, after] = [Promise.withResolvers<KitsHeadlessDraft[]>(), Promise.withResolvers<KitsHeadlessDraft[]>()]
+    vi.mocked(listKitDrafts).mockReturnValueOnce(before.promise).mockReturnValueOnce(after.promise)
     const older = refreshHeadlessDrafts()
     await act(async () => button()?.click())
-    await vi.waitFor(() => expect(notices).toHaveLength(1))
-    expect(notices[0][0]).not.toBe('error')
-    expect(byTestId('headless-draft-badge')).toBeNull()
+    await vi.waitFor(() => expect(byTestId('headless-draft-badge')).toBeNull())
     expect(byTestId('headless-draft-review')).toBeNull()
-    // The list asked for before the decision still has the draft.
+    // The list asked for before the decision still has the draft, and comes before the one asked for after it.
     await act(async () => {
-      pending.resolve([draft()])
+      before.resolve([draft()])
       await older
     })
     expect(byTestId('headless-draft-badge')).toBeNull()
+    await act(async () => after.reject(new Error('unavailable')))
+    await vi.waitFor(() => expect(notices).toHaveLength(1))
+    expect(notices[0][0]).not.toBe('error')
+    expect(byTestId('headless-draft-badge')).toBeNull()
+  })
+
+  it('leaves the review of another draft open that the person opened before the next list came', async () => {
+    const other = draft({ path: 'reports/Plan.xlsx' })
+    api.drafts = [draft(), other]
+    await render()
+    await act(async () => byTestId('headless-draft-badge')?.click())
+    await vi.waitFor(() => expect((byTestId('headless-draft-discard') as HTMLButtonElement | null)?.disabled).toBe(false))
+    const after = Promise.withResolvers<KitsHeadlessDraft[]>()
+    vi.mocked(listKitDrafts).mockReturnValueOnce(after.promise)
+    await act(async () => byTestId('headless-draft-discard')?.click())
+    await vi.waitFor(() => expect(byTestId('headless-draft-review')).toBeNull())
+    await act(async () => openHeadlessDraftReview(other.path))
+    await act(async () => after.resolve([other]))
+    await vi.waitFor(() => expect(notices).toHaveLength(1))
+    expect(document.body.textContent).toContain('Plan.xlsx')
+    expect(byTestId('headless-draft-review')).not.toBeNull()
+  })
+
+  it('keeps a draft the agent made again while the discard of the one before it was answered', async () => {
+    await render()
+    await act(async () => byTestId('headless-draft-badge')?.click())
+    await vi.waitFor(() => expect((byTestId('headless-draft-discard') as HTMLButtonElement | null)?.disabled).toBe(false))
+    const answered = Promise.withResolvers<void>()
+    api.answers = answered.promise
+    await act(async () => byTestId('headless-draft-discard')?.click())
+    await vi.waitFor(() => expect(api.discarded).toEqual([PATH]))
+    api.drafts = [draft({ created: 2, updated: 2, version: 'e'.repeat(64) })]
+    await act(async () => refreshHeadlessDrafts())
+    vi.mocked(listKitDrafts).mockRejectedValueOnce(new Error('unavailable'))
+    await act(async () => answered.resolve())
+    await vi.waitFor(() => expect(notices).toHaveLength(1))
+    expect(byTestId('headless-draft-badge')).not.toBeNull()
+    expect(byTestId('headless-draft-review')).not.toBeNull()
   })
 
   it('keeps a draft the merge left when the next list fails', async () => {

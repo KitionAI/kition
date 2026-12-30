@@ -152,6 +152,14 @@ describe('the changes card of a turn', () => {
     expect(kits.reviewAgentDraft).toHaveBeenCalledWith(PATH)
   })
 
+  it('says that the agent changed the draft since, and does not call it discarded', async () => {
+    vi.mocked(kits.discardAgentDraft).mockResolvedValueOnce('stale' as never)
+    await mount({ view: viewOf(kitRun({ draft: true, steps: [{ command: 'text.setSize' }] }, { draft: true })) })
+    await act(async () => button('undo').click())
+    expect(container.querySelector('[data-testid="agent-turn-change-note"]')).toBeNull()
+    expect(button('undo').textContent).toBe('Discard draft')
+  })
+
   it('shows no card while the turn still runs', async () => {
     await mount({ busy: true, view: { ...viewOf(liveRun), turns: viewOf(liveRun).turns.map((turn) => ({ ...turn, end: undefined })) } })
     expect(container.querySelector('[data-testid="agent-turn-changes"]')).toBeNull()

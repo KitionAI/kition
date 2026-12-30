@@ -2,8 +2,9 @@ import { act, createElement, Fragment } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { KitsDraftComparison } from '@/api/kits'
+import { discardAgentDraft } from './agentDrafts'
 import { HeadlessDraftBadge, HeadlessDraftReviewHost } from './HeadlessDraftReview'
-import { refreshHeadlessDrafts, resetHeadlessDraftsForTest } from './headlessDrafts'
+import { closeHeadlessDraftReview, refreshHeadlessDrafts, resetHeadlessDraftsForTest } from './headlessDrafts'
 
 const PATH = 'reports/Budget.xlsx'
 const versions = { file: 'a'.repeat(64), data: 'none' }
@@ -61,6 +62,23 @@ describe('a draft the agent changes while the person reviews it', () => {
     expect(byTestId('headless-draft-overwrite')).toBeNull()
     await act(async () => byTestId(`headless-draft-${decision}`)?.click())
     await vi.waitFor(() => expect(runtime.done).toEqual([decision === 'merge' ? 'merged two' : 'discarded two']))
+  })
+})
+
+describe("the chat's Discard", () => {
+  beforeEach(() => act(async () => closeHeadlessDraftReview(PATH)))
+
+  it('drops the draft that was listed', async () => {
+    await act(async () => { expect(await discardAgentDraft(PATH)).toBe('discarded') })
+    expect(runtime.done).toEqual(['discarded one'])
+    expect(byTestId('headless-draft-badge')).toBeNull()
+  })
+
+  it('leaves one the agent changed or made again since, and shows it', async () => {
+    runtime.version = 'two'
+    await act(async () => { expect(await discardAgentDraft(PATH)).toBe('stale') })
+    expect(runtime.done).toEqual([])
+    await vi.waitFor(() => expect(byTestId('headless-draft-review')?.textContent).toContain('the draft two'))
   })
 })
 

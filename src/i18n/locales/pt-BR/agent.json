@@ -620,6 +620,7 @@
     "undoFailed": "Não foi possível desfazer este turno",
     "compareFailed": "Não foi possível comparar este turno",
     "discarded": "Rascunho descartado",
+    "draftChanged": "O agente alterou o rascunho. Veja-o e decida.",
     "notOpen": "Não foi possível abrir este documento.",
     "noVersions": "Nenhuma versão foi guardada para este turno",
     "notes": {

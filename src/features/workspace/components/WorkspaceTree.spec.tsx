@@ -1,9 +1,10 @@
-import { act, createElement } from 'react'
+import { act, createElement, Fragment, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useAppShortcut } from '@/features/settings/public'
 import type { WorkspaceTreeNode } from '@/features/workspace/lib/workspace'
+import { useMenuDismiss } from '@/lib/useMenuDismiss'
 import { createDefaultDesktopSettings } from '@/services/desktopSettings'
 import { WorkspaceTree } from './WorkspaceTree'
 
@@ -269,26 +270,33 @@ describe('WorkspaceTree context menu', () => {
     expect(onOpen).not.toHaveBeenCalled()
   })
 
-  it('leaves Shift+F10 to the app when the person made it a shortcut', async () => {
-    const onPalette = vi.fn()
+  it('leaves Shift+F10 to the app when the person made it a shortcut, and otherwise closes a menu that is open', async () => {
+    // The New menu, which the shortcut opens and closes again.
+    function NewMenu() {
+      const [open, setOpen] = useState(false)
+      useMenuDismiss(open, (target) => Boolean(target.closest('#new-menu')), () => setOpen(false))
+      useAppShortcut('newDocument', () => setOpen((shown) => !shown))
+      return open ? createElement('div', { id: 'new-menu' }) : null
+    }
+    const newMenu = () => document.querySelector('#new-menu')
     const saved = (shortcuts: Record<string, string>) => act(async () => {
       window.dispatchEvent(new CustomEvent('desktop-settings-updated', { detail: { ...createDefaultDesktopSettings(), shortcuts } }))
     })
-    function App() {
-      useAppShortcut('commandPalette', onPalette)
-      return createElement(WorkspaceTree, makeProps({ nodes: [makeFileNode()] }))
-    }
-    await mount(createElement(App))
+    await mount(createElement(Fragment, null, createElement(WorkspaceTree, makeProps({ nodes: [makeFileNode()] })), createElement(NewMenu)))
     const press = () => act(async () => {
       findRow('a.md').dispatchEvent(new KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true, cancelable: true }))
     })
-    await saved({ commandPalette: 'Shift+F10' })
+    await saved({ newDocument: 'Shift+F10' })
     await press()
-    expect(onPalette).toHaveBeenCalledTimes(1)
+    expect(newMenu()).not.toBeNull()
+    await press()
+    expect(newMenu()).toBeNull()
+    await press()
+    expect(newMenu()).not.toBeNull()
     expect(document.querySelector('.document-tree-menu')).toBeNull()
     await saved({})
     await press()
-    expect(onPalette).toHaveBeenCalledTimes(1)
+    expect(newMenu()).toBeNull()
     expect(document.querySelector('.document-tree-menu')).not.toBeNull()
   })
 

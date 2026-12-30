@@ -42,11 +42,18 @@ export function useAgentDraftReviewRequest(path: string): number {
   return useSyncExternalStore(subscribeReview, () => (reviewRequest?.path === path ? reviewRequest.seq : 0), () => 0)
 }
 
-/** Discards the agent's draft of `path` as the person asked: the one in its open editor, else the kept one. */
-export async function discardAgentDraft(path: string): Promise<void> {
+/**
+ * Discards the agent's draft of `path` as the person asked: the one in its open editor, else the kept one. `stale` when
+ * the agent changed the kept one since it was listed: it stays, and its review opens for the person to decide on it.
+ */
+export async function discardAgentDraft(path: string): Promise<'discarded' | 'stale'> {
   const open = mountedKitDocument(path)
   if (open && kitDraft(path).state !== 'none') await open.connection.draft.discard()
-  else await discardHeadlessDraft(path)
+  else if ((await discardHeadlessDraft(path)) === 'stale') {
+    openHeadlessDraftReview(path)
+    return 'stale'
+  }
   // The person undid the agent's change (Getting Started, kept on this computer only).
   void recordChecklistItem('agentChange')
+  return 'discarded'
 }

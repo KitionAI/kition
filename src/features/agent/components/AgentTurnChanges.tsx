@@ -93,7 +93,10 @@ function DocumentChanges({ changes, locale, onOpen }: {
 
   const undo = () => run('undo', async () => {
     if (draft) {
-      await discardAgentDraft(changes.path)
+      if ((await discardAgentDraft(changes.path)) === 'stale') {
+        notify.info(t('turnChanges.draftChanged'))
+        return
+      }
       setOutcome('discarded')
       notify.info(t('turnChanges.discarded'))
       return

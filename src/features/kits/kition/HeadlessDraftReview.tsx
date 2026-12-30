@@ -185,13 +185,12 @@ function HeadlessDraftReviewSheet({ path }: { path: string }) {
       else if (typeof outcome === 'object') {
         void recordChecklistItem('agentChange')
         notify.warning(t('kitEditor.headlessDraft.mergedInPart'), { description: outcome.kept })
-        closeHeadlessDraftReview()
+        closeHeadlessDraftReview(path)
       }
       else {
         // The person kept the agent's change (Getting Started, kept on this computer only).
         void recordChecklistItem('agentChange')
         notify.success(t('kitEditor.draft.merged'), { description: t('kitEditor.headlessDraft.mergedHint') })
-        closeHeadlessDraftReview()
       }
     } catch (error) {
       notify.error(t('kitEditor.draft.mergeFailed'), { description: message(error) })
@@ -209,7 +208,6 @@ function HeadlessDraftReviewSheet({ path }: { path: string }) {
       // The person undid the agent's change (Getting Started, kept on this computer only).
       void recordChecklistItem('agentChange')
       notify.info(t('kitEditor.draft.discarded'))
-      closeHeadlessDraftReview()
     } catch (error) {
       notify.error(t('kitEditor.draft.discardFailed'), { description: message(error) })
     } finally {
@@ -221,7 +219,7 @@ function HeadlessDraftReviewSheet({ path }: { path: string }) {
   return (
     <Sheet testId="right-sheet"
       open
-      onClose={closeHeadlessDraftReview}
+      onClose={() => closeHeadlessDraftReview(path)}
       title={t('kitEditor.headlessDraft.title', { name: path.split('/').pop() ?? path })}
       footer={
         <div className="kit-draft-review__footer">

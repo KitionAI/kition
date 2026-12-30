@@ -610,6 +610,7 @@
     "undoFailed": "Could not undo this turn",
     "compareFailed": "Could not compare this turn",
     "discarded": "Draft discarded",
+    "draftChanged": "The agent changed its draft. Look at it, then decide.",
     "notOpen": "This document could not be opened.",
     "noVersions": "No versions were kept for this turn",
     "notes": {

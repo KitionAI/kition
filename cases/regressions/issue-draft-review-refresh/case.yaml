@@ -5,6 +5,7 @@ intent: >-
   A failed list refresh or an older reply must not dismiss the open comparison. A current
   successful list without the draft still closes it. A draft the person merged or discarded is
   gone at once, and one known from before the list was watched again goes when the list fails.
+  One the agent made or changed since stays, and Discard in the chat shows it instead.
 layer: gate
 dimension: function
 source:
@@ -14,7 +15,7 @@ source:
 input: []
 steps:
   - exec:
-      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/HeadlessDraftReview.spec.tsx]
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/HeadlessDraftReview.spec.tsx, src/features/kits/kition/HeadlessDraftReview.version.spec.tsx, src/features/agent/components/AgentTurnChanges.spec.tsx]
 expected:
   - { actual: exit, compare: exit, value: 0 }
 since: "2026-12-30"

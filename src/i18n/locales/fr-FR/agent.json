@@ -620,6 +620,7 @@
     "undoFailed": "Impossible d'annuler ce tour",
     "compareFailed": "Impossible de comparer ce tour",
     "discarded": "Brouillon abandonné",
+    "draftChanged": "L’agent a modifié son brouillon. Consultez-le, puis décidez.",
     "notOpen": "Impossible d'ouvrir ce document.",
     "noVersions": "Aucune version n'a été conservée pour ce tour",
     "notes": {

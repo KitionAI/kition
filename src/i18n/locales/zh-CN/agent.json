@@ -599,6 +599,7 @@
     "undoFailed": "无法撤销本轮",
     "compareFailed": "无法对比本轮",
     "discarded": "已丢弃草稿",
+    "draftChanged": "智能体刚刚改过草稿。请看过之后再决定。",
     "notOpen": "无法打开此文档。",
     "noVersions": "本轮没有保留版本",
     "notes": {

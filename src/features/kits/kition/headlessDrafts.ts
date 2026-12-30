@@ -35,7 +35,7 @@ function sameDrafts(next: Map<string, KitsHeadlessDraft>) {
   if (next.size !== drafts.size) return false
   for (const [path, draft] of next) {
     const known = drafts.get(path)
-    if (!known || known.updated !== draft.updated || known.state !== draft.state || known.stale !== draft.stale) return false
+    if (!known || known.version !== draft.version || known.created !== draft.created || known.updated !== draft.updated || known.state !== draft.state || known.stale !== draft.stale) return false
   }
   return true
 }
@@ -106,8 +106,9 @@ export function openHeadlessDraftReview(path: string) {
   emit()
 }
 
-export function closeHeadlessDraftReview() {
-  if (reviewing === null) return
+/** Closes the review of `path`; another one the person opened meanwhile stays. */
+export function closeHeadlessDraftReview(path: string) {
+  if (reviewing !== path) return
   reviewing = null
   emit()
 }
@@ -126,6 +127,7 @@ export type HeadlessDraftMerge = 'merged' | 'stale' | 'dirty' | { kept: string }
 export async function mergeHeadlessDraft(path: string, overwrite = false, reviewed?: Pick<KitsDraftComparison, 'version' | 'versions'>): Promise<HeadlessDraftMerge> {
   const open = mountedKitDocument(path)
   if (open && (await open.connection.state()).dirty) return 'dirty'
+  const decided = drafts.get(path)
   let kept: string | null = null
   try {
     const answer = await mergeKitDraft(path, overwrite, overwrite ? reviewed?.versions : undefined, reviewed?.version ?? undefined)
@@ -134,7 +136,7 @@ export async function mergeHeadlessDraft(path: string, overwrite = false, review
     if (kitDraftRefusal(error) === 'stale') return 'stale'
     throw error
   }
-  if (kept === null) forgetDraft(path)
+  if (kept === null) forgetDraft(path, decided)
   if (open) {
     const stamp = await KITION_KIT_HOST.stamp(path)
     if (stamp) open.connection.fileChanged(stamp)
@@ -143,21 +145,26 @@ export async function mergeHeadlessDraft(path: string, overwrite = false, review
   return kept === null ? 'merged' : { kept }
 }
 
-/** Discards the draft of `path`, at the `version` the person reviewed (`stale` when the agent changed it since); the file stays as it is. */
-export async function discardHeadlessDraft(path: string, version?: string | null): Promise<'discarded' | 'stale'> {
+/** Discards the draft of `path`, at the `version` the person reviewed, else the one listed (`stale` when the agent changed it since); the file stays as it is. */
+export async function discardHeadlessDraft(path: string, version: string | null | undefined = drafts.get(path)?.version): Promise<'discarded' | 'stale'> {
+  const decided = drafts.get(path)
   try {
     await discardKitDraft(path, version ?? undefined)
   } catch (error) {
     if (kitDraftRefusal(error) === 'stale') return 'stale'
     throw error
   }
-  forgetDraft(path)
+  forgetDraft(path, decided)
   await refreshHeadlessDrafts()
   return 'discarded'
 }
 
-/** The runtime removed the draft of `path`: it is gone here too, even when the next list fails, and a list still on its way does not bring it back. */
-function forgetDraft(path: string) {
+/**
+ * The runtime removed the draft of `path`, `decided` as it was listed then: it is gone here too, with its review, even
+ * when the next list fails, and a list still on its way does not bring it back. One the agent made since stays.
+ */
+function forgetDraft(path: string, decided: KitsHeadlessDraft | undefined) {
+  if (drafts.get(path)?.created !== decided?.created) return
   settled = ++requested
   drafts = new Map([...drafts].filter(([known]) => known !== path))
   if (reviewing === path) reviewing = null

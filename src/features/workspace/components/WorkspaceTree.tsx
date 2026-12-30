@@ -24,7 +24,7 @@ import { parseKitPartPath } from '@/features/workspace/lib/kitOutlineChildren'
 import { hasWorkspaceOutline } from '@/services/workspaceFormats'
 import { cn } from '@/lib/cn'
 import { fileManagerContext } from '@/lib/fileManager'
-import { useMenuDismiss } from '@/lib/useMenuDismiss'
+import { dismissOpenMenus, useMenuDismiss } from '@/lib/useMenuDismiss'
 
 type WorkspaceTreeDropIndicator = { path: string; position: WorkspaceTreeDropPosition }
 
@@ -380,6 +380,7 @@ export function WorkspaceTree({
                   if (hasMenu && !isRenaming && menuKey && !event.altKey && !event.ctrlKey && !event.metaKey && !isAppShortcut(event.nativeEvent)) {
                     event.preventDefault()
                     event.stopPropagation()
+                    dismissOpenMenus()
                     openActionMenu(node.path, event.currentTarget)
                     return
                   }

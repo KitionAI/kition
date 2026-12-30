@@ -620,6 +620,7 @@
     "undoFailed": "No se pudo deshacer este turno",
     "compareFailed": "No se pudo comparar este turno",
     "discarded": "Borrador descartado",
+    "draftChanged": "El agente cambió su borrador. Revísalo y decide.",
     "notOpen": "No se pudo abrir este documento.",
     "noVersions": "No se guardaron versiones de este turno",
     "notes": {
