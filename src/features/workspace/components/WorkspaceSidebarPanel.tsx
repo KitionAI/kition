@@ -127,7 +127,7 @@ export function WorkspaceSidebarPanel({
             onCreateFolder={onCreateFolder}
                   kitCreations={kitCreations}
           />
-          <HeadlessDraftReviewHost />
+          <HeadlessDraftReviewHost workspace={rootPath} />
         </>
       )}
     />

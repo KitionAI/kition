@@ -11,6 +11,9 @@ import { KITION_KIT_HOST } from './kitionHost'
  */
 let drafts = new Map<string, KitsHeadlessDraft>()
 let reviewing: string | null = null
+let workspace = ''
+let requested = 0
+let settled = 0
 const listeners = new Set<() => void>()
 /** How often the list is read again while it is watched. */
 const POLL_MS = 5_000
@@ -35,9 +38,13 @@ function sameDrafts(next: Map<string, KitsHeadlessDraft>) {
   return true
 }
 
-/** Reads the workspace's drafts again; a runtime without them (or not ready yet) lists none. */
+/** Focus and polling can overlap. Only a successful list can confirm a removal. */
 export async function refreshHeadlessDrafts() {
-  const listed = await listKitDrafts().catch(() => [] as KitsHeadlessDraft[])
+  const request = ++requested
+  const listed: KitsHeadlessDraft[] | null = await listKitDrafts().catch(() => null)
+  if (request < settled) return
+  settled = request
+  if (!listed) return
   const next = new Map(listed.map((draft) => [draft.path, draft]))
   if (reviewing && !next.has(reviewing)) reviewing = null
   if (sameDrafts(next)) return
@@ -49,7 +56,11 @@ let watchers = 0
 let stopWatching: (() => void) | null = null
 
 /** Watches the list while something shows it (the workspace sidebar); answers the stop. */
-export function watchHeadlessDrafts() {
+export function watchHeadlessDrafts(root: string) {
+  if (workspace !== root) {
+    workspace = root
+    clearDrafts()
+  }
   watchers += 1
   if (watchers === 1) {
     void refreshHeadlessDrafts()
@@ -137,9 +148,16 @@ export async function discardHeadlessDraft(path: string, version?: string | null
   return 'discarded'
 }
 
-/** Forgets every draft (tests). */
-export function resetHeadlessDraftsForTest() {
+function clearDrafts() {
+  // Ignore any reply still on its way from the previous workspace.
+  settled = ++requested
   drafts = new Map()
   reviewing = null
   emit()
+}
+
+/** Forgets every draft (tests). */
+export function resetHeadlessDraftsForTest() {
+  workspace = ''
+  clearDrafts()
 }

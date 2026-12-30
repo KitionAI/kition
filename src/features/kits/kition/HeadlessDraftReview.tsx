@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TriangleAlertIcon as AlertTriangle, BotIcon as Bot, CheckIcon as Check, LoaderCircleIcon as Loader2, XIcon as X } from '@kition/tessera/icons/react'
 import { Button, Sheet } from '@kition/tessera/ui'
@@ -277,8 +277,8 @@ function HeadlessDraftReviewSheet({ path }: { path: string }) {
  * Watches the workspace's headless drafts while it is shown, and holds the review the badges
  * open. Mounted once, by the workspace sidebar.
  */
-export function HeadlessDraftReviewHost() {
+export function HeadlessDraftReviewHost({ workspace = '' }: { workspace?: string }) {
   const reviewing = useHeadlessDraftReview()
-  useEffect(() => watchHeadlessDrafts(), [])
+  useLayoutEffect(() => watchHeadlessDrafts(workspace), [workspace])
   return reviewing ? <HeadlessDraftReviewSheet key={reviewing} path={reviewing} /> : null
 }
