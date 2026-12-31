@@ -2148,7 +2148,7 @@ License: MIT
 Homepage: https://github.com/lydell/js-tokens#readme
 License text: 218
 
-js-yaml 4.3.2
+js-yaml 4.3.3
 License: MIT
 Homepage: https://github.com/nodeca/js-yaml#readme
 License text: 219
@@ -11647,7 +11647,7 @@ THE SOFTWARE.
 ================================================================================
 
 License text 219
-Packages: js-yaml 4.3.2
+Packages: js-yaml 4.3.3
 
 (The MIT License)
 
