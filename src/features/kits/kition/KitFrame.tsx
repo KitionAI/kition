@@ -47,6 +47,7 @@ import { useDesktopPaste } from './kitDesktopPaste'
 import { kitAssetServices, kitFileServices, type KitFileActions } from './kitFileServices'
 import { kitSendCopy, unpackBeforeOpening } from './kitPackages'
 import { forgetKitLinks, kitLinkPaths, setKitLinks } from './kitLinks'
+import { kitPersonalUi } from './kitPersonalUi'
 import { kitionExportReveal, kitionFilesOption } from './kitionFiles'
 import { kitExports, openInPlace, type KitExports } from './kitExports'
 import { useWorkspacePicker, type WorkspacePickRequest } from './WorkspaceFilePicker'
@@ -584,7 +585,7 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
         if (closed) return
         let fromPreview = preview && fileStamp ? { snapshot: preview.snapshot, blobs: preview.blobs, fileStamp } : null
         const lend = KITION_KIT_HOST.lend?.(path) ?? undefined
-        const theme = kitionTheme()
+        const [theme, personal] = [kitionTheme(), kitPersonalUi(kit.kitId, kitionKitUi(openingMode))]
         asked.current = element
         mounted = await mountKit(element, {
           signal: abandon.signal,
@@ -597,7 +598,7 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
           locale: getCurrentLocale(),
           shortcuts: HOST_SHORTCUTS,
           resources: resolveKitResourcesURL(),
-          ui: kitionKitUi(openingMode),
+          ui: personal.ui,
           capabilitySets: KITION_CAPABILITY_SETS,
           handlers: {
             revealExport,
@@ -624,7 +625,8 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
             ...history,
             kdmStateWrite: saves.kdmStateWrite,
             openAgent: !detached && latest.current.onOpenAgent ? () => latest.current.onOpenAgent?.() : undefined,
-            ...(preview ? {} : linkHandlers(latest, detached ? undefined : { path, exports })),
+            // What the person hides or arranges for themselves is kept once per kit; a past version offers none of it.
+            ...(preview ? {} : { ...linkHandlers(latest, detached ? undefined : { path, exports }), customize: personal.customize }),
             changed: (next) => {
               // A host feature's change (`system`) is not the person's: it counts with the agent's here.
               const agentEdit = next.by !== 'person'
@@ -654,8 +656,8 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
           if (closed) return
         }
         if (preview && !fileStamp) console.warn('[kit] could not show the version: the file has no stamp')
-        // Each later switch of Kition's theme reaches the open kit (UI-H6) until this run is cleaned up.
-        abandon.signal.addEventListener('abort', watchKitionTheme(theme, (next) => mounted?.setTheme(next)), { once: true })
+        // Each later switch of Kition's theme (UI-H6), and what the person chose in the kit's other editors, reach the open kit until this run is cleaned up.
+        for (const stop of [watchKitionTheme(theme, (next) => mounted?.setTheme(next)), personal.follow(mounted)]) abandon.signal.addEventListener('abort', stop, { once: true })
         const editor = mounted
         saveAsMenu.current = () => saveAs.menu(editor)
         if (detached) {

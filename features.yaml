@@ -1,6 +1,6 @@
 format: 1
 kit: kition
-updated: "2026-12-30"
+updated: "2026-12-31"
 gate_budget_s: 600
 features:
   - id: kition.platform.open-with
@@ -1005,6 +1005,17 @@ features:
       - kition.kits.computer-fonts/page
       - kition.kits.computer-fonts/converted-file
     since: "2026-12-24"
+  - id: kition.kits.personal-ui
+    title: "What a person hides or arranges for themselves in a kit's editor (Customize interface…, a right-click) is kept on this computer once per kit, and reaches the kit's other open editors at once (Kit UI protocol host/customize)"
+    dimension: [function]
+    priority: P1
+    status: has
+    paths:
+      - src/features/kits/kition/kitPersonalUi.ts
+      - src/features/kits/kition/KitFrame.tsx
+    cases:
+      - kition.kits.personal-ui/kept-per-kit
+    since: "2026-12-31"
   - id: kition.kits.checkpoints
     title: A kit's saved versions and the person's view state of a document survive closing it (Kit UI protocol checkpoints, view-state)
     dimension: [function, data-safety]

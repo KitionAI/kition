@@ -1,0 +1,23 @@
+format: 1
+id: kition.kits.personal-ui/kept-per-kit
+feature: kition.kits.personal-ui
+intent: >-
+  What a person hides or arranges in a kit's editor is handed back as it came when any document of
+  that kit opens again, reaches the kit's other open editors at once, and never another kit. An
+  editor that had not heard of a choice made in another would take it back with its next one. A
+  past version offers no such choice, and a choice this computer cannot keep fails, so the kit says so.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: src/features/kits/kition/kitPersonalUi.spec.ts
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/kitPersonalUi.spec.ts, src/features/kits/kition/KitFrame.spec.tsx]
+expected:
+  - actual: out:exec
+    compare: exit
+since: "2026-12-31"
+timeout_s: 60

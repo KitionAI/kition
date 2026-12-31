@@ -507,6 +507,23 @@ describe('KitFrame', () => {
     expect(keys).toEqual([{ key: '.', metaKey: true }])
   })
 
+  it('keeps what the person hides for the kit, for the next document it opens, and offers it on no past version', async () => {
+    const last = () => vi.mocked(mountKit).mock.calls.at(-1)?.[1] as unknown as { ui: { personal?: unknown }; handlers: { customize?: (params: unknown) => void } }
+    try {
+      await mount({ kit: { kitId: 'kit.hides', dir: 'hides-ui' } })
+      expect(last().ui.personal).toBeUndefined()
+      last().handlers.customize!({ personal: { hide: ['menu:Help'] } })
+      await act(async () => root?.unmount())
+      root = null
+      container?.remove()
+      await mount({ kit: { kitId: 'kit.hides', dir: 'hides-ui' }, preview: { snapshot: encode('past'), blobs: encode('blobs') } })
+      expect(last().ui.personal).toEqual({ hide: ['menu:Help'] })
+      expect(last().handlers.customize).toBeUndefined()
+    } finally {
+      window.localStorage.removeItem('kition.kit-personal.kit.hides')
+    }
+  })
+
   it("allows the kit editor only the Menus and Classic display modes, opening an editable document in the kit's own Menus or else Classic, and a read-only one as the frame opens it", async () => {
     // Each package's kit.json: `ui.display` Menus, Single line, none, and no manifest at all.
     const manifests: Record<string, unknown> = { 'menus-ui': { ui: { display: 'menus' } }, 'line-ui': { ui: { display: 'line' } }, 'plain-ui': { ui: {} } }
