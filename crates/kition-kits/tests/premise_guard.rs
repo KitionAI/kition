@@ -622,6 +622,49 @@ async fn map_keyed_overlay_shifts_compact_in_receipts_and_others() {
     f.shutdown().await;
 }
 
+/// What a summary leaves out of a large write is left out of the answer alone: `"all"` lists it,
+/// and a later write of a part it did not name is still told that the part changed.
+#[tokio::test]
+async fn a_large_writes_summary_keeps_to_its_bytes_and_the_guard_to_all_of_it() {
+    let texts = |word: &str, item: usize| {
+        let texts = (0..12).map(|at| (format!("t{at:02}"), json!(format!("{item} {at} {}", word.repeat(60)))));
+        json!({ "texts": texts.collect::<serde_json::Map<_, _>>() })
+    };
+    let items = (0..8).map(|item| json!({ "key": format!("K{item}"), "name": format!("Item {item}"), "data": texts("one", item), "extra": item }));
+    let initial = json!({ "items": items.collect::<Vec<_>>(), "other": [] });
+    let f = Fixture::new("mlargewrite", "KITION_KIT_MOCK_ORDER=matrix", &initial.to_string()).expect("build mock");
+    let basis = f.revision(ME).await;
+    let write = |word: &str, changes: &str| {
+        let ops = (0..8).map(|item| json!({ "op": "set", "target": format!("K{item}"), "field": "data", "value": texts(word, item) }));
+        json!({ "changes": changes, "ops": ops.collect::<Vec<_>>() })
+    };
+    let answer = f.ok(OTHER, "batch", write("two", "summary")).await;
+    let changes = &answer["changes"];
+    assert!(changes.to_string().len() <= 8_000, "{}: {changes}", changes.to_string().len());
+    let listed = |member: &str| {
+        changes["changed"].as_array().into_iter().flatten().map(|object| object[member].as_array().map_or(0, Vec::len) as u64).sum::<u64>()
+    };
+    assert_eq!(changes["changed"].as_array().map(Vec::len), Some(8), "{changes}");
+    assert_eq!(listed("edits") + changes["truncated"]["edits"].as_u64().unwrap_or(0), 96, "{changes}");
+    let last = &changes["changed"][7];
+    assert!(!last["edits"].to_string().contains("data.texts.t11"), "{changes}");
+    let refused = f
+        .refused(
+            ME,
+            "run",
+            json!({"basis":basis,"steps":[{"command":"matrix.write","params":{"item":last["id"],"hold":["data.texts.t11"],"value":"Written"}}]}),
+        )
+        .await;
+    assert_eq!(refused["error"]["code"], "conflict", "{refused}");
+    let all = f.ok(OTHER, "batch", write("three", "all")).await;
+    let edits =
+        all["changes"]["changed"].as_array().into_iter().flatten().map(|object| object["edits"].as_array().map_or(0, Vec::len)).sum::<usize>();
+    assert!(edits == 96 && all["changes"].to_string().len() > 8_000 && all["changes"]["truncated"].is_null(), "{all}");
+    let none = f.ok(OTHER, "batch", write("four", "none")).await;
+    assert!(none["changes"].is_null(), "{none}");
+    f.shutdown().await;
+}
+
 #[tokio::test]
 async fn only_declared_reference_parameters_hold_objects_matrix() {
     let mut failures = Vec::new();

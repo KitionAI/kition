@@ -57,11 +57,60 @@ impl Placed {
     /// `error` with a file it names by a path through `..` named as the agent gave it: such a path
     /// is the document's, and refused when an agent gives it.
     pub(crate) fn as_given(&self, mut error: KitToolError) -> KitToolError {
-        for (placed, given) in self.0.iter().filter(|(placed, _)| placed.starts_with("../")) {
-            error.message = error.message.replace(placed.as_str(), given);
-        }
+        error.message = self.outside(&error.message);
         error
     }
+
+    /// `text` with each path through `..` as the agent gave it.
+    fn outside(&self, text: &str) -> String {
+        let outside = self.0.iter().filter(|(placed, _)| placed.starts_with("../"));
+        outside.fold(text.to_owned(), |text, (placed, given)| text.replace(placed.as_str(), given))
+    }
+}
+
+/// How a kit, and an open editor, say that a file is not there.
+const MISSING: [&str; 2] = [": no such file", " is not in the workspace"];
+
+/// What an agent is told beside a file that is not there: the folder its path is read from.
+const FROM_WORKSPACE: &str = "a relative path starts at the workspace folder";
+
+impl Placed {
+    /// `error`, a call's failure, as the agent is told it: its files named as they were given
+    /// ([`Placed::as_given`]), and of one that is not there, the whole path and where it starts.
+    pub(crate) fn told(&self, error: KitToolError) -> KitToolError {
+        let said = error.message.contains(FROM_WORKSPACE);
+        let found = MISSING.into_iter().find_map(|missing| Some((error.message.split_once(missing)?, missing)));
+        let Some(((file, rest), missing)) = found.filter(|_| !said) else { return self.as_given(error) };
+        let message = format!("{}{missing} ({FROM_WORKSPACE}){}", with_whole_paths(file, &self.0), self.outside(rest));
+        KitToolError { message, ..error }
+    }
+}
+
+/// `text` with each path of `files` (as the document names it, as the agent gave it) in it, not a
+/// part of a longer one, as it was given. The text is read once: a path put back is not looked at
+/// again, for it may be how the document names another file.
+fn with_whole_paths(text: &str, files: &[(String, String)]) -> String {
+    let in_path = |c: char| c.is_alphanumeric() || matches!(c, '/' | '_' | '-');
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    let mut starts = true;
+    while let Some(c) = rest.chars().next() {
+        let named = |placed: &str| !placed.is_empty() && rest.strip_prefix(placed).is_some_and(|after| !after.chars().next().is_some_and(in_path));
+        let found = files.iter().filter(|(placed, _)| starts && named(placed)).max_by_key(|(placed, _)| placed.len());
+        let taken = match found {
+            Some((placed, given)) => {
+                out.push_str(given);
+                placed.len()
+            }
+            None => {
+                out.push(c);
+                c.len_utf8()
+            }
+        };
+        starts = found.is_none() && !in_path(c) && c != '.';
+        rest = &rest[taken..];
+    }
+    out
 }
 
 /// The calls of a run or a batch ([`Placed::calls`]) as `refuse_files` reads them, each at its
@@ -157,6 +206,24 @@ mod tests {
         assert_eq!(steps[1]["params"]["path"], "assets/a.png", "a command that declares no file");
         let told = placed.as_given(KitToolError::invalid("../assets/a.png: no such file"));
         assert_eq!(told.message, "assets/a.png: no such file", "an error names the file as the agent did");
+        // What the call answers says where the path starts, once.
+        let told = placed.told(placed.told(KitToolError::invalid("step 0 (`media.add`) failed: ../assets/a.png: no such file.")));
+        assert_eq!(told.message, "step 0 (`media.add`) failed: assets/a.png: no such file (a relative path starts at the workspace folder).");
+        assert_eq!(placed.told(KitToolError::invalid("../assets/a.png: not an image")).message, "assets/a.png: not an image");
+        // One in the document's own folder is named whole, and an open editor's words say the same.
+        let told = placed.told(KitToolError::invalid("`picture.path` `c.png`: c.png: no such file"));
+        assert_eq!(told.message, "`picture.path` `decks/c.png`: decks/c.png: no such file (a relative path starts at the workspace folder)");
+        let told = placed.told(KitToolError::invalid("c.png is not in the workspace"));
+        assert_eq!(told.message, "decks/c.png is not in the workspace (a relative path starts at the workspace folder)");
+        // The words of the error are no file, whatever a file is named.
+        let named = Placed(vec![("file".into(), "decks/file".into())]).told(KitToolError::invalid("file: no such file."));
+        assert_eq!(named.message, "decks/file: no such file (a relative path starts at the workspace folder).");
+        let files = |pairs: &[(&str, &str)]| pairs.iter().map(|(placed, given)| ((*placed).to_owned(), (*given).to_owned())).collect::<Vec<_>>();
+        let own = files(&[("c.png", "decks/c.png")]);
+        assert_eq!(with_whole_paths("decks/c.png and abc.png, c.png.", &own), "decks/c.png and abc.png, decks/c.png.");
+        // Two files of one name: the one that is missing is named, not the one beside the document.
+        let both = files(&[("../c.png", "c.png"), ("c.png", "decks/c.png")]);
+        assert_eq!(with_whole_paths("\u{201c}../c.png\u{201d}, c.png", &both), "\u{201c}c.png\u{201d}, decks/c.png");
         for kept in ["../assets/a.png", "/outside/a.png", "assets/../a.png", ".hidden/a.png", "fh_1", ""] {
             let mut steps = [json!({ "command": "media.add", "params": { "path": kept } })];
             Placed::default().calls(&kits, &acts, "decks/plan.pptx", "command", &mut steps);

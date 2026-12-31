@@ -5,7 +5,7 @@
   "common": "1.0",
   "id": "kit.note",
   "name": "Note",
-  "version": "0.2.2026122821",
+  "version": "0.2.2026122913",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {
@@ -37,7 +37,7 @@
     }
   ],
   "capabilities": ["kdm", "pages", "files", "open-file", "open-url"],
-  "files": { "create": ["html", "pdf", "png", "jpg", "gif", "webp", "svg", "avif"], "print": true },
+  "files": { "create": ["html", "pdf", "png", "jpg", "gif", "webp", "bmp", "svg", "avif"], "print": true },
   "ui": {
     "mode": "embedded",
     "entry": "ui/index.html",

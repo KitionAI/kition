@@ -6,7 +6,8 @@
 //! - `changes`: the change set of the whole call (KDM `KdmState::changes_since`, through the Kit
 //!   Process Protocol's `model.version` before the first step and `model.changes` after the last),
 //!   objects named by the ids the tools use (tool ids where the kit declares them); by default
-//!   (`changes: "summary"`) at most [`DEFAULT_CAP`] objects across its lists, with `truncated`
+//!   (`changes: "summary"`) at most [`DEFAULT_CAP`] objects across its lists and
+//!   [`SUMMARY_BYTES`] in all ([`within_bytes`]), with `truncated`
 //!   counting what was left out, and a created object by its id, type, place and the values that
 //!   name it ([`summarized`]) alone; `changes: "all"` lists every object with every value, and
 //!   `changes: "none"` leaves it out.
@@ -32,6 +33,18 @@ use crate::manager::{Caller, KitError, KitManager};
 
 /// How many objects a receipt lists at most across `created`, `changed`, `moved` and `deleted`.
 pub const DEFAULT_CAP: usize = 50;
+
+/// How long a summary's change set is at most, in bytes of its JSON: what a call changed is
+/// answered beside its results, and must not crowd them out.
+pub const SUMMARY_BYTES: usize = 8_000;
+
+/// How much of it one object's edits and field names take. A first edit that states many at once
+/// (`shift`) or where a long text changed (`span`) is whole even when it is longer.
+const OBJECT_BYTES: usize = 2_000;
+
+/// Stored fields that hold a file's own parts, by type: nothing an agent names, reads or writes,
+/// so a summary says that they changed and not how.
+const STORED_PARTS: [(&str, &str); 1] = [("Pdf", "overlay")];
 
 /// The lists of a change set, in the order a cut receipt keeps their objects.
 const LISTS: [&str; 4] = ["created", "changed", "moved", "deleted"];
@@ -364,6 +377,7 @@ pub(crate) const NAMING_FIELDS: [&str; 6] = ["name", "title", "label", "text", "
 /// `others`): each by its id, type, place (`at`) and the values that name it and say where it is
 /// ([`NAMING_FIELDS`], `position` fields), not every field's value, which `changes: "all"` answers.
 pub(crate) fn summarized(set: &mut Value, described: Option<&Value>) {
+    stored_parts(set);
     for created in set.get_mut("created").and_then(Value::as_array_mut).into_iter().flatten() {
         let ty = created["type"].as_str().unwrap_or_default().to_owned();
         let Some(created) = created.as_object_mut() else { continue };
@@ -381,6 +395,234 @@ pub(crate) fn summarized(set: &mut Value, described: Option<&Value>) {
                 created.remove("values");
             }
         }
+    }
+}
+
+/// The fields of [`STORED_PARTS`] that changed, each by its name alone.
+fn stored_parts(set: &mut Value) {
+    for object in set.get_mut("changed").and_then(Value::as_array_mut).into_iter().flatten() {
+        let ty = object["type"].as_str().unwrap_or_default().to_owned();
+        for (_, field) in STORED_PARTS.iter().filter(|(of, _)| *of == ty) {
+            let within = |path: &Value| {
+                path.as_str().is_some_and(|path| path.strip_prefix(field).is_some_and(|rest| rest.is_empty() || rest.starts_with('.')))
+            };
+            if let Some(edits) = object.get_mut("edits").and_then(Value::as_array_mut) {
+                edits.retain(|edit| !within(&edit["field"]));
+            }
+            if let Some(fields) = object.get_mut("fields").and_then(Value::as_array_mut) {
+                let mut named = false;
+                fields.retain_mut(|path| {
+                    if !within(path) {
+                        return true;
+                    }
+                    *path = json!(field);
+                    !std::mem::replace(&mut named, true)
+                });
+            }
+        }
+    }
+}
+
+/// How many bytes `value` is, as an answer writes it.
+fn bytes(value: &Value) -> usize {
+    value.to_string().len()
+}
+
+/// Adds `more` to `truncated`'s count of `what`.
+fn left_out(set: &mut Value, what: &str, more: usize) {
+    if more > 0 {
+        if !set["truncated"].is_object() {
+            set["truncated"] = json!({ "created": 0, "changed": 0, "moved": 0, "deleted": 0 });
+        }
+        set["truncated"][what] = json!(set["truncated"][what].as_u64().unwrap_or(0) + more as u64);
+    }
+}
+
+/// The room a summary's objects have: [`SUMMARY_BYTES`] less what `truncated` takes.
+const ROOM: usize = SUMMARY_BYTES - 200;
+
+/// The member that counts, while a set is cut, what was cut from the object or the edit it is in: an
+/// object or an edit left out later takes its count along.
+const CUT: &str = "$cut";
+
+/// What was cut from an object: edits and field names.
+#[derive(Clone, Copy, Default)]
+struct Cut {
+    edits: usize,
+    fields: usize,
+}
+
+impl Cut {
+    fn of(object: &Value) -> Self {
+        let count = |at: usize| object[CUT][at].as_u64().unwrap_or(0) as usize;
+        Self { edits: count(0), fields: count(1) }
+    }
+
+    /// Adds this to what `object` says was cut from it.
+    fn note(self, object: &mut Value) {
+        let was = Self::of(object);
+        if self.edits + self.fields > 0 {
+            object[CUT] = json!([was.edits + self.edits, was.fields + self.fields]);
+        }
+    }
+}
+
+/// The change set of a summary in [`SUMMARY_BYTES`], the last thing done to it, when its times are
+/// in seconds: the edits and field names of one object in [`OBJECT_BYTES`]; then as many objects as
+/// fit by what they are and which fields changed, taken from each list in turn as [`capped`] takes
+/// them; then the edits there is room left for. `truncated` counts the objects left out, and of the
+/// objects listed the edits, the field names and the long values left out.
+pub(crate) fn within_bytes(set: &mut Value) {
+    fn changed(set: &mut Value) -> impl Iterator<Item = &mut Value> {
+        set.get_mut("changed").and_then(Value::as_array_mut).into_iter().flatten()
+    }
+    if !set.is_object() || bytes(set) <= OBJECT_BYTES {
+        return;
+    }
+    changed(set).for_each(|object| shorter(object, OBJECT_BYTES));
+    if bytes(set) > ROOM {
+        let unstated = fewer_prints(set, ROOM / 2);
+        left_out(set, "changed", unstated);
+        let bare = |set: &Value| {
+            let mut bare = set.clone();
+            for object in changed(&mut bare).filter_map(Value::as_object_mut) {
+                object.remove("edits");
+            }
+            bare
+        };
+        let named = bare(set);
+        let objects = LISTS.iter().map(|list| set[*list].as_array().map_or(0, Vec::len)).sum::<usize>();
+        let cap = (0..=objects).rev().find(|cap| bytes(&capped(named.clone(), Some(*cap))) <= ROOM).unwrap_or(0);
+        if cap < objects {
+            let before = set["truncated"].take();
+            *set = capped(set.take(), Some(cap));
+            for (what, count) in before.as_object().into_iter().flatten() {
+                left_out(set, what, count.as_u64().unwrap_or(0) as usize);
+            }
+        }
+        let mut room = ROOM.saturating_sub(bytes(&bare(set)));
+        for object in changed(set).filter(|object| object["edits"].is_array()) {
+            // The member's own spelling counts too: `"edits":[],`.
+            let taken = fewer_edits(object, room.saturating_sub(12));
+            room = room.saturating_sub(if object["edits"].is_array() { taken + 12 } else { 0 });
+        }
+    }
+    let (mut cut, mut values) = (Cut::default(), 0);
+    let mut whole = |edits: &mut Value| {
+        for edit in edits.as_array_mut().into_iter().flatten().filter_map(Value::as_object_mut) {
+            values += edit.remove(CUT).and_then(|count| count.as_u64()).unwrap_or(0) as usize;
+        }
+    };
+    for object in changed(set) {
+        let of = Cut::of(object);
+        cut = Cut { edits: cut.edits + of.edits, fields: cut.fields + of.fields };
+        if let Some(object) = object.as_object_mut() {
+            object.remove(CUT);
+            object.get_mut("edits").into_iter().for_each(&mut whole);
+        }
+    }
+    for print in set.get_mut("footprint").and_then(Value::as_array_mut).into_iter().flatten() {
+        print.get_mut("edits").into_iter().for_each(&mut whole);
+    }
+    left_out(set, "edits", cut.edits);
+    left_out(set, "fields", cut.fields);
+    left_out(set, "values", values);
+}
+
+/// The footprint in `room` bytes: of a change stated for very many objects the first
+/// [`DEFAULT_CAP`] ids, no value longer than a text is given, and no entry that then does not fit.
+/// How many objects it no longer states.
+fn fewer_prints(set: &mut Value, room: usize) -> usize {
+    let Some(prints) = set.get_mut("footprint").and_then(Value::as_array_mut) else { return 0 };
+    if prints.iter().map(|print| bytes(print) + 1).sum::<usize>() <= room {
+        return 0;
+    }
+    let (mut unstated, mut size) = (0, 0);
+    prints.retain_mut(|print| {
+        let stated = stated_objects(print) as usize;
+        if let Some(ids) = print.get_mut("ids").and_then(Value::as_array_mut) {
+            ids.truncate(DEFAULT_CAP);
+        }
+        print.get_mut("edits").and_then(Value::as_array_mut).into_iter().flatten().for_each(without_long_values);
+        let more = bytes(print) + 1;
+        let fits = size + more <= room;
+        if fits {
+            size += more;
+        }
+        // Of a run of objects in order, `count` says how many without listing them.
+        let listed = print["ids"].as_array().map_or(stated, Vec::len);
+        unstated += stated - if fits { listed.min(stated) } else { 0 };
+        fits
+    });
+    if prints.is_empty()
+        && let Some(set) = set.as_object_mut()
+    {
+        set.remove("footprint");
+    }
+    unstated
+}
+
+/// `object`'s field names and edits in `room` bytes together, what was left out noted ([`CUT`]).
+fn shorter(object: &mut Value, room: usize) {
+    if bytes(&object["fields"]) + bytes(&object["edits"]) <= room {
+        return;
+    }
+    if let Some(fields) = object.get_mut("fields").and_then(Value::as_array_mut) {
+        let (was, mut size) = (fields.len(), 0);
+        fields.retain(|field| {
+            size += bytes(field) + 1;
+            size <= room / 4
+        });
+        let fields = was - fields.len();
+        Cut { edits: 0, fields }.note(object);
+    }
+    let left = room.saturating_sub(bytes(&object["fields"]));
+    // The first edit is whole when it says much in one: how far many values shifted, or where a
+    // long text changed.
+    let first = object["edits"].get(0).filter(|edit| edit["shift"].is_object() || edit["span"].is_object() || edit["spans"].is_array()).map(bytes);
+    fewer_edits(object, left.max(first.map_or(0, |size| size + 1)));
+}
+
+/// `object`'s edits in `room` bytes, in their order: each whole, else without its long values, else
+/// left out, which is noted ([`CUT`]); `edits` goes when none fits. The bytes of those it keeps.
+fn fewer_edits(object: &mut Value, room: usize) -> usize {
+    let Some(edits) = object.get_mut("edits").and_then(Value::as_array_mut) else { return 0 };
+    let (was, mut size) = (edits.len(), 0);
+    edits.retain_mut(|edit| {
+        if size + bytes(edit) + 1 > room {
+            without_long_values(edit);
+        }
+        let more = bytes(edit) + 1;
+        let fits = size + more <= room;
+        size += if fits { more } else { 0 };
+        fits
+    });
+    let left = was - edits.len();
+    if edits.is_empty()
+        && let Some(object) = object.as_object_mut()
+    {
+        object.remove("edits");
+    }
+    Cut { edits: left, fields: 0 }.note(object);
+    size
+}
+
+/// `edit` without the values that are longer than a change set gives a text
+/// (`kition_kdm::diff::EXCERPT_CHARS`, of its JSON; a text given by its start stays), their count
+/// noted ([`CUT`]). A value is whole or not there: a part of its JSON is no value.
+fn without_long_values(edit: &mut Value) {
+    let long = |value: &Value| {
+        let excerpt = value["excerpt"].is_string() && value["length"].is_u64();
+        !excerpt && value.to_string().chars().count() > kition_kdm::diff::EXCERPT_CHARS + 2
+    };
+    let before = edit[CUT].as_u64().unwrap_or(0) as usize;
+    let Some(edit) = edit.as_object_mut() else { return };
+    edit.remove(CUT);
+    let was = edit.len();
+    edit.retain(|side, value| !(matches!(side.as_str(), "before" | "after") && long(value)));
+    let cut = before + was - edit.len();
+    if cut > 0 {
+        edit.insert(CUT.into(), json!(cut));
     }
 }
 
@@ -918,7 +1160,7 @@ pub fn input_properties() -> [(&'static str, Value); 2] {
     [
         (
             "changes",
-            json!({ "type": "string", "enum": CHANGES_WORDS, "description": format!("What the answer's `changes` lists: \"summary\" (the default) the objects the call created, changed, moved and deleted, at most {DEFAULT_CAP} with `truncated` counting the rest, a created object by its id, type, place and the values that name it (`kind`, `name`); \"all\" every object, a created one with every value; \"none\" leaves `changes` out.") }),
+            json!({ "type": "string", "enum": CHANGES_WORDS, "description": format!("What the answer's `changes` lists: \"summary\" (the default) the objects the call created, changed, moved and deleted, at most {DEFAULT_CAP} and {SUMMARY_BYTES} bytes in all with `truncated` counting the rest, a created object by its id, type, place and the values that name it (`kind`, `name`); \"all\" every object, a created one with every value; \"none\" leaves `changes` out.") }),
         ),
         (
             "check",
@@ -1081,6 +1323,142 @@ mod tests {
         let edits = &super::super::schemas::changes_schema()["properties"]["footprint"]["items"]["properties"]["edits"]["items"];
         assert_eq!(edits["required"], json!(["field"]), "an edit is told by `by` or by `after`: {edits}");
         assert!(edits["properties"]["after"].is_object(), "{edits}");
+    }
+
+    /// A summary of a call that changed much is 8,000 bytes at most, `truncated` and all: edits whole,
+    /// without their long values or counted, every object that fits by its id and its fields.
+    #[test]
+    fn a_summary_keeps_to_its_bytes_and_counts_what_it_left_out() {
+        let edit = |field: String, after: Value| json!({ "field": field, "before": null, "after": after });
+        let object = |id: usize, edits: Vec<Value>| {
+            let fields: Vec<Value> = edits.iter().map(|edit| edit["field"].clone()).collect();
+            json!({ "id": format!("o:{id}"), "type": "T", "fields": fields, "edits": edits })
+        };
+        let set = |changed: Vec<Value>| json!({ "created": [], "changed": changed, "moved": [], "deleted": [] });
+        let long = json!({ "words": "长文字".repeat(60) });
+        let listed = |set: &Value, member: &str| -> usize {
+            set["changed"].as_array().into_iter().flatten().map(|object| object[member].as_array().map_or(0, Vec::len)).sum()
+        };
+        let cut = |set: &Value, what: &str| set["truncated"][what].as_u64().unwrap_or(0) as usize;
+
+        // One object with much in it: 2,000 bytes of it, the first edits whole, the rest counted.
+        let mut one = set(vec![object(1, (0..60).map(|at| edit(format!("cells.{at}"), long.clone())).collect())]);
+        within_bytes(&mut one);
+        assert!(bytes(&one["changed"][0]) < OBJECT_BYTES + 100, "{one}");
+        assert_eq!(one["changed"][0]["edits"][0]["after"], long, "{one}");
+        let bare = one["changed"][0]["edits"].as_array().into_iter().flatten().filter(|edit| edit.get("after").is_none()).count();
+        assert!(bare > 3 && cut(&one, "values") == bare, "{one}");
+        assert_eq!((listed(&one, "edits") + cut(&one, "edits"), listed(&one, "fields") + cut(&one, "fields")), (60, 60), "{one}");
+
+        // Many objects: all of them named, their edits as far as they go.
+        let mut many = set((0..50).map(|at| object(at, (0..4).map(|n| edit(format!("f{n}"), long.clone())).collect())).collect());
+        within_bytes(&mut many);
+        assert!(bytes(&many) <= SUMMARY_BYTES, "{}", bytes(&many));
+        assert_eq!(many["changed"].as_array().map(Vec::len), Some(50));
+        assert_eq!(many["changed"][49]["fields"], json!(["f0", "f1", "f2", "f3"]));
+        assert!(many["changed"][49].get("edits").is_none() && listed(&many, "edits") > 4, "{many}");
+        assert_eq!((listed(&many, "edits") + cut(&many, "edits"), cut(&many, "changed")), (200, 0), "{many}");
+        // The values are those of the edits given, not of the ones left out after them.
+        let edits = many["changed"].as_array().into_iter().flatten().flat_map(|object| object["edits"].as_array().into_iter().flatten());
+        assert_eq!(edits.filter(|edit| edit.get("after").is_none()).count(), cut(&many, "values"), "{many}");
+        assert!(!many.to_string().contains(CUT), "{many}");
+
+        // Objects that do not fit by name go whole: what was cut from them is not counted again.
+        let mut names =
+            set((0..20).map(|at| object(at, (0..100).map(|n| edit(format!("a.rather.long.field.name.{n}"), json!(n))).collect())).collect());
+        within_bytes(&mut names);
+        assert!(bytes(&names) <= SUMMARY_BYTES, "{}", bytes(&names));
+        let kept = names["changed"].as_array().map_or(0, Vec::len);
+        assert!(kept < 20 && kept + cut(&names, "changed") == 20, "{names}");
+        assert_eq!((listed(&names, "edits") + cut(&names, "edits"), listed(&names, "fields") + cut(&names, "fields")), (kept * 100, kept * 100));
+
+        // More than fits by name alone: from each list in turn, the counts together.
+        let wide = |prefix: &str| {
+            let items = (0..25).map(|at| json!({ "id": format!("{prefix}{at}"), "type": "T", "values": { "name": "n".repeat(400) } }));
+            Value::Array(items.collect())
+        };
+        let mut wider = json!({ "created": wide("c"), "changed": [], "moved": [], "deleted": wide("d"),
+            "truncated": { "created": 7, "changed": 0, "moved": 0, "deleted": 0 } });
+        within_bytes(&mut wider);
+        assert!(bytes(&wider) <= SUMMARY_BYTES, "{}", bytes(&wider));
+        let count = |list: &str| wider[list].as_array().map_or(0, Vec::len);
+        assert!(count("created") > 5 && count("created").abs_diff(count("deleted")) <= 1, "{wider}");
+        assert_eq!((cut(&wider, "created") + count("created"), cut(&wider, "deleted") + count("deleted")), (32, 25));
+
+        // Edits that say nothing take no room either.
+        let mut empty =
+            set((0..50).map(|at| json!({ "id": "i".repeat(111) + &format!("{at:02}"), "type": "T", "fields": ["items"], "edits": [] })).collect());
+        within_bytes(&mut empty);
+        assert!(bytes(&empty) <= SUMMARY_BYTES, "{}", bytes(&empty));
+        assert_eq!((empty["changed"].as_array().map(Vec::len), empty.get("truncated")), (Some(50), None), "{empty}");
+
+        // A set as long as there is room for is cut before its counts take it over.
+        for more in 0..40 {
+            let mut near = set(vec![object(1, (0..60).map(|at| edit(format!("f{at}"), long.clone())).collect())]);
+            near["created"] =
+                Value::Array((0..15).map(|at| json!({ "id": format!("c{at}"), "values": { "name": "n".repeat(350 + more) } })).collect());
+            within_bytes(&mut near);
+            assert!(bytes(&near) <= SUMMARY_BYTES, "{more}: {}", bytes(&near));
+        }
+    }
+
+    /// What a footprint states for many objects at once keeps to the summary's bytes too, and the
+    /// objects it no longer states are counted.
+    #[test]
+    fn a_summarys_footprint_keeps_to_its_bytes() {
+        let ids = |count: usize| (0..count).map(|at| format!("shape:{at}")).collect::<Vec<_>>();
+        let stating = |footprint: Value| json!({ "created": [], "changed": [], "moved": [], "deleted": [], "footprint": footprint });
+        let counted = |set: &Value| summary(&json!({ "changes": set }));
+        // One value given to thousands of objects: the first of them.
+        let mut stated = stating(json!([{ "ids": ids(3_000), "edits": [{ "field": "locked", "after": true }] }]));
+        within_bytes(&mut stated);
+        assert!(bytes(&stated) < 2_000, "{stated}");
+        assert_eq!(counted(&stated), " Changes: objects 3000 changed.");
+        // A long value given to four: the four, without it.
+        let mut long = stating(json!([{ "ids": ids(4), "edits": [{ "field": "data", "after": { "words": "w".repeat(10_000) } }] }]));
+        within_bytes(&mut long);
+        assert_eq!(long["footprint"], json!([{ "ids": ids(4), "edits": [{ "field": "data" }] }]));
+        assert_eq!(long["truncated"]["values"], 1, "{long}");
+        // Many of them: those that fit.
+        let shift =
+            |at: usize| json!({ "parent": format!("slide:{at}"), "field": "shapes", "from": 0, "count": 7, "shift": { "field": "x", "by": 3 } });
+        let mut many = stating(Value::Array((0..200).map(shift).collect()));
+        within_bytes(&mut many);
+        assert!(bytes(&many) <= SUMMARY_BYTES, "{}", bytes(&many));
+        assert_eq!(counted(&many), " Changes: objects 1400 changed.");
+    }
+
+    /// Many values shifted at once are one edit, whole; and what fits is as it was.
+    #[test]
+    fn a_summary_keeps_a_shift_whole_and_a_small_change_as_it_was() {
+        let keys: Vec<String> = (0..200).map(|at| format!("annotation-{at}")).collect();
+        let shifted = json!({ "field": "data.*.x", "count": 200, "keys": keys, "shift": { "by": 3 } });
+        let name = json!({ "field": "name", "before": "A", "after": "B" });
+        let set = |edits: Value| json!({ "created": [], "changed": [{ "id": "o:1", "type": "T", "fields": ["data"], "edits": edits }], "moved": [], "deleted": [] });
+        let mut shift = set(json!([shifted, name]));
+        within_bytes(&mut shift);
+        assert_eq!(shift["changed"][0]["edits"], json!([shifted]));
+        assert_eq!(shift["truncated"], json!({ "created": 0, "changed": 0, "moved": 0, "deleted": 0, "edits": 1 }));
+        let small = set(json!([{ "field": "props", "before": null, "after": { "words": "w".repeat(500) } }]));
+        let mut same = small.clone();
+        within_bytes(&mut same);
+        assert_eq!(same, small);
+    }
+
+    /// A file's own parts are no object an agent knows: that they changed is said, not how.
+    #[test]
+    fn a_summary_says_that_a_files_stored_parts_changed_and_not_how() {
+        let part = |key: &str| json!({ "field": format!("overlay.{key}"), "before": null, "after": { "object": { "inline": "789c" } } });
+        let mut set = json!({ "created": [], "moved": [], "deleted": [], "changed": [
+            { "id": "pdf", "type": "Pdf", "fields": ["epoch", "overlay.4", "overlay.a.1"], "edits": [{ "field": "epoch", "after": "b" }, part("4"), part("a.1")] },
+            { "id": "o:1", "type": "T", "fields": ["overlay.4"], "edits": [part("4")] }
+        ] });
+        summarized(&mut set, None);
+        assert_eq!(
+            set["changed"][0],
+            json!({ "id": "pdf", "type": "Pdf", "fields": ["epoch", "overlay"], "edits": [{ "field": "epoch", "after": "b" }] })
+        );
+        assert_eq!(set["changed"][1]["edits"], json!([part("4")]), "another kit's field of that name");
     }
 
     #[test]

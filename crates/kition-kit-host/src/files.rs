@@ -1484,9 +1484,18 @@ fn scratch(folder: &Path, target: &Path) -> std::io::Result<Staging> {
     if let Some(mode) = kept {
         // `open` takes the umask off the mode.
         use std::os::unix::fs::PermissionsExt;
-        staging.file.set_permissions(std::fs::Permissions::from_mode(mode))?;
+        let made = staging.file.metadata()?.permissions().mode() & 0o777;
+        keep_mode(made, mode, |mode| staging.file.set_permissions(std::fs::Permissions::from_mode(mode)))?;
     }
     Ok(staging)
+}
+
+/// Gives a new file, `made` with one mode, the mode it has to `keep`. A disk that refuses every
+/// change of permissions, as some network and foreign ones do, is only asked when there is one to
+/// make; its refusal then stands, for a document is never left readable by more people.
+#[cfg(unix)]
+fn keep_mode(made: u32, keep: u32, change: impl FnOnce(u32) -> std::io::Result<()>) -> std::io::Result<()> {
+    if made == keep { Ok(()) } else { change(keep) }
 }
 
 /// Writes `bytes` as the file `target`, whole or not at all: to a hidden file beside it, synced to
@@ -1804,6 +1813,17 @@ mod tests {
         write_whole(&target, b"one", true).unwrap();
         write_whole(&target, b"two", false).unwrap();
         assert_eq!(std::fs::read(&target).unwrap(), b"two");
+    }
+
+    /// regressions/issue-template-document-mode: some network and foreign disks refuse every change of
+    /// permissions, one to the same permissions too.
+    #[cfg(unix)]
+    #[test]
+    fn a_disk_that_refuses_permissions_is_asked_only_for_a_change() {
+        let refuse = |_: u32| -> std::io::Result<()> { Err(ErrorKind::PermissionDenied.into()) };
+        assert!(keep_mode(0o644, 0o644, refuse).is_ok(), "nothing to change");
+        let refused = keep_mode(0o644, 0o600, refuse).map_err(|error| error.kind());
+        assert_eq!(refused, Err(ErrorKind::PermissionDenied), "a private document is not written for others to read");
     }
 
     /// regressions/issue-save-whole: a save goes through a file of its own name, keeps who may read

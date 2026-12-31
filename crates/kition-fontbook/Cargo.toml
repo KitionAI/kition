@@ -2,7 +2,7 @@
 [package]
 name = "kition-fontbook"
 description = "The fonts a Kition engine draws with: the ones it ships and the ones a host lends (engine contract E9b), found by any of their names"
-version = "0.2.2026122901"
+version = "0.2.2026123007"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

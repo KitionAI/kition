@@ -4,7 +4,7 @@
   "level": "agent-ready",
   "id": "kit.mockup",
   "name": "Mockup",
-  "version": "0.2.2026122909",
+  "version": "0.2.2026122914",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {

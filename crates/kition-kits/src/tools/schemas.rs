@@ -6,7 +6,7 @@
 //! the structured content a call answers. A failed call answers its error as `error` beside what
 //! it had done.
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use super::errors::ErrorCode;
 use super::{Action, specs_described};
@@ -245,8 +245,8 @@ pub(super) fn changes_schema() -> Value {
             },
             "truncated": {
                 "type": "object",
-                "properties": { "created": counts.clone(), "changed": counts.clone(), "moved": counts.clone(), "deleted": counts },
-                "description": "The lists were cut to 50 objects in all: how many of each were left out. Pass `changes: \"all\"` for every one."
+                "properties": { "created": counts.clone(), "changed": counts.clone(), "moved": counts.clone(), "deleted": counts.clone(), "edits": counts.clone(), "fields": counts.clone(), "values": counts },
+                "description": "The change set was cut to 50 objects and 8,000 bytes in all: how many objects of each list were left out, and, of the objects listed, how many edits, field names and long values of the edits given. Pass `changes: \"all\"` for every one."
             }
         }
     })
@@ -276,6 +276,12 @@ fn others_schema() -> Value {
     others["description"] = json!(
         "What others changed since the call's `basis` (other agents, edits to the file made outside this server), merged into one change set by the ids the tools use, at most 50 objects with `truncated`; left out when nothing."
     );
+    let counts = &others["properties"]["truncated"]["properties"];
+    let lists: Map<String, Value> =
+        ["created", "changed", "moved", "deleted"].into_iter().map(|list| (list.to_owned(), counts[list].clone())).collect();
+    others["properties"]["truncated"]["properties"] = Value::Object(lists);
+    others["properties"]["truncated"]["description"] =
+        json!("The lists were cut to 50 objects in all: how many of each were left out. Pass `changes: \"all\"` for every one.");
     others["properties"]["by"] = json!({ "type": "array", "items": { "type": "string" }, "description": "Who: each other agent's name on this server, `outside` for edits to the file." });
     others["properties"]["unknown"] = json!({ "type": "boolean", "description": "Some of it cannot be told object by object (a kit without an object model, a document read again with unsaved edits)." });
     others["properties"]["unnamed"] = json!({

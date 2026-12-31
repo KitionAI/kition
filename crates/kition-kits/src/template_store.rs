@@ -18,8 +18,8 @@
 //!   alone until an editor saves a state for it (document data D5,
 //!   [`DocumentStore::write_comments`]), created only where nothing is stored for the file's id (a
 //!   path the index still binds to an older document keeps that document's data); when it cannot be
-//!   stored (another app holds the store, or data is stored there), the target stays the package the
-//!   kit wrote and the error says why (D18). The store's writes are serialised with every other
+//!   stored (another app holds the store, or data is stored there), the host restores the package
+//!   or reports why restoration failed (D18). The store's writes are serialised with every other
 //!   store of the workspace in this process.
 //!
 //! A kit that wrote the plain file has its `assets.missing` checked against the store the same
@@ -27,17 +27,18 @@
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::io::Write as _;
 use std::path::Path;
 
 use kition_document_store::{Access, DocumentStore, Generation, ObjectStore, StoreLock, conflict_of, file_stamp};
 use kition_kdm::asset::asset_hash_of;
+use kition_kit_host::files::write_whole;
 use kition_kit_process_protocol::TemplateInstantiateResult;
 
 /// Settles the new document the kit wrote to `target` (an absolute path in `workspace`) into the
 /// attachment store and the document data of `workspace`, and answers `result` as the host reports
 /// it. `lock` is the store's writer lock this process holds, if any (else it is taken for the
-/// write of a comments part). An error leaves the target as the kit wrote it.
+/// write of a comments part). Unpacking and restoring the package preserve the target's Unix
+/// permission bits.
 pub fn settle(
     workspace: &Path,
     target: &Path,
@@ -68,12 +69,15 @@ pub fn settle(
     }
     result.assets.copied.retain(|asset| asset_hash_of(&asset.asset).is_some_and(|hash| written.contains(hash)));
     result.assets.missing.retain(|asset| !held(&asset.asset));
-    replace(target, &package.document).map_err(|error| format!("the new document {} does not write: {error}", target.display()))?;
+    // Both writes replace the file the kit just created and keep its permissions.
+    write_whole(target, &package.document, false).map_err(|error| format!("the new document {} does not write: {error}", target.display()))?;
     let metadata = fs::metadata(target).map_err(|error| format!("the new document {} does not read: {error}", target.display()))?;
     if let Some(comments) = &package.comments {
         // The plain file first, so the part is bound to the file as it is now.
         if let Err(why) = keep_comments(workspace, target, lock, &package.kit, &file_stamp(&metadata), comments) {
-            let _ = replace(target, &bytes);
+            write_whole(target, &bytes, false).map_err(|error| {
+                format!("the comments of the new document {} could not be kept: {why}. Restoring the package failed: {error}", target.display())
+            })?;
             return Err(format!(
                 "the comments of the new document {} could not be kept in the workspace, so it is left as the package the kit wrote: {why}",
                 target.display()
@@ -112,22 +116,6 @@ fn keep_comments(workspace: &Path, target: &Path, lock: Option<&StoreLock>, kit:
         Some(_) => format!("document data is stored for {path} already (an earlier document of that path), and is left as it is"),
         None => error.to_string(),
     })
-}
-
-/// Replaces the file `path` with `bytes` in one rename, so a reader sees the old bytes or the new.
-fn replace(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let folder = path.parent().ok_or_else(|| std::io::Error::other("no folder"))?;
-    let temporary = folder.join(format!(".kition-{}.part", hex::encode(rand::random::<[u8; 8]>())));
-    let written = (|| {
-        let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&temporary)?;
-        file.write_all(bytes)?;
-        kition_document_store::sync_file(&file)?;
-        fs::rename(&temporary, path)
-    })();
-    if written.is_err() {
-        let _ = fs::remove_file(&temporary);
-    }
-    written
 }
 
 #[cfg(test)]
@@ -241,9 +229,43 @@ mod tests {
         assert!(refused.as_ref().is_err_and(|why| why.contains("left as the package")), "{refused:?}");
         assert_eq!(fs::read(&again).ok(), Some(package.clone()), "the package the kit wrote");
         assert_eq!(earlier.read_comments(&old_id).ok().flatten(), Some(old_part), "the earlier document's comments stay");
-        let leftovers =
-            fs::read_dir(&root).map(|entries| entries.flatten().filter(|entry| entry.file_name().to_string_lossy().ends_with(".part")).count());
+        let leftovers = fs::read_dir(&root).map(|entries| {
+            entries.flatten().filter(|entry| matches!(entry.path().extension().and_then(|ext| ext.to_str()), Some("part" | "tmp"))).count()
+        });
         assert_eq!(leftovers.ok(), Some(0));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn template_document_mode_survives_unpacking_and_restoring_the_package() -> Result<(), Box<dyn std::error::Error>> {
+        use std::os::unix::fs::PermissionsExt;
+
+        let comments = serde_json::to_vec(&serde_json::json!({
+            "format": "kition-comments/1", "role": "home", "file": { "sha256": sha256_hex(b"words") }, "threads": []
+        }))?;
+        let package = pack(&PackRequest { kit: "kit.note", file_name: "new.md", document: b"words", comments: Some(&comments), objects: vec![] })?;
+
+        // A single mode might happen to match the process's default for new files.
+        for mode in [0o600, 0o640] {
+            let temp = tempfile::tempdir()?;
+            let root = fs::canonicalize(temp.path())?;
+            let target = root.join("new.md");
+            fs::write(&target, &package)?;
+            fs::set_permissions(&target, fs::Permissions::from_mode(mode))?;
+
+            let holder = StoreLock::open(&root);
+            assert!(holder.is_writer());
+            let refused = settle(&root, &target, None, result(&[], &[]));
+            holder.release();
+            assert!(refused.is_err_and(|why| why.contains("left as the package")));
+            assert_eq!(fs::read(&target)?, package);
+            assert_eq!(fs::metadata(&target)?.permissions().mode() & 0o777, mode, "restored package");
+
+            settle(&root, &target, None, result(&[], &[]))?;
+            assert_eq!(fs::read(&target)?, b"words");
+            assert_eq!(fs::metadata(&target)?.permissions().mode() & 0o777, mode, "plain document");
+        }
+        Ok(())
     }
 
     /// An instance with the content of a deleted document is a new document: it takes neither that

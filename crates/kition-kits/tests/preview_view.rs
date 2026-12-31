@@ -88,6 +88,25 @@ impl Fixture {
         Some(Self { kits, kit, path, workspace, _bin: bin })
     }
 
+    /// [`Fixture::new`] for a kit that names its sequences by id (`agent.partIds`), takes no run
+    /// context and keeps no current sequence: its executable answers no `context.*`.
+    fn without_a_current_part(name: &str) -> Option<Self> {
+        let mock = mock_binary()?;
+        let bin = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+        let workspace = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+        let path = format!("a.{name}");
+        std::fs::write(workspace.path().join(&path), TIMELINE).unwrap_or_else(|err| panic!("{err}"));
+        let mut manifest: Value = serde_json::from_str(kit(name, Some("file.render")).manifest).unwrap_or_else(|err| panic!("{err}"));
+        manifest["agent"]["partIds"] = json!("sequence");
+        manifest["agent"]["on"] = json!("none");
+        let kit = KitDefinition::from_manifest(&manifest).unwrap_or_else(|error| panic!("{error}"));
+        let script = as_kit(bin.path(), &mock, name);
+        let text = std::fs::read_to_string(&script).unwrap_or_else(|err| panic!("{err}"));
+        std::fs::write(&script, text.replace(" exec ", " KITION_KIT_MOCK_CONTEXT=none exec ")).unwrap_or_else(|err| panic!("{err}"));
+        let kits = KitManager::new(Some(workspace.path().to_path_buf()), vec![(kit, Some(script))]);
+        Some(Self { kits, kit, path, workspace, _bin: bin })
+    }
+
     async fn call(&self, action: &str, mut input: Value) -> Result<tools::KitToolOutput, tools::KitToolError> {
         input["path"] = json!(self.path);
         match tools::call(&self.kits, &format!("{}_{action}", self.kit.agent.prefix), &input).await {
@@ -173,6 +192,34 @@ async fn the_view_reaches_the_render_command_intact() {
 /// sdk.agent.preview-view/passes-the-view: the inspect answer says what the picture shows, as the
 /// render command answered it beside the image: its size and scale, the sequence, the frames and
 /// their times, the contact sheet's grid.
+/// A kit that names its parts by id and keeps no current part draws the part an inspect's `target`
+/// names, by the id its overview lists; without `preview` the target is refused, saying so, and a
+/// run's is as before (regressions/issue-preview-of-a-part-by-id).
+#[tokio::test]
+async fn a_part_named_by_its_id_is_drawn_by_a_kit_that_keeps_no_current_part() {
+    let Some(f) = Fixture::without_a_current_part("pvpartless") else { return };
+    let target = json!({ "id": "sequence:2" });
+    let drawn = f.ok("inspect", json!({ "preview": true, "target": target })).await;
+    assert!(shown(&drawn).starts_with("sequence=2;"), "{}", shown(&drawn));
+    assert_eq!(drawn.output["preview"]["sequence"], 2, "{}", drawn.output);
+    let overview = f.ok("inspect", json!({})).await;
+    assert_eq!(drawn.output["details"], overview.output["details"], "beside the picture, the document's overview");
+
+    let read = f.refused("inspect", json!({ "target": target })).await;
+    assert_eq!(read.to_json()["code"], "unsupported", "{}", read.message);
+    says(&read, &["keeps no current sequence", "`preview: true`"]);
+    // A diagnostic may name its object alone: never the overview as if it were that object.
+    let object = f.refused("inspect", json!({ "target": { "objectId": "clip:4" } })).await;
+    assert_eq!(object.to_json()["code"], "unsupported", "{}", object.message);
+    says(&object, &["`preview: true`"]);
+    let none = f.refused("inspect", json!({ "preview": true, "target": { "id": "sequence:9" } })).await;
+    says(&none, &["sequence:9"]);
+    let ran = f.refused("run", json!({ "target": target, "steps": [{ "command": "text.append", "params": { "text": "!" } }] })).await;
+    assert_eq!(ran.to_json()["code"], "unsupported", "{}", ran.message);
+    assert_eq!(std::fs::read_to_string(f.workspace.path().join(&f.path)).unwrap_or_default(), TIMELINE, "nothing was written");
+    f.kits.shutdown().await;
+}
+
 #[tokio::test]
 async fn the_inspect_answer_says_what_the_preview_shows() {
     let Some(f) = Fixture::new("metadata", Some("file.render")) else { return };

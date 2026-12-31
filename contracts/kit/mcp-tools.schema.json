@@ -176,7 +176,7 @@
             "type": "string"
           },
           "changes": {
-            "description": "What the answer's `changes` lists: \"summary\" (the default) the objects the call created, changed, moved and deleted, at most 50 with `truncated` counting the rest, a created object by its id, type, place and the values that name it (`kind`, `name`); \"all\" every object, a created one with every value; \"none\" leaves `changes` out.",
+            "description": "What the answer's `changes` lists: \"summary\" (the default) the objects the call created, changed, moved and deleted, at most 50 and 8000 bytes in all with `truncated` counting the rest, a created object by its id, type, place and the values that name it (`kind`, `name`); \"all\" every object, a created one with every value; \"none\" leaves `changes` out.",
             "enum": [
               "summary",
               "all",
@@ -641,7 +641,7 @@
                 "type": "array"
               },
               "truncated": {
-                "description": "The lists were cut to 50 objects in all: how many of each were left out. Pass `changes: \"all\"` for every one.",
+                "description": "The change set was cut to 50 objects and 8,000 bytes in all: how many objects of each list were left out, and, of the objects listed, how many edits, field names and long values of the edits given. Pass `changes: \"all\"` for every one.",
                 "properties": {
                   "changed": {
                     "minimum": 0,
@@ -655,7 +655,19 @@
                     "minimum": 0,
                     "type": "integer"
                   },
+                  "edits": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "fields": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
                   "moved": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "values": {
                     "minimum": 0,
                     "type": "integer"
                   }
@@ -2939,7 +2951,7 @@
             "type": "string"
           },
           "changes": {
-            "description": "What the answer's `changes` lists: \"summary\" (the default) the objects created, changed, moved and deleted, up to 50, a created object by its id, type, place, kind and name; \"all\" every object with every value; \"none\" leaves the lists out. Montage, storyboard and Motion text edits leave them out unless `changes` is given.",
+            "description": "What the answer's `changes` lists: \"summary\" (the default) the objects created, changed, moved and deleted, up to 50 and 8,000 bytes (`truncated` counts the rest), a created object by its id, type, place, kind and name; \"all\" every object with every value; \"none\" leaves the lists out. Montage, storyboard and Motion text edits leave them out unless `changes` is given.",
             "enum": [
               "summary",
               "all",
@@ -3420,7 +3432,7 @@
                 "type": "array"
               },
               "truncated": {
-                "description": "The lists were cut to 50 objects in all: how many of each were left out. Pass `changes: \"all\"` for every one.",
+                "description": "The change set was cut to 50 objects and 8,000 bytes in all: how many objects of each list were left out, and, of the objects listed, how many edits, field names and long values of the edits given. Pass `changes: \"all\"` for every one.",
                 "properties": {
                   "changed": {
                     "minimum": 0,
@@ -3434,7 +3446,19 @@
                     "minimum": 0,
                     "type": "integer"
                   },
+                  "edits": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "fields": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
                   "moved": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "values": {
                     "minimum": 0,
                     "type": "integer"
                   }

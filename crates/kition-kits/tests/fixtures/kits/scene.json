@@ -21,7 +21,7 @@
   ],
   "id": "kit.scene",
   "name": "Scene",
-  "version": "0.2.2026122821",
+  "version": "0.2.2026122913",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {
@@ -204,6 +204,46 @@
       "returns": "Uint8Array",
       "description": "The scene rendered through its camera at the render size and through its compositing group when compositing is on, as PNG bytes (samples per pixel side, 1 to 4)."
     },
+    "gpuRender": {
+      "params": [
+        "samples: u32"
+      ],
+      "returns": "number",
+      "description": "Has the page's GPU draw what file.export writes as a PNG (samples per pixel side, 1 to 4) while the engine goes on answering; answers the render's number. One of this document under way is forgotten."
+    },
+    "gpuImage": {
+      "params": [
+        "render: u32"
+      ],
+      "returns": "Uint8Array | undefined",
+      "description": "The picture of a gpuRender as PNG bytes, once: undefined while it is drawn, and no bytes when the GPU cannot draw it as the engine does (no WebGPU, a world image, a landscape, mirroring metal and more) or when its shaders are not compiled within some seconds, which goes on for the next picture: file.export draws it then."
+    },
+    "movieStart": {
+      "params": [
+        "params: string"
+      ],
+      "returns": "number",
+      "description": "Makes the MP4 that file.export writes with these parameters (JSON), of the scene as it is now, frame by frame while the engine goes on answering, by the page's GPU where it can; answers the movie's number. One of this document under way is given up."
+    },
+    "movieProgress": {
+      "params": [],
+      "returns": "string",
+      "description": "How far the movie under way is, as JSON: the frames drawn, and all frames."
+    },
+    "movieFile": {
+      "params": [
+        "movie: u32"
+      ],
+      "returns": "Uint8Array | undefined",
+      "description": "A movie's MP4 bytes, once: undefined while it is made. Fails when the movie did, or was given up."
+    },
+    "movieCancel": {
+      "params": [
+        "movie: u32"
+      ],
+      "returns": "void",
+      "description": "Gives up a movie, whether it is being made or made: its file is not kept."
+    },
     "imageBytes": {
       "params": [
         "hash: string"
@@ -286,7 +326,7 @@
       "mode.set": "nothing: an editing mode of the person's editor; the mesh commands take {id, vertices?, faces?}",
       "mesh.selectMode": "nothing: the selection is the person's; name the objects in the command's `ids` (or `id`), and a mesh's elements in its `vertices`/`faces`, as scene_inspect reads them",
       "mesh.select": "nothing: the selection is the person's; name the objects in the command's `ids` (or `id`), and a mesh's elements in its `vertices`/`faces`, as scene_inspect reads them",
-      "material.assign": "object.set {ids, name?, hidden?, castsShadow?, material?, lineArt?, smooth?, smoothAngle?}",
+      "material.assign": "object.set {ids, name?, hidden?, castsShadow?, unseenBy?, material?, lineArt?, smooth?, smoothAngle?}",
       "file.properties": "the scene_export tool {path, to: \"shot.png\", options: {camera?, engine?}} or scene_inspect {preview: true, target: {camera}}",
       "view.shading": "nothing: the person's viewport, 3D cursor or editor settings; a picture of the scene is scene_inspect {preview: true, target: {camera}}",
       "view.renderedStep": "nothing: the person's viewport, 3D cursor or editor settings; a picture of the scene is scene_inspect {preview: true, target: {camera}}",
@@ -406,12 +446,12 @@
       "object.translate": "object.transform {ids, location?, rotation?, scale?}: the values scene_inspect reads, written back changed",
       "object.rotate": "object.transform {ids, location?, rotation?, scale?}: the values scene_inspect reads, written back changed",
       "object.scale": "object.transform {ids, location?, rotation?, scale?}: the values scene_inspect reads, written back changed",
-      "object.rename": "object.set {ids, name?, hidden?, castsShadow?, material?, lineArt?, smooth?, smoothAngle?}",
-      "object.shadow": "object.set {ids, name?, hidden?, castsShadow?, material?, lineArt?, smooth?, smoothAngle?}",
-      "object.lineArt": "object.set {ids, name?, hidden?, castsShadow?, material?, lineArt?, smooth?, smoothAngle?}",
-      "object.shadeSmooth": "object.set {ids, name?, hidden?, castsShadow?, material?, lineArt?, smooth?, smoothAngle?}",
-      "object.shadeSmoothByAngle": "object.set {ids, name?, hidden?, castsShadow?, material?, lineArt?, smooth?, smoothAngle?}",
-      "object.shadeFlat": "object.set {ids, name?, hidden?, castsShadow?, material?, lineArt?, smooth?, smoothAngle?}",
+      "object.rename": "object.set {ids, name?, hidden?, castsShadow?, unseenBy?, material?, lineArt?, smooth?, smoothAngle?}",
+      "object.shadow": "object.set {ids, name?, hidden?, castsShadow?, unseenBy?, material?, lineArt?, smooth?, smoothAngle?}",
+      "object.lineArt": "object.set {ids, name?, hidden?, castsShadow?, unseenBy?, material?, lineArt?, smooth?, smoothAngle?}",
+      "object.shadeSmooth": "object.set {ids, name?, hidden?, castsShadow?, unseenBy?, material?, lineArt?, smooth?, smoothAngle?}",
+      "object.shadeSmoothByAngle": "object.set {ids, name?, hidden?, castsShadow?, unseenBy?, material?, lineArt?, smooth?, smoothAngle?}",
+      "object.shadeFlat": "object.set {ids, name?, hidden?, castsShadow?, unseenBy?, material?, lineArt?, smooth?, smoothAngle?}",
       "object.join": "nothing yet: joining meshes is not part of an agent's set in this round; mesh.setGeometry {id, positions, faces} writes one mesh whole",
       "mode.toggle": "nothing: an editing mode of the person's editor; the mesh commands take {id, vertices?, faces?}",
       "mode.weightPaint": "nothing: an editing mode of the person's editor; the mesh commands take {id, vertices?, faces?}",
@@ -419,14 +459,14 @@
       "mode.particleEdit": "nothing: an editing mode of the person's editor; the mesh commands take {id, vertices?, faces?}",
       "object.clearParent": "object.parent {ids, parent: null}",
       "object.parentArmature": "nothing yet: not part of an agent's set in this round (armatures)",
-      "object.hide": "object.set {ids, name?, hidden?, castsShadow?, material?, lineArt?, smooth?, smoothAngle?}",
-      "object.reveal": "object.set {ids, name?, hidden?, castsShadow?, material?, lineArt?, smooth?, smoothAngle?}",
+      "object.hide": "object.set {ids, name?, hidden?, castsShadow?, unseenBy?, material?, lineArt?, smooth?, smoothAngle?}",
+      "object.reveal": "object.set {ids, name?, hidden?, castsShadow?, unseenBy?, material?, lineArt?, smooth?, smoothAngle?}",
       "mesh.selectVertexMode": "nothing: the selection is the person's; name the objects in the command's `ids` (or `id`), and a mesh's elements in its `vertices`/`faces`, as scene_inspect reads them",
       "mesh.selectEdgeMode": "nothing: the selection is the person's; name the objects in the command's `ids` (or `id`), and a mesh's elements in its `vertices`/`faces`, as scene_inspect reads them",
       "mesh.selectFaceMode": "nothing: the selection is the person's; name the objects in the command's `ids` (or `id`), and a mesh's elements in its `vertices`/`faces`, as scene_inspect reads them",
       "mesh.proportional": "nothing: an editing mode of the person's editor; the mesh commands take {id, vertices?, faces?}",
       "mesh.knife": "mesh.bisect {id, point, normal}",
-      "material.clear": "object.set {ids, name?, hidden?, castsShadow?, material?, lineArt?, smooth?, smoothAngle?}",
+      "material.clear": "object.set {ids, name?, hidden?, castsShadow?, unseenBy?, material?, lineArt?, smooth?, smoothAngle?}",
       "render.image": "the scene_export tool {path, to: \"shot.png\", options: {camera?, engine?}} or scene_inspect {preview: true, target: {camera}}",
       "render.trace.start": "the scene_export tool {path, to: \"shot.png\", options: {camera?, engine?}} or scene_inspect {preview: true, target: {camera}}",
       "render.animation": "the scene_export tool {path, to: \"movie.mp4\", options: {start?, end?, scale?, audio?}}",

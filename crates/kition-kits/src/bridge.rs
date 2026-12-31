@@ -36,7 +36,7 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(120);
 pub struct LiveDocument {
     /// Workspace-relative, `/`-separated.
     pub path: String,
-    /// The kit's id, for example `kit.vector`.
+    /// The kit's id, for example `kit.slide`.
     pub kit: String,
     pub dirty: bool,
     pub revision: u64,

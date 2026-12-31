@@ -135,6 +135,72 @@ async fn a_declared_render_command_draws_the_preview_at_the_asked_scale_and_size
     assert_eq!(sent[0]["save"], false, "a preview is never saved");
 }
 
+/// In the open editor of a kit that names its parts by id and keeps no current part (it lists no
+/// `context`), the `target` of a picture goes to the render command and never to the editor, which
+/// refuses a part; without `preview` it refuses it as before
+/// (regressions/issue-preview-of-a-part-by-id).
+#[tokio::test]
+async fn an_open_editor_that_keeps_no_current_part_draws_the_part_named_by_its_id() {
+    // Whether the kit's steps take `on` says nothing of a current part.
+    for on in ["none", "ids"] {
+        draws_a_part_without_a_current_one(on).await;
+    }
+}
+
+async fn draws_a_part_without_a_current_one(on: &str) {
+    let manifest = json!({
+        "khp": "1.0", "id": "kit.pvlive", "name": "Kition pvlive", "version": "0.0.0",
+        "formats": [{ "id": "pvlive", "extensions": ["pvlive"], "role": "edit" }],
+        "agent": { "prefix": "pvlive", "tools": "document", "partIds": "page", "on": on, "render": "file.render" }
+    });
+    let kit = KitDefinition::from_manifest(&manifest).unwrap_or_else(|error| panic!("{error}"));
+    let workspace = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+    let kits = KitManager::new(Some(workspace.path().to_path_buf()), vec![(kit, None)]);
+    let bridge = kits.bridge().clone();
+    let (session, mut rx) = bridge.connect();
+    let runs: Seen = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&runs);
+    tokio::spawn(async move {
+        while let Some(message) = rx.recv().await {
+            let Some(id) = message["id"].as_u64() else { continue };
+            let params = &message["params"];
+            let mut reply = match (message["method"].as_str(), params["tool"].as_str()) {
+                (Some("kit/documents"), _) => {
+                    json!({ "result": { "documents": [{ "path": "a.pvlive", "kit": "kit.pvlive", "dirty": false, "revision": 1, "capabilities": ["changes"] }] } })
+                }
+                (Some("kit/call"), Some("inspect")) if params["arguments"].get("context").is_some() => {
+                    json!({ "error": { "code": -32000, "message": "the kit cannot isolate the inspection context", "data": { "reason": "unsupported" } } })
+                }
+                (Some("kit/call"), Some("inspect")) => json!({ "result": { "document": { "summary": "two pages" } } }),
+                (Some("kit/call"), Some("run")) => {
+                    seen.lock().unwrap_or_else(|err| panic!("{err}")).push(params["arguments"].clone());
+                    json!({ "result": { "completed": [{ "result": { "png": RENDERED, "page": "page:p2" } }] } })
+                }
+                _ => json!({ "error": { "code": -32000, "message": "unexpected call" } }),
+            };
+            reply["jsonrpc"] = json!("2.0");
+            reply["id"] = json!(id);
+            let _ = bridge.receive(session, &reply);
+        }
+    });
+    let target = json!({ "id": "page:p2" });
+    let answer = inspect(&kits, "pvlive_inspect", json!({ "path": "a.pvlive", "preview": true, "target": target }))
+        .await
+        .unwrap_or_else(|err| panic!("{}", err.message));
+    assert_eq!(answer.previews.iter().map(|preview| preview.png.as_slice()).collect::<Vec<_>>(), [b"RENDER".as_slice()]);
+    let sent = runs.lock().unwrap_or_else(|err| panic!("{err}")).clone();
+    let step = sent.iter().flat_map(|run| run["steps"].as_array().into_iter().flatten()).find(|step| step["command"] == "file.render");
+    assert_eq!(step.map(|step| step["params"]["target"].clone()), Some(target.clone()), "{sent:?}");
+    assert!(step.is_some_and(|step| step.get("context").is_none()), "{sent:?}");
+    let read = refused(&kits, "pvlive_inspect", json!({ "path": "a.pvlive", "target": target })).await;
+    assert_eq!(read.to_json()["code"], "unsupported", "{}", read.message);
+    for words in ["keeps no current page", "`preview: true`"] {
+        assert!(read.message.contains(words), "names {words}: {}", read.message);
+    }
+    // Which cells to read is no part: the editor is not sent to one.
+    assert!(inspect(&kits, "pvlive_inspect", json!({ "path": "a.pvlive", "target": { "range": "A1:B2" } })).await.is_ok());
+}
+
 #[tokio::test]
 async fn a_render_answer_of_another_shape_fails_the_preview_and_says_what_it_answered() {
     let nested = kit("nested", Some("table.preview.render"));

@@ -1049,7 +1049,7 @@ pub(super) async fn batch(kits: &KitManager, kit: &'static KitDefinition, input:
     let answer = target.batch(kits, request).await.map_err(|error| read_only_hint(kit, unsupported(kit, error))).map_err(|error| match error.index {
         Some(index) => {
             let index = original(index);
-            placed.as_given(numbered_target_hint(kit, numbered.get(index).cloned().flatten(), error)).context(&format!("op {index}: "))
+            placed.told(numbered_target_hint(kit, numbered.get(index).cloned().flatten(), error)).context(&format!("op {index}: "))
         }
         None => error,
     });

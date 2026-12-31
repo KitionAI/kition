@@ -1055,6 +1055,31 @@ fn no_paragraphs(command: &str, p: &Value) -> Result<()> {
     Ok(())
 }
 
+/// A chart, a picture and a table have no text, outline, fill, line, effects or warp of an object's
+/// own: given to `drawing.insert` they are refused, each naming where that is said instead. The plain
+/// rectangle every described object has for its `geometry` is taken, so a description inserts.
+fn only_its_own_members(kind: ObjectKind, p: &Value) -> Result<()> {
+    let (name, instead): (&str, [&str; 2]) = match kind {
+        ObjectKind::Chart => ("chart", ["its title is `chart.title`, the look of all its text `chart.text`", "its look is in `chart`"]),
+        ObjectKind::Picture => ("picture", ["its alternative text is `picture.description`", "it is the image as it is"]),
+        ObjectKind::Table => ("table", ["its text is `table.cells`", "its look is `table.style` and `table.fills`"]),
+        ObjectKind::Shape | ObjectKind::TextBox | ObjectKind::Ink | ObjectKind::Group => return Ok(()),
+    };
+    for member in ["text", "warp", "geometry", "fill", "stroke", "effects"] {
+        let Some(given) = p.get(member) else { continue };
+        let plain = |of: &serde_json::Map<String, Value>| {
+            of.get("preset") == Some(&json!("rect"))
+                && of.iter().all(|(name, value)| name == "preset" || (name == "adjust" && value.as_object().is_some_and(serde_json::Map::is_empty)))
+        };
+        if member == "geometry" && given.as_object().is_some_and(plain) {
+            continue;
+        }
+        let instead = instead[usize::from(!matches!(member, "text" | "warp"))];
+        return Err(DrawingError::unsupported(member, format!("a {name} takes no `{member}`: {instead}")));
+    }
+    Ok(())
+}
+
 /// `warp`: a preset name, `{preset, adjust}`, or `null` to remove the warp; `None` when absent.
 fn warp(p: &Value) -> Result<Option<Option<model::Warp>>> {
     let w = match p.get("warp").or_else(|| p.get("text").and_then(|t| t.get("warp"))) {
@@ -1143,6 +1168,10 @@ fn insert(p: &Value) -> Result<DrawingObject> {
     if kind == ObjectKind::Group {
         return Err(DrawingError::unsupported("kind", "a group is made with `drawing.group`"));
     }
+    if kind != ObjectKind::Chart && p.get("chart").is_some() {
+        return Err(DrawingError::invalid("`chart` is for `kind: \"chart\"`"));
+    }
+    only_its_own_members(kind, p)?;
     let mut o = DrawingObject { kind, ..Default::default() };
     match (kind, p.get("table")) {
         (ObjectKind::Table, Some(table)) => o.table = Some(crate::table::TableSpec::parse(table)?),
@@ -1258,6 +1287,65 @@ mod tests {
             "invalid"
         );
         assert_eq!(DrawingOp::parse("drawing.insert", &json!({ "fill": { "color": "nope" } })).unwrap_err().code, "invalid");
+    }
+
+    /// What an object of the kind cannot hold is refused and named, never dropped: a `chart` without
+    /// `kind: "chart"`, and the text and the look of a shape on a chart, a picture or a table.
+    #[test]
+    fn insert_refuses_what_the_kind_does_not_take() {
+        let chart = json!({ "kind": "pie", "title": "Share", "categories": ["A", "B"], "series": [{ "name": "S", "values": [1, 2] }] });
+        for kind in [None, Some("shape"), Some("textBox"), Some("table"), Some("picture")] {
+            let mut given = json!({ "chart": chart, "table": { "cells": [["A"]] }, "picture": { "path": "a.png" } });
+            match kind {
+                Some("table") => drop(given.as_object_mut().unwrap().remove("picture")),
+                Some("picture") => drop(given.as_object_mut().unwrap().remove("table")),
+                _ => given = json!({ "chart": chart }),
+            }
+            if let Some(kind) = kind {
+                given["kind"] = json!(kind);
+            }
+            let refused = DrawingOp::parse("drawing.insert", &given).unwrap_err();
+            assert_eq!((refused.code, refused.message.as_str()), ("invalid", "`chart` is for `kind: \"chart\"`"), "{given}");
+        }
+        let own = [
+            json!({ "kind": "chart", "chart": chart }),
+            json!({ "kind": "chart" }),
+            json!({ "kind": "picture", "picture": { "path": "a.png" } }),
+            json!({ "kind": "table", "table": { "cells": [["A"]] } }),
+        ];
+        let looks = [
+            ("text", json!("Hi")),
+            ("warp", json!("textInflate")),
+            ("geometry", json!({ "preset": "ellipse" })),
+            ("geometry", json!({ "preset": "rect", "adjust": { "adj": 0.2 } })),
+            ("geometry", json!({ "preset": "rect", "paths": [{ "width": 1, "height": 1, "d": "M0 0L1 1" }] })),
+            ("fill", json!({ "none": true })),
+            ("stroke", json!({ "width": 2 })),
+            ("effects", json!({ "softEdge": 4 })),
+        ];
+        for given in &own {
+            // The rectangle every described object reads with is no look of its own.
+            for geometry in [json!({ "preset": "rect" }), json!({ "preset": "rect", "adjust": {} })] {
+                let mut described = given.clone();
+                described["geometry"] = geometry;
+                assert!(matches!(DrawingOp::parse("drawing.insert", &described), Ok(DrawingOp::Insert(_))), "{described}");
+            }
+            for (member, value) in &looks {
+                let mut more = given.clone();
+                more[*member] = value.clone();
+                let refused = DrawingOp::parse("drawing.insert", &more).unwrap_err();
+                assert_eq!((refused.code, refused.property.as_deref()), ("unsupported", Some(*member)), "{more}: {}", refused.message);
+                assert!(refused.message.contains(&format!("takes no `{member}`")), "{}", refused.message);
+            }
+        }
+        let said = |kind: &str, member: &str| {
+            let mut given = own.iter().find(|o| o["kind"] == kind).cloned().unwrap();
+            given[member] = json!("Sales");
+            DrawingOp::parse("drawing.insert", &given).unwrap_err().message
+        };
+        assert!(said("chart", "text").contains("`chart.title`"));
+        assert!(said("picture", "text").contains("`picture.description`"));
+        assert!(said("table", "text").contains("`table.cells`"));
     }
 
     /// A chart is inserted as `drawing.describe` reads it: its axes with their `kind` and

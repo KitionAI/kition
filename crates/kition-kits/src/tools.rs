@@ -573,15 +573,37 @@ fn on_schema(kit: &KitDefinition, inspect: &str, commands: &str, described: Opti
 }
 
 /// `<prefix>_inspect`'s `target`: for a kit that names its parts by id alone (`agent.partIds`)
-/// only `id`, with the kit's pattern, as its run's `target`; for every other kit the members a
-/// view may give.
+/// `id`, with the kit's pattern, as its run's `target`, and of a sheet the cells to read (`range`,
+/// `cell`); for every other kit the members a view may give. It is not closed for the first: a
+/// diagnostic's `target` goes as the check tool gave it, with its `part` and its object.
 fn inspect_target_schema(kit: &KitDefinition) -> Value {
     if let Some(ty) = crate::definitions::part_id_type(kit.agent.parts) {
-        return json!({ "type": "object", "additionalProperties": false, "description": format!("The part to read, by its id as the inspect tool lists it: {{\"id\": \"{ty}:<id>\"}}; or a diagnostic's `target` as the check tool gave it (its `part` is that id). Omit target for an overview."), "properties": { "id": {
+        let mut properties = json!({ "id": {
             "type": "string",
             "pattern": format!("^{ty}:.+$"),
             "description": format!("A {ty} by its id (`{ty}:<id>`).")
-        } } });
+        } });
+        // What its render command draws by an id, a paragraph or a form field, is the kit's to say.
+        if kit.agent.render.is_some() {
+            properties["id"]["pattern"] = json!("^[a-z][A-Za-z0-9]*:.+$");
+            properties["id"]["description"] =
+                json!(format!("A {ty} by its id (`{ty}:<id>`), or an object by its own where the kit reads or draws one (it refuses any other)."));
+        }
+        let mut more = "";
+        if ty == "sheet" {
+            properties["range"] = json!({ "type": "string", "description": "The cells to read and to draw (`A1:J20`), objects over them included." });
+            properties["cell"] =
+                json!({ "type": "string", "description": "A spreadsheet's cell or cells (`B7`, `A1:C4`), as a diagnostic's `target` gives them." });
+            more = ", with `range` for only those cells";
+        }
+        // Whether the kit keeps a current part is known when it runs, not from its manifest: some
+        // kits of pages do not.
+        let picture = if kit.agent.render.is_some() && (ty == "page" || kit.takes_no_run_context()) {
+            format!(" With `preview: true` the picture is of that {ty}; a kit that keeps no current {ty} takes `target` only with it.")
+        } else {
+            String::new()
+        };
+        return json!({ "type": "object", "description": format!("The part to read, by its id as the inspect tool lists it: {{\"id\": \"{ty}:<id>\"}}{more}; or a diagnostic's `target` as the check tool gave it (its `part` is that id).{picture} Omit target for an overview."), "properties": properties });
     }
     json!({ "type": "object", "additionalProperties": false, "description": "Supply only the view you need: `{id, time}` for one frame, `{id, range: {start, duration}, frames}` for a contact sheet, or a diagnostic's `target` as the check tool gave it. Omit target for an overview.", "properties": { "slide": { "type": "integer", "minimum": 1 }, "page": { "type": "integer", "minimum": 1 }, "slideId": { "type": "integer", "minimum": 0 }, "pageId": { "type": "integer", "minimum": 0 }, "id": { "type": "string", "description": "What to look at, by its typed id as the inspect tool lists it: a part (`slide:257`), a composition or sequence (`comp:3`, `sequence:2`), a layer or clip (`layer:12`, `clip:4`)." }, "time": { "type": "number", "minimum": 0, "description": "A timeline's time in seconds: the frame shown then." }, "range": { "oneOf": [{ "type": "string", "description": "A spreadsheet's cells (`A1:J20`)." }, { "type": "object", "additionalProperties": false, "required": ["start", "duration"], "properties": { "start": { "type": "number", "minimum": 0 }, "duration": { "type": "number", "exclusiveMinimum": 0 } }, "description": "A timeline's span in seconds, for a contact sheet of `frames`." }] }, "frames": { "type": "integer", "minimum": 1, "description": "How many frames a timeline's contact sheet of `range` shows." }, "sheet": { "type": "string" }, "paragraphs": { "type": "array", "items": { "type": "integer" } }, "objectId": { "type": ["string", "integer"], "description": "The object to look at, as a diagnostic's `target` names it." }, "path": { "type": "string", "description": "What to look at by its path inside the document, as a diagnostic's `target` gives it." }, "cell": { "type": "string", "description": "A spreadsheet's cell or cells (`B7`, `A1:C4`), as a diagnostic's `target` gives them." } } })
 }
@@ -673,7 +695,7 @@ fn specs_described(kit: &KitDefinition, described: Option<&Value>) -> [KitToolSp
     let inspect = tool_name(kit, Action::Inspect);
     let mut run_changes = receipts::input_properties()[0].1.clone();
     run_changes["description"] = json!(
-        "What the answer's `changes` lists: \"summary\" (the default) the objects created, changed, moved and deleted, up to 50, a created object by its id, type, place, kind and name; \"all\" every object with every value; \"none\" leaves the lists out. Montage, storyboard and Motion text edits leave them out unless `changes` is given."
+        "What the answer's `changes` lists: \"summary\" (the default) the objects created, changed, moved and deleted, up to 50 and 8,000 bytes (`truncated` counts the rest), a created object by its id, type, place, kind and name; \"all\" every object with every value; \"none\" leaves the lists out. Montage, storyboard and Motion text edits leave them out unless `changes` is given."
     );
     let part_schema = part_schema(kit);
     let ready = tool_name(kit, Action::DraftReady);
@@ -1433,6 +1455,9 @@ async fn settled(kits: &KitManager, kit: &KitDefinition, path: &str, input: &Val
 /// `target` names (KHP A24): the `objectId`, the `path`, the `cell`.
 const VIEW_MEMBERS: [&str; 9] = ["id", "time", "range", "frames", "sheet", "paragraphs", "objectId", "path", "cell"];
 
+/// Those of them that say what of a part is read, and name no part.
+const CONTENT_MEMBERS: [&str; 3] = ["range", "cell", "paragraphs"];
+
 /// The view a kit's render command ([`KitAgent::render`]) takes, read from the parameter schema the
 /// kit publishes for it (`command.list`), so a kit adds a view member (`time`, `range`,
 /// `sequence`, `comp`, …) without a change here.
@@ -1736,17 +1761,21 @@ async fn rendered_preview(
 /// its `target` names a part beside other kits' view members ([`VIEW_MEMBERS`]): the render
 /// command's schema was not known (an editor that does not list it), so the members a model
 /// filled in for other kinds of file reached the kit (`given.rs`), which refused one. Only members
-/// the kit itself refused go, never the part. `None` when there is nothing to leave out.
+/// the kit itself refused go, never the part, nor the cells of a sheet: those are what the call asks
+/// for, and their refusal its answer. `None` when there is nothing to leave out.
 fn part_alone(kit: &KitDefinition, params: &Map<String, Value>, refusal: &str) -> Option<Map<String, Value>> {
     let target = params.get("target")?.as_object()?;
     let nouns = kit.agent.parts.unwrap_or(&[]);
     let is_part = |key: &str| PART_MEMBERS.contains(&key) || nouns.contains(&key);
+    let of_cells = |key: &str| matches!(key, "range" | "cell") && crate::definitions::part_id_type(kit.agent.parts) == Some("sheet");
     // The part is in the target, or went as the render command's `slide` (`render_params`).
     if !target.keys().any(|key| is_part(key)) && !params.contains_key("slide") {
         return None;
     }
-    let refused: Vec<&String> =
-        target.keys().filter(|key| !is_part(key) && VIEW_MEMBERS.contains(&key.as_str()) && refusal.contains(&format!("target.{key}`"))).collect();
+    let refused: Vec<&String> = target
+        .keys()
+        .filter(|key| !is_part(key) && !of_cells(key) && VIEW_MEMBERS.contains(&key.as_str()) && refusal.contains(&format!("target.{key}`")))
+        .collect();
     if refused.is_empty() {
         return None;
     }
@@ -2549,6 +2578,13 @@ async fn call_timed(kits: &KitManager, name: &str, input: &Value, options: CallO
     });
     Some(answer.map(|mut out| {
         timed_output(&commands, &fields, action, &input, &mut out.output);
+        // What the call changed, by its length as it is answered: a time in seconds may be longer.
+        if matches!(action, Action::Run | Action::Batch)
+            && input["changes"] != "all"
+            && let Some(changes) = out.output.get_mut("changes")
+        {
+            receipts::within_bytes(changes);
+        }
         // What a preview shows (`preview`), by the render command's output schema.
         if let (Some((_, Some(schema))), Some(shows)) = (kit.agent.render.and_then(|render| commands.get(render)), out.output.get_mut("preview")) {
             time::seconds_out(schema, shows);
@@ -4071,7 +4107,7 @@ async fn guarded_once(
         } else {
             guard::conflicts(kits, reader, &premises, entries, own, kits.inner.journals.inputs(key).as_ref(), basis.as_ref()).await
         }
-        .map_err(|error| placed.as_given(error))?
+        .map_err(|error| placed.told(error))?
     };
     if conflicts.is_empty() || !valid {
         return Ok(None);
@@ -4525,7 +4561,7 @@ async fn run_on_draft(kits: &KitManager, kit: &'static KitDefinition, input: &Va
     let steps = &editor_steps(kits, kit, &document, input, steps, &path).await?;
     refuse_names_in_editor(kit, &document, steps, target.as_ref(), &path)?;
     let (steps, placed) = &files_in_editor(kits, &document, steps).await?;
-    let mut answer = run_in_editor(kits, kit, &document, steps, false, true).await.map_err(|error| placed.as_given(error))?;
+    let mut answer = run_in_editor(kits, kit, &document, steps, false, true).await.map_err(|error| placed.told(error))?;
     if answer["closed"] == true || answer["completed"].as_array().is_some_and(|done| done.last().is_some_and(|step| step["result"]["closed"] == true))
     {
         return Ok(closed_editor_run(&path, answer));
@@ -4622,7 +4658,7 @@ async fn run_on_headless_draft(
                 view = document;
             }
             Err(error) => {
-                failure = Some(placed.as_given(step_failed(index, &step.command, step_error(error))));
+                failure = Some(placed.told(step_failed(index, &step.command, step_error(error))));
                 break;
             }
         }
@@ -4737,6 +4773,8 @@ async fn inspect(kits: &KitManager, kit: &'static KitDefinition, input: &Value, 
         // target's other members (`objectId`, a timeline's `time`), which a kit that declares no
         // part nouns refuses there.
         let part = match kit.agent.parts {
+            // Which cells or paragraphs to read, of the part the document is on.
+            Some(_) if target.as_object().is_some_and(|target| target.keys().all(|key| CONTENT_MEMBERS.contains(&key.as_str()))) => None,
             Some(_) => Some(inspected_part(kit, target).unwrap_or_else(|| target.clone())),
             None => declared_part(target, &PART_MEMBERS),
         };
@@ -4746,6 +4784,15 @@ async fn inspect(kits: &KitManager, kit: &'static KitDefinition, input: &Value, 
         if let Some(part) = target_part(kit, input) {
             inspection["part"] = json!(part);
         }
+    }
+    // An editor of a kit that names its parts by id and keeps no current part (it lists no
+    // `context`) is not sent to the `target` of a picture: the render command takes it as it is.
+    let unkept = crate::definitions::part_id_type(kit.agent.parts).filter(|_| open.as_ref().is_some_and(|document| !document.can("context")));
+    if unkept.is_some()
+        && draws_target(kit, input)
+        && let Some(inspection) = inspection.as_object_mut()
+    {
+        inspection.remove("context");
     }
     if draft && !kits.headless_drafts() && (open.is_some() || explicit) {
         let document = draft_editor(kits, kit, &path).await?;
@@ -4769,12 +4816,18 @@ async fn inspect(kits: &KitManager, kit: &'static KitDefinition, input: &Value, 
     }
     if let Some(document) = open {
         inspection.as_object_mut().unwrap().remove("draft");
-        let mut answer = kits.bridge().call(&document, "inspect", inspection.clone()).await?;
-        if let Some(content) = live_content(kits, &document, &inspection, &answer, input).await {
+        let mut answer = match (kits.bridge().call(&document, "inspect", inspection.clone()).await, unkept) {
+            // There it has no part to read, and says so in words for its own caller.
+            (Err(refused), Some(ty)) if inspection.get("context").is_some() && is_unsupported(&refused) => return Err(no_part_to_read(kit, ty)),
+            (answer, _) => answer?,
+        };
+        let content = live_content(kits, &document, &inspection, &answer, input).await;
+        let shown = &drawn_as_read(input, content.as_ref());
+        if let Some(content) = content {
             with_content(&mut answer, content);
         }
         lift_diagnostics(&mut answer);
-        let rendered = if wants_preview { live_rendered_preview(kits, kit, &document, input, target_part(kit, input)).await? } else { None };
+        let rendered = if wants_preview { live_rendered_preview(kits, kit, &document, shown, target_part(kit, input)).await? } else { None };
         let previews = match rendered {
             Some((previews, shows)) => {
                 answer["preview"] = shows;
@@ -4789,6 +4842,11 @@ async fn inspect(kits: &KitManager, kit: &'static KitDefinition, input: &Value, 
     }
     let view = kits.open(Caller::Agent, &path).await?;
     inspect_view(kits, kit, input, &path, view, false).await
+}
+
+/// Whether an editor refused a request as one its kit cannot do.
+fn is_unsupported(refused: &BridgeFailure) -> bool {
+    refused.data.as_ref().is_some_and(|data| data["reason"] == "unsupported")
 }
 
 /// The stored values the schema does not allow (A21a), which an open editor answers with the
@@ -4813,18 +4871,21 @@ async fn inspect_view(
     // A part one of the kit's declared nouns names (`agent.parts`), by its id: set for the inspect
     // through `context.set`, as a run's `target` is.
     let declared = input.get("target").and_then(|target| inspected_part(kit, target));
-    let goes = target_part(kit, input).is_some() || target_part_id(kit, input).is_some() || declared.is_some();
+    // A diagnostic may name its object alone: that is a place in the document too.
+    let names_a_place = declared.is_some() || ["objectId", "path"].iter().any(|member| input["target"].get(member).is_some());
+    let goes = target_part(kit, input).is_some() || target_part_id(kit, input).is_some() || names_a_place;
     let saved = if goes { context::save(kits, view.kit_id, &view.document_id).await? } else { context::Saved::Unsupported };
     let (kit_id, document_id) = (view.kit_id, view.document_id.clone());
     // A kit that names its parts by id but keeps no current part names the part in each command.
-    if let (Some(_), Some(ty)) = (&declared, crate::definitions::part_id_type(kit.agent.parts))
+    if let Some(ty) = crate::definitions::part_id_type(kit.agent.parts)
+        && names_a_place
         && !saved.hooks()
     {
-        // Its render command still draws a diagnostic's `target` as it is, part and all.
-        let drawn = kit.agent.render.is_some() && input["preview"] == true && input.pointer("/target/id").is_none();
-        if !drawn {
+        // Its render command draws the `target` as it is, a part or a diagnostic's; what is read
+        // beside the picture is the document's overview.
+        if !draws_target(kit, input) {
             let _ = context::restore(kits, kit_id, &document_id, &saved).await;
-            return Err(KitToolError::new(ErrorCode::Unsupported, context::no_current_part(ty)));
+            return Err(no_part_to_read(kit, ty));
         }
     }
     let mut gone_to = None;
@@ -4846,6 +4907,36 @@ async fn inspect_view(
         answer.summary.push_str(&unrestored.unwrap_or_default());
         answer
     })
+}
+
+/// The refusal of an inspect that names a part of a kit that keeps no current one, whose type is
+/// `ty`: how a command names it, and that a picture takes the target.
+fn no_part_to_read(kit: &KitDefinition, ty: &str) -> KitToolError {
+    let picture = if kit.agent.render.is_some() {
+        format!(" For a picture of the {ty}, inspect with this `target` and `preview: true`.")
+    } else {
+        String::new()
+    };
+    KitToolError::new(ErrorCode::Unsupported, format!("{}{picture}", context::no_current_part(ty)))
+}
+
+/// An inspect's `input` for the picture beside the `content` it answers: cells named without their
+/// sheet are drawn of the sheet they were read of, which the content names by its `id`.
+fn drawn_as_read(input: &Value, content: Option<&Value>) -> Value {
+    let mut input = input.clone();
+    if let Some(target) = input.get_mut("target").and_then(Value::as_object_mut)
+        && target.keys().all(|member| matches!(member.as_str(), "range" | "cell"))
+        && target.values().any(Value::is_string)
+        && let Some(id) = content.map(|content| &content["id"]).filter(|id| id.is_string())
+    {
+        target.insert("id".into(), id.clone());
+    }
+    input
+}
+
+/// Whether an inspect's `target` is drawn by the kit's own render command: a call for a preview.
+fn draws_target(kit: &KitDefinition, input: &Value) -> bool {
+    kit.agent.render.is_some() && input["preview"] == true
 }
 
 /// [`inspect_view`]'s answer; `gone_to` is the id of the part the kit was sent to for it.
@@ -4873,7 +4964,9 @@ async fn inspect_part(
             None => None,
         },
     };
-    let rendered = if wants_preview { rendered_preview(kits, kit, &view, input, part.or_else(|| target_part(kit, input))).await? } else { None };
+    let content = part_content(kits, &view, input).await;
+    let shown = &drawn_as_read(input, content.as_ref());
+    let rendered = if wants_preview { rendered_preview(kits, kit, &view, shown, part.or_else(|| target_part(kit, input))).await? } else { None };
     let (previews, shows) = match rendered {
         Some((previews, shows)) => (previews, Some(shows)),
         None if !wants_preview => (Vec::new(), None),
@@ -4888,7 +4981,7 @@ async fn inspect_part(
         }
     };
     let mut answer = if draft { draft_json(&view, path) } else { document_json(&view) };
-    if let Some(content) = part_content(kits, &view, input).await {
+    if let Some(content) = content {
         with_content(&mut answer, content);
     }
     if let Some(part) = part
@@ -6303,7 +6396,7 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
         // An editor that keeps a KDM state says what the run changed, as headless (C3b).
         let receipt =
             if document.can("changes") { Some(receipts::before(kits, kit.name, receipts::Source::Editor(&document), wanted).await) } else { None };
-        let mut answer = run_in_editor(kits, kit, &document, steps, save, false).await.map_err(|error| placed.as_given(error))?;
+        let mut answer = run_in_editor(kits, kit, &document, steps, save, false).await.map_err(|error| placed.told(error))?;
         if answer["closed"] == true
             || answer["completed"].as_array().is_some_and(|done| done.last().is_some_and(|step| step["result"]["closed"] == true))
         {
@@ -6425,7 +6518,7 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
                 if matches!(failure.code, ErrorCode::UnknownCommand) {
                     failure.message.push_str(&nearest_commands(kits, &view, &step.command).await);
                 }
-                let failure = placed.as_given(step_failed(index, &step.command, failure));
+                let failure = placed.told(step_failed(index, &step.command, failure));
                 return Err(rolled_back(kits, &path, &view, &was, done, &saved, failure).await);
             }
         }
@@ -8864,6 +8957,82 @@ mod tests {
         );
         let at = &run.input_schema["properties"]["steps"]["items"]["properties"]["at"]["properties"];
         assert!(at.get("time").is_none() && at["part"]["properties"]["id"].is_object(), "{at}");
+    }
+
+    /// Text and picture of cells named without their sheet are of one sheet, and cells that cannot be
+    /// drawn are refused, not drawn as the whole sheet.
+    #[test]
+    fn cells_are_drawn_of_the_sheet_they_were_read_of() {
+        let drawn = |target: Value, content: Value| drawn_as_read(&json!({ "target": target, "preview": true }), Some(&content))["target"].take();
+        let read = json!({ "id": "sheet:2", "rows": [] });
+        assert_eq!(drawn(json!({ "range": "A1:B2" }), read.clone()), json!({ "id": "sheet:2", "range": "A1:B2" }));
+        assert_eq!(drawn(json!({ "cell": "B2" }), read.clone()), json!({ "id": "sheet:2", "cell": "B2" }));
+        // A sheet the call names, no target, and a kit whose content has no part's id: as they are.
+        for (target, content) in [
+            (json!({ "id": "sheet:1", "range": "A1" }), read.clone()),
+            (json!({ "part": "sheet:1", "cell": "A1" }), read.clone()),
+            (json!({}), read.clone()),
+            (Value::Null, read),
+            (json!({ "range": "A1" }), json!({ "rows": [] })),
+        ] {
+            assert_eq!(drawn(target.clone(), content), target);
+        }
+        assert_eq!(drawn_as_read(&json!({ "preview": true }), None), json!({ "preview": true }));
+
+        let of = |part: &str| {
+            let manifest = json!({ "id": format!("kit.drawn{part}"), "name": "Kition Drawn", "version": "0.1.0",
+                "formats": [{ "role": "edit", "extensions": [format!("drawn{part}")] }],
+                "agent": { "prefix": format!("drawn{part}"), "partIds": part, "render": "file.render" } });
+            KitDefinition::from_manifest(&manifest).unwrap_or_else(|error| panic!("{error}"))
+        };
+        let params = |part: &str| Map::from_iter([("target".to_owned(), json!({ "id": format!("{part}:2"), "range": "A1:O400" }))]);
+        let refusal = "`target.range` is `A1:O400`, 6000 cells: a picture has 5000 at most";
+        assert_eq!(part_alone(of("sheet"), &params("sheet"), refusal), None);
+        assert_eq!(part_alone(of("slide"), &params("slide"), refusal).map(|params| params["target"].clone()), Some(json!({ "id": "slide:2" })));
+    }
+
+    /// A kit whose parts are sheets is offered the cells beside the sheet, and one that takes no
+    /// run context is told that a picture takes its `target`. What each kit takes, a diagnostic's
+    /// `target` as the check tool gives it included, is taken by the schema of its own tool and by
+    /// the unified one, in either order.
+    #[test]
+    fn a_kits_inspect_target_lists_what_it_takes() {
+        let kit = |agent: Value| {
+            let prefix = agent["prefix"].as_str().unwrap_or_default().to_owned();
+            let manifest = json!({ "id": format!("kit.{prefix}"), "name": format!("Kition {prefix}"), "version": "0.1.0",
+                "formats": [{ "role": "edit", "extensions": [prefix] }], "agent": agent });
+            KitDefinition::from_manifest(&manifest).unwrap_or_else(|error| panic!("{error}"))
+        };
+        let sheet = kit(json!({ "prefix": "partsheet", "partIds": "sheet", "render": "file.render" }));
+        let page = kit(json!({ "prefix": "partpage", "partIds": "page", "render": "file.render", "on": "none" }));
+        let slide = kit(json!({ "prefix": "partslide", "partIds": "slide", "render": "file.render" }));
+        let (of_sheet, of_page, of_slide) = (inspect_target_schema(sheet), inspect_target_schema(page), inspect_target_schema(slide));
+        assert_eq!(of_sheet["properties"]["range"]["type"], "string", "{of_sheet}");
+        assert_eq!(of_sheet["properties"]["cell"]["type"], "string", "{of_sheet}");
+        assert!(of_page["properties"].get("range").is_none(), "{of_page}");
+        assert!(of_page["description"].as_str().is_some_and(|words| words.contains("`preview: true`")), "{of_page}");
+        assert!(!of_slide["description"].as_str().unwrap_or_default().contains("`preview: true`"), "{of_slide}");
+
+        let taken = [
+            (sheet, vec![json!({ "id": "sheet:1", "range": "A1:J20" }), json!({ "part": "sheet:1", "cell": "B7" }), json!({ "range": "A1:B2" })]),
+            (page, vec![json!({ "id": "page:p2" }), json!({ "id": "link:a6" }), json!({ "id": "field:name" }), json!({ "objectId": "field:name" })]),
+            (slide, vec![json!({ "id": "slide:257" }), json!({ "part": "slide:257", "objectId": "shape:257/4" })]),
+        ];
+        let takes =
+            |schema: &Value, target: &Value| jsonschema::validator_for(schema).unwrap_or_else(|error| panic!("{error}: {schema}")).is_valid(target);
+        for order in [[sheet, page, slide], [slide, page, sheet]] {
+            let unified = unified_specs(&order);
+            let unified = unified.iter().find(|spec| spec.name == "kit_inspect").unwrap_or_else(|| panic!("kit_inspect"));
+            for (kit, targets) in &taken {
+                let own = inspect_target_schema(kit);
+                for target in targets {
+                    assert!(takes(&own, target), "{}: {target}: {own}", kit.name);
+                    let every = &unified.input_schema["properties"]["target"];
+                    assert!(takes(every, target), "{}: {target}: {every}", kit.name);
+                }
+                assert!(!takes(&own, &json!({ "id": "2" })), "{own}");
+            }
+        }
     }
 
     /// A kit that takes no run context (`agent.on: "none"`) is offered no `on`, `at` or run
