@@ -33,18 +33,37 @@ pub fn run<R: Runtime>(app: &AppHandle<R>, action: &'static str) -> bool {
         run_in_front(step);
         return true;
     };
-    let page = app.clone();
-    let asked = window.with_webview(move |webview| {
-        if page_has_keyboard(&webview) {
-            menu::emit_renderer_action(&page, action);
-        } else {
-            run_in_front(step);
-        }
-    });
+    let asked = route_edit(
+        |answer| window.with_webview(move |webview| answer(page_has_keyboard(&webview))),
+        |in_page| {
+            if in_page {
+                menu::emit_renderer_action(app, action);
+            } else {
+                run_in_front(step);
+            }
+        },
+    );
     if let Err(error) = asked {
         eprintln!("the Edit menu: {error}");
     }
     true
+}
+
+/// The macOS menu callback runs on the main thread, where Tauri inspects the webview inline.
+/// Sending to the page inside that inspection would re-enter Tauri with its webview lock held.
+fn route_edit(
+    inspect: impl FnOnce(Box<dyn FnOnce(bool) + Send>) -> tauri::Result<()>,
+    dispatch: impl FnOnce(bool),
+) -> tauri::Result<()> {
+    let (reply, answer) = std::sync::mpsc::channel();
+    inspect(Box::new(move |in_page| {
+        let _ = reply.send(in_page);
+    }))?;
+    let in_page = answer
+        .try_recv()
+        .map_err(|_| tauri::Error::FailedToReceiveMessage)?;
+    dispatch(in_page);
+    Ok(())
 }
 
 /// Sends `step` to what has the keyboard, as a row of macOS's own does.
@@ -86,6 +105,34 @@ fn page_has_keyboard(webview: &PlatformWebview) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_webview_is_released_before_the_edit_command_runs() -> tauri::Result<()> {
+        use std::sync::{Arc, Mutex};
+
+        for page_has_focus in [true, false] {
+            let webview = Arc::new(Mutex::new(()));
+            let destination = Arc::clone(&webview);
+            let mut deliveries = 0;
+            route_edit(
+                |answer| {
+                    let _held = webview.lock().unwrap_or_else(|err| panic!("{err}"));
+                    answer(page_has_focus);
+                    Ok(())
+                },
+                |in_page| {
+                    deliveries += 1;
+                    assert_eq!(in_page, page_has_focus);
+                    assert!(
+                        destination.try_lock().is_ok(),
+                        "the webview is still locked"
+                    );
+                },
+            )?;
+            assert_eq!(deliveries, 1);
+        }
+        Ok(())
+    }
 
     #[test]
     fn the_three_steps_are_macos_actions_too() {
