@@ -105,10 +105,18 @@ if (entry?.text) {
   })
 }
 
+/** The size of a new file of this kind, as the package's kit.json says: a kit may refuse another. */
+function newSize() {
+  const manifest = path.join(path.dirname(dir), 'kit.json')
+  const creates = (fs.existsSync(manifest) && JSON.parse(fs.readFileSync(manifest, 'utf8')).creates) || []
+  const { width = 64, height = 40 } = (creates.find((made) => name.endsWith(`.${made.extension}`)) ?? creates[0])?.size ?? {}
+  return [width, height]
+}
+
 let fixture
 if (fixturePath) fixture = new Uint8Array(fs.readFileSync(fixturePath))
 else {
-  const made = Document.create(name, 64, 40)
+  const made = Document.create(name, ...newSize())
   fixture = made.save()
   made.free()
 }
