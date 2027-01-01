@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-150
+feature: kition.shell.edit-menu
+intent: >-
+  Selecting the name of a note being renamed on macOS must leave the window responsive.
+  The Edit menu inspects keyboard focus before delivering the command to its page or native responder.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: https://github.com/KitionAI/kition/issues/150
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-app, filter: "edit_menu::tests::the_webview_is_released_before_the_edit_command_runs" }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+tags: [platform-macos]
+since: "2027-01-01"

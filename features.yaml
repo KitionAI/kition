@@ -1856,6 +1856,7 @@ features:
     gap: "No test presses the native menu or its shortcuts (it needs a running app); the tests cover the rows, what each is called and what the page does with them, not which view of macOS has the keyboard."
     cases:
       - regressions/issue-edit-menu-in-documents
+      - regressions/issue-150
     since: "2026-12-28"
   - id: kition.shell.window-menu
     title: The Window menu of macOS and the menu of Kition's Dock icon list every open window by its workspace and the document in front, the current one checked; choosing one brings it to the front, and the Dock menu also opens a recent workspace
