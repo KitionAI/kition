@@ -217,6 +217,7 @@ pub fn write_entry_request(root: &Path, access: Access, request: &Request) -> io
             },
             checkpoint,
             expected,
+            file: None,
         },
     );
     let (mut answer, generation) = match saved {

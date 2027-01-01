@@ -77,6 +77,7 @@ fn put(
         },
         checkpoint: None,
         expected: None,
+        file: None,
     };
     store(root).write_entry(W, file_id, save).map(|_| ())
 }
@@ -853,6 +854,7 @@ fn refuses_every_write_without_the_store_lock() {
         },
         checkpoint: None,
         expected: None,
+        file: None,
     };
     assert_eq!(
         error_text(store(&root).write_entry(read_only, DOC, save)),

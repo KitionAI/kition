@@ -553,6 +553,8 @@ async fn write_file(
                             served_time
                         },
                     }),
+                // An editor names the version it read, not the content.
+                sha256: None,
                 protects: query.protects,
             },
             None => FileWrite::New,

@@ -342,6 +342,7 @@ mod tests {
                             ..CheckpointInput::default()
                         }),
                         expected: None,
+                        file: None,
                     },
                 )
                 .unwrap();
@@ -414,6 +415,7 @@ mod tests {
                 write,
                 checkpoint: Some(checkpoint),
                 expected: None,
+                file: None,
             };
             store.write_entry(Access::Writer, &id, save).unwrap();
         }

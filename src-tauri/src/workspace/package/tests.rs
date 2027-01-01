@@ -97,6 +97,7 @@ fn references_come_from_the_file_and_from_its_kdm_state() {
             },
             checkpoint: None,
             expected: None,
+            file: None,
         },
     ));
     let document = format!("SQLite format 3\0 kition-asset:{in_file}");
@@ -606,6 +607,7 @@ fn store_comments(root: &Path, path: &str, comments: Option<&str>) {
             },
             checkpoint: None,
             expected: None,
+            file: None,
         },
     ));
 }

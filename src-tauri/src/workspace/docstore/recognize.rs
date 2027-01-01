@@ -125,6 +125,7 @@ mod tests {
             },
             checkpoint: None,
             expected: None,
+            file: None,
         };
         ok(store(root).write_entry(W, file_id, save));
         let mut index = ok(store(root).read_index());

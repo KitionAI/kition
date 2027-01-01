@@ -1094,6 +1094,7 @@ pub fn write_received(
         write,
         checkpoint: None,
         expected,
+        file: None,
     };
     store.write_entry(access, file_id, save).map(|_| ())
 }
