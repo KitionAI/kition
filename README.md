@@ -36,7 +36,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/readme/hero.webp" alt="Kition Desktop with a slide show called Introducing Kition open in the Slide editor: seven slides in the list and the cover, with Kition's mark and the line The open pro suite for AI, on the canvas. In the panel on the right the agent was asked to use the cover line from the speaker notes; it inspected the slides, ran one command, checked the result, and the cover shows the new line." width="100%" />
+  <img src="docs/readme/hero.webp" alt="Kition Desktop with a slide show called Introducing Kition open in the Slide editor: seven slides in the list and the cover, with Kition's mark and the line The open pro suite for AI, on the canvas. In the panel on the right the agent was asked to use the cover line from the speaker notes; it looked at the file, ran one Slide command, and the cover shows the new line." width="100%" />
 </p>
 
 Kition Desktop brings documents, spreadsheets, slides, PDFs, layered images, video timelines,
@@ -189,7 +189,7 @@ With **Edit directly**, the default, the agent edits the open document, and you 
 edits. Choose **Draft first** to review the changes, then merge or discard them.
 
 <p align="center">
-  <a href="https://kition.ai/showcase"><img src="https://raw.githubusercontent.com/KitionAI/kition-showcase/main/media/readme/replay.gif" alt="Six kits building real files at the same time, command by command: a concert poster as a .psd, a set of pitch slides as a .pptx, a quarterly workbook as a .xlsx, a resume as a .docx, a mountain lake illustration and an apartment plan as a .dxf." width="100%" /></a>
+  <a href="https://kition.ai/showcase"><img src="https://raw.githubusercontent.com/KitionAI/kition-showcase/main/media/readme/replay.gif" alt="Six kits building real files at the same time, command by command: a concert poster as a .psd, a set of pitch slides as a .pptx, a quarterly workbook as a .xlsx, a resume as a .docx, an autumn market poster as a .kdesign and an apartment plan as a .dxf." width="100%" /></a>
 </p>
 
 <p align="center"><sub>Six files from <a href="https://kition.ai/showcase">Kition Showcase</a> being built one command at a time.</sub></p>
