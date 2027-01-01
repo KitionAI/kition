@@ -363,6 +363,12 @@ impl<M: KitModel> KitSession<M> {
         self.kdm_state.undo_step(scope)
     }
 
+    /// [`KdmState::undo_steps`]: the numbers of the undo steps `scope` holds, the oldest first. A kit
+    /// that keeps an undo label of its own per step reads it after [`KitSession::accept_live`].
+    pub fn undo_steps(&self, scope: UndoScope) -> Vec<Vec<u64>> {
+        self.kdm_state.undo_steps(scope)
+    }
+
     /// [`KdmState::take_back_step`]: takes back the last step of `scope` when it is `step`, without
     /// leaving it to redo. Answers whether it did, and the damage; repairs the result like
     /// [`KitSession::undo`]. A kit that keeps an undo label per step drops that step's.

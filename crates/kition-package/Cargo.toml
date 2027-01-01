@@ -2,7 +2,7 @@
 [package]
 name = "kition-package"
 description = "The Kition package (kition-package/2): a document with the attachments it refers to, read and written for templates and copies that leave their storage."
-version = "0.2.2026123007"
+version = "0.2.2027010100"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

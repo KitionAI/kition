@@ -532,7 +532,9 @@ fn body(params: &Value) -> Result<String> {
 /// `comment.delete` of a comment); never where it is. `None` for
 /// `comment.add` (it makes a new thread and holds nothing), another command, or an id of
 /// neither form. Kition states it for every kit with the shared commands
-/// ([`with_premise`]), so a reply over another writer's resolve is refused, not written over it.
+/// ([`with_premise`]), so a reply over another writer's resolve is refused, not written over it. Whom a
+/// comment of the shared type mentions the host's guard adds, for the document's schema tells whether
+/// it keeps that.
 pub fn premise(command: &str, params: &Value) -> Option<crate::Premise> {
     if !WRITES.contains(&command) || command == "comment.add" {
         return None;

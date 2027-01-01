@@ -539,7 +539,7 @@ impl Held {
             NotHeld::Taken => self.taken(version),
             NotHeld::NotPossible(why) => {
                 let target = target.display();
-                format!("{target} is not a complete {name}, and whether a program uses it cannot be told ({why}): delete that folder, then try again")
+                format!("{target} is not a complete {name}, and whether a program uses it cannot be told ({why}): close the programs that may use it, move that folder elsewhere, then try again")
             }
         })?;
         if broken {

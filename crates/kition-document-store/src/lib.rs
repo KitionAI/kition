@@ -112,6 +112,9 @@ pub const STORE_DAMAGED: &str = "DOCUMENT_STORE_DAMAGED";
 pub const ENTRY_OTHER_FORMAT: &str = "DOCUMENT_ENTRY_OTHER_FORMAT";
 /// A write that named the generation it read found another one stored ([`conflict_of`]).
 pub const DATA_CONFLICT: &str = "DOCUMENT_DATA_CONFLICT";
+/// A write that named the content of the file its state is of found other content in the file, or no file
+/// ([`Save::file`]).
+pub const FILE_CHANGED: &str = "DOCUMENT_FILE_CHANGED";
 /// A document's generations are used up: no commit can be given a new one.
 pub const GENERATIONS_EXHAUSTED: &str = "DOCUMENT_GENERATIONS_EXHAUSTED";
 /// The most checkpoints one page lists (Kit UI protocol `CHECKPOINT_LIST_LIMIT`).
@@ -174,6 +177,11 @@ pub struct Save<'a> {
     /// The generation the writer read (`Generation::NONE`: nothing was stored): the write is
     /// refused ([`DATA_CONFLICT`]) when another one is stored now. `None` writes whatever is stored.
     pub expected: Option<Generation>,
+    /// The SHA-256 (lower-case hex) of the content of the file the state is of. The file `write.meta` names
+    /// (`path`) is compared with it when the write has its turn, before anything is written: the write is
+    /// refused ([`FILE_CHANGED`], [`is_file_changed`]) when it holds other content then, whatever its size and
+    /// time say. `None` compares nothing.
+    pub file: Option<&'a str>,
 }
 
 /// Why a write that named the generation it read was refused: what is stored now.
@@ -265,6 +273,12 @@ impl Data {
             Self::Nothing { .. } => None,
         }
     }
+}
+
+/// Whether `error` is a write refused since the document's file does not hold the content it named
+/// ([`FILE_CHANGED`]); nothing was written.
+pub fn is_file_changed(error: &io::Error) -> bool {
+    error.get_ref().is_some_and(|source| source.to_string() == FILE_CHANGED)
 }
 
 /// Refuses a write that names `expected` when `dir` holds another generation now. Callers hold the
@@ -751,8 +765,9 @@ impl DocumentStore {
 
     /// Writes `file_id`'s state, and records the checkpoint asked with it, as the store's writer;
     /// with [`Save::expected`], only when that generation is the one stored ([`DATA_CONFLICT`]
-    /// otherwise, nothing written). A step after the commit that fails (the checkpoint, the
-    /// collection of unused blobs) is an error that carries the committed generation
+    /// otherwise, nothing written), and with [`Save::file`], only when the document's file holds that
+    /// content ([`FILE_CHANGED`] otherwise, nothing written). A step after the commit that fails (the
+    /// checkpoint, the collection of unused blobs) is an error that carries the committed generation
     /// ([`committed_of`]).
     pub fn write_entry(&self, access: Access, file_id: &str, save: Save<'_>) -> io::Result<Saved> {
         check_meta(file_id, save.write.meta)?;
@@ -763,12 +778,14 @@ impl DocumentStore {
         self.commit(access, file_id, |dir| {
             check_expected(&self.root, dir, file_id, save.expected)?;
             check_bound(&self.root, file_id, save.write.meta, save.expected)?;
+            let changed = || io::Error::other(FILE_CHANGED);
+            let file = save.file.map(|sha256| recognize::file_of(&self.root, save.write.meta, sha256).ok_or_else(changed)).transpose()?;
             // Data of another format, or a state and comments no manifest names, is kept aside,
             // so the document saves anew.
             entry::set_aside(&self.root, dir, file_id)?;
             // A history that does not read is not written over, nor its blobs collected.
             history::check_readable(&self.root, dir)?;
-            let written = entry::write(&self.root, dir, file_id, &save.write, save.expected)?;
+            let written = entry::write_of(&self.root, dir, file_id, &save.write, save.expected, file)?;
             let generation = written.generation;
             let after = || {
                 let checkpoint = match save.checkpoint {

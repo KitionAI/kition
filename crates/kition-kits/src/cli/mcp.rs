@@ -112,12 +112,17 @@ server options:
 drafts commands (print JSON; an error is `{ \"error\": { code, message } }` and exit status 1):
   list                       the drafts in the workspace, with `state` and `stale`
   compare <path> [--previews]  what merging would change, both sides rendered with --previews
-  merge <path> [--overwrite [--file-version <sha256> --data-version <version>]]
+  merge <path> [--draft-version <version>]
+        [--overwrite [--file-version <sha256> --data-version <version>]]
                              write the draft as the file; refused as `stale` when the file or
                              its comments changed since the draft forked, unless --overwrite
                              (changed comments need the versions `compare` answered, and are
-                             refused again when either moved since)
-  discard <path>             drop the draft; the file stays as it is
+                             refused again when either moved since). With --draft-version, a
+                             `version` that `list` or `compare` answered: refused as `stale` when
+                             the draft is of another version as the command checks it
+  discard <path> [--draft-version <version>]
+                             drop the draft; the file stays as it is. With --draft-version,
+                             refused as for merge
 ";
 
 /// The kits the options and the environment declare (`definitions::found`); an executable given
@@ -169,6 +174,9 @@ struct Options {
     overwrite: bool,
     /// `--file-version`, `--data-version`: the versions a `compare` answered, which an overwrite names.
     reviewed: Option<drafts::Versions>,
+    /// `--draft-version`: a version a `list` or a `compare` answered. A merge or a discard is refused when
+    /// the draft is of another one as it checks.
+    draft_version: Option<String>,
 }
 
 fn parse(args: impl Iterator<Item = String>) -> Result<Options, String> {
@@ -190,6 +198,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Options, String> {
         previews: false,
         overwrite: false,
         reviewed: None,
+        draft_version: None,
     };
     let mut args = args.peekable();
     if args.peek().map(String::as_str) == Some("drafts") {
@@ -217,6 +226,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Options, String> {
             "--unified" => options.unified = true,
             "--previews" => options.previews = true,
             "--overwrite" => options.overwrite = true,
+            "--draft-version" => options.draft_version = Some(value("--draft-version")?),
             "--file-version" => options.reviewed.get_or_insert_with(drafts::Versions::default).file = Some(value("--file-version")?),
             "--data-version" => {
                 let version = value("--data-version")?;
@@ -240,13 +250,14 @@ fn print(value: &Value) {
 
 async fn drafts_command(kits: &KitManager, command: &[String], options: &Options) -> ExitCode {
     let path = command.get(2).map(String::as_str);
+    let seen = options.draft_version.as_deref();
     let answer = match (command.get(1).map(String::as_str), path) {
         (Some("list"), _) => Ok(json!({
             "drafts": kits.workspace_dir().map(drafts::list).unwrap_or_default()
         })),
         (Some("compare"), Some(path)) => drafts::compare(kits, path, options.previews).await,
-        (Some("merge"), Some(path)) => drafts::merge(kits, path, options.overwrite, options.reviewed.as_ref()).await,
-        (Some("discard"), Some(path)) => drafts::discard(kits, path).await,
+        (Some("merge"), Some(path)) => drafts::merge_version(kits, path, seen, options.overwrite, options.reviewed.as_ref()).await,
+        (Some("discard"), Some(path)) => drafts::discard_version(kits, path, seen).await,
         _ => {
             eprintln!("{}", usage("kition-kits-mcp drafts", None));
             return ExitCode::from(2);

@@ -24,7 +24,7 @@ fn meta(file_id: &str, path: &str) -> Value {
 }
 
 fn save<'a>(meta: &'a Value, snapshot: &'a [u8], version: &'a str, checkpoint: Option<CheckpointInput>) -> Save<'a> {
-    Save { write: Write { meta, snapshot, version, blobs: None, comments: None }, checkpoint, expected: None }
+    Save { write: Write { meta, snapshot, version, blobs: None, comments: None }, checkpoint, expected: None, file: None }
 }
 
 fn checkpoint_input() -> CheckpointInput {
@@ -509,7 +509,7 @@ fn keeps_a_comments_part_alone_until_a_state_is_written() {
     ok(fs::rename(folder.join("moved"), folder.join("comments.json")));
     // The first state write takes the part it gives, and from then the part goes with the state.
     let write = Write { meta: &meta, snapshot: b"state", version: "v1", blobs: None, comments: Some(&other) };
-    ok(store.write_entry(W, &id, Save { write, checkpoint: None, expected: None }));
+    ok(store.write_entry(W, &id, Save { write, checkpoint: None, expected: None, file: None }));
     let entry = ok(store.read_entry(&id)).unwrap_or_else(|| panic!("an entry"));
     assert_eq!((entry.snapshot.as_slice(), entry.comments), (b"state".as_slice(), Some(other.clone())));
     assert!(store.write_comments(W, &id, &meta, part, None).is_err(), "a document with a state writes its comments with it");
@@ -538,7 +538,7 @@ fn every_commit_has_a_new_generation() {
     for comments in [part('b'), part('c')] {
         // The same state bytes and the same KDM version each time: only the comments change.
         let write = Write { meta: &meta, snapshot: b"state", version: "v1", blobs: None, comments: Some(&comments) };
-        let saved = ok(store.write_entry(W, &id, Save { write, checkpoint: None, expected: seen.last().copied() }));
+        let saved = ok(store.write_entry(W, &id, Save { write, checkpoint: None, expected: seen.last().copied(), file: None }));
         let entry = ok(store.read_entry(&id)).unwrap_or_else(|| panic!("an entry"));
         assert_eq!((entry.generation, entry.comments), (saved.written.generation, Some(comments.clone())));
         assert_eq!(ok(store.generation(&id)), saved.written.generation);
@@ -575,8 +575,12 @@ fn a_deleted_entry_never_gives_a_generation_again() {
     let again = at_time(1_000, || ok(store.write_entry(W, &id, save(&meta, b"two", "v2", None))).written.generation);
     assert!(again > first, "{again} after {first}");
     // A reader that holds the deleted entry's generation is refused over the new one.
-    let stale =
-        Save { write: Write { meta: &meta, snapshot: b"x", version: "v3", blobs: None, comments: None }, checkpoint: None, expected: Some(first) };
+    let stale = Save {
+        write: Write { meta: &meta, snapshot: b"x", version: "v3", blobs: None, comments: None },
+        checkpoint: None,
+        expected: Some(first),
+        file: None,
+    };
     assert_eq!(store.write_entry(W, &id, stale).err().and_then(|error| conflict_of(&error)), Some(again));
     // The clock set back: still greater.
     ok(store.delete_entry(W, &id, None));
@@ -613,7 +617,7 @@ fn a_failure_after_the_commit_carries_the_committed_generation() {
     let input = CheckpointInput { origin: "kit".into(), label: Some("named".into()), ..CheckpointInput::default() };
     let write = Write { meta: &meta, snapshot: b"two", version: "v2", blobs: None, comments: None };
     let error = store
-        .write_entry(W, &id, Save { write, checkpoint: Some(input), expected: Some(read) })
+        .write_entry(W, &id, Save { write, checkpoint: Some(input), expected: Some(read), file: None })
         .err()
         .unwrap_or_else(|| panic!("the checkpoint was recorded"));
     let committed = committed_of(&error).unwrap_or_else(|| panic!("no committed generation: {error}"));
@@ -633,17 +637,17 @@ fn a_failure_before_the_commit_is_published_carries_no_committed_generation() {
     let id = ok(store.assign_file_id("a.md"));
     let meta = meta(&id, "a.md");
     let write = Write { meta: &meta, snapshot: b"same", version: "v1", blobs: None, comments: Some(&part('a')) };
-    let read = ok(store.write_entry(W, &id, Save { write, checkpoint: None, expected: None })).written.generation;
+    let read = ok(store.write_entry(W, &id, Save { write, checkpoint: None, expected: None, file: None })).written.generation;
     entry::FAIL_COMMENTS_RENAME.with(|fail| fail.set(true));
     let write = Write { meta: &meta, snapshot: b"same", version: "v1", blobs: None, comments: Some(&part('b')) };
-    let failed = store.write_entry(W, &id, Save { write, checkpoint: None, expected: Some(read) });
+    let failed = store.write_entry(W, &id, Save { write, checkpoint: None, expected: Some(read), file: None });
     entry::FAIL_COMMENTS_RENAME.with(|fail| fail.set(false));
     let error = failed.err().unwrap_or_else(|| panic!("the rename did not fail"));
     assert_eq!(committed_of(&error), None, "nothing was committed: {error}");
     assert_eq!(ok(store.generation(&id)), read);
     assert_eq!(ok(store.read_entry(&id)).and_then(|entry| entry.comments), Some(part('a')), "the comments read are the stored ones");
     let write = Write { meta: &meta, snapshot: b"same", version: "v1", blobs: None, comments: Some(&part('b')) };
-    let retried = ok(store.write_entry(W, &id, Save { write, checkpoint: None, expected: Some(read) })).written.generation;
+    let retried = ok(store.write_entry(W, &id, Save { write, checkpoint: None, expected: Some(read), file: None })).written.generation;
     assert_ne!(retried, read);
     assert_eq!(ok(store.read_entry(&id)).and_then(|entry| entry.comments), Some(part('b')));
 }
@@ -695,7 +699,7 @@ fn read_data_answers_what_is_stored_with_its_generation() {
         other => panic!("{other:?}"),
     }
     let write = Write { meta: &meta, snapshot: b"state", version: "v1", blobs: None, comments: Some(&part('b')) };
-    let saved = ok(store.write_entry(W, &id, Save { write, checkpoint: None, expected: Some(alone) })).written.generation;
+    let saved = ok(store.write_entry(W, &id, Save { write, checkpoint: None, expected: Some(alone), file: None })).written.generation;
     match ok(store.read_data(&id)) {
         Data::Entry(entry) => assert_eq!((entry.generation, entry.comments), (saved, Some(part('b')))),
         other => panic!("{other:?}"),
@@ -730,7 +734,7 @@ fn independent_stores_of_one_workspace_share_the_critical_section() {
             let (other, other_meta, other_id, sender) = (second.clone(), meta.clone(), id.clone(), sender.clone());
             scope.spawn(move || {
                 let write = Write { meta: &other_meta, snapshot: b"second", version: "v", blobs: None, comments: None };
-                let written = other.write_entry(W, &other_id, Save { write, checkpoint: None, expected: Some(read) });
+                let written = other.write_entry(W, &other_id, Save { write, checkpoint: None, expected: Some(read), file: None });
                 let _ = sender.send(written.map(|saved| saved.written.generation));
             });
             std::thread::sleep(std::time::Duration::from_millis(150));
@@ -743,6 +747,68 @@ fn independent_stores_of_one_workspace_share_the_critical_section() {
     let error = second_result.err().unwrap_or_else(|| panic!("both writers committed over one generation"));
     assert_eq!(conflict_of(&error), Some(committed), "{error}");
     assert_eq!(ok(second.read_entry(&id)).map(|entry| entry.snapshot), Some(b"first".to_vec()));
+}
+
+/// regressions/issue-editor-state-of-the-file-it-names: a writer names the content of the file its state is
+/// of. Another program puts as many other bytes there and gives the file its time back while the writer
+/// waits for its turn: nothing is stored, and what is stored later records the content, not the old one.
+#[test]
+fn a_state_is_stored_only_of_the_content_it_names() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    let path = root.join("a.md");
+    ok(fs::write(&path, b"hello"));
+    let metadata = ok(fs::metadata(&path));
+    let id = document(&store, "a.md", b"hello", &file_stamp(&metadata));
+    let read = ok(store.generation(&id));
+    let meta = json!({ "fileId": id, "kit": "kit.note", "path": "a.md", "fileStamp": file_stamp(&metadata) });
+    let write = |file: &str| {
+        let write = Write { meta: &meta, snapshot: b"next", version: "v", blobs: None, comments: None };
+        store.write_entry(W, &id, Save { write, checkpoint: None, expected: Some(read), file: Some(file) })
+    };
+    let refused = std::thread::scope(|scope| {
+        let waits = ok(store.with_entry(&id, |_| {
+            let waits = scope.spawn(|| write(&sha256_hex(b"hello")));
+            // The writer has the commit lock and now waits for this entry: whatever it compared before its
+            // turn, it compared with the file as it was.
+            let commit = ok(fs::File::options().write(true).open(store_dir(&root).join("commit.lock")));
+            until("the writer has the commit lock", || {
+                let free = commit.try_lock().is_ok();
+                if free {
+                    ok(commit.unlock());
+                }
+                !free
+            });
+            ok(fs::write(&path, b"other"));
+            ok(ok(fs::File::options().write(true).open(&path)).set_modified(ok(metadata.modified())));
+            Ok(waits)
+        }));
+        waits.join().unwrap_or_else(|_| panic!("the writer stopped"))
+    });
+    assert_eq!(file_stamp(&ok(fs::metadata(&path))), file_stamp(&metadata));
+    let error = refused.err().unwrap_or_else(|| panic!("a state of another content was stored"));
+    assert!(is_file_changed(&error), "{error}");
+    assert_eq!((ok(store.generation(&id)), conflict_of(&error), committed_of(&error)), (read, None, None));
+
+    ok(write(&sha256_hex(b"other")));
+    assert_eq!(recorded(&root, &id)["sha256"], sha256_hex(b"other"));
+    ok(fs::remove_file(&path));
+    let gone = Save {
+        write: Write { meta: &meta, snapshot: b"x", version: "v", blobs: None, comments: None },
+        checkpoint: None,
+        expected: None,
+        file: Some(""),
+    };
+    assert!(store.write_entry(W, &id, gone).err().is_some_and(|error| is_file_changed(&error)));
+}
+
+/// Waits for what another thread is to get to; fails when it does not.
+fn until(what: &str, is_so: impl Fn() -> bool) {
+    let started = std::time::Instant::now();
+    while !is_so() {
+        assert!(started.elapsed() < std::time::Duration::from_secs(20), "not so: {what}");
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
 }
 
 /// The comparison is made again inside the entry's write, with the manifest it replaces: a write
@@ -773,9 +839,9 @@ fn a_writer_over_a_generation_since_replaced_is_refused() {
     let meta = meta(&id, "a.md");
     let read = ok(store.write_comments(W, &id, &meta, &part('a'), None));
     let first = Write { meta: &meta, snapshot: b"same", version: "v2", blobs: None, comments: Some(&part('b')) };
-    let committed = ok(store.write_entry(W, &id, Save { write: first, checkpoint: None, expected: Some(read) })).written.generation;
+    let committed = ok(store.write_entry(W, &id, Save { write: first, checkpoint: None, expected: Some(read), file: None })).written.generation;
     let second = Write { meta: &meta, snapshot: b"same", version: "v2", blobs: None, comments: Some(&part('c')) };
-    let refused = store.write_entry(W, &id, Save { write: second, checkpoint: None, expected: Some(read) });
+    let refused = store.write_entry(W, &id, Save { write: second, checkpoint: None, expected: Some(read), file: None });
     let error = refused.err().unwrap_or_else(|| panic!("the stale write was taken"));
     assert_eq!(conflict_of(&error), Some(committed), "{error}");
     assert!(error.to_string().starts_with(DATA_CONFLICT));
@@ -784,7 +850,7 @@ fn a_writer_over_a_generation_since_replaced_is_refused() {
     let blind = Write { meta: &meta, snapshot: b"x", version: "v3", blobs: None, comments: None };
     assert_eq!(
         store
-            .write_entry(W, &id, Save { write: blind, checkpoint: None, expected: Some(Generation::NONE) })
+            .write_entry(W, &id, Save { write: blind, checkpoint: None, expected: Some(Generation::NONE), file: None })
             .err()
             .and_then(|error| conflict_of(&error)),
         Some(committed)
@@ -821,7 +887,9 @@ fn concurrent_writers_never_both_commit_over_one_generation() {
                     let store = DocumentStore::new(root);
                     let snapshot = [n];
                     let write = Write { meta: &meta, snapshot: &snapshot, version: "v", blobs: None, comments: None };
-                    store.write_entry(W, &id, Save { write, checkpoint: None, expected: Some(read) }).map(|saved| saved.written.generation)
+                    store
+                        .write_entry(W, &id, Save { write, checkpoint: None, expected: Some(read), file: None })
+                        .map(|saved| saved.written.generation)
                 })
             })
             .collect();
@@ -985,7 +1053,7 @@ fn a_write_for_a_file_that_is_another_document_now_is_refused() {
     let meta = meta(&id, "a.md");
     let write = |expected| {
         let write = Write { meta: &meta, snapshot: b"late", version: "2", blobs: None, comments: None };
-        store.write_entry(W, &id, Save { write, checkpoint: None, expected })
+        store.write_entry(W, &id, Save { write, checkpoint: None, expected, file: None })
     };
     let refused = write(Some(read)).err().unwrap_or_else(|| panic!("refused"));
     assert_eq!(conflict_of(&refused), Some(read));
@@ -1047,7 +1115,7 @@ fn says_when_stored_comments_do_not_read() {
     ok(store.write_entry(W, FILE, save(&meta, b"state", "v", None)));
     assert!(!ok(store.comments_lost(FILE)), "a document without comments");
     let write = Write { meta: &meta, snapshot: b"state", version: "v", blobs: None, comments: Some(part) };
-    ok(store.write_entry(W, FILE, Save { write, checkpoint: None, expected: None }));
+    ok(store.write_entry(W, FILE, Save { write, checkpoint: None, expected: None, file: None }));
     let folder = root.join(DATA_DIR).join(FILE);
     ok(fs::write(folder.join("state.bin"), b"other"));
     assert!(!ok(store.comments_lost(FILE)), "they read without the state");

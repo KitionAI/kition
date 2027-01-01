@@ -60,7 +60,7 @@
 //! the merge's own changes. A merge refuses while the file's headless document holds work not kept yet
 //! (`unsaved`), replaces the file only when it is still the one the staleness check read, and
 //! removes the draft only when it is still the draft it merged; a removal that fails keeps the
-//! draft and says so.
+//! draft and says so. What it checks and what it writes is one reading of the draft, made as it starts.
 
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -256,17 +256,74 @@ pub(crate) struct HeldDraft {
 }
 
 /// The version of the draft's content, as the tools answer it (KHP A12): a hash of what an edit
-/// stores, the state or the copy, and the comments beside a copy. `None`: they do not read.
+/// stores, the state or the copy, and the comments beside a copy, in this draft ([`of_draft`]).
+/// `None`: they do not read.
 fn content_version(kits: &KitManager, path: &str, folder: &Folder, meta: &Value) -> Option<String> {
-    let content = if is_file_mode(meta) { kits.resolve_own(&copy_path(kits, path, folder, "draft").ok()?).ok()? } else { folder.dir.join(DRAFT) };
-    version_of(&content, &folder.dir)
+    Some(of_draft(meta, &version_of(&content_file(kits, path, folder, meta).ok()?, &folder.dir)?))
 }
 
-/// [`content_version`] of the stored state or copy `content` in the drafts folder `dir`.
+/// The version of the content `content` ([`version_of`]) in the draft of this `draft.json`: with when the draft
+/// was made (to the millisecond), and the file and the comments it forked from. A draft of the same content
+/// that was made at another time or from another file or comments is of another version, and a version put
+/// together of two drafts, as `draft.json` was read before another took its place and the content after, is
+/// neither's.
+fn of_draft(meta: &Value, content: &str) -> String {
+    sha256(json!([meta["created"], meta["baseSha256"], meta["dataRead"], meta["dataGeneration"], content]).to_string().as_bytes())
+}
+
+/// The file that holds the draft's content: its state, or its copy of the file.
+fn content_file(kits: &KitManager, path: &str, folder: &Folder, meta: &Value) -> Result<PathBuf, KitToolError> {
+    Ok(if is_file_mode(meta) { kits.resolve_own(&copy_path(kits, path, folder, "draft")?)? } else { folder.dir.join(DRAFT) })
+}
+
+/// The content of a draft as it was stored at one moment. A merge checks this one, writes this one, and
+/// removes the draft only while it is still this one, whatever another process stores meanwhile.
+struct Reading {
+    /// The state, or the copy of the file.
+    content: Vec<u8>,
+    /// The media that a state refers to.
+    blobs: Option<Vec<u8>>,
+    /// [`content_version`].
+    version: String,
+    /// [`revision`].
+    revision: String,
+}
+
+/// Reads `draft.json` and the content of the draft of `path` together, under its lock; no content: a part of
+/// it does not read. A lock that stays taken refuses it: an edit may be between two of its parts. Where the
+/// system gives no lock (a folder that is only read), they are read all the same. Refused when `path` is
+/// another file by then, which has a draft of its own.
+fn read_draft(kits: &KitManager, path: &str, folder: &Folder) -> Result<(Value, Option<Reading>), DraftError> {
+    let _lock = match store(kits)?.lock_drafts(&folder.file_id) {
+        Err(error) if error.to_string().contains(kition_document_store::STORE_BUSY) => return Err(io(path, &error).into()),
+        lock => lock.ok(),
+    };
+    let (now, meta) = stored(kits, path)?;
+    if now.file_id != folder.file_id {
+        return Err(changed_since_compared(path));
+    }
+    let read = || {
+        let content = read_part(&content_file(kits, path, folder, &meta).ok()?).ok()?;
+        // A state has its media beside it from the start, none too: without them it is not the draft.
+        let blobs = if is_file_mode(&meta) { None } else { Some(read_part(&folder.dir.join(BLOBS)).ok()?) };
+        let version = of_draft(&meta, &version_of_bytes(&content, &folder.dir)?);
+        let revision = revision_of(folder, &version)?;
+        Some(Reading { content, blobs, version, revision })
+    };
+    let reading = read();
+    Ok((meta, reading))
+}
+
+/// What names the stored state or copy `content` in the drafts folder `dir`, whichever draft it is of
+/// ([`content_version`]).
 fn version_of(content: &Path, dir: &Path) -> Option<String> {
-    let bytes = read_part(content).ok()?;
+    version_of_bytes(&read_part(content).ok()?, dir)
+}
+
+/// [`version_of`] the state or copy that was read as `bytes`.
+fn version_of_bytes(bytes: &[u8], dir: &Path) -> Option<String> {
     let mut digest = Sha256::new();
-    for part in without_state_version(&bytes) {
+    for part in without_state_version(bytes) {
         digest.update(part);
     }
     match read_part(&dir.join(COMMENTS)) {
@@ -944,7 +1001,7 @@ pub fn list(workspace: &Path) -> Vec<Value> {
             }
             let path = meta["path"].as_str().unwrap_or_default().to_owned();
             let content = if is_file_mode(&meta) { dir.join(copy_name(&path, "draft")) } else { dir.join(DRAFT) };
-            meta["version"] = json!(version_of(&content, &dir));
+            meta["version"] = json!(version_of(&content, &dir).map(|content| of_draft(&meta, &content)));
             staleness(&store, workspace, &path, &file_id, &meta).describe(&mut meta);
             meta
         })
@@ -975,8 +1032,13 @@ fn stale_of(kits: &KitManager, path: &str, folder: &Folder, meta: &Value) -> Res
 /// comments beside a copy. A
 /// merge removes the draft only while this is what it merged.
 fn revision(kits: &KitManager, path: &str, folder: &Folder, meta: &Value) -> Option<String> {
+    revision_of(folder, &content_version(kits, path, folder, meta)?)
+}
+
+/// [`revision`] of a draft whose content is of `version`.
+fn revision_of(folder: &Folder, version: &str) -> Option<String> {
     let mut bytes = read_part(&folder.dir.join(META)).ok()?;
-    bytes.extend_from_slice(content_version(kits, path, folder, meta)?.as_bytes());
+    bytes.extend_from_slice(version.as_bytes());
     Some(sha256(&bytes))
 }
 
@@ -1161,11 +1223,18 @@ pub fn schema_of(described: &Value) -> Result<kition_kdm::Schema, String> {
 /// the kit cannot supply its schema or states. With `previews`, both sides rendered as base64 PNG
 /// (`previews: { base, draft }`).
 pub async fn compare(kits: &KitManager, path: &str, previews: bool) -> Result<Value, DraftError> {
-    let (folder, meta) = stored(kits, path)?;
+    stored(kits, path)?;
     let kit = kit_of(kits, path)?;
-    let _lent = kits.lend(kit);
+    kits.reviewing(kit, compare_inner(kits, kit, path, previews)).await
+}
+
+async fn compare_inner(kits: &KitManager, kit: &'static KitDefinition, path: &str, previews: bool) -> Result<Value, DraftError> {
+    let (folder, meta) = stored(kits, path)?;
     let stale = stale_of(kits, path, &folder, &meta)?;
-    let version = content_version(kits, path, &folder, &meta);
+    // The state is read once: the version is that of the state that is compared. A copy is opened by the
+    // kit: its version is taken before, so of one that the agent changes meanwhile it is the older one.
+    let content = content_file(kits, path, &folder, &meta).ok().and_then(|file| read_part(&file).ok());
+    let version = content.as_deref().and_then(|content| version_of_bytes(content, &folder.dir)).map(|content| of_draft(&meta, &content));
     let mut opened = Vec::new();
     let mut diff = Value::Null;
     let mut unavailable = Some(match meta["kdmStateError"].as_str() {
@@ -1192,7 +1261,7 @@ pub async fn compare(kits: &KitManager, path: &str, previews: bool) -> Result<Va
         }
     } else {
         let read = |name: &str| read_part(&folder.dir.join(name)).map_err(|error| io(path, &error));
-        let (base, draft) = (read(BASE)?, read(DRAFT)?);
+        let (base, draft) = (read(BASE)?, content.map_or_else(|| read(DRAFT), Ok)?);
         let blobs = read_part(&folder.dir.join(BLOBS)).ok();
         opened.push(("base", open_kdm_state(kits, kit, path, &base, blobs.as_deref(), Over::Nothing).await?));
         opened.push(("draft", open_kdm_state(kits, kit, path, &draft, blobs.as_deref(), Over::Nothing).await?));
@@ -1255,7 +1324,8 @@ pub async fn merge(kits: &KitManager, path: &str, overwrite: bool, reviewed: Opt
 }
 
 /// [`merge`] of the draft a person reviewed: `version` is the one its comparison answered. Refused as
-/// `stale`, `changed: ["draft"]`, when the agent edited the draft since.
+/// `stale`, `changed: ["draft"]`, when the agent edited the draft since. What the agent stores while the merge
+/// runs is not written, and stays in the draft (`draftKept`).
 pub async fn merge_version(
     kits: &KitManager,
     path: &str,
@@ -1264,7 +1334,11 @@ pub async fn merge_version(
     reviewed: Option<&Versions>,
 ) -> Result<Value, DraftError> {
     let key = kits.document_key(&json!({ "path": path }));
-    kits.in_document(key, merge_inner(kits, path, version, overwrite, reviewed)).await
+    let merged = merge_inner(kits, path, version, overwrite, reviewed);
+    match kit_of(kits, path) {
+        Ok(kit) => kits.in_document(key, kits.reviewing(kit, merged)).await,
+        Err(_) => kits.in_document(key, merged).await,
+    }
 }
 
 /// Refuses a draft that is not the one a person reviewed (`version`; `None`: not said).
@@ -1281,6 +1355,25 @@ fn changed_since_compared(path: &str) -> DraftError {
         message: format!("the draft of `{path}` changed since it was compared: compare it again"),
         data: Some(json!({ "changed": ["draft"] })),
     }
+}
+
+/// Why a merge does not write over what changed since the draft forked (`stale`), as the person said it may.
+fn refused_as_stale(path: &str, stale: &Staleness, overwrite: bool, reviewed: Option<&Versions>) -> Option<DraftError> {
+    let reviewed = reviewed.filter(|_| overwrite);
+    let message = if reviewed.is_some_and(|reviewed| *reviewed != stale.versions) {
+        format!("`{path}` or its comments changed since the comparison the overwrite names: compare the draft again, then merge")
+    } else if stale.data && reviewed.is_none() {
+        format!(
+            "the comments of `{path}` changed since the draft forked from it: merging would replace them with the draft's. Discard the draft, or compare it again and merge with overwrite naming the versions compared."
+        )
+    } else if stale.file && !overwrite {
+        format!(
+            "`{path}` changed since the draft forked from it: merging would drop those edits. Discard the draft, or merge with overwrite to replace them."
+        )
+    } else {
+        return None;
+    };
+    Some(DraftError { code: "stale", message, data: Some(json!({ "changed": stale.changed(), "versions": stale.versions.to_json() })) })
 }
 
 /// Refuses a merge over the file `path` unless its kit opens it now and nobody needs a password for it,
@@ -1323,40 +1416,31 @@ async fn merge_inner(
     reviewed: Option<&Versions>,
 ) -> Result<Value, DraftError> {
     let (folder, meta) = stored(kits, path)?;
+    // Another draft than the one reviewed is refused at once, without a wait for the agent's edit.
     check_reviewed(kits, path, &folder, &meta, version)?;
+    // So is work of the person's that is not kept yet, and what a merge does not write over.
+    let unsaved =
+        || DraftError::new("unsaved", format!("`{path}` is open with work that is not saved or kept yet: save or close it, then merge the draft"));
+    if kits.has_unkept_work(path).await {
+        return Err(unsaved());
+    }
+    if let Some(refused) = refused_as_stale(path, &stale_of(kits, path, &folder, &meta)?, overwrite, reviewed) {
+        return Err(refused);
+    }
+    let (meta, draft) = read_draft(kits, path, &folder)?;
+    if version.is_some_and(|version| draft.as_ref().is_none_or(|draft| draft.version != version)) {
+        return Err(changed_since_compared(path));
+    }
     let kit = kit_of(kits, path)?;
-    let _lent = kits.lend(kit);
-    let Some(merging) = revision(kits, path, &folder, &meta) else {
+    let Some(draft) = draft else {
         return Err(DraftError::new("failed", format!("the draft of `{path}` does not read now, so it was not merged")));
     };
     if kits.has_unkept_work(path).await {
-        return Err(DraftError::new(
-            "unsaved",
-            format!("`{path}` is open with work that is not saved or kept yet: save or close it, then merge the draft"),
-        ));
+        return Err(unsaved());
     }
     let stale = stale_of(kits, path, &folder, &meta)?;
-    let refused = |message: String| DraftError {
-        code: "stale",
-        message,
-        data: Some(json!({ "changed": stale.changed(), "versions": stale.versions.to_json() })),
-    };
-    if let Some(reviewed) = reviewed.filter(|_| overwrite)
-        && *reviewed != stale.versions
-    {
-        return Err(refused(format!(
-            "`{path}` or its comments changed since the comparison the overwrite names: compare the draft again, then merge"
-        )));
-    }
-    if stale.data && !(overwrite && reviewed.is_some()) {
-        return Err(refused(format!(
-            "the comments of `{path}` changed since the draft forked from it: merging would replace them with the draft's. Discard the draft, or compare it again and merge with overwrite naming the versions compared."
-        )));
-    }
-    if stale.file && !overwrite {
-        return Err(refused(format!(
-            "`{path}` changed since the draft forked from it: merging would drop those edits. Discard the draft, or merge with overwrite to replace them."
-        )));
+    if let Some(refused) = refused_as_stale(path, &stale, overwrite, reviewed) {
+        return Err(refused);
     }
     let Some(file_now) = stale.versions.file.clone() else {
         return Err(DraftError::new("failed", format!("`{path}` does not read")));
@@ -1377,15 +1461,13 @@ async fn merge_inner(
         // it is left as it is (a merge deletes no part it did not read). Comments the copy holds
         // that only the document data can hold (a `home` format) cannot be kept this way.
         let copy_path = copy_path(kits, path, &folder, "draft")?;
-        let copy = kits.resolve_own(&copy_path)?;
-        let bytes = kition_resources::read_regular(&copy).map_err(|error| io(path, &error))?;
         warnings.extend(copy_comments(kits, kit, path, &folder, &copy_path, &meta).await);
-        if !kits.replace_file_if(path, &bytes, &file_now)? {
+        if !kits.replace_file_if(path, &draft.content, &file_now)? {
             return Err(replaced_since());
         }
         // A copy's merge commits no document data: what is stored is what the check read.
-        let left = Versions { file: Some(sha256(&bytes)), data: stale.stored.map(data_version) };
-        return Ok(merged(kits, path, &folder, warnings, Some(&merging), &left).await);
+        let left = Versions { file: Some(sha256(&draft.content)), data: stale.stored.map(data_version) };
+        return Ok(merged(kits, path, &folder, warnings, &draft.revision, &left).await);
     }
     // The draft's comments (forked with its KDM state, from the file's comments part) are kept
     // beside the merged file as a save of it keeps them, over the data the fork read (with an
@@ -1397,9 +1479,7 @@ async fn merge_inner(
         ForkData::Read(generation) => Some(generation),
         ForkData::Nothing => Some(Generation::NONE),
     };
-    let draft = read_part(&folder.dir.join(DRAFT)).map_err(|error| io(path, &error))?;
-    let blobs = read_part(&folder.dir.join(BLOBS)).ok();
-    let id = open_kdm_state(kits, kit, path, &draft, blobs.as_deref(), Over::File).await?;
+    let id = open_kdm_state(kits, kit, path, &draft.content, draft.blobs.as_deref(), Over::File).await?;
     let written = async {
         let saved = kits.headless_request(Caller::User, kit, "model.save", json!({ "documentId": id })).await?;
         let bytes = decode(&saved["data"], "file")?;
@@ -1450,7 +1530,7 @@ async fn merge_inner(
     let _ = kits.close(kit.id, &id, true).await;
     let written = written?;
     let left = Versions { file: Some(sha256(&written)), data: data_left.map(data_version) };
-    Ok(merged(kits, path, &folder, warnings, Some(&merging), &left).await)
+    Ok(merged(kits, path, &folder, warnings, &draft.revision, &left).await)
 }
 
 /// The warning for comments a `file` draft's copy holds that only the document data could keep
@@ -1503,12 +1583,10 @@ fn is_unknown_command(error: &KitError) -> bool {
 /// and the answer says so. `left` is what the merge left (`versions: { file, data }`, as a
 /// comparison names them): a comparison of a kept draft whose versions are these changed nothing
 /// since the merge but the merge itself.
-async fn merged(kits: &KitManager, path: &str, folder: &Folder, mut warnings: Vec<String>, merging: Option<&str>, left: &Versions) -> Value {
+async fn merged(kits: &KitManager, path: &str, folder: &Folder, mut warnings: Vec<String>, merging: &str, left: &Versions) -> Value {
     kits.close_file(path).await;
     if warnings.is_empty() {
-        let still = |dir: &Path| {
-            merging.is_none_or(|merging| read_meta(dir).is_some_and(|meta| revision(kits, path, folder, &meta).as_deref() == Some(merging)))
-        };
+        let still = |dir: &Path| read_meta(dir).is_some_and(|meta| revision(kits, path, folder, &meta).as_deref() == Some(merging));
         match discard_folder(kits, path, folder, still).await {
             Ok(true) => {}
             Ok(false) => warnings.push(format!("the draft of {path} changed while it was merged, so it was kept")),
@@ -1681,6 +1759,47 @@ mod tests {
         Ok(())
     }
 
+    /// A merge reads the draft of the file it began with, and all of it or nothing: when the path is another file
+    /// by the time it has the lock, and when the media of a state do not read, nothing is merged.
+    #[test]
+    fn a_merge_reads_one_draft_and_all_of_it() -> std::io::Result<()> {
+        let manifest = json!({ "id": "kit.read", "name": "Read", "version": "0.1.0",
+            "formats": [{ "role": "edit", "extensions": ["read"] }], "agent": { "prefix": "read", "drafts": true } });
+        let kit = crate::KitDefinition::from_manifest(&manifest).unwrap_or_else(|error| panic!("{error}"));
+        let workspace = tempfile::tempdir()?;
+        let root = std::fs::canonicalize(workspace.path())?;
+        let kits = crate::KitManager::new(Some(root.clone()), vec![(kit, None)]);
+        let store = kition_document_store::DocumentStore::new(&root);
+        let draft = |file: &str| -> std::io::Result<super::Folder> {
+            std::fs::write(root.join(file), "file")?;
+            let file_id = store.assign_file_id(file)?;
+            let dir = store.drafts_dir(&file_id)?;
+            std::fs::create_dir_all(&dir)?;
+            std::fs::write(dir.join(super::DRAFT), format!("the draft of {file}"))?;
+            std::fs::write(
+                dir.join(super::META),
+                json!({ "version": 1, "path": file, "kit": kit.id, "mode": "kdmState", "state": "ready" }).to_string(),
+            )?;
+            Ok(super::Folder { file_id, dir })
+        };
+        let (first, other) = (draft("a.read")?, draft("b.read")?);
+        let read = |file: &str, folder: &super::Folder| match super::read_draft(&kits, file, folder) {
+            Ok((_, draft)) => Ok(draft.map(|draft| (String::from_utf8_lossy(&draft.content).into_owned(), draft.blobs))),
+            Err(error) => Err(error.code),
+        };
+        std::fs::write(first.dir.join(super::BLOBS), "")?;
+        assert_eq!(read("a.read", &first), Ok(Some(("the draft of a.read".to_owned(), Some(Vec::new())))));
+        assert_eq!(read("b.read", &first), Err("stale"), "the path is another file now");
+        let media = other.dir.join(super::BLOBS);
+        assert_eq!(read("b.read", &other), Ok(None), "its media are away");
+        std::fs::create_dir(&media)?;
+        assert_eq!(read("b.read", &other), Ok(None), "its media do not read");
+        std::fs::remove_dir(&media)?;
+        std::fs::write(&media, "media")?;
+        assert_eq!(read("b.read", &other), Ok(Some(("the draft of b.read".to_owned(), Some(b"media".to_vec())))));
+        Ok(())
+    }
+
     /// The version of a KDM state draft is its content's: the changes its header counts do not move
     /// it when they left the content as it was, and any change of the content does.
     #[test]
@@ -1709,6 +1828,27 @@ mod tests {
         std::fs::write(dir.path().join(super::COMMENTS), "{}")?;
         assert_ne!(super::version_of(&content, dir.path()), back, "comments beside a copy are its content");
         Ok(())
+    }
+
+    /// A draft's version names what the draft was made from: the same content in a draft that was made at
+    /// another time, from another file or over other comments is of another version, and what is only the
+    /// draft's state moves none.
+    #[test]
+    fn a_version_names_what_its_draft_was_made_from() {
+        let made = json!({ "created": 1, "baseSha256": "a", "dataRead": "read", "dataGeneration": "4", "state": "open", "updated": 1 });
+        let version = |member: &str, value: Value| {
+            let mut other = made.clone();
+            other[member] = value;
+            super::of_draft(&other, "content")
+        };
+        let seen = super::of_draft(&made, "content");
+        assert_ne!(super::of_draft(&made, "other content"), seen);
+        for (member, value) in [("created", json!(2)), ("baseSha256", json!("b")), ("dataRead", json!("none")), ("dataGeneration", json!("5"))] {
+            assert_ne!(version(member, value), seen, "{member}");
+        }
+        for (member, value) in [("state", json!("ready")), ("updated", json!(2))] {
+            assert_eq!(version(member, value), seen, "{member}");
+        }
     }
 
     /// A draft's comparison names objects as the tool interface does (KHP A47, KitObjectModel

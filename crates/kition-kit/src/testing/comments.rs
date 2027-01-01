@@ -5,6 +5,7 @@
 use serde_json::{Map, Value, json};
 
 use crate::comments::{COMMENT, Role, THREAD};
+use crate::kdm::comment::{COMMENT_THREAD_TYPE, COMMENT_TYPE, is_comment_type};
 
 /// Who runs a command in [`check_comments`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -114,6 +115,11 @@ pub trait CommentKit {
     fn places(&mut self) -> Result<CommentPlaces, String>;
     /// Runs a command: its answer as the caller gets it (`null` for none), or the refusal.
     fn run(&mut self, caller: CommentCaller, command: &str, params: Value) -> Result<Value, CommentRefusal>;
+    /// What `model.describe` answers. `None`: the kit serves no object model.
+    fn describe(&mut self) -> Result<Option<Value>, String>;
+    /// Runs `ops` as one `model.batch` of the agent: its answer, or the refusal with the operation's
+    /// code. Asked only where [`CommentKit::describe`] answers.
+    fn batch(&mut self, ops: Value) -> Result<Value, CommentRefusal>;
     /// What the document says of itself that a refused command leaves as it is: its revision, whether
     /// it has unsaved changes, what can be undone.
     fn state(&mut self) -> Result<Value, String>;
@@ -159,6 +165,9 @@ pub trait CommentKit {
 /// - **rights** (CM-C12): whoever may edit changes no other author's words, and may delete them; one
 ///   who may only comment deletes and moves a thread only when its every comment is their own, whoever
 ///   opened it; one who may only view writes nothing;
+/// - **a batch** (KitObjectModel OM8): the object model is told read-only for comments, for threads and
+///   for the document's own list of them, and no operation of a batch writes one: not a text, an author,
+///   a new thread or answer, nor a deletion or a place in a list;
 /// - **reopen**: the threads are there after a save and an open, where they were, and take a reply;
 /// - **undo**: an agent's undo takes back the agent's own comment, and nothing a person wrote, after it
 ///   or in answer to it; it brings back what the agent deleted;
@@ -172,7 +181,7 @@ pub trait CommentKit {
 /// one. Returns every failure, each with the part it is of.
 pub fn check_comments<K: CommentKit>(mut fresh: impl FnMut() -> Result<K, String>) -> Result<(), Vec<String>> {
     type Part<K> = fn(&mut Talk<K>) -> Result<(), String>;
-    let parts: [(&str, Part<K>); 14] = [
+    let parts: [(&str, Part<K>); 15] = [
         ("answers", Talk::answers),
         ("a second thread", Talk::second_thread),
         ("filters", Talk::filters),
@@ -184,6 +193,7 @@ pub fn check_comments<K: CommentKit>(mut fresh: impl FnMut() -> Result<K, String
         ("rights of a commenter over their own", Talk::own_threads_of_a_commenter),
         ("rights of a commenter over an answered thread", Talk::answered_threads_of_a_commenter),
         ("rights of a viewer", Talk::rights_of_a_viewer),
+        ("a batch", Talk::writes_of_a_batch),
         ("reopen", Talk::reopen),
         ("undo", Talk::undo),
         ("orphan", Talk::orphan),
@@ -584,6 +594,67 @@ impl<K: CommentKit> Talk<K> {
         Ok(())
     }
 
+    fn writes_of_a_batch(&mut self) -> Result<(), String> {
+        let Some(described) = self.kit.describe()? else { return Ok(()) };
+        let types = described["types"].as_object().cloned().unwrap_or_default();
+        // A kit whose document holds no comment objects has none a batch could name.
+        if !types.contains_key(COMMENT_THREAD_TYPE) {
+            return Ok(());
+        }
+        // The document has the person's thread first, and one of the agent's with two comments.
+        let theirs = self.persons_thread("The person's words")?;
+        let anchor = self.places.elsewhere.anchor.clone();
+        let thread = self.made("comment.add", json!({ "anchor": anchor, "body": "First words" }), THREAD)?;
+        let reply = self.made("comment.reply", json!({ "id": thread, "body": "An answer" }), COMMENT)?;
+
+        // A type without tool ids is named by object ids, as the object model shows them.
+        let named = |ty: &str, id: &str| {
+            let bare = id.split_once(':').map_or(id, |(_, bare)| bare);
+            if types.get(ty).is_some_and(|def| def["toolId"].is_object()) { id.to_owned() } else { bare.to_owned() }
+        };
+        let of_person = named(COMMENT_TYPE, theirs["comments"][0]["id"].as_str().unwrap_or_default());
+        let (thread, reply) = (named(COMMENT_THREAD_TYPE, &thread), named(COMMENT_TYPE, &reply));
+        let mut writes = vec![
+            json!([{ "op": "text.set", "target": of_person, "field": "body", "text": "Not the person's words" }]),
+            json!([{ "op": "text.insert", "target": reply, "field": "body", "index": 0, "text": "Not " }]),
+            json!([{ "op": "set", "target": reply, "field": "author", "value": "person:nobody" }]),
+            json!([{ "op": "set", "target": thread, "field": "resolved", "value": true }]),
+            json!([{ "op": "create", "type": COMMENT_THREAD_TYPE, "fields": { "anchor": self.places.elsewhere.for_editor() } }]),
+            json!([
+                { "op": "create", "type": COMMENT_TYPE, "ref": "$new", "fields": { "author": "person:nobody" } },
+                { "op": "list.insert", "target": thread, "field": "comments", "index": 0, "item": "$new" }
+            ]),
+            json!([{ "op": "list.insert", "target": thread, "field": "comments", "index": 0, "item": of_person }]),
+            json!([{ "op": "list.move", "target": thread, "field": "comments", "from": 0, "to": 2 }]),
+            json!([{ "op": "list.remove", "target": thread, "field": "comments", "index": 1 }]),
+            json!([{ "op": "delete", "target": reply }]),
+            json!([{ "op": "delete", "target": thread }]),
+        ];
+        for (ty, def) in &types {
+            if is_comment_type(ty) {
+                self.expect(def["readOnly"] == true, || format!("`model.describe` does not say that `{ty}` is read-only"));
+                continue;
+            }
+            for (field, def) in def["fields"].as_object().into_iter().flatten() {
+                if !matches!(def["kind"].as_str(), Some("list" | "tree")) || !def["of"].as_str().is_some_and(is_comment_type) {
+                    continue;
+                }
+                self.expect(def["readOnly"] == true, || format!("`model.describe` does not say that `{ty}.{field}` is read-only"));
+                if described["root"] == json!(ty) && def["kind"] == "list" {
+                    writes.extend([
+                        json!([{ "op": "list.insert", "target": "root", "field": field, "index": 0, "item": thread }]),
+                        json!([{ "op": "list.move", "target": "root", "field": field, "from": 0, "to": 2 }]),
+                        json!([{ "op": "list.remove", "target": "root", "field": field, "index": 0 }]),
+                    ]);
+                }
+            }
+        }
+        for ops in writes {
+            self.leaves(&format!("the batch {ops}"), READ_ONLY, "comment.add", |kit| kit.batch(ops))?;
+        }
+        Ok(())
+    }
+
     fn reopen(&mut self) -> Result<(), String> {
         let (at, to) = (self.places.anchor.clone(), self.places.elsewhere.clone());
         // One is where a move put it, the other where it was made.
@@ -797,21 +868,22 @@ impl<K: CommentKit> Talk<K> {
     /// Runs a command that is refused with one of `codes`, in words that hold `says`, and leaves every
     /// thread and the document as they were.
     fn refused(&mut self, command: &str, params: Value, codes: &[&str], says: &str) -> Result<(), String> {
+        self.leaves(&format!("{command} {params}"), codes, says, |kit| kit.run(Agent, command, params))
+    }
+
+    /// [`Talk::refused`] for any `call` of the agent, named `what`.
+    fn leaves(&mut self, what: &str, codes: &[&str], says: &str, call: impl FnOnce(&mut K) -> Result<Value, CommentRefusal>) -> Result<(), String> {
         let before = (self.list(json!({}))?, self.kit.state()?);
-        match self.kit.run(Agent, command, params.clone()) {
-            Ok(answer) => {
-                self.failures.push(format!("{command} {params} ran and answered {}: it is refused as {codes:?}, naming {says:?}", short(&answer)))
-            }
+        match call(&mut self.kit) {
+            Ok(answer) => self.failures.push(format!("{what} ran and answered {}: it is refused as {codes:?}, naming {says:?}", short(&answer))),
             Err(refusal) => {
-                self.expect(codes.contains(&refusal.code.as_str()), || format!("{command} {params} is refused as {refusal}: not as {codes:?}"));
-                self.expect(says.is_empty() || names(&refusal.words, says), || {
-                    format!("{command} {params} is refused without naming {says:?}: {refusal}")
-                });
+                self.expect(codes.contains(&refusal.code.as_str()), || format!("{what} is refused as {refusal}: not as {codes:?}"));
+                self.expect(says.is_empty() || names(&refusal.words, says), || format!("{what} is refused without naming {says:?}: {refusal}"));
             }
         }
         let after = (self.list(json!({}))?, self.kit.state()?);
-        self.expect(before.0 == after.0, || format!("{command} {params} left {}, which was {}", short(&json!(after.0)), short(&json!(before.0))));
-        self.expect(before.1 == after.1, || format!("{command} {params} was refused and left the document {}, which was {}", after.1, before.1));
+        self.expect(before.0 == after.0, || format!("{what} left {}, which was {}", short(&json!(after.0)), short(&json!(before.0))));
+        self.expect(before.1 == after.1, || format!("{what} was refused and left the document {}, which was {}", after.1, before.1));
         Ok(())
     }
 

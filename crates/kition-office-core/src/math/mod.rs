@@ -440,6 +440,19 @@ pub fn is_nary_char(c: char) -> bool {
     is_integral(c) || matches!(c, '∑' | '∏' | '∐' | '⋃' | '⋂' | '⋁' | '⋀' | '⨁' | '⨂' | '⨀' | '⨄' | '⨆')
 }
 
+/// The letter or digit a character of the bold, italic or bold italic math alphabet stands for, and
+/// whether it is bold and italic; `None` for any other character.
+pub fn plain_letter(c: char) -> Option<(char, bool, bool)> {
+    if !matches!(u32::from(c), 0x210E | 0x1D400..=0x1D49B | 0x1D6A8..=0x1D755 | 0x1D7CE..=0x1D7D7) {
+        return None;
+    }
+    let plain = ('0'..='9').chain('A'..='Z').chain('a'..='z').chain('\u{391}'..='\u{3f5}').chain(['\u{2202}']);
+    let styles = [(true, false), (false, true), (true, true)];
+    plain
+        .flat_map(|plain| styles.map(|(bold, italic)| (plain, bold, italic)))
+        .find(|(plain, bold, italic)| math_alnum(*plain, *bold, *italic, MScr::Roman) == c)
+}
+
 /// Mathematical alphanumeric for `c` in a style and alphabet (Unicode block U+1D400).
 pub fn math_alnum(c: char, bold: bool, italic: bool, scr: MScr) -> char {
     let off = |base: u32, k: u32| char::from_u32(base + k).unwrap_or(c);
@@ -998,6 +1011,23 @@ mod tests {
         }
         for name in ["m:hideBot", "m:hideLeft", "m:strikeH", "m:strikeV", "m:strikeTLBR"] {
             assert!(!xml.contains(name), "{name} in {xml}");
+        }
+    }
+
+    #[test]
+    fn a_letter_of_a_bold_or_italic_alphabet_has_a_plain_one() {
+        for (c, plain) in [
+            ('\u{1d465}', ('x', false, true)),
+            ('\u{210e}', ('h', false, true)),
+            ('\u{1d400}', ('A', true, false)),
+            ('\u{1d49b}', ('z', true, true)),
+            ('\u{1d7cf}', ('1', true, false)),
+            ('\u{1d6fc}', ('\u{3b1}', false, true)),
+        ] {
+            assert_eq!(plain_letter(c), Some(plain), "{c:?}");
+        }
+        for c in ['x', '1', '\u{3b1}', '\u{211d}', '\u{1d49c}', '\u{2202}'] {
+            assert_eq!(plain_letter(c), None, "{c:?}");
         }
     }
 

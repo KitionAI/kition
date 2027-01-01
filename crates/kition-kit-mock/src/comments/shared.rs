@@ -4,9 +4,12 @@
 //! `shape.delete { id }`, so the contract of the seven commands runs against a kit's process.
 //! `KITION_KIT_MOCK_COMMENT_ROLE=<file>` names a file that holds what the person may do with comments
 //! (`edit`, `comment` or `view`; `edit` without the file), read at each command.
+//! `KITION_KIT_MOCK_COMMENT_MENTIONS=1`: its comments keep whom they mention.
 use std::sync::{Arc, LazyLock};
 
-use kition_kdm::comment::{COMMENT_THREAD_TOOL_ID_JSON, COMMENT_THREAD_TYPE_JSON, COMMENT_TOOL_ID_JSON, COMMENT_TYPE_JSON, CommentAnchor};
+use kition_kdm::comment::{
+    COMMENT_MENTIONS_FIELD_JSON, COMMENT_THREAD_TOOL_ID_JSON, COMMENT_THREAD_TYPE_JSON, COMMENT_TOOL_ID_JSON, COMMENT_TYPE_JSON, CommentAnchor,
+};
 use kition_kdm::{ActorId, DocId, KdmError, KdmState, ObjectId, Origin, Schema, Tx, UndoScope};
 use kition_kit::comments::{self, Anchors, Caller, Role};
 use kition_kit::session::KitError;
@@ -21,11 +24,15 @@ static SCHEMA: LazyLock<String> = LazyLock::new(|| {
         def["toolId"] = serde_json::from_str(tool).unwrap();
         def
     };
+    let mut comment = typed(COMMENT_TYPE_JSON, COMMENT_TOOL_ID_JSON);
+    if std::env::var_os("KITION_KIT_MOCK_COMMENT_MENTIONS").is_some() {
+        comment["fields"]["mentions"] = serde_json::from_str(COMMENT_MENTIONS_FIELD_JSON).unwrap();
+    }
     json!({ "kdm": 1, "kit": "kit.mock", "schemaVersion": 1, "root": "Page", "types": {
         "Page": { "fields": {} },
         "Shape": { "fields": { "name": { "kind": "string" } } },
         "CommentThread": typed(COMMENT_THREAD_TYPE_JSON, COMMENT_THREAD_TOOL_ID_JSON),
-        "Comment": typed(COMMENT_TYPE_JSON, COMMENT_TOOL_ID_JSON)
+        "Comment": comment
     } })
     .to_string()
 });

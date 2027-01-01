@@ -495,6 +495,42 @@ fn an_open_typing_group_can_span_two_distinct_submissions() {
     assert_eq!(a.text(&shape, "label").unwrap(), "Aabcd");
 }
 
+/// regressions/issue-undo-steps-by-number: a kit that keeps a label per undo step reads which of its steps an
+/// agreed batch made one, and that a group agreed to in part is two.
+#[test]
+fn the_undo_steps_say_by_their_numbers_which_an_agreed_batch_made_one() {
+    let person_steps = |a: &KdmState| a.undo_steps(kition_kdm::UndoScope::Person);
+    let Document { line, shape, .. } = document();
+    let mut a = editor(&line, 2);
+    let write = |a: &mut KdmState, field: &str, value: i64| {
+        a.transact(&person(), |tx| tx.set(&shape, field, json!(value))).unwrap();
+        a.undo_step(kition_kdm::UndoScope::Person)
+    };
+    assert_eq!(person_steps(&a), Vec::<Vec<u64>>::new());
+    let (first, second) = (write(&mut a, "x", 1), write(&mut a, "x", 2));
+    let sent = pending(&a);
+    let third = write(&mut a, "x", 3);
+    assert_eq!(person_steps(&a), [[first], [second], [third]]);
+    a.accept_live(1, &sent).unwrap();
+    assert_eq!(person_steps(&a), [vec![first, second], vec![third]]);
+
+    a.begin_undo_group().unwrap();
+    let dragged = write(&mut a, "y", 1);
+    let sent = pending(&a);
+    assert_eq!(write(&mut a, "y", 2), dragged);
+    assert_eq!(person_steps(&a), [vec![first, second], vec![third], vec![dragged]]);
+    a.accept_live(2, &sent).unwrap();
+    a.end_undo_group();
+    assert_eq!(person_steps(&a), [vec![first, second], vec![third, dragged], vec![dragged]]);
+    assert_eq!(a.undo_steps(kition_kdm::UndoScope::Agent), Vec::<Vec<u64>>::new());
+
+    for (x, y) in [(3, 1), (2, 0), (0, 0)] {
+        assert!(a.undo().unwrap().is_done());
+        assert_eq!((a.get(&shape, "x").unwrap(), a.get(&shape, "y").unwrap()), (json!(x), json!(y)));
+    }
+    assert_eq!(person_steps(&a), Vec::<Vec<u64>>::new());
+}
+
 /// regressions/issue-undo-limit-after-live-grouping: the batch the server agreed to parts the open typing
 /// group in two steps, which are no more than the kit keeps.
 #[test]
@@ -571,6 +607,35 @@ fn a_group_the_server_has_agreed_to_is_not_cancelled() {
     assert_eq!(count(&pending(&a)), 0);
     title(&mut a, "E");
     submit(&mut a, &mut b, 4);
+    assert_eq!(a.snapshot().unwrap(), b.snapshot().unwrap());
+}
+
+/// Changes that wait are taken back to the version read before the first of them, as to one between them; what the
+/// server agreed to stays.
+#[test]
+fn changes_that_wait_are_taken_back_to_the_version_before_the_first() {
+    let Document { line, page, shape, .. } = document();
+    let (mut a, mut b) = (editor(&line, 2), editor(&line, 3));
+    let title = |r: &mut KdmState, title: &str| r.transact(&person(), |tx| tx.set(&page, "title", json!(title))).unwrap();
+    let start = a.version();
+    title(&mut b, "theirs");
+    submit(&mut b, &mut a, 1);
+    let (before, state) = (a.version(), a.snapshot().unwrap());
+    title(&mut a, "A");
+    let between = a.version();
+    a.transact(&person(), |tx| tx.set(&shape, "x", json!(5))).unwrap();
+    assert_eq!(a.take_back_to(&between).unwrap(), [shape.clone()].into());
+    assert_eq!(a.get(&page, "title").unwrap(), json!("A"));
+    assert_eq!(a.take_back_to(&before).unwrap(), [page.clone()].into());
+    assert_eq!((a.version(), a.snapshot().unwrap()), (before.clone(), state));
+    assert_eq!(count(&pending(&a)), 0);
+    assert!(!a.undo().unwrap().is_done(), "the steps go with the changes");
+    // Nothing waits: there is nothing to take back, and nothing before it is.
+    assert!(a.take_back_to(&before).unwrap().is_empty());
+    title(&mut a, "B");
+    assert!(matches!(a.take_back_to(&start), Err(kition_kdm::KdmError::HistoryMissing(_))));
+    assert_eq!(a.get(&page, "title").unwrap(), json!("B"));
+    submit(&mut a, &mut b, 2);
     assert_eq!(a.snapshot().unwrap(), b.snapshot().unwrap());
 }
 

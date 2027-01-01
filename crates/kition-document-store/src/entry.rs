@@ -563,9 +563,23 @@ fn rename_staged(next: &Path, comments: &Path) -> io::Result<()> {
     fs::rename(next, comments)
 }
 
-/// Writes a state (see `Write`), only over `expected` when it is given (compared here, with the
-/// manifest this write replaces). Callers serialise access to the entry and check the meta.
+/// [`write_of`] a file that was not compared.
+#[cfg(test)]
 pub(crate) fn write(root: &Path, dir: &Path, file_id: &str, input: &Write<'_>, expected: Option<Generation>) -> io::Result<Written> {
+    write_of(root, dir, file_id, input, expected, None)
+}
+
+/// Writes a state (see `Write`), only over `expected` when it is given (compared here, with the
+/// manifest this write replaces). `file` is the file it is of, when the caller compared it. Callers
+/// serialise access to the entry and check the meta.
+pub(crate) fn write_of(
+    root: &Path,
+    dir: &Path,
+    file_id: &str,
+    input: &Write<'_>,
+    expected: Option<Generation>,
+    file: Option<BoundFile>,
+) -> io::Result<Written> {
     assert_safe(root, dir, true)?;
     let current = match read_manifest(root, dir, file_id)? {
         Found::Missing => None,
@@ -598,7 +612,7 @@ pub(crate) fn write(root: &Path, dir: &Path, file_id: &str, input: &Write<'_>, e
         version: input.version.to_owned(),
         blobs,
         comments: input.comments.map(FileRecord::of),
-        file: bound_file(root, input.meta, current.as_ref().map(|manifest| &manifest.current)),
+        file: file.or_else(|| bound_file(root, input.meta, current.as_ref().map(|manifest| &manifest.current))),
     };
     let named = current.is_some();
     if let Some(mut manifest) = current {

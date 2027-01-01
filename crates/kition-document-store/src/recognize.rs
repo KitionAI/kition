@@ -80,6 +80,14 @@ pub(crate) fn bound_file(root: &Path, meta: &Value, previous: Option<&Stored>) -
     file_hash(&absolute).ok().map(|(sha256, size)| BoundFile { sha256, size, written })
 }
 
+/// What a write records about the file `meta` names (`meta.path`) when it holds the content of the SHA-256
+/// `sha256` now, whatever stamp the meta has; `None` when it holds other content, or is not there.
+pub(crate) fn file_of(root: &Path, meta: &Value, sha256: &str) -> Option<BoundFile> {
+    let absolute = workspace_file(root, meta.get("path").and_then(Value::as_str)?)?;
+    let (there, size) = file_hash(&absolute).ok()?;
+    (there == sha256).then(|| BoundFile { sha256: there, size, written: now_ms() })
+}
+
 /// The ids no existing file holds: every index path naming them is gone.
 fn orphans(root: &Path, entries: &BTreeMap<String, String>) -> BTreeSet<String> {
     let mut live = BTreeSet::new();

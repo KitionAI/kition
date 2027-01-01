@@ -14,6 +14,7 @@ mod arrows;
 mod callouts;
 mod connectors;
 mod curved_ribbon;
+mod diagrams;
 #[cfg(test)]
 mod fidelity_tests;
 mod scroll;
@@ -153,11 +154,15 @@ macro_rules! p {
 /// Every preset we generate, in gallery order.
 pub static CATALOG: &[PresetInfo] = &[
     p!("line", "Line", Lines, []),
+    p!("lineInv", "Line: Rising", Lines, []),
     p!("straightConnector1", "Arrow", Lines, []),
     p!("bentConnector3", "Connector: Elbow", Lines, [50000]),
     p!("bentConnector4", "Connector: Elbow (three bends)", Lines, [50000, 50000]),
     p!("bentConnector5", "Connector: Elbow (four bends)", Lines, [50000, 50000, 50000]),
     p!("curvedConnector3", "Connector: Curved", Lines, [50000]),
+    p!("curvedConnector4", "Connector: Curved (three bends)", Lines, [50000, 50000]),
+    p!("curvedConnector5", "Connector: Curved (four bends)", Lines, [50000, 50000, 50000]),
+    p!("curvedConnector2", "Connector: Curved (one bend)", Lines, []),
     p!("bentConnector2", "Connector: Elbow (one bend)", Lines, []),
     p!("rect", "Rectangle", Rectangles, []),
     p!("roundRect", "Rectangle: Rounded Corners", Rectangles, [16667]),
@@ -174,6 +179,7 @@ pub static CATALOG: &[PresetInfo] = &[
     p!("rtTriangle", "Right Triangle", BasicShapes, []),
     p!("parallelogram", "Parallelogram", BasicShapes, [25000]),
     p!("trapezoid", "Trapezoid", BasicShapes, [25000]),
+    p!("nonIsoscelesTrapezoid", "Trapezoid: Uneven", BasicShapes, [25000, 25000]),
     p!("diamond", "Diamond", BasicShapes, []),
     p!("pentagon", "Regular Pentagon", BasicShapes, []),
     p!("hexagon", "Hexagon", BasicShapes, [25000]),
@@ -203,6 +209,15 @@ pub static CATALOG: &[PresetInfo] = &[
     p!("sun", "Sun", BasicShapes, [25000]),
     p!("moon", "Moon", BasicShapes, [50000]),
     p!("cloud", "Cloud", BasicShapes, []),
+    p!("gear6", "Gear: 6 Teeth", BasicShapes, [15000, 3526]),
+    p!("gear9", "Gear: 9 Teeth", BasicShapes, [10000, 1763]),
+    p!("funnel", "Funnel", BasicShapes, []),
+    p!("cornerTabs", "Tabs: Triangles", BasicShapes, []),
+    p!("squareTabs", "Tabs: Squares", BasicShapes, []),
+    p!("plaqueTabs", "Tabs: Rounded", BasicShapes, []),
+    p!("chartPlus", "Chart Mark: Plus", BasicShapes, []),
+    p!("chartStar", "Chart Mark: Star", BasicShapes, []),
+    p!("chartX", "Chart Mark: Cross", BasicShapes, []),
     p!("arc", "Arc", BasicShapes, [16200000, 0]),
     p!("bracketPair", "Double Bracket", BasicShapes, [16667]),
     p!("bracePair", "Double Brace", BasicShapes, [8333]),
@@ -225,6 +240,8 @@ pub static CATALOG: &[PresetInfo] = &[
     p!("curvedDownArrow", "Arrow: Curved Down", BlockArrows, [25000, 50000, 25000]),
     p!("circularArrow", "Arrow: Circular", BlockArrows, [12500, 1142319, 20457681, 10800000, 12500]),
     p!("leftCircularArrow", "Arrow: Circular Left", BlockArrows, [12500, 1142319, 1142319, 10800000, 12500]),
+    p!("leftRightCircularArrow", "Arrow: Circular Left-Right", BlockArrows, [12500, 1142319, 20457681, 11942319, 12500]),
+    p!("swooshArrow", "Arrow: Swoosh", BlockArrows, [25000, 16667]),
     p!("uturnArrow", "Arrow: U-Turn", BlockArrows, [25000, 25000, 25000, 43750, 75000]),
     p!("leftUpArrow", "Arrow: Left-Up", BlockArrows, [25000, 25000, 25000]),
     p!("bentUpArrow", "Arrow: Bent-Up", BlockArrows, [25000, 25000, 25000]),
@@ -237,6 +254,7 @@ pub static CATALOG: &[PresetInfo] = &[
     p!("leftArrowCallout", "Callout: Left Arrow", BlockArrows, [25000, 25000, 25000, 64977]),
     p!("upArrowCallout", "Callout: Up Arrow", BlockArrows, [25000, 25000, 25000, 64977]),
     p!("leftRightArrowCallout", "Callout: Left-Right Arrow", BlockArrows, [25000, 25000, 25000, 48123]),
+    p!("upDownArrowCallout", "Callout: Up-Down Arrow", BlockArrows, [25000, 25000, 25000, 48123]),
     p!("quadArrowCallout", "Callout: Quad Arrow", BlockArrows, [18515, 18515, 18515, 48123]),
     p!("mathPlus", "Plus Sign", EquationShapes, [23520]),
     p!("mathMinus", "Minus Sign", EquationShapes, [23520]),
@@ -266,6 +284,7 @@ pub static CATALOG: &[PresetInfo] = &[
     p!("flowChartSort", "Flowchart: Sort", Flowchart, []),
     p!("flowChartExtract", "Flowchart: Extract", Flowchart, []),
     p!("flowChartMerge", "Flowchart: Merge", Flowchart, []),
+    p!("flowChartOfflineStorage", "Flowchart: Offline Storage", Flowchart, []),
     p!("flowChartOnlineStorage", "Flowchart: Stored Data", Flowchart, []),
     p!("flowChartDelay", "Flowchart: Delay", Flowchart, []),
     p!("flowChartMagneticTape", "Flowchart: Sequential Access Storage", Flowchart, []),
@@ -286,6 +305,7 @@ pub static CATALOG: &[PresetInfo] = &[
     p!("star32", "Star: 32 Points", StarsAndBanners, [37500]),
     p!("ribbon2", "Ribbon: Tilted Up", StarsAndBanners, [16667, 50000]),
     p!("ribbon", "Ribbon: Tilted Down", StarsAndBanners, [16667, 50000]),
+    p!("leftRightRibbon", "Ribbon: Left-Right Arrow", StarsAndBanners, [50000, 50000, 16667]),
     p!("ellipseRibbon2", "Ribbon: Curved Up", StarsAndBanners, [25000, 50000, 12500]),
     p!("ellipseRibbon", "Ribbon: Curved Down", StarsAndBanners, [25000, 50000, 12500]),
     p!("verticalScroll", "Scroll: Vertical", StarsAndBanners, [12500]),
@@ -327,7 +347,7 @@ pub fn info(name: &str) -> Option<&'static PresetInfo> {
 }
 
 pub fn is_line_like(name: &str) -> bool {
-    matches!(name, "line" | "straightConnector1" | "bentConnector2" | "bentConnector3" | "curvedConnector3" | "arc")
+    matches!(name, "line" | "lineInv" | "straightConnector1" | "bentConnector2" | "bentConnector3" | "curvedConnector3" | "arc")
         || name.starts_with("bentConnector")
         || name.starts_with("curvedConnector")
 }
@@ -1279,7 +1299,17 @@ pub fn build(name: &str, w: f64, h: f64, adj: &[f64]) -> Option<Geometry> {
         }
         "curvedRightArrow" | "curvedLeftArrow" | "curvedUpArrow" | "curvedDownArrow" => arrows::curved(name, w, h, a(0), a(1), a(2)),
         "circularArrow" | "leftCircularArrow" => arrows::circular(name, w, h, [a(0), a(1), a(2), a(3), a(4)]),
-        "leftRightArrowCallout" | "quadArrowCallout" => arrows::callout(name, w, h, a(0), a(1), a(2), a(3)),
+        "leftRightCircularArrow" => arrows::circular_both_ways(w, h, [a(0), a(1), a(2), a(3), a(4)]),
+        "swooshArrow" => diagrams::swoosh(w, h, a(0), a(1)),
+        "leftRightRibbon" => diagrams::two_way_ribbon(w, h, a(0), a(1), a(2)),
+        "gear6" => diagrams::gear(6, w, h, a(0), a(1)),
+        "gear9" => diagrams::gear(9, w, h, a(0), a(1)),
+        "funnel" => diagrams::funnel(w, h),
+        "nonIsoscelesTrapezoid" => diagrams::uneven_trapezoid(w, h, a(0), a(1)),
+        "flowChartOfflineStorage" => diagrams::offline_storage(w, h),
+        "cornerTabs" | "squareTabs" | "plaqueTabs" => diagrams::tabs(name, w, h),
+        "chartPlus" | "chartStar" | "chartX" => diagrams::chart_mark(name, w, h),
+        "leftRightArrowCallout" | "upDownArrowCallout" | "quadArrowCallout" => arrows::callout(name, w, h, a(0), a(1), a(2), a(3)),
         "bentArrow" => {
             let (t, hw, hl, r) = (
                 ss * a(0).clamp(0.0, 50000.0) / 1e5,
@@ -1597,6 +1627,10 @@ pub fn build(name: &str, w: f64, h: f64, adj: &[f64]) -> Option<Geometry> {
             let l = Pb::new().m(0.0, 0.0).l(w, h).take();
             Geometry { paths: vec![stroke_only(l)], text_rect: full, handles: vec![], sites: vec![Point::ZERO, Point::new(w, h)] }
         }
+        "lineInv" => {
+            let l = Pb::new().m(0.0, h).l(w, 0.0).take();
+            Geometry { paths: vec![stroke_only(l)], text_rect: full, handles: vec![], sites: vec![Point::new(0.0, h), Point::new(w, 0.0)] }
+        }
         "bentConnector2" => {
             let l = Pb::new().m(0.0, 0.0).l(w, 0.0).l(w, h).take();
             Geometry { paths: vec![stroke_only(l)], text_rect: full, handles: vec![], sites: vec![Point::ZERO, Point::new(w, h)] }
@@ -1609,11 +1643,7 @@ pub fn build(name: &str, w: f64, h: f64, adj: &[f64]) -> Option<Geometry> {
             g
         }
         "bentConnector4" | "bentConnector5" => connectors::bent(name == "bentConnector5", w, h, a(0), a(1), a(2)),
-        "curvedConnector2" | "curvedConnector3" | "curvedConnector4" | "curvedConnector5" => {
-            let x = w * if name == "curvedConnector2" { 100000.0 } else { a(0) } / 1e5;
-            let l = Pb::new().m(0.0, 0.0).c(x / 2.0, 0.0, x, h / 4.0, x, h / 2.0).c(x, h * 0.75, (x + w) / 2.0, h, w, h).take();
-            Geometry { paths: vec![stroke_only(l)], text_rect: full, handles: vec![], sites: vec![Point::ZERO, Point::new(w, h)] }
-        }
+        "curvedConnector2" | "curvedConnector3" | "curvedConnector4" | "curvedConnector5" => connectors::curved(name, w, h, a(0), a(1), a(2)),
         _ => return None,
     };
     Some(g)
@@ -2011,6 +2041,37 @@ mod tests {
         // Its curve passes through the box at 45°, 0.707 of the way out from the corner.
         assert_ne!(path.winding(Point::new(200.0 - 200.0 * 0.69, 100.0 - 100.0 * 0.69)), 0);
         assert_eq!(path.winding(Point::new(200.0 - 200.0 * 0.73, 100.0 - 100.0 * 0.73)), 0);
+    }
+
+    /// `ST_ShapeType` of ECMA-376: a name left out here is drawn as a rectangle in every Office kit.
+    const STANDARD: &str = "line lineInv triangle rtTriangle rect diamond parallelogram trapezoid nonIsoscelesTrapezoid pentagon hexagon \
+        heptagon octagon decagon dodecagon star4 star5 star6 star7 star8 star10 star12 star16 star24 star32 roundRect round1Rect \
+        round2SameRect round2DiagRect snipRoundRect snip1Rect snip2SameRect snip2DiagRect plaque ellipse teardrop homePlate chevron \
+        pieWedge pie blockArc donut noSmoking rightArrow leftArrow upArrow downArrow stripedRightArrow notchedRightArrow bentUpArrow \
+        leftRightArrow upDownArrow leftUpArrow leftRightUpArrow quadArrow leftArrowCallout rightArrowCallout upArrowCallout \
+        downArrowCallout leftRightArrowCallout upDownArrowCallout quadArrowCallout bentArrow uturnArrow circularArrow leftCircularArrow \
+        leftRightCircularArrow curvedRightArrow curvedLeftArrow curvedUpArrow curvedDownArrow swooshArrow cube can lightningBolt heart \
+        sun moon smileyFace irregularSeal1 irregularSeal2 foldedCorner bevel frame halfFrame corner diagStripe chord arc leftBracket \
+        rightBracket leftBrace rightBrace bracketPair bracePair straightConnector1 bentConnector2 bentConnector3 bentConnector4 \
+        bentConnector5 curvedConnector2 curvedConnector3 curvedConnector4 curvedConnector5 callout1 callout2 callout3 accentCallout1 \
+        accentCallout2 accentCallout3 borderCallout1 borderCallout2 borderCallout3 accentBorderCallout1 accentBorderCallout2 \
+        accentBorderCallout3 wedgeRectCallout wedgeRoundRectCallout wedgeEllipseCallout cloudCallout cloud ribbon ribbon2 ellipseRibbon \
+        ellipseRibbon2 leftRightRibbon verticalScroll horizontalScroll wave doubleWave plus flowChartProcess flowChartDecision \
+        flowChartInputOutput flowChartPredefinedProcess flowChartInternalStorage flowChartDocument flowChartMultidocument \
+        flowChartTerminator flowChartPreparation flowChartManualInput flowChartManualOperation flowChartConnector flowChartPunchedCard \
+        flowChartPunchedTape flowChartSummingJunction flowChartOr flowChartCollate flowChartSort flowChartExtract flowChartMerge \
+        flowChartOfflineStorage flowChartOnlineStorage flowChartMagneticTape flowChartMagneticDisk flowChartMagneticDrum \
+        flowChartDisplay flowChartDelay flowChartAlternateProcess flowChartOffpageConnector actionButtonBlank actionButtonHome \
+        actionButtonHelp actionButtonInformation actionButtonForwardNext actionButtonBackPrevious actionButtonEnd actionButtonBeginning \
+        actionButtonReturn actionButtonDocument actionButtonSound actionButtonMovie gear6 gear9 funnel mathPlus mathMinus mathMultiply \
+        mathDivide mathEqual mathNotEqual cornerTabs squareTabs plaqueTabs chartX chartStar chartPlus";
+
+    #[test]
+    fn every_shape_of_the_standard_is_drawn() {
+        let names: Vec<&str> = STANDARD.split_whitespace().collect();
+        assert_eq!(names.len(), 187);
+        let missing: Vec<&str> = names.into_iter().filter(|name| build(name, 200.0, 100.0, &[]).is_none()).collect();
+        assert!(missing.is_empty(), "{missing:?}");
     }
 
     #[test]

@@ -1605,22 +1605,48 @@ fn commit(
     Err(FileError::Io)
 }
 
-/// Moves `temp` to `target` unless `target` exists: a hard link fails when it does, atomically.
-/// Where the file system has no hard links, the target is claimed first, then replaced.
+/// Moves `temp` to `target` unless `target` exists, in one step: by a hard link, which fails when it does,
+/// and where the file system has none (FAT, the usual one of a small memory stick), by the system's move that
+/// replaces nothing. Where it has neither (exFAT under macOS), the target is claimed first, then replaced.
 fn place_new(temp: &Path, target: &Path) -> std::io::Result<()> {
-    match std::fs::hard_link(temp, target) {
+    // A move by the system's own call takes such a name up to its first zero, which is another file's.
+    if target.as_os_str().as_encoded_bytes().contains(&0) {
+        return Err(ErrorKind::InvalidInput.into());
+    }
+    place_new_by(temp, target, |from, to| std::fs::hard_link(from, to), move_new)
+}
+
+/// [`place_new`], given how the file system links a file and moves one to a new name.
+fn place_new_by(
+    temp: &Path,
+    target: &Path,
+    link: impl FnOnce(&Path, &Path) -> std::io::Result<()>,
+    move_new: impl FnOnce(&Path, &Path) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    match link(temp, target) {
         Ok(()) => {
             let _ = std::fs::remove_file(temp);
-            Ok(())
+            return Ok(());
         }
-        Err(error) if error.kind() == ErrorKind::AlreadyExists => Err(error),
-        Err(_) => {
-            OpenOptions::new().write(true).create_new(true).open(target)?;
-            std::fs::rename(temp, target).inspect_err(|_| {
-                let _ = std::fs::remove_file(target);
-            })
-        }
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => return Err(error),
+        Err(_) => {}
     }
+    match move_new(temp, target) {
+        Err(error) if error.kind() != ErrorKind::AlreadyExists => {}
+        moved => return moved,
+    }
+    OpenOptions::new().write(true).create_new(true).open(target)?;
+    std::fs::rename(temp, target).inspect_err(|_| {
+        let _ = std::fs::remove_file(target);
+    })
+}
+
+/// Moves `temp` to the new name `target` by the system's own move that replaces nothing. An error leaves `temp`.
+fn move_new(temp: &Path, target: &Path) -> std::io::Result<()> {
+    tempfile::TempPath::try_from_path(temp)?.persist_noclobber(target).map_err(|refused| {
+        let _ = refused.path.keep();
+        refused.error
+    })
 }
 
 /// The handle is the file as this commit wrote it: `written` before it was moved into place, of the
@@ -1651,6 +1677,97 @@ mod tests {
         let cut = sanitize_file_name(&long);
         assert_eq!(cut.chars().count(), 255);
         assert!(cut.ends_with(".pdf"));
+    }
+
+    /// regressions/issue-new-file-without-hard-links: a new file is put in place without replacing one that another
+    /// program put there, on a disk without hard links too.
+    #[test]
+    fn a_new_file_replaces_none_on_a_disk_without_hard_links() {
+        let dir = tempfile::tempdir().unwrap();
+        let (temp, target) = (dir.path().join(".kition-1.tmp"), dir.path().join("Report.pdf"));
+        let none = |_: &Path, _: &Path| Err(ErrorKind::Unsupported.into());
+        // The system's move, as a disk with one answers.
+        let moves = |from: &Path, to: &Path| match to.exists() {
+            true => Err(ErrorKind::AlreadyExists.into()),
+            false => std::fs::rename(from, to),
+        };
+        let staged = || std::fs::write(&temp, "mine").unwrap();
+        let read = |file: &Path| std::fs::read_to_string(file).ok();
+        for with_move in [true, false] {
+            let place = || if with_move { place_new_by(&temp, &target, none, moves) } else { place_new_by(&temp, &target, none, none) };
+            staged();
+            place().unwrap();
+            assert_eq!((read(&target).as_deref(), read(&temp)), (Some("mine"), None), "with a move: {with_move}");
+            staged();
+            std::fs::write(&target, "theirs").unwrap();
+            assert_eq!(place().unwrap_err().kind(), ErrorKind::AlreadyExists, "with a move: {with_move}");
+            assert_eq!((read(&target).as_deref(), read(&temp).as_deref()), (Some("theirs"), Some("mine")), "with a move: {with_move}");
+            std::fs::remove_file(&target).unwrap();
+        }
+        // The program puts it there once the link was tried: the move finds it.
+        let late = |from: &Path, to: &Path| {
+            std::fs::write(to, "theirs").unwrap();
+            moves(from, to)
+        };
+        assert_eq!(place_new_by(&temp, &target, none, late).unwrap_err().kind(), ErrorKind::AlreadyExists);
+        assert_eq!((read(&target).as_deref(), read(&temp).as_deref()), (Some("theirs"), Some("mine")));
+    }
+
+    /// The same with the system's own move, which the disks of these systems have: a file that is put there once
+    /// the link was tried stays, and a free name is taken.
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+    #[test]
+    fn a_new_file_is_moved_by_the_system_where_a_disk_has_no_hard_links() {
+        let dir = tempfile::tempdir().unwrap();
+        let (temp, target) = (dir.path().join(".kition-1.tmp"), dir.path().join("Report.pdf"));
+        let read = |file: &Path| std::fs::read_to_string(file).ok();
+        std::fs::write(&temp, "mine").unwrap();
+        let put_there = |_: &Path, to: &Path| {
+            std::fs::write(to, "theirs").unwrap();
+            Err(ErrorKind::Unsupported.into())
+        };
+        assert_eq!(place_new_by(&temp, &target, put_there, move_new).unwrap_err().kind(), ErrorKind::AlreadyExists);
+        assert_eq!((read(&target).as_deref(), read(&temp).as_deref()), (Some("theirs"), Some("mine")));
+        std::fs::remove_file(&target).unwrap();
+        move_new(&temp, &target).unwrap();
+        assert_eq!((read(&target).as_deref(), read(&temp)), (Some("mine"), None));
+    }
+
+    /// The system's own move makes no file under the new name first: who looks there meanwhile finds none, or the
+    /// whole one.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn a_new_file_is_never_seen_empty_while_the_system_moves_it() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let dir = tempfile::tempdir().unwrap();
+        let (temp, target) = (dir.path().join(".kition-1.tmp"), dir.path().join("Report.pdf"));
+        let done = AtomicBool::new(false);
+        let (moved, seen_empty) = std::thread::scope(|scope| {
+            let watcher = scope.spawn(|| {
+                let mut empty = false;
+                while !done.load(Ordering::Acquire) {
+                    empty |= std::fs::metadata(&target).is_ok_and(|file| file.len() == 0);
+                }
+                empty
+            });
+            let moved = (0..2_000).try_for_each(|_| {
+                std::fs::write(&temp, "mine")?;
+                move_new(&temp, &target)?;
+                std::fs::remove_file(&target)
+            });
+            done.store(true, Ordering::Release);
+            (moved, watcher.join().unwrap())
+        });
+        moved.unwrap();
+        assert!(!seen_empty);
+    }
+
+    /// A name with a zero in it is no name, and the part before the zero is not taken for it.
+    #[test]
+    fn a_new_file_with_a_zero_in_its_name_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(write_whole(&dir.path().join("report\0.pdf"), b"mine", true).unwrap_err().kind(), ErrorKind::InvalidInput);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
     }
 
     /// regressions/issue-save-after-full-disk: a chunk the disk took only in part stayed in the

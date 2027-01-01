@@ -12,13 +12,13 @@
 //! The kit lends its fonts through [`MathFonts`]: which face sets math and normal text, glyph
 //! ids, advances, ink bounds and shaping. Layout keeps nothing else of a kit.
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::sync::Arc;
 
 use super::table::{C, Construction, MathTable};
 use super::{
     Arg, BrkBin, BrkBinSub, ColJc, FracKind, LimLoc, MAX_DEPTH, MClass, MNode, MRun, MScr, MSty, MathProps, ScriptKind, is_integral, math_alnum,
-    parse_linear,
+    parse_linear, plain_letter,
 };
 use kition_kdm::color::Rgb;
 
@@ -34,6 +34,18 @@ pub trait MathFonts {
     fn text_face(&self, family: &str, bold: bool, italic: bool) -> TextFace<Self::Face>;
     /// A face that has `c`, when `face` lacks it.
     fn fallback(&self, c: char, face: &Self::Face) -> Option<Self::Face>;
+    /// The face a math face without a `MATH` table takes its signs from: those it lacks, and tall
+    /// brackets and roots, big operators and wide accents, which are made of its glyphs. Letters stay in
+    /// the math face.
+    fn signs(&self) -> Option<Self::Face> {
+        None
+    }
+    /// The `MATH` table of [`MathFonts::signs`]. A kit whose file for it is still to come asks for it and
+    /// answers none: the equation is set again when it came.
+    fn sign_table(&self, face: &Self::Face) -> Option<Arc<MathTable>> {
+        let _ = face;
+        None
+    }
     /// Whether two faces are the same face.
     fn same(&self, a: &Self::Face, b: &Self::Face) -> bool;
     fn covers(&self, face: &Self::Face, c: char) -> bool;
@@ -289,6 +301,7 @@ pub fn layout_equation<F: MathFonts>(
         faces: RefCell::new(vec![face.clone()]),
         face: 0,
         t: table,
+        signs: OnceCell::new(),
         stand_in: fonts.stands_in("Cambria Math"),
         upem: fonts.upem(&face).max(1.0),
         base,
@@ -456,12 +469,22 @@ impl Bx {
     }
 }
 
+/// The face signs of several sizes come from: the math face, or the one lent for them
+/// ([`MathFonts::signs`]).
+struct Signs {
+    face: Fi,
+    table: Arc<MathTable>,
+    upem: f32,
+}
+
 struct Ctx<'a, F: MathFonts> {
     fonts: &'a F,
     /// The faces used so far ([`Fi`] indexes them; the math face is 0).
     faces: RefCell<Vec<F::Face>>,
     face: Fi,
     t: Option<Arc<MathTable>>,
+    /// Looked up when the first sign needs a size ([`Ctx::signs`]).
+    signs: OnceCell<Option<Signs>>,
     /// Cambria Math is missing: its constants and glyph boxes stand in for the face's (see [`stand_in`]).
     stand_in: bool,
     upem: f32,
@@ -662,6 +685,34 @@ impl<F: MathFonts> Ctx<'_, F> {
         }
         faces.push(face);
         faces.len() - 1
+    }
+    /// Where a sign of another size comes from; `None` without a `MATH` table.
+    fn signs(&self) -> Option<&Signs> {
+        self.signs
+            .get_or_init(|| {
+                if let Some(table) = &self.t {
+                    return Some(Signs { face: self.face, table: table.clone(), upem: self.upem });
+                }
+                let face = self.fonts.signs()?;
+                let table = self.fonts.sign_table(&face)?;
+                Some(Signs { upem: self.fonts.upem(&face).max(1.0), face: self.intern(face), table })
+            })
+            .as_ref()
+    }
+    /// [`Ctx::signs`] when `face` is theirs. The math face's own signs need no other face's file.
+    fn signs_of(&self, face: Fi) -> Option<&Signs> {
+        if face == self.face && self.t.is_none() { None } else { self.signs().filter(|signs| signs.face == face) }
+    }
+    /// The face that draws `c`: the math face, for a sign it lacks the one signs come from, else any
+    /// other that has it.
+    fn face_of(&self, c: char) -> Fi {
+        let face = self.f(self.face);
+        if self.fonts.covers(&face, c) {
+            return self.face;
+        }
+        let sign = !c.is_alphabetic() || matches!(u32::from(c), 0x2100..=0x214F | 0x1D400..=0x1D7FF);
+        let signs = if sign { self.fonts.signs().filter(|signs| self.fonts.covers(signs, c)) } else { None };
+        signs.or_else(|| self.fonts.fallback(c, &face)).map_or(self.face, |face| self.intern(face))
     }
     fn scale(&self, level: u8) -> f32 {
         let (s1, s2) = match &self.t {
@@ -894,15 +945,14 @@ impl<F: MathFonts> Ctx<'_, F> {
     }
 
     /// A single glyph by id (size variants, assembly parts).
-    fn glyph_id(&self, gid: u32, size: f32, color: Rgb) -> Bx {
-        let face = self.face;
+    fn glyph_id(&self, face: Fi, gid: u32, size: f32, color: Rgb) -> Bx {
         let k = size / self.fonts.upem(&self.f(face)).max(1.0);
         let mut b = Bx { w: self.fonts.advance(&self.f(face), gid) * k, ..Default::default() };
         if let Some((_, y0, _, y1)) = self.fonts.bounds(&self.f(face), gid) {
             b.a = y1 * k;
             b.d = -y0 * k;
         }
-        if let Some(t) = &self.t {
+        if let Some(t) = self.signs_of(face).map(|signs| &signs.table) {
             b.ic = t.italics.get(&gid).copied().unwrap_or(0.0) * k;
         }
         b.items.push(MItem::Glyphs { face, size, color, synth_bold: false, synth_italic: false, glyphs: vec![(gid, 0.0, 0.0)], text: String::new() });
@@ -976,11 +1026,11 @@ impl<F: MathFonts> Ctx<'_, F> {
         let mut cur = String::new();
         let mut cur_k0 = 0usize;
         let mut cur_face: Option<Fi> = None;
-        let mut synth_italic = false;
-        let flush = |cur: &mut String, k0: usize, face: Option<Fi>, synth_italic: bool, out: &mut Vec<RunPart>| {
+        let mut synth = (false, false);
+        let flush = |cur: &mut String, k0: usize, face: Option<Fi>, synth: (bool, bool), out: &mut Vec<RunPart>| {
             if !cur.is_empty() {
                 let f = face.unwrap_or(self.face);
-                let b = self.text_atom(f, cur, size, st.level, color, (false, synth_italic), path, u0 + k0);
+                let b = self.text_atom(f, cur, size, st.level, color, synth, path, u0 + k0);
                 out.push(RunPart::Atom(b.cls(Cls::Ord)));
                 cur.clear();
             }
@@ -994,7 +1044,7 @@ impl<F: MathFonts> Ctx<'_, F> {
         };
         for (k, c) in r.text.chars().enumerate() {
             if c == '&' && !r.lit {
-                flush(&mut cur, cur_k0, cur_face, synth_italic, &mut out);
+                flush(&mut cur, cur_k0, cur_face, synth, &mut out);
                 out.push(RunPart::Align(blank(0.0, k)));
                 continue;
             }
@@ -1018,28 +1068,32 @@ impl<F: MathFonts> Ctx<'_, F> {
                 Some(MSty::BoldItalic) => (true, true),
                 None => (false, is_letter && !greek_cap && !st.upright && r.scr == MScr::Roman && !r.lit),
             };
-            let mapped = math_alnum(c, bold, italic, r.scr);
-            // Fall back to the plain letter (slanted) when the face lacks the math alphabet.
-            let (ch, slant) = if mapped != c && !self.fonts.covers(&self.f(self.face), mapped) { (c, italic) } else { (mapped, false) };
-            let face = if self.fonts.covers(&self.f(self.face), ch) || ch.is_whitespace() {
-                None
-            } else {
-                self.fonts.fallback(ch, &self.f(self.face)).map(|f| self.intern(f))
+            let has = |face: Fi, c: char| self.fonts.covers(&self.f(face), c);
+            // A letter written in a bold or italic math alphabet is set as such a letter is.
+            let (c, bold, italic) = match plain_letter(c) {
+                Some(plain) if !has(self.face, c) => plain,
+                _ => (c, bold, italic),
             };
+            let mapped = math_alnum(c, bold, italic, r.scr);
+            // Without the math alphabet the plain letter is slanted and emboldened; a script, Fraktur or
+            // double-struck one comes from the face signs come from.
+            let lacks = mapped != c && !has(self.face, mapped) && (r.scr == MScr::Roman || !has(self.face_of(mapped), mapped));
+            let (ch, asked) = if lacks { (c, (bold, italic)) } else { (mapped, (false, false)) };
+            let face = Some(self.face_of(ch)).filter(|face| *face != self.face && !ch.is_whitespace());
             let cls = if r.lit { Cls::Ord } else { class_of(ch) };
             if ch == ' ' || ch == '\u{2061}' || ch == '\u{2062}' || ch == '\u{2063}' || ch == '\u{200B}' {
-                flush(&mut cur, cur_k0, cur_face, synth_italic, &mut out);
+                flush(&mut cur, cur_k0, cur_face, synth, &mut out);
                 // Word sets a typed space in an equation about 0.4 em wide.
                 out.push(RunPart::Atom(blank(if ch == ' ' { size * 0.4 } else { 0.0 }, k)));
                 continue;
             }
             let same_face = cur_face == face;
-            if cls != Cls::Ord || !same_face || slant != synth_italic {
-                flush(&mut cur, cur_k0, cur_face, synth_italic, &mut out);
+            if cls != Cls::Ord || !same_face || asked != synth {
+                flush(&mut cur, cur_k0, cur_face, synth, &mut out);
             }
             if cls != Cls::Ord {
                 let f = face.unwrap_or(self.face);
-                let b = self.text_atom(f, &ch.to_string(), size, st.level, color, (false, slant), path, u0 + k);
+                let b = self.text_atom(f, &ch.to_string(), size, st.level, color, asked, path, u0 + k);
                 out.push(RunPart::Atom(b.cls(cls)));
                 continue;
             }
@@ -1047,10 +1101,10 @@ impl<F: MathFonts> Ctx<'_, F> {
                 cur_k0 = k;
             }
             cur_face = face;
-            synth_italic = slant;
+            synth = asked;
             cur.push(ch);
         }
-        flush(&mut cur, cur_k0, cur_face, synth_italic, &mut out);
+        flush(&mut cur, cur_k0, cur_face, synth, &mut out);
         out
     }
 
@@ -1062,39 +1116,16 @@ impl<F: MathFonts> Ctx<'_, F> {
                 let loc = lim_loc.unwrap_or(if is_integral(*chr) { LimLoc::SubSup } else { LimLoc::UndOvr });
                 let loc = if st.display { loc } else { LimLoc::SubSup };
                 let size = self.size(st);
-                let base_gid = self.fonts.glyph(&self.f(self.face), *chr);
-                let mut target = 0.0f32;
-                if st.display {
-                    target = match &self.t {
-                        Some(t) => t.display_operator_min_height * size / self.upem,
-                        None => size * 1.5,
-                    };
-                }
-                if *grow {
-                    target = target.max(e.a + e.d);
-                }
-                let op = if *grow && target > 0.0 && self.t.is_some() {
-                    self.stretch_v(base_gid, target, size).unwrap_or_else(|| self.glyph_id(base_gid, size, self.color))
-                } else if target > 0.0 && self.t.is_some() {
-                    // Word sets display operators about 1.2 em tall: the size variant nearest that.
-                    let want = target.min(size * 1.2) * self.upem / size;
-                    let (g, adv) = self
-                        .t
-                        .as_ref()
-                        .and_then(|t| t.vert.get(&base_gid))
-                        .and_then(|c| c.variants.iter().min_by(|a, b| (a.1 - want).abs().total_cmp(&(b.1 - want).abs())))
-                        .copied()
-                        .unwrap_or((base_gid, want));
-                    // A font without a variant near that size: scale the nearest one.
-                    let f = if adv > 0.0 { (want / adv).clamp(0.6, 1.5) } else { 1.0 };
-                    let f = if (0.9..=1.1).contains(&f) { 1.0 } else { f };
-                    self.glyph_id(g, size * f, self.color)
-                } else if base_gid != 0 {
-                    self.glyph_id(base_gid, size, self.color)
-                } else {
-                    let s = if st.display { size * 1.4 } else { size };
-                    self.glyphs(self.face, &chr.to_string(), s, 0, self.color, (false, false))
-                };
+                let content = if *grow { e.a + e.d } else { 0.0 };
+                let op = self.big_operator(*chr, st.display, *grow, content, size).unwrap_or_else(|| {
+                    let gid = self.fonts.glyph(&self.f(self.face), *chr);
+                    if gid != 0 {
+                        self.glyph_id(self.face, gid, size, self.color)
+                    } else {
+                        let s = if st.display { size * 1.4 } else { size };
+                        self.glyphs(self.face_of(*chr), &chr.to_string(), s, 0, self.color, (false, false))
+                    }
+                });
                 let op = op.named(*chr);
                 // Centre the operator on the math axis.
                 let dy = self.axis(st) - (op.a - op.d) / 2.0;
@@ -1123,6 +1154,28 @@ impl<F: MathFonts> Ctx<'_, F> {
             }
             _ => Vec::new(),
         }
+    }
+
+    /// The n-ary operator `chr` in the size a display equation sets it in (`display`), or as tall as what
+    /// follows it, `content` (`grow`). `None` when it needs no size of its own or no face has one.
+    fn big_operator(&self, chr: char, display: bool, grow: bool, content: f32, size: f32) -> Option<Bx> {
+        if !display && content <= 0.0 {
+            return None;
+        }
+        let Signs { face, table, upem } = self.signs()?;
+        let gid = Some(self.fonts.glyph(&self.f(*face), chr)).filter(|gid| *gid != 0)?;
+        let least = if display { table.display_operator_min_height * size / upem } else { 0.0 };
+        if grow {
+            return Some(self.stretch_v(chr, least.max(content), size).unwrap_or_else(|| self.glyph_id(*face, gid, size, self.color)));
+        }
+        // Word sets display operators about 1.2 em tall: the size variant nearest that.
+        let want = least.min(size * 1.2) * upem / size;
+        let near = |c: &Construction| c.variants.iter().min_by(|a, b| (a.1 - want).abs().total_cmp(&(b.1 - want).abs())).copied();
+        let (gid, tall) = table.vert.get(&gid).and_then(near).unwrap_or((gid, want));
+        // A font without a variant near that size: scale the nearest one.
+        let by = if tall > 0.0 { (want / tall).clamp(0.6, 1.5) } else { 1.0 };
+        let by = if (0.9..=1.1).contains(&by) { 1.0 } else { by };
+        Some(self.glyph_id(*face, gid, size * by, self.color))
     }
 
     /// Limits under and over `base` (centred), spaced as for big operators (`big`) or as
@@ -1256,29 +1309,29 @@ impl<F: MathFonts> Ctx<'_, F> {
         out
     }
 
-    /// A vertical size variant or assembly of `gid` at least `target` tall (`None` without a
-    /// `MATH` table or construction for the glyph).
-    fn stretch_v(&self, gid: u32, target: f32, size: f32) -> Option<Bx> {
-        let t = self.t.as_ref()?;
-        let con = t.vert.get(&gid)?;
-        self.stretch(con, t, target, size, true)
+    /// A vertical size variant or assembly of `c` at least `target` tall (`None` without a
+    /// `MATH` table or construction for the sign). It stands for `c` in the equation's text.
+    fn stretch_v(&self, c: char, target: f32, size: f32) -> Option<Bx> {
+        self.stretch(c, target, size, true).map(|b| b.named(c))
     }
 
-    fn stretch_h(&self, gid: u32, target: f32, size: f32) -> Option<Bx> {
-        let t = self.t.as_ref()?;
-        let con = t.horiz.get(&gid)?;
-        self.stretch(con, t, target, size, false)
+    fn stretch_h(&self, c: char, target: f32, size: f32) -> Option<Bx> {
+        self.stretch(c, target, size, false).map(|b| b.named(c))
     }
 
-    fn stretch(&self, con: &Construction, t: &MathTable, target: f32, size: f32, vertical: bool) -> Option<Bx> {
-        let k = size / self.upem;
+    fn stretch(&self, c: char, target: f32, size: f32, vertical: bool) -> Option<Bx> {
+        let Signs { face, table: t, upem } = self.signs()?;
+        let face = *face;
+        let gid = self.fonts.glyph(&self.f(face), c);
+        let con = if vertical { &t.vert } else { &t.horiz }.get(&gid)?;
+        let k = size / upem;
         let target_fu = target / k;
         // The first variant big enough.
         if let Some((g, _)) = con.variants.iter().find(|(_, adv)| *adv >= target_fu - 1.0) {
-            return Some(self.glyph_id(*g, size, self.color));
+            return Some(self.glyph_id(face, *g, size, self.color));
         }
         if con.parts.is_empty() {
-            return con.variants.last().map(|(g, _)| self.glyph_id(*g, size, self.color));
+            return con.variants.last().map(|(g, _)| self.glyph_id(face, *g, size, self.color));
         }
         // Assembly: repeat extenders until the parts span the target.
         let o = t.min_connector_overlap;
@@ -1311,12 +1364,12 @@ impl<F: MathFonts> Ctx<'_, F> {
         let mut glyphs = Vec::with_capacity(seq.len());
         for (i, p) in seq.iter().enumerate() {
             if vertical {
-                let y0 = self.fonts.bounds(&self.f(self.face), p.gid).map(|bb| bb.1).unwrap_or(0.0);
+                let y0 = self.fonts.bounds(&self.f(face), p.gid).map(|bb| bb.1).unwrap_or(0.0);
                 glyphs.push((p.gid, 0.0, (pos - y0) * k));
-                b.w = b.w.max(self.fonts.advance(&self.f(self.face), p.gid) * k);
+                b.w = b.w.max(self.fonts.advance(&self.f(face), p.gid) * k);
             } else {
                 glyphs.push((p.gid, pos * k, 0.0));
-                if let Some((_, y0, _, y1)) = self.fonts.bounds(&self.f(self.face), p.gid) {
+                if let Some((_, y0, _, y1)) = self.fonts.bounds(&self.f(face), p.gid) {
                     b.a = b.a.max(y1 * k);
                     b.d = b.d.max(-y0 * k);
                 }
@@ -1335,7 +1388,7 @@ impl<F: MathFonts> Ctx<'_, F> {
         } else {
             b.w = pos * k;
         }
-        b.items.push(MItem::Glyphs { face: self.face, size, color: self.color, synth_bold: false, synth_italic: false, glyphs, text: String::new() });
+        b.items.push(MItem::Glyphs { face, size, color: self.color, synth_bold: false, synth_italic: false, glyphs, text: String::new() });
         Some(b)
     }
 
@@ -1344,7 +1397,7 @@ impl<F: MathFonts> Ctx<'_, F> {
     fn delimiter(&self, c: char, a: f32, d: f32, st: St, grow: bool, exact: bool) -> Bx {
         let size = self.size(st);
         let axis = self.axis(st);
-        let mut glyph = self.glyphs(self.face, &c.to_string(), size, 0, self.color, (false, false));
+        let mut glyph = self.glyphs(self.face_of(c), &c.to_string(), size, 0, self.color, (false, false));
         glyph.glyph = None;
         if !grow {
             return glyph;
@@ -1359,9 +1412,10 @@ impl<F: MathFonts> Ctx<'_, F> {
             if h < share * target {
                 h = target;
             }
-            let gid = self.fonts.glyph(&self.f(self.face), c);
-            let big = if gid != 0 && h > glyph.a + glyph.d { self.stretch_v(gid, h, size) } else { None };
-            let g = big.map_or(glyph, |b| b.named(c));
+            // The least height is the plain sign's own: it takes no other face to draw it.
+            let plain = if self.t.is_some() { glyph.a + glyph.d } else { (glyph.a + glyph.d).max(first * size) };
+            let big = if h > plain { self.stretch_v(c, h, size) } else { None };
+            let g = big.unwrap_or(glyph);
             let (w, dy) = (g.w, axis - (g.a - g.d) / 2.0);
             let mut out = Bx { w, ..Default::default() };
             out.put(g, 0.0, dy);
@@ -1373,9 +1427,7 @@ impl<F: MathFonts> Ctx<'_, F> {
         if glyph.a + glyph.d >= target - size * 0.02 {
             return glyph;
         }
-        let gid = self.fonts.glyph(&self.f(self.face), c);
-        let Some(big) = (if gid != 0 { self.stretch_v(gid, target, size) } else { None }) else { return glyph };
-        let big = big.named(c);
+        let Some(big) = self.stretch_v(c, target, size) else { return glyph };
         let dy = if exact { (a - d) / 2.0 - (big.a - big.d) / 2.0 } else { axis - (big.a - big.d) / 2.0 };
         let mut out = Bx { w: big.w, ..Default::default() };
         out.put(big, 0.0, dy);
@@ -1536,9 +1588,9 @@ impl<F: MathFonts> Ctx<'_, F> {
             MNode::GroupChr { chr, top, e } => {
                 let b = self.sub(0, e, st, d);
                 let size = self.size(st);
-                let gid = self.fonts.glyph(&self.f(self.face), *chr);
-                let g =
-                    self.stretch_h(gid, b.w, size).unwrap_or_else(|| self.glyphs(self.face, &chr.to_string(), size, 0, self.color, (false, false)));
+                let g = self
+                    .stretch_h(*chr, b.w, size)
+                    .unwrap_or_else(|| self.glyphs(self.face_of(*chr), &chr.to_string(), size, 0, self.color, (false, false)));
                 let w = b.w.max(g.w);
                 let (ba, bd, bw) = (b.a, b.d, b.w);
                 let (ga, gd, gw) = (g.a, g.d, g.w);
@@ -1659,9 +1711,8 @@ impl<F: MathFonts> Ctx<'_, F> {
         let t = self.k(C::RadicalRuleThickness, st).max(0.4);
         let mut gap = if st.display { self.k(C::RadicalDisplayStyleVerticalGap, st) } else { self.k(C::RadicalVerticalGap, st) };
         let target = b.a + b.d + gap + t;
-        let gid = self.fonts.glyph(&self.f(self.face), '√');
-        let g = self.stretch_v(gid, if self.stand_in { stand_in_radical(target, size) } else { target }, size).unwrap_or_else(|| {
-            let mut g = self.glyphs(self.face, "√", size, 0, self.color, (false, false));
+        let g = self.stretch_v('√', if self.stand_in { stand_in_radical(target, size) } else { target }, size).unwrap_or_else(|| {
+            let mut g = self.glyphs(self.face_of('√'), "√", size, 0, self.color, (false, false));
             g.glyph = None;
             g
         });
@@ -1729,14 +1780,16 @@ impl<F: MathFonts> Ctx<'_, F> {
             out.last = l;
             return out;
         }
-        let gid = self.fonts.glyph(&self.f(self.face), chr);
+        let face = self.face_of(chr);
+        let upem = self.fonts.upem(&self.f(face)).max(1.0);
+        let gid = self.fonts.glyph(&self.f(face), chr);
         // Combining marks have no advance: compare the base with the accent's ink.
-        let ink = self.fonts.bounds(&self.f(self.face), gid).map(|(x0, _, x1, _)| (x1 - x0) * size / self.upem).unwrap_or(0.0);
+        let ink = self.fonts.bounds(&self.f(face), gid).map(|(x0, _, x1, _)| (x1 - x0) * size / upem).unwrap_or(0.0);
         let narrow = gid != 0 && b.w <= ink * 1.2;
         let mut acc = if wide_accent(chr) && gid != 0 && !narrow {
-            self.stretch_h(gid, b.w, size).unwrap_or_else(|| self.glyph_id(gid, size, color))
+            self.stretch_h(chr, b.w, size).unwrap_or_else(|| self.glyph_id(face, gid, size, color))
         } else if gid != 0 {
-            self.glyph_id(gid, size, color)
+            self.glyph_id(face, gid, size, color)
         } else {
             self.glyphs(self.face, &chr.to_string(), size, 0, color, (false, false))
         }
@@ -1744,22 +1797,26 @@ impl<F: MathFonts> Ctx<'_, F> {
         acc.glyph = None;
         // Horizontal: the base's attachment point under the accent's.
         let base_x = b.glyph.map(|(_, _, ax)| ax).unwrap_or(b.w / 2.0);
-        let acc_x = {
-            let single = acc.items.first().and_then(|it| match it {
-                MItem::Glyphs { glyphs, .. } if glyphs.len() == 1 => glyphs.first().map(|g| g.0),
-                _ => None,
-            });
-            let k = size / self.upem;
-            match single {
-                Some(g) => match self.t.as_ref().and_then(|t| t.top_accent.get(&g).copied()) {
+        let single = acc.items.first().and_then(|it| match it {
+            MItem::Glyphs { face, glyphs, .. } if glyphs.len() == 1 => glyphs.first().map(|g| (*face, g.0)),
+            _ => None,
+        });
+        // The accent's own font says where it attaches and over what height it stands.
+        let acc_x = match single {
+            Some((face, g)) => {
+                let k = size / self.fonts.upem(&self.f(face)).max(1.0);
+                match self.signs_of(face).and_then(|signs| signs.table.top_accent.get(&g).copied()) {
                     Some(v) => v * k,
-                    None => self.fonts.bounds(&self.f(self.face), g).map(|(x0, _, x1, _)| (x0 + x1) / 2.0 * k).unwrap_or(acc.w / 2.0),
-                },
-                None => acc.w / 2.0,
+                    None => self.fonts.bounds(&self.f(face), g).map(|(x0, _, x1, _)| (x0 + x1) / 2.0 * k).unwrap_or(acc.w / 2.0),
+                }
             }
+            None => acc.w / 2.0,
         };
         // Vertical: accents sit on an x-height base; taller bases push them up.
-        let abh = self.k(C::AccentBaseHeight, st);
+        let abh = match single.filter(|(face, _)| *face != self.face).and_then(|(face, _)| self.signs_of(face)) {
+            Some(signs) => signs.table.get(C::AccentBaseHeight) * size / signs.upem,
+            None => self.k(C::AccentBaseHeight, st),
+        };
         let raise = (b.a - abh).max(0.0);
         let (f, l, w, ic) = (b.first, b.last, b.w, b.ic);
         let glyph = b.glyph;
@@ -2562,6 +2619,131 @@ mod tests {
             .collect();
         assert_eq!(sizes.len(), 2, "{sizes:?}");
         assert!(sizes[1].0 < sizes[0].0 && sizes[1].1 > sizes[0].1, "{sizes:?}");
+    }
+
+    /// Face 0 has plain letters, digits, round brackets, a root and a sum in one size; face 2 lends signs
+    /// of any size, when its file is here (`true`).
+    struct Lent(bool);
+
+    impl MathFonts for Lent {
+        type Face = u8;
+        fn math_face(&self, _: &str) -> (u8, Option<Arc<MathTable>>) {
+            (0, None)
+        }
+        fn text_face(&self, _: &str, synth_bold: bool, synth_italic: bool) -> TextFace<u8> {
+            TextFace { face: 1, synth_bold, synth_italic }
+        }
+        fn fallback(&self, c: char, _: &u8) -> Option<u8> {
+            c.is_alphabetic().then_some(3)
+        }
+        fn signs(&self) -> Option<u8> {
+            Some(2)
+        }
+        fn stands_in(&self, _: &str) -> bool {
+            true
+        }
+        fn sign_table(&self, face: &u8) -> Option<Arc<MathTable>> {
+            assert_eq!(*face, 2);
+            self.0.then(|| {
+                // Each sign has one more size, 3 em tall and wide.
+                let sizes = |signs: &str| {
+                    signs.chars().map(|c| (c as u32, Construction { variants: vec![(1_000_000 + c as u32, 3000.0)], ..Default::default() })).collect()
+                };
+                let mut table = MathTable::default();
+                table.display_operator_min_height = 1200.0;
+                (table.vert, table.horiz) = (sizes("()√∑∮"), sizes("\u{20d7}"));
+                Arc::new(table)
+            })
+        }
+        fn same(&self, a: &u8, b: &u8) -> bool {
+            a == b
+        }
+        fn covers(&self, face: &u8, c: char) -> bool {
+            match face {
+                0 => c.is_ascii_alphanumeric() || "()√∑ ".contains(c),
+                2 => !Boxes.shape(&2, &c.to_string(), 0).is_empty() && !('α'..='ω').contains(&c),
+                _ => true,
+            }
+        }
+        fn glyph(&self, face: &u8, c: char) -> u32 {
+            if self.covers(face, c) { c as u32 } else { 0 }
+        }
+        fn upem(&self, _: &u8) -> f32 {
+            1000.0
+        }
+        fn advance(&self, _: &u8, _: u32) -> f32 {
+            500.0
+        }
+        fn bounds(&self, _: &u8, gid: u32) -> Option<(f32, f32, f32, f32)> {
+            Some((0.0, 0.0, 500.0, if gid > 1_000_000 { 3000.0 } else { 700.0 }))
+        }
+        fn weight(&self, _: &u8) -> f32 {
+            400.0
+        }
+        fn shape(&self, face: &u8, text: &str, _: u8) -> Vec<Shaped> {
+            text.char_indices().map(|(i, c)| Shaped { gid: self.glyph(face, c), cluster: i, x_advance: 500.0, ..Default::default() }).collect()
+        }
+    }
+
+    /// Each glyph run of `nodes` in [`Lent`]'s faces: its text, its face, its first glyph, and whether it is
+    /// emboldened and slanted.
+    fn lent(nodes: Arg, here: bool) -> Vec<(String, u8, u32, (bool, bool))> {
+        let text = Base { size: 10.0, color: Rgb(0, 0, 0), font: "Body".into() };
+        let math = Math { nodes, ..Default::default() };
+        layout_equation(&Lent(here), &math, "", &text, true, 400.0, &MathProps::default(), &mut 0)
+            .items
+            .into_iter()
+            .filter_map(|item| match item {
+                MItem::Glyphs { text, face, glyphs, synth_bold, synth_italic, .. } => {
+                    Some((text, face, glyphs.first()?.0, (synth_bold, synth_italic)))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// A math face without a table draws the letters; what it lacks, and what has to be larger than its
+    /// signs are, comes from the face lent for signs.
+    #[test]
+    fn signs_a_math_face_lacks_or_has_too_small_come_from_the_face_lent_for_them() {
+        let of = |runs: &[(String, u8, u32, (bool, bool))], c: char| {
+            let run = runs.iter().find(|run| run.0.contains(c));
+            run.map(|(_, face, gid, _)| (*face, *gid)).unwrap_or_else(|| panic!("{c:?} in {runs:?}"))
+        };
+        for c in ['(', '√', '∑'] {
+            let linear = "√(a/b)+(a/(b/c))+∑_i▒x";
+            assert_eq!(of(&lent(parse_linear(linear), true), c), (2, 1_000_000 + c as u32), "{c:?}: the larger one");
+            assert_eq!(of(&lent(parse_linear(linear), false), c), (0, c as u32), "{c:?}: the face's own until the file came");
+        }
+        assert_eq!(of(&lent(parse_linear("(1)"), true), '('), (0, '(' as u32), "a small bracket is the face's own");
+        for here in [true, false] {
+            assert_eq!(of(&lent(parse_linear("a⊕b"), here), '⊕'), (2, '⊕' as u32));
+            assert_eq!(of(&lent(parse_linear("a⊕b"), here), 'a'), (0, 'a' as u32));
+            assert_eq!(of(&lent(parse_linear("α"), here), 'α').0, 3, "a letter is no sign");
+        }
+        let arrow = |here| lent(vec![MNode::Acc { chr: '\u{20d7}', e: parse_linear("ab") }], here);
+        assert_eq!(of(&arrow(true), '\u{20d7}'), (2, 1_000_000 + 0x20d7));
+        assert_eq!(of(&arrow(false), '\u{20d7}'), (2, 0x20d7));
+        assert_eq!(of(&lent(parse_linear("∮_C▒x"), true), '∮'), (2, 1_000_000 + '∮' as u32));
+        assert_eq!(of(&lent(parse_linear("∮_C▒x"), false), '∮'), (2, '∮' as u32));
+    }
+
+    /// A face without the math alphabets has their bold and italic letters made of its own; a script,
+    /// Fraktur or double-struck one comes from the face lent for signs.
+    #[test]
+    fn letters_of_a_math_alphabet_the_face_lacks_are_its_own_in_that_style() {
+        let set = |text: &str, sty: Option<MSty>, scr: MScr| {
+            let run = MNode::Run(MRun { text: text.into(), sty, scr, ..Default::default() });
+            let runs = lent(vec![run], true);
+            assert_eq!(runs.len(), 1, "{runs:?}");
+            runs.into_iter().next().unwrap()
+        };
+        assert_eq!(set("F", Some(MSty::Bold), MScr::Roman), ("F".into(), 0, 'F' as u32, (true, false)));
+        assert_eq!(set("x", None, MScr::Roman), ("x".into(), 0, 'x' as u32, (false, true)));
+        assert_eq!(set("\u{1d465}", None, MScr::Roman), ("x".into(), 0, 'x' as u32, (false, true)));
+        assert_eq!(set("\u{1d400}", None, MScr::Roman), ("A".into(), 0, 'A' as u32, (true, false)));
+        assert_eq!(set("R", None, MScr::DoubleStruck), ("ℝ".into(), 2, 'ℝ' as u32, (false, false)));
+        assert_eq!(set("ℂ", None, MScr::Roman), ("ℂ".into(), 2, 'ℂ' as u32, (false, false)));
     }
 
     #[test]

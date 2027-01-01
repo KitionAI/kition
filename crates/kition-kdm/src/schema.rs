@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::comment::is_comment_type;
 use crate::{KdmError, Result};
 
 /// The KDM schema format version this build reads.
@@ -931,6 +932,14 @@ pub struct ReadOnlyWhen {
     pub values: Vec<String>,
 }
 
+impl FieldDef {
+    /// Whether the field is what holds comments or their threads (a document's list of threads), not
+    /// one that names one.
+    pub fn holds_comments(&self) -> bool {
+        self.of.as_deref().is_some_and(is_comment_type) && (self.kind.is_container() || self.owns)
+    }
+}
+
 impl TypeDef {
     /// Whether the object model may write an object of this type whose fields read `field`.
     /// `field` answers a register's value (for [`ReadOnlyWhen`]).
@@ -989,7 +998,7 @@ impl TryFrom<RawSchema> for Schema {
     type Error = KdmError;
 
     fn try_from(raw: RawSchema) -> Result<Self> {
-        let schema = Schema {
+        let mut schema = Schema {
             kdm: raw.kdm,
             kit: raw.kit,
             schema_version: raw.schema_version,
@@ -999,6 +1008,7 @@ impl TryFrom<RawSchema> for Schema {
             units: raw.units,
         };
         schema.check()?;
+        schema.keep_comments();
         Ok(schema)
     }
 }
@@ -1007,6 +1017,23 @@ impl Schema {
     pub fn parse(json: &str) -> Result<Self> {
         let raw: RawSchema = serde_json::from_str(json).map_err(|error| KdmError::Schema(error.to_string()))?;
         Schema::try_from(raw)
+    }
+
+    /// Makes the comment types read-only for the object model, and every list of them in another type
+    /// (rule OM8): one place for a batch, a projection, `model.describe` and what reads it. A kit's
+    /// schema says the same or nothing.
+    fn keep_comments(&mut self) {
+        for (ty, def) in &mut self.types {
+            if is_comment_type(ty) {
+                def.read_only = true;
+                def.read_only_when = None;
+                def.batch_ops.clear();
+                continue;
+            }
+            for field in def.fields.values_mut().filter(|field| field.holds_comments()) {
+                field.read_only = true;
+            }
+        }
     }
 
     fn check(&self) -> Result<()> {

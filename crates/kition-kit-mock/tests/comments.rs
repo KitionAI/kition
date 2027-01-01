@@ -82,6 +82,19 @@ impl CommentKit for Mock {
         Ok(self.runtime.block_on(kit.request("command.execute", call, LIMIT)).map_err(refused)?["result"].clone())
     }
 
+    fn describe(&mut self) -> Result<Option<Value>, String> {
+        self.request("model.describe", json!({ "documentId": self.id })).map(Some)
+    }
+
+    fn batch(&mut self, ops: Value) -> Result<Value, CommentRefusal> {
+        let call = json!({ "documentId": self.id, "ops": ops, "origin": { "kind": "agent", "principal": "person:local" } });
+        let kit = self.kit().map_err(|error| CommentRefusal::new(error, "stopped"))?;
+        self.runtime.block_on(kit.request("model.batch", call, LIMIT)).map_err(|error| {
+            let code = error.rpc().and_then(|rpc| rpc.data.as_ref()?["model"]["code"].as_str().map(str::to_owned));
+            CommentRefusal { code: code.unwrap_or_default(), words: said(error) }
+        })
+    }
+
     fn state(&mut self) -> Result<Value, String> {
         let open = self.request("file.list", json!({}))?;
         let documents = open["documents"].as_array().ok_or_else(|| format!("no documents in {open}"))?;

@@ -116,33 +116,34 @@ async fn shared_comment_batches_match_commands_and_refuse_deleted_reply_targets(
                 let basis = f.revision(ME).await;
                 let target = if command == "comment.edit" { "held-comment" } else { "held" };
                 let changed = if change == "unrelated" { "other" } else { "held" };
-                let op = match change {
-                    "deleted" => json!({"op":"delete","target":target}),
-                    _ if command == "comment.edit" => {
-                        json!({"op":"text.insert","target":format!("{changed}-comment"),"field":"body","index":0,"text":"Theirs "})
-                    }
-                    _ if command == "comment.reply" => json!({"op":"list.remove","target":changed,"field":"comments","index":0}),
-                    _ => json!({"op":"set","target":changed,"field":"resolved","value":true}),
+                // The other's change is a comment command too: the thread deleted with its comments, the
+                // same comment edited, another answer, the thread resolved.
+                let (theirs, on) = match change {
+                    "deleted" => ("comment.delete", "held".to_owned()),
+                    _ if command == "comment.edit" => ("comment.edit", format!("{changed}-comment")),
+                    _ if command == "comment.reply" => ("comment.reply", changed.to_owned()),
+                    _ => ("comment.resolve", changed.to_owned()),
                 };
                 if change != "fresh" {
-                    f.ok(OTHER, "batch", json!({"ops":[op]})).await;
+                    f.ok(OTHER, "run", json!({"steps":[{"command":theirs,"params":{"target":on}}]})).await;
                 }
                 let before = f.read();
                 let mut input = comment_write(command, target, raw);
                 input["basis"] = json!(basis);
                 let result = f.call(ME, if raw { "batch" } else { "run" }, input).await;
-                if matches!(change, "fresh" | "unrelated") || command == "comment.delete" && change == "held" {
+                // A target that is gone has no type to be read-only, and is said to be deleted; a reply makes
+                // its comment first, which is refused before its thread is looked at.
+                if raw && (change != "deleted" || command == "comment.reply") {
+                    // Read-only comes before what others changed: reading again would not help.
+                    let error = result.expect_err("a batch writes no comment");
+                    assert_eq!(error["error"]["code"], "read-only", "{command}/{change}: {error}");
+                    assert_eq!(f.read(), before);
+                } else if matches!(change, "fresh" | "unrelated") || command == "comment.delete" && change == "held" {
                     assert!(result.is_ok(), "{command}/{raw}/{change}: {result:?}");
                     assert_ne!(f.read(), before);
                 } else {
                     let error = result.expect_err("changed comment premise must refuse");
-                    let reason = if change == "deleted" {
-                        "deleted"
-                    } else if raw && command == "comment.reply" {
-                        "relocated"
-                    } else {
-                        "changed"
-                    };
+                    let reason = if change == "deleted" { "deleted" } else { "changed" };
                     assert!(
                         error["conflicts"]
                             .as_array()
@@ -159,17 +160,108 @@ async fn shared_comment_batches_match_commands_and_refuse_deleted_reply_targets(
     }
 }
 
+/// A raw operation on comments is refused as read-only before anything runs and whoever wrote them
+/// since: without a `basis`, after a command in the same batch, and for a new thread. The refusal names
+/// the operation and the comment commands, and a batch of those runs.
+#[tokio::test]
+async fn shared_comment_writes_are_the_comment_commands_in_a_batch_too() {
+    let env = "KITION_KIT_MOCK_ORDER=list KITION_KIT_MOCK_COMMENTS=1 KITION_KIT_MOCK_BATCH=commands";
+    let f = Fixture::new("commentbatches", env, "new").expect("build mock");
+    let resolve = json!({"op":"command","id":"comment.resolve","params":{"target":"held"}});
+    let author = json!({"op":"set","target":"held-comment","field":"author","value":"bob"});
+    let thread = json!({"op":"create","type":"CommentThread","fields":{"anchor":{"ids":["root-comments"]}}});
+    let moved = json!({"op":"list.move","target":"held","field":"comments","from":0,"to":1});
+    let before = f.read();
+    for (ops, index) in
+        [(json!([author]), 0), (json!([thread]), 0), (json!([moved]), 0), (json!([resolve, author]), 1), (json!([resolve, thread]), 1)]
+    {
+        let error = f.refused(ME, "batch", json!({"ops":ops})).await;
+        assert_eq!((&error["error"]["code"], &error["error"]["index"]), (&json!("read-only"), &json!(index)), "{ops}: {error}");
+        let message = error["error"]["message"].as_str().unwrap_or_default();
+        assert!(message.contains("`comment.edit`") && message.contains("check who may change them"), "{ops}: {error}");
+        assert_eq!(f.read(), before, "{ops}");
+    }
+    f.ok(ME, "batch", json!({"ops":[resolve]})).await;
+    assert_ne!(f.read(), before);
+    f.shutdown().await;
+}
+
+/// A later operation on a thread the batch made itself, by its name, is refused at its own place.
+#[tokio::test]
+async fn shared_comment_writes_through_a_name_are_refused_at_their_own_place() {
+    let env = "KITION_KIT_MOCK_ORDER=list KITION_KIT_MOCK_COMMENTS=shared KITION_KIT_MOCK_BATCH=commands";
+    let f = Fixture::new("commentnames", env, "").expect("build mock");
+    let add = json!({"op":"command","id":"comment.add","ref":"$t","params":{"anchor":{"ids":["circle"]},"body":"Why?"}});
+    let resolved = json!({"op":"set","target":"$t","field":"resolved","value":true});
+    let before = f.read();
+    for (ops, index) in [(json!([add, resolved]), 1), (json!([add, {"op":"command","id":"shape.delete","params":{"id":"square"}}, resolved]), 2)] {
+        let error = f.refused(ME, "batch", json!({"ops":ops})).await;
+        assert_eq!((&error["error"]["code"], &error["error"]["index"]), (&json!("read-only"), &json!(index)), "{ops}: {error}");
+        assert_eq!(f.read(), before, "{ops}");
+    }
+    f.shutdown().await;
+}
+
+/// Runs one comment write as `agent`; the id it answers.
+async fn act(f: &Fixture, agent: &str, command: &str, params: Value) -> String {
+    let basis = f.revision(agent).await;
+    let answer = f.ok(agent, "run", json!({"basis":basis,"steps":[{"command":command,"params":params}]})).await;
+    answer["completed"][0]["result"]["id"].as_str().unwrap_or_default().to_owned()
+}
+
+/// The id of the first comment of `thread`, as `comment.list` gives it.
+async fn first_comment(f: &Fixture, thread: &str) -> String {
+    let view = f.native.open(kition_kits::Caller::Agent, &f.path()).await.unwrap();
+    let listed = f.native.execute(kition_kits::Caller::User, view.kit_id, &view.document_id, "comment.list", Default::default()).await.unwrap();
+    let listed = listed.result.unwrap_or_default();
+    let threads = listed["threads"].as_array().unwrap_or_else(|| panic!("{listed}"));
+    let found = threads.iter().find(|listed| listed["id"] == thread).unwrap_or_else(|| panic!("no {thread}: {listed}"));
+    found["comments"][0]["id"].as_str().unwrap().to_owned()
+}
+
+/// Whom a comment mentions is part of what its delete takes away and its edit writes over, in a kit that keeps that in
+/// the shared type.
+#[tokio::test]
+async fn a_comments_mentions_are_held_by_its_delete() {
+    let env = "KITION_KIT_MOCK_ORDER=list KITION_KIT_MOCK_COMMENTS=shared KITION_KIT_MOCK_COMMENT_MENTIONS=1";
+    for changed in [false, true] {
+        let f = Fixture::new("commentmentions", env, "").expect("build mock");
+        let mention = |person: &str| json!([{"person":person,"name":"Bo","start":0,"length":3}]);
+        let added = json!({"anchor":{"ids":["circle"]},"body":"@Bo right?","mentions":mention("u_7")});
+        let thread = act(&f, OTHER, "comment.add", added).await;
+        let comment = first_comment(&f, &thread).await;
+        let basis = f.revision(ME).await;
+        if changed {
+            act(&f, OTHER, "comment.edit", json!({"id":comment,"body":"@Bo right?","mentions":mention("u_8")})).await;
+        }
+        let before = f.read();
+        if changed {
+            let edit = json!({"command":"comment.edit","params":{"id":comment,"body":"@Bo wrong?"}});
+            let refused = f.refused(ME, "run", json!({"basis":basis,"steps":[edit]})).await;
+            assert_conflict(&refused);
+            assert_eq!(conflict(&refused, &comment)["reason"], "changed", "{refused}");
+            assert_eq!(f.read(), before, "nothing is edited");
+        }
+        let result = f.call(ME, "run", json!({"basis":basis,"steps":[{"command":"comment.delete","params":{"id":comment}}]})).await;
+        if changed {
+            let refused = result.expect_err("a comment that asks another person now must refuse its delete");
+            assert_conflict(&refused);
+            assert_eq!(conflict(&refused, &comment)["reason"], "changed", "{refused}");
+            assert_eq!(f.read(), before, "nothing is deleted");
+        } else {
+            assert!(result.is_ok(), "{result:?}");
+            assert_ne!(f.read(), before, "the comment is gone");
+        }
+        f.shutdown().await;
+    }
+}
+
 /// `comment.delete` of a whole thread takes every comment in it, so it holds them: one written or
 /// changed since the agent read the thread refuses it, and nothing is deleted. What happens in
 /// another thread does not. The premise is the one Kition states for every kit
 /// (`kition_kit::comments::premise`).
 #[tokio::test]
 async fn deleting_a_thread_holds_the_comments_in_it() {
-    async fn act(f: &Fixture, agent: &str, command: &str, params: Value) -> String {
-        let basis = f.revision(agent).await;
-        let answer = f.ok(agent, "run", json!({"basis":basis,"steps":[{"command":command,"params":params}]})).await;
-        answer["completed"][0]["result"]["id"].as_str().unwrap_or_default().to_owned()
-    }
     for change in ["none", "reply", "edit", "unrelated"] {
         let f = Fixture::new("commentthreads", "KITION_KIT_MOCK_ORDER=list KITION_KIT_MOCK_COMMENTS=shared", "").expect("build mock");
         let held = act(&f, ME, "comment.add", json!({"anchor":{"ids":["circle"]},"body":"Why a circle?"})).await;

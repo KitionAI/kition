@@ -2,7 +2,7 @@
 [package]
 name = "kition-resources"
 description = "The files the kits bring that not every document needs, kept once for every kit of a machine: the lock that lists a kit's, and the folder that holds them by their content."
-version = "0.2.2026123007"
+version = "0.2.2027010100"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

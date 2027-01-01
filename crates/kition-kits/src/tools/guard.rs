@@ -47,6 +47,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
+use kition_kdm::comment;
 use serde_json::{Map, Value, json};
 
 use super::context::Acts;
@@ -1577,6 +1578,20 @@ fn held_ids(value: &Value) -> Vec<String> {
     }
 }
 
+/// Adds whom a comment mentions to what its edit or its delete holds, beside its words, which Kition states of its
+/// `id` alone (`kition_kit::comments::premise`): only the document's schema tells whether the shared type `Comment`
+/// keeps that. An object of another type that a kit names by a comment's id has no field of that name to hold.
+fn hold_mentions(described: &Described, command: &str, declared: &mut BTreeMap<String, Need>) {
+    if !matches!(command, "comment.edit" | "comment.delete") || described.field("Comment", "mentions").is_none() {
+        return;
+    }
+    for (_, need) in declared.iter_mut().filter(|(id, _)| id.starts_with("comment:")) {
+        if let Some(fields) = need.fields.as_mut().filter(|fields| fields.contains("body")) {
+            fields.insert("mentions".to_owned());
+        }
+    }
+}
+
 /// The ids each field [`follow`] read names (`None`: it cannot be read), and how many more fields it
 /// may read.
 struct Followed {
@@ -2862,6 +2877,21 @@ impl From<()> for ContractError {
     }
 }
 
+/// What of a document's comments the raw operation `op` writes, on an object of the type `ty` (a new
+/// one, for `create`), as its refusal names it. `None`: no comment, and no list of them.
+fn comments_written(name: &str, ty: &str, def: &Value, op: &Value) -> Option<String> {
+    if comment::is_comment_type(ty) {
+        return Some(if name == "create" {
+            format!("no new `{ty}` is made here")
+        } else {
+            format!("`{}` is a `{ty}`", id_text(&op["target"]).unwrap_or_default())
+        });
+    }
+    let field = op["field"].as_str()?;
+    def["fields"][field]["of"].as_str().filter(|of| comment::is_comment_type(of))?;
+    Some(format!("`{ty}.{field}` holds comments"))
+}
+
 /// Resolve the kit's declared premise contract without writing to the source document.
 pub(crate) async fn batch_contract(kits: &KitManager, view: Reader<'_>, ops: &[Value]) -> Result<Vec<Value>, ContractError> {
     let described = view.described(kits).await.ok_or(())?;
@@ -2944,7 +2974,11 @@ pub(crate) async fn batch_contract(kits: &KitManager, view: Reader<'_>, ops: &[V
                     Err(ContractError::Missing)
                 };
                 let _ = view.context(kits, "plan", Map::from_iter([("action".into(), json!("end")), ("token".into(), json!(token))])).await;
-                guarded.extend(result?);
+                // The operation was looked at alone: its refusal names its place in the batch.
+                guarded.extend(result.map_err(|refused| match refused {
+                    ContractError::Invalid(error) => ContractError::Invalid(error.at(Some(index))),
+                    ContractError::Missing => ContractError::Missing,
+                })?);
                 continue;
             }
             guarded.push(op.clone());
@@ -2973,6 +3007,12 @@ pub(crate) async fn batch_contract(kits: &KitManager, view: Reader<'_>, ops: &[V
         }
         let mut def = &described["types"][&ty];
         if def["readOnly"] == true || mapped_op["field"].as_str().is_some_and(|field| def["fields"][field]["readOnly"] == true) {
+            // Comments: said at once. That another changed one is no reason to read it and try again.
+            if let Some(what) = comments_written(name, &ty, def, &mapped_op) {
+                let error =
+                    super::KitToolError::new(super::ErrorCode::Batch(kition_kdm::batch::BatchErrorCode::ReadOnly), comment::batch_refusal(&what));
+                return Err(ContractError::Invalid(error.at(Some(index))));
+            }
             guarded.push(op.clone());
             continue;
         }
@@ -4197,6 +4237,7 @@ async fn conflicts_at(
                 add_need(&mut declared, id, Need::of_premise(premise));
             }
         }
+        hold_mentions(&described, &step.ask.command, &mut declared);
         ids.extend(declared);
         for (id, need) in ids {
             add_need(&mut targets, id, need);

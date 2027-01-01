@@ -17,7 +17,7 @@
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-use kition_kits::{Caller, KitDefinition, KitManager};
+use kition_kits::{Caller, ExpectedVersion, FileWrite, KitDefinition, KitManager};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
@@ -107,7 +107,7 @@ impl Fixture {
                     comments: Some(&part),
                 };
                 store
-                    .write_entry(access, &file_id, kition_document_store::Save { write, checkpoint: None, expected: None })
+                    .write_entry(access, &file_id, kition_document_store::Save { write, checkpoint: None, expected: None, file: None })
                     .unwrap()
                     .written
                     .generation
@@ -219,7 +219,11 @@ async fn a_clean_reused_document_follows_stored_data_that_moved_on() {
     let meta = json!({ "fileId": file_id, "kit": "kit.example", "path": FILE, "fileStamp": "s" });
     let write = kition_document_store::Write { meta: &meta, snapshot: b"editor", version: "AQ==", blobs: None, comments: None };
     store
-        .write_entry(kition_document_store::Access::Writer, &file_id, kition_document_store::Save { write, checkpoint: None, expected: None })
+        .write_entry(
+            kition_document_store::Access::Writer,
+            &file_id,
+            kition_document_store::Save { write, checkpoint: None, expected: None, file: None },
+        )
         .unwrap();
     assert_eq!(f.open().await, id);
     assert_eq!(f.held(&id).await, Vec::<String>::new(), "the deleted thread is gone from the reused document");
@@ -361,6 +365,22 @@ async fn a_merge_refuses_while_the_document_holds_unsaved_edits() {
     let merged = kition_kits::drafts::merge(&f.kits, FILE, true, None).await.unwrap_or_else(|error| panic!("{}", error.message));
     assert_eq!(merged["merged"], true, "{merged}");
     assert_eq!(std::fs::read_to_string(f.root().join(FILE)).unwrap(), "plan, drafted");
+    f.kits.shutdown().await;
+}
+
+/// regressions/issue-draft-changed-as-it-merges: that is said at once, also while an edit of the draft is
+/// under way, which a merge waits for.
+#[tokio::test]
+async fn a_merge_over_unsaved_edits_is_refused_without_a_wait_for_the_draft() {
+    let f = Fixture::new();
+    f.file_draft("plan", "plan, drafted");
+    let id = f.open().await;
+    f.append(&id, " unsaved").await;
+    let store = f.store();
+    let editing = store.lock_drafts(&store.file_id(FILE).unwrap().unwrap()).unwrap();
+    let refused = kition_kits::drafts::merge(&f.kits, FILE, false, None).await.expect_err("merged over unsaved edits");
+    drop(editing);
+    assert_eq!(refused.code, "unsaved", "{}", refused.message);
     f.kits.shutdown().await;
 }
 
@@ -876,4 +896,76 @@ async fn a_draft_edited_since_its_comparison_is_neither_merged_nor_discarded() {
     assert_eq!(merged.unwrap_or_else(|error| panic!("{}", error.message))["merged"], true);
     assert_eq!(std::fs::read_to_string(f.root().join(FILE)).unwrap(), "plan drafted drafted");
     f.kits.shutdown().await;
+}
+
+/// regressions/issue-host-saves-over-the-content-it-read: another program wrote as many other bytes and gave the
+/// file its time back, so the version is the one the editor read and the content is not.
+#[test]
+fn a_hosts_save_is_refused_over_other_content_than_it_names() {
+    let f = Fixture::new();
+    let file = f.root().join(FILE);
+    let metadata = std::fs::metadata(&file).unwrap();
+    let (stamp, time) = (kition_document_store::file_stamp(&metadata), metadata.modified().unwrap());
+    let read = hex::encode(Sha256::digest("plan"));
+    std::fs::write(&file, "PLAN").unwrap();
+    std::fs::File::options().write(true).open(&file).unwrap().set_modified(time).unwrap();
+
+    let expected = ExpectedVersion { stamp: &stamp, of: kition_document_store::file_stamp };
+    let save =
+        |expected, sha256| f.kits.write_file(FILE, b"mine", FileWrite::Save { document: FILE, expected, sha256: Some(sha256), protects: false });
+    for expected in [Some(expected), None] {
+        let refused = save(expected, &read).unwrap_err();
+        assert!(refused.to_string().contains("changed since"), "{refused}");
+        assert_eq!(std::fs::read(&file).unwrap(), b"PLAN");
+        assert_eq!(originals(&f), [""; 0], "it is asked before an original is kept");
+    }
+    let there = hex::encode(Sha256::digest("PLAN"));
+    save(Some(expected), &there).unwrap();
+    assert_eq!(std::fs::read(&file).unwrap(), b"mine");
+    assert_eq!(originals(&f), [there.as_str()]);
+
+    // Not there any more: it is not brought back.
+    std::fs::remove_file(&file).unwrap();
+    let mine = hex::encode(Sha256::digest("mine"));
+    assert!(save(None, &mine).unwrap_err().to_string().contains("changed since"));
+    assert!(!file.exists());
+}
+
+/// The SHA-256 of each original kept of the file.
+fn originals(f: &Fixture) -> Vec<String> {
+    f.store().originals(FILE).unwrap().list().unwrap().into_iter().map(|original| original.sha256).collect()
+}
+
+/// regressions/issue-host-saves-over-the-content-it-read: the other bytes come while the save is made, at the size
+/// and with the time of the file that was there. The content is asked for again once the save's bytes are on the disk.
+#[test]
+fn a_file_put_there_while_a_save_is_made_is_left_when_the_save_names_the_content() {
+    /// The file, and how often the save has asked for its version: once before it writes, and again after.
+    static ASKED: std::sync::Mutex<Option<(PathBuf, u8)>> = std::sync::Mutex::new(None);
+    fn stamp(metadata: &std::fs::Metadata) -> String {
+        if let Some((file, asked)) = ASKED.lock().unwrap().as_mut() {
+            *asked += 1;
+            if *asked == 2 {
+                let folder = file.parent().unwrap();
+                assert!(std::fs::read_dir(folder).unwrap().any(|entry| std::fs::read(entry.unwrap().path()).is_ok_and(|bytes| bytes == b"mine")));
+                let theirs = folder.join("theirs");
+                std::fs::write(&theirs, "PLAN").unwrap();
+                std::fs::File::options().write(true).open(&theirs).unwrap().set_modified(metadata.modified().unwrap()).unwrap();
+                std::fs::rename(theirs, file).unwrap();
+            }
+        }
+        kition_document_store::file_stamp(metadata)
+    }
+    let f = Fixture::new();
+    let file = f.root().join(FILE);
+    let read = stamp(&std::fs::metadata(&file).unwrap());
+    *ASKED.lock().unwrap() = Some((file.clone(), 0));
+    let content = hex::encode(Sha256::digest("plan"));
+    let expected = Some(ExpectedVersion { stamp: &read, of: stamp });
+    let saved = f.kits.write_file(FILE, b"mine", FileWrite::Save { document: FILE, expected, sha256: Some(&content), protects: false });
+    let asked = ASKED.lock().unwrap().take().map(|(_, asked)| asked);
+    assert!(saved.unwrap_err().to_string().contains("changed since"));
+    assert_eq!(asked, Some(2));
+    assert_eq!(std::fs::read(&file).unwrap(), b"PLAN");
+    assert_eq!(originals(&f), [content], "the file the editor read was kept before that");
 }

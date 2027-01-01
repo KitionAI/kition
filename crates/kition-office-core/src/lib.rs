@@ -22,6 +22,7 @@
 //! - [`chart`] and [`ink`]: charts (`KitDrawing` 1.1) and ink strokes (1.2);
 //! - [`custgeom`]: DrawingML custom geometry (`a:custGeom`) read from a kit's XML tree into
 //!   stored paths, and written back;
+//! - [`encryption`]: Office files that open only with a password, decrypted and encrypted;
 //! - [`original`]: a saved file whose unchanged parts are as the opened file had them;
 //! - [`stored`]: the values the kits store in their files (colours, fills, lines, effects,
 //!   themes, geometry, pictures, document properties), one JSON form for all three.
@@ -35,6 +36,7 @@ pub mod custgeom;
 pub mod display;
 pub mod drawingml;
 pub mod edit;
+pub mod encryption;
 pub mod geom;
 pub mod ink;
 pub mod math;

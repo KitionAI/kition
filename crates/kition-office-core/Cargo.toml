@@ -2,7 +2,7 @@
 [package]
 name = "kition-office-core"
 description = "What Kition's Office kits (doc, sheet, slide) share: drawing objects (frames, preset geometry, the KitDrawing object model and commands, hit testing, gestures, display lists), charts, ink and text warps"
-version = "0.2.2026123007"
+version = "0.2.2027010100"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -21,5 +21,18 @@ kition-kdm = { path = "../kition-kdm" }
 kurbo = { version = "0.13", features = ["serde"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
+# Files that open with a password (`encryption`): the compound file, the ciphers and hashes, and random salts.
+aes = "0.9"
+base64 = "0.22"
+cfb = "0.15"
+getrandom = "0.3"
+hmac = "0.13"
+sha1 = "0.11"
+sha2 = "0.11"
+zeroize = "1"
 zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
 
+
+# The browser's `crypto.getRandomValues` for the salts and keys.
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+getrandom = { version = "0.3", features = ["wasm_js"] }

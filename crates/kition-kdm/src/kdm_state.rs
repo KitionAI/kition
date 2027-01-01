@@ -960,12 +960,14 @@ impl KdmState {
     /// changes go. For a KDM state whose changes were refused where they were sent (a scratch
     /// KDM state whose change the engine did not take): its log up to `version` stays, so
     /// [`KdmState::changes_since`] an earlier version still answers, as it would not on a KDM state
-    /// loaded again. Refuses ([`KdmError::HistoryMissing`]) a version on another line, ahead of
-    /// this KDM state, or older than its log; then nothing changes. Answers the objects whose state
-    /// changed.
+    /// loaded again. In live editing that is any version since what the server agreed to, also the
+    /// one before the first change that waits, which is on the server's line. Refuses
+    /// ([`KdmError::HistoryMissing`]) a version on another line, ahead of this KDM state, or older
+    /// than its log; then nothing changes. Answers the objects whose state changed.
     pub fn take_back_to(&mut self, version: &Version) -> Result<BTreeSet<ObjectId>> {
         let Some((lineage, seq)) = version.0 else { return Err(KdmError::HistoryMissing(VERSION_NOT_HELD.into())) };
-        if lineage != self.lineage || seq > self.seq || self.live.is_some_and(|live| seq < live.agreed) {
+        let agreed = self.live.is_some_and(|live| lineage == live.lineage && seq == live.agreed);
+        if !agreed && (lineage != self.lineage || seq > self.seq || self.live.is_some_and(|live| seq < live.agreed)) {
             return Err(KdmError::HistoryMissing(VERSION_NOT_HELD.into()));
         }
         if !self.log.covers(seq) {
@@ -1086,6 +1088,15 @@ impl KdmState {
     /// live editing, a step of the other scope.
     pub fn undo_step(&self, scope: UndoScope) -> u64 {
         self.undo.get(scope).undo.last().map_or(0, Step::number)
+    }
+
+    /// The undo steps `scope` holds, the oldest first, each by the numbers it was made with
+    /// ([`KdmState::undo_step`]): one, or several when a batch that live editing agreed to made them
+    /// one ([`KdmState::accept_live`]). A group whose transactions were agreed to in two batches is
+    /// two steps of the same number. A kit that keeps an undo label of its own per step notes the
+    /// step's number with it, and puts its labels together, and apart, by this after such a batch.
+    pub fn undo_steps(&self, scope: UndoScope) -> Vec<Vec<u64>> {
+        self.undo.get(scope).undo.iter().map(Step::numbers).collect()
     }
 
     /// Takes back the step `step` of `scope` ([`KdmState::undo_step`]), keeping the changes made
@@ -2357,6 +2368,13 @@ impl Step {
     /// became one in live editing keep each their own.
     fn number(&self) -> u64 {
         self.parts.last().map_or(0, |part| part.step)
+    }
+
+    /// The numbers of the steps that became this one, in their order.
+    fn numbers(&self) -> Vec<u64> {
+        let mut numbers: Vec<u64> = self.parts.iter().map(|part| part.step).collect();
+        numbers.dedup();
+        numbers
     }
 }
 

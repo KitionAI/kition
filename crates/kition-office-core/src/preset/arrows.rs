@@ -11,7 +11,7 @@ fn ellipse_point(rx: f64, ry: f64, angle: f64) -> Point {
 
 /// Intersect the outward half of a line with an ellipse. Keeping the farther
 /// root selects the arrowhead side even when the line also crosses the far side.
-fn ellipse_intersection(rx: f64, ry: f64, base: Point, direction: Vec2) -> Point {
+pub(super) fn ellipse_intersection(rx: f64, ry: f64, base: Point, direction: Vec2) -> Point {
     if rx <= 1e-9 || ry <= 1e-9 {
         return Point::ZERO;
     }
@@ -26,30 +26,74 @@ fn ellipse_intersection(rx: f64, ry: f64, base: Point, direction: Vec2) -> Point
     base + direction * ((-linear + discriminant.sqrt()) / quadratic)
 }
 
+/// Where an arrowhead on a ring is: its tip, its two ears, and where the ring's edges run into it.
+struct RingHead {
+    tip: Point,
+    outer_ear: Point,
+    inner_ear: Point,
+    outer_join: Point,
+    inner_join: Point,
+}
+
+/// The ring a circular arrow is a part of: the ellipses of its middle and its edges, and half the
+/// width of its heads.
+struct Ring {
+    middle: (f64, f64),
+    outer: (f64, f64),
+    inner: (f64, f64),
+    head_half: f64,
+}
+
+impl Ring {
+    fn new(w: f64, h: f64, thickness: f64, head_width: f64) -> Self {
+        let short = w.min(h);
+        let head_half = short * head_width.clamp(0.0, 25000.0) / 1e5;
+        let half_thickness = (short * thickness.max(0.0) / 2e5).min(head_half);
+        let (rx, ry) = (w / 2.0 - head_half, h / 2.0 - head_half);
+        Self {
+            middle: (rx, ry),
+            outer: (rx + half_thickness, ry + half_thickness),
+            inner: ((rx - half_thickness).max(0.0), (ry - half_thickness).max(0.0)),
+            head_half,
+        }
+    }
+
+    /// The head whose base is at the angle `base` and whose tip is at `tip`.
+    fn head(&self, base: f64, tip: f64) -> RingHead {
+        let direction = Vec2::new(tip.to_radians().cos(), tip.to_radians().sin());
+        let base = ellipse_point(self.middle.0, self.middle.1, base);
+        RingHead {
+            tip: ellipse_point(self.middle.0, self.middle.1, tip),
+            outer_ear: base + direction * self.head_half,
+            inner_ear: base - direction * self.head_half,
+            outer_join: ellipse_intersection(self.outer.0, self.outer.1, base, direction),
+            inner_join: ellipse_intersection(self.inner.0, self.inner.1, base, direction),
+        }
+    }
+
+    fn geometry(&self, path: BezPath, w: f64, h: f64) -> Geometry {
+        let half = self.head_half;
+        simple(Affine::translate((w / 2.0, h / 2.0)) * path, Rect::new(half, half, w - half, h - half), w, h)
+    }
+}
+
+/// The parametric angle of a point on an ellipse.
+fn parameter(point: Point, radii: (f64, f64)) -> f64 {
+    (point.y / radii.1.max(1e-9)).atan2(point.x / radii.0.max(1e-9)).to_degrees()
+}
+
 pub(super) fn circular(name: &str, w: f64, h: f64, adjust: [f64; 5]) -> Geometry {
-    let short = w.min(h);
-    let head_half = short * adjust[4].clamp(0.0, 25000.0) / 1e5;
-    let half_thickness = (short * adjust[0].max(0.0) / 2e5).min(head_half);
-    let (rx, ry) = (w / 2.0 - head_half, h / 2.0 - head_half);
-    let outer = (rx + half_thickness, ry + half_thickness);
-    let inner = ((rx - half_thickness).max(0.0), (ry - half_thickness).max(0.0));
+    let ring = Ring::new(w, h, adjust[0], adjust[4]);
+    let (outer, inner) = (ring.outer, ring.inner);
     let start = (adjust[3] / 60000.0).rem_euclid(360.0);
     let end = (adjust[2] / 60000.0).rem_euclid(360.0);
     let reverse = name == "leftCircularArrow";
     let head_angle = (adjust[1] / 60000.0).abs().min(90.0);
-    let tip_angle = end + if reverse { -head_angle } else { head_angle };
-    let tip = ellipse_point(rx, ry, tip_angle);
-    let base = ellipse_point(rx, ry, end);
-    let direction = Vec2::new(tip_angle.to_radians().cos(), tip_angle.to_radians().sin());
-    let head_outer = base + direction * head_half;
-    let head_inner = base - direction * head_half;
-    let join_outer = ellipse_intersection(outer.0, outer.1, base, direction);
-    let join_inner = ellipse_intersection(inner.0, inner.1, base, direction);
-    let parameter = |point: Point, radii: (f64, f64)| (point.y / radii.1.max(1e-9)).atan2(point.x / radii.0.max(1e-9)).to_degrees();
+    let head = ring.head(end, end + if reverse { -head_angle } else { head_angle });
     let outer_start = vis(start, outer.0, outer.1);
     let inner_start = vis(start, inner.0, inner.1);
-    let outer_end = parameter(join_outer, outer);
-    let inner_end = parameter(join_inner, inner);
+    let outer_end = parameter(head.outer_join, outer);
+    let inner_end = parameter(head.inner_join, inner);
     let sweep = |from: f64, to: f64| {
         if reverse { -(from - to).rem_euclid(360.0) } else { (to - from).rem_euclid(360.0) }
     };
@@ -57,14 +101,40 @@ pub(super) fn circular(name: &str, w: f64, h: f64, adjust: [f64; 5]) -> Geometry
     let path = Pb::new()
         .m(p.x, p.y)
         .arc(outer.0, outer.1, outer_start, sweep(outer_start, outer_end))
-        .l(head_outer.x, head_outer.y)
-        .l(tip.x, tip.y)
-        .l(head_inner.x, head_inner.y)
-        .l(join_inner.x, join_inner.y)
+        .l(head.outer_ear.x, head.outer_ear.y)
+        .l(head.tip.x, head.tip.y)
+        .l(head.inner_ear.x, head.inner_ear.y)
+        .l(head.inner_join.x, head.inner_join.y)
         .arc(inner.0, inner.1, inner_end, -sweep(inner_start, inner_end))
         .z()
         .take();
-    simple(Affine::translate((w / 2.0, h / 2.0)) * path, Rect::new(head_half, head_half, w - head_half, h - head_half), w, h)
+    ring.geometry(path, w, h)
+}
+
+/// A circular arrow with a head at both ends: from the head whose base is at `adjust[3]` clockwise to
+/// the one whose base is at `adjust[2]`.
+pub(super) fn circular_both_ways(w: f64, h: f64, adjust: [f64; 5]) -> Geometry {
+    let ring = Ring::new(w, h, adjust[0], adjust[4]);
+    let (outer, inner) = (ring.outer, ring.inner);
+    let start = (adjust[3] / 60000.0).rem_euclid(360.0);
+    let end = (adjust[2] / 60000.0).rem_euclid(360.0);
+    let head_angle = (adjust[1] / 60000.0).abs().min(90.0);
+    let (first, last) = (ring.head(start, start - head_angle), ring.head(end, end + head_angle));
+    let sweep = |from: Point, to: Point, radii: (f64, f64)| (parameter(to, radii) - parameter(from, radii)).rem_euclid(360.0);
+    let path = Pb::new()
+        .m(first.outer_join.x, first.outer_join.y)
+        .arc(outer.0, outer.1, parameter(first.outer_join, outer), sweep(first.outer_join, last.outer_join, outer))
+        .l(last.outer_ear.x, last.outer_ear.y)
+        .l(last.tip.x, last.tip.y)
+        .l(last.inner_ear.x, last.inner_ear.y)
+        .l(last.inner_join.x, last.inner_join.y)
+        .arc(inner.0, inner.1, parameter(last.inner_join, inner), -sweep(first.inner_join, last.inner_join, inner))
+        .l(first.inner_ear.x, first.inner_ear.y)
+        .l(first.tip.x, first.tip.y)
+        .l(first.outer_ear.x, first.outer_ear.y)
+        .z()
+        .take();
+    ring.geometry(path, w, h)
 }
 
 pub(super) fn curved(name: &str, w: f64, h: f64, a0: f64, a1: f64, a2: f64) -> Geometry {
@@ -127,6 +197,13 @@ pub(super) fn curved(name: &str, w: f64, h: f64, a0: f64, a1: f64, a2: f64) -> G
 }
 
 pub(super) fn callout(name: &str, w: f64, h: f64, a0: f64, a1: f64, a2: f64, a3: f64) -> Geometry {
+    if name == "upDownArrowCallout" {
+        // The one with arrows to the sides, turned.
+        let turn = Affine::new([0.0, 1.0, 1.0, 0.0, 0.0, 0.0]);
+        let side = callout("leftRightArrowCallout", h, w, a0, a1, a2, a3);
+        let paths = side.paths.into_iter().map(|sub| SubPath { path: turn * sub.path, ..sub }).collect();
+        return Geometry { paths, text_rect: turn.transform_rect_bbox(side.text_rect), handles: vec![], sites: mid_sites(w, h) };
+    }
     let short = w.min(h);
     let head_half = short * a1.clamp(0.0, 50000.0) / 1e5;
     let shaft_half = (short * a0.max(0.0) / 2e5).min(head_half);

@@ -35,10 +35,14 @@ fn taken(path: &str) -> KitError {
 #[derive(Debug, Clone, Copy)]
 pub enum FileWrite<'a> {
     /// Saves `document`, the file an editor opened: only that file is replaced, and only while it is
-    /// the version `expected` names, when it names one.
+    /// the version `expected` names, when it names one. A save that gives `sha256` (lower-case hex) is
+    /// refused too when the file holds other content than that SHA-256's: a program can put other bytes in
+    /// the file and set the time it had. Both are asked at two moments, before anything is kept or written
+    /// and once the bytes are on the disk and only the move into place is left; what another program puts
+    /// there while they are asked the second time, or later, may be replaced.
     /// `protects` says that the bytes open only with a password and that the file may not: it is not
     /// kept as it was then (document-data standard, D21).
-    Save { document: &'a str, expected: Option<ExpectedVersion<'a>>, protects: bool },
+    Save { document: &'a str, expected: Option<ExpectedVersion<'a>>, sha256: Option<&'a str>, protects: bool },
     /// Makes a new file (a new document, or an export); an existing file is never replaced.
     New,
 }
@@ -58,6 +62,11 @@ impl ExpectedVersion<'_> {
     fn allows(&self, file: &Path) -> bool {
         std::fs::metadata(file).is_ok_and(|metadata| metadata.is_file() && (self.of)(&metadata) == self.stamp)
     }
+}
+
+/// Whether `file` is a file that holds the content of the SHA-256 `sha256`, whatever its size and its time say.
+fn holds(file: &Path, sha256: &str) -> bool {
+    file.is_file() && kition_resources::file_hash(file).is_ok_and(|(there, _)| there == sha256)
 }
 
 /// The optional parameters of [`KitManager::instantiate`] (`KitTemplates 1.0` TI5): the properties
@@ -361,6 +370,8 @@ pub(crate) struct RunningKit {
     definition: &'static KitDefinition,
     slot: String,
     path: Option<String>,
+    /// It runs a program lent for a review ([`KitManager::reviewing`]), and serves reviews alone.
+    lent: bool,
     namespace: String,
     /// Public manager ids to this process's wire ids. Kit ids are process-local.
     document_ids: Mutex<HashMap<String, String>>,
@@ -612,6 +623,9 @@ pub(crate) struct Inner {
     /// (`kition mcp` with its kit store).
     supply: OnceLock<Arc<dyn crate::supply::KitSupply>>,
     running: tokio::sync::Mutex<HashMap<String, Arc<RunningKit>>>,
+    /// The processes of the programs lent to reviews ([`KitManager::reviewing`]), by slot: only a review
+    /// finds them ([`KitManager::processes`]).
+    lent: tokio::sync::Mutex<HashMap<String, Arc<RunningKit>>>,
     launches: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     routes: Routes,
     pub(crate) documents: crate::control::Documents,
@@ -636,8 +650,8 @@ pub(crate) struct Inner {
     refused_files: std::sync::OnceLock<RefuseFile>,
     /// Finds the program that a review of a draft runs ([`KitManager::with_review_programs`]).
     review_programs: std::sync::OnceLock<FindProgram>,
-    /// The programs of the reviews that run now, and how many of them there are, by kit id.
-    lent: Mutex<HashMap<&'static str, (PathBuf, usize)>>,
+    /// How many reviews run now with a lent program, by kit id ([`KitManager::reviewing`]).
+    reviews: Mutex<HashMap<&'static str, usize>>,
     /// Whether kits run under the platform's sandbox (`kition_kit_host::sandbox`, host H14):
     /// `kition-kits-mcp --sandbox` and `kition-kits serve --sandbox` turn it on.
     sandbox: AtomicBool,
@@ -719,20 +733,32 @@ pub type RefuseFile = Arc<dyn Fn(&Path) -> Option<String> + Send + Sync>;
 /// Finds the program of the kit with this id on the person's computer.
 pub type FindProgram = Arc<dyn Fn(&str) -> Option<PathBuf> + Send + Sync>;
 
-/// A kit's program for one review of a draft: the kit starts while this is held.
-pub(crate) struct Lent {
-    kits: KitManager,
+tokio::task_local! {
+    /// The kit whose program the running review of a draft was lent, and that program
+    /// ([`KitManager::reviewing`]).
+    static LENT: (&'static str, PathBuf);
+}
+
+/// The program the running review was lent of the kit `kit_id`; `None` outside a review.
+fn lent_program(kit_id: &str) -> Option<PathBuf> {
+    LENT.try_with(|(kit, program)| (*kit == kit_id).then(|| program.clone())).ok().flatten()
+}
+
+/// Whether this call is a review that runs with a lent program.
+fn in_review() -> bool {
+    LENT.try_with(|_| ()).is_ok()
+}
+
+/// A review that runs with a lent program, counted while it does.
+struct Review<'a> {
+    kits: &'a KitManager,
     kit: &'static str,
 }
 
-impl Drop for Lent {
+impl Drop for Review<'_> {
     fn drop(&mut self) {
-        let mut lent = self.kits.inner.lent.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((_, reviews)) = lent.get_mut(self.kit) {
+        if let Some(reviews) = self.kits.inner.reviews.lock().unwrap_or_else(PoisonError::into_inner).get_mut(self.kit) {
             *reviews -= 1;
-            if *reviews == 0 {
-                lent.remove(self.kit);
-            }
         }
     }
 }
@@ -767,6 +793,7 @@ impl KitManager {
                 kits: RwLock::new(kits),
                 supply: OnceLock::new(),
                 running: tokio::sync::Mutex::new(HashMap::new()),
+                lent: tokio::sync::Mutex::new(HashMap::new()),
                 launches: Mutex::default(),
                 routes: Arc::default(),
                 documents: crate::control::Documents::default(),
@@ -778,7 +805,7 @@ impl KitManager {
                 unseen_opener: std::sync::OnceLock::new(),
                 refused_files: std::sync::OnceLock::new(),
                 review_programs: std::sync::OnceLock::new(),
-                lent: Mutex::default(),
+                reviews: Mutex::default(),
                 sandbox: AtomicBool::new(false),
                 fonts: Mutex::new(None),
                 resources: Mutex::new(None),
@@ -906,17 +933,17 @@ impl KitManager {
         self
     }
 
-    /// The program of `kit` for a review that starts now, when the kit has none here and the host finds one.
-    pub(crate) fn lend(&self, kit: &'static KitDefinition) -> Option<Lent> {
-        if self.has_executable(kit.id) {
-            return None;
-        }
-        let program = self.inner.review_programs.get()?(kit.id)?;
-        let mut lent = self.inner.lent.lock().unwrap_or_else(PoisonError::into_inner);
-        let (path, reviews) = lent.entry(kit.id).or_insert_with(|| (program.clone(), 0));
-        *path = program;
-        *reviews += 1;
-        Some(Lent { kits: self.clone(), kit: kit.id })
+    /// Runs `review` with the program the host finds of `kit`, when the kit has none here. The kit runs it
+    /// for reviews alone: any other call is answered as without it, also while it runs. It ends after the
+    /// last review ([`KitManager::reclaim`]); one of the same file that starts before that runs in the
+    /// process there is, whatever the host finds by then.
+    pub(crate) async fn reviewing<F: std::future::Future>(&self, kit: &'static KitDefinition, review: F) -> F::Output {
+        let review = Box::pin(review);
+        let program = if self.has_executable(kit.id) { None } else { self.inner.review_programs.get().and_then(|find| find(kit.id)) };
+        let Some(program) = program else { return review.await };
+        *self.inner.reviews.lock().unwrap_or_else(PoisonError::into_inner).entry(kit.id).or_default() += 1;
+        let _counted = Review { kits: self, kit: kit.id };
+        LENT.scope((kit.id, program), review).await
     }
 
     /// Whether the headless executable of the kit `kit_id` is here (its [`KitStatus::installed`]).
@@ -1156,10 +1183,33 @@ impl KitManager {
         self.current_incarnation(&document_id).await.map(|incarnation| format!("{}/{}", incarnation.namespace, incarnation.wire))
     }
 
+    /// The table a process is in: the lent ones are apart.
+    fn table(&self, lent: bool) -> &tokio::sync::Mutex<HashMap<String, Arc<RunningKit>>> {
+        if lent { &self.inner.lent } else { &self.inner.running }
+    }
+
+    /// The kit processes there are for this call. The ones lent to a review are there for reviews alone:
+    /// what they have open is open to nobody else.
+    async fn processes(&self) -> Vec<Arc<RunningKit>> {
+        let mut processes: Vec<_> = self.inner.running.lock().await.values().cloned().collect();
+        if in_review() {
+            processes.extend(self.inner.lent.lock().await.values().cloned());
+        }
+        processes
+    }
+
+    /// Takes a process that ended, or is about to, off its table.
+    async fn retire(&self, kit: &Arc<RunningKit>) {
+        let mut table = self.table(kit.lent).lock().await;
+        if table.get(&kit.slot).is_some_and(|held| Arc::ptr_eq(held, kit)) {
+            table.remove(&kit.slot);
+        }
+    }
+
     /// The document `document_id` as a running kit holds it now (its process and the kit's id of it),
     /// without starting a kit or opening anything; `None` when no running kit holds it.
     pub(crate) async fn current_incarnation(&self, document_id: &str) -> Option<crate::document_data::Incarnation> {
-        let running: Vec<Arc<RunningKit>> = self.inner.running.lock().await.values().cloned().collect();
+        let running = self.processes().await;
         running
             .iter()
             .filter(|kit| !kit.host.is_closed() && !kit.activity.lock().unwrap_or_else(PoisonError::into_inner).stopped)
@@ -1187,9 +1237,7 @@ impl KitManager {
 
     /// The document file `path` as its running kit has it now ([`kition_kit_host::kit_files::KitFiles::document_now`]).
     async fn document_now(&self, path: &str) -> Option<(String, Option<Content>)> {
-        let running: Vec<Arc<RunningKit>> =
-            self.inner.running.lock().await.values().filter(|running| running.path.as_deref() == Some(path)).cloned().collect();
-        running.iter().find_map(|running| running.files.document_now(path))
+        self.processes().await.iter().filter(|running| running.path.as_deref() == Some(path)).find_map(|running| running.files.document_now(path))
     }
 
     /// Forgets the document `document_id`, whose kit stopped: nothing opens it again under this id.
@@ -1267,7 +1315,7 @@ impl KitManager {
             return Ok(false);
         }
         let expected = ExpectedVersion { stamp: &stamp, of: kition_document_store::file_stamp };
-        match self.write_file(path, bytes, FileWrite::Save { document: path, expected: Some(expected), protects: false }) {
+        match self.write_file(path, bytes, FileWrite::Save { document: path, expected: Some(expected), sha256: None, protects: false }) {
             Err(KitError::Kit { reason: Some(ErrorReason::FileConflict), .. }) => Ok(false),
             written => written.map(|_| true),
         }
@@ -1394,7 +1442,7 @@ impl KitManager {
         let slot = format!("{}:{}", kit.id, path.unwrap_or_default());
         let gate = self.inner.launches.lock().unwrap_or_else(PoisonError::into_inner).entry(slot.clone()).or_default().clone();
         let _launch = gate.lock().await;
-        let existing = self.inner.running.lock().await.get(&slot).cloned();
+        let existing = self.table(lent_program(kit.id).is_some()).lock().await.get(&slot).cloned();
         if let Some(existing) = existing {
             {
                 let mut process = existing.process.lock().await;
@@ -1408,7 +1456,7 @@ impl KitManager {
             }
         }
         let started = Arc::new(self.launch(kit, slot.clone(), path.map(str::to_owned)).await?);
-        self.inner.running.lock().await.insert(slot, Arc::clone(&started));
+        self.table(started.lent).lock().await.insert(slot, Arc::clone(&started));
         watch_idle(Arc::downgrade(&self.inner), Arc::downgrade(&started));
         Ok(started)
     }
@@ -1446,14 +1494,9 @@ impl KitManager {
 
     async fn launch(&self, kit: &'static KitDefinition, slot: String, path: Option<String>) -> Result<RunningKit, KitError> {
         let workspace = self.workspace()?;
-        let binary = self
-            .kits()
-            .into_iter()
-            .find(|(known, _)| known.id == kit.id)
-            .and_then(|(_, binary)| binary)
-            .or_else(|| self.inner.lent.lock().unwrap_or_else(PoisonError::into_inner).get(kit.id).map(|(path, _)| path.clone()))
-            .filter(|path| path.is_file())
-            .ok_or(KitError::NotInstalled { name: kit.name })?;
+        let own = self.kits().into_iter().find(|(known, _)| known.id == kit.id).and_then(|(_, binary)| binary).filter(|path| path.is_file());
+        let lent = own.is_none();
+        let binary = own.or_else(|| lent_program(kit.id)).filter(|path| path.is_file()).ok_or(KitError::NotInstalled { name: kit.name })?;
         let binary = binary.as_path();
         let launch_error = |detail: String| KitError::Launch { name: kit.name, detail };
         // A kit built on another protocol version would exit at once; say why instead.
@@ -1555,6 +1598,7 @@ impl KitManager {
             definition: kit,
             slot,
             path,
+            lent,
             namespace: hex::encode(rand::random::<[u8; 16]>()),
             document_ids: Mutex::default(),
             unsaved: Mutex::default(),
@@ -1581,10 +1625,7 @@ impl KitManager {
             Err(error) => {
                 let error = KitError::from_client(kit, error);
                 if matches!(error, KitError::Stopped { .. } | KitError::Timeout { .. }) {
-                    let mut held = self.inner.running.lock().await;
-                    if held.get(&running.slot).is_some_and(|held| Arc::ptr_eq(held, &running)) {
-                        held.remove(&running.slot);
-                    }
+                    self.retire(&running).await;
                 }
                 Err(error)
             }
@@ -1943,13 +1984,8 @@ impl KitManager {
 
     async fn held_state(&self, caller: Caller, path: &str) -> Option<(&'static KitDefinition, Arc<RunningKit>, DocumentState)> {
         let kit = self.kit_for_path(path)?;
-        let running = {
-            let running = self.inner.running.lock().await;
-            running
-                .values()
-                .find(|running| running.definition.id == kit.id && running.path.as_deref() == Some(path) && !running.host.is_closed())
-                .cloned()?
-        };
+        let holds = |running: &Arc<RunningKit>| running.definition.id == kit.id && running.path.as_deref() == Some(path) && !running.host.is_closed();
+        let running = self.processes().await.into_iter().find(holds)?;
         let wanted = self.relative(&self.resolve(path).ok()?)?;
         let list = running.call::<methods::DocumentList>(caller, &Empty {}).await.ok()?;
         let state = list.documents.into_iter().find(|document| running.path_of(&document.document_id).as_deref() == Some(wanted.as_str()))?;
@@ -2284,7 +2320,7 @@ impl KitManager {
     }
 
     async fn close_file_inner(&self, path: &str, key: Option<&str>) {
-        let running: Vec<Arc<RunningKit>> = self.inner.running.lock().await.values().cloned().collect();
+        let running = self.processes().await;
         for kit in running {
             let Ok(list) = kit.call::<methods::DocumentList>(Caller::User, &Empty {}).await else {
                 continue;
@@ -2303,11 +2339,7 @@ impl KitManager {
                 open += 1;
             }
             if open == 0 && key.is_some() && kit.path.as_deref() == key {
-                let mut running = self.inner.running.lock().await;
-                if running.get(&kit.slot).is_some_and(|held| Arc::ptr_eq(held, &kit)) {
-                    running.remove(&kit.slot);
-                }
-                drop(running);
+                self.retire(&kit).await;
                 kit.stop().await;
             }
         }
@@ -2315,14 +2347,12 @@ impl KitManager {
 
     /// The workspace files open in the running headless kits, as `(kit id, path)`.
     pub async fn open_files(&self) -> Vec<(&'static str, String)> {
-        let running: Vec<(&'static str, Arc<RunningKit>)> =
-            self.inner.running.lock().await.values().map(|kit| (kit.definition.id, Arc::clone(kit))).collect();
         let mut files = Vec::new();
-        for (kit_id, kit) in running {
+        for kit in self.processes().await {
             let Ok(list) = self.in_document(kit.path.clone(), kit.call::<methods::DocumentList>(Caller::Agent, &Empty {})).await else {
                 continue;
             };
-            files.extend(list.documents.iter().filter_map(|document| kit.path_of(&document.document_id)).map(|path| (kit_id, path)));
+            files.extend(list.documents.iter().filter_map(|document| kit.path_of(&document.document_id)).map(|path| (kit.definition.id, path)));
         }
         files
     }
@@ -2433,10 +2463,7 @@ impl KitManager {
                 }));
             }
             running.stop().await;
-            let mut held = self.inner.running.lock().await;
-            if held.get(&running.slot).is_some_and(|held| Arc::ptr_eq(held, &running)) {
-                held.remove(&running.slot);
-            }
+            self.retire(&running).await;
             if let Some(route) = self.inner.routes.lock().unwrap_or_else(PoisonError::into_inner).get_mut(document_id) {
                 route.slot = format!("{}:{}", kit.id, view.path.as_deref().unwrap_or_default());
             }
@@ -2566,7 +2593,7 @@ impl KitManager {
     }
 
     async fn changed_on_disk_inner(&self, path: &str) {
-        let running: Vec<Arc<RunningKit>> = self.inner.running.lock().await.values().cloned().collect();
+        let running = self.processes().await;
         for kit in running {
             let Ok(list) = kit.call::<methods::DocumentList>(Caller::User, &Empty {}).await else {
                 continue;
@@ -2626,7 +2653,8 @@ impl KitManager {
     /// Writes `bytes` to the workspace file `path`, whole or not at all
     /// ([`kition_kit_host::files::write_whole`]). `write` says what the write may do: a
     /// save replaces only the document it names, which some kit edits, and none that changed since the
-    /// version it names (`ErrorReason::FileConflict`); any other write makes a new
+    /// version it names or holds other content than it names, as it is asked ([`FileWrite::Save`];
+    /// `ErrorReason::FileConflict`); any other write makes a new
     /// file and never replaces one (the in-page editors' `host/write` modes, Kit UI protocol). So
     /// one kit's editor never overwrites another file, its own kind or another kit's. The file a
     /// save replaces is kept unless Kition wrote it (document-data standard, D20). Answers the file as
@@ -2661,15 +2689,17 @@ impl KitManager {
             // note's attachments folder); a save writes over its document where it is.
             match write {
                 FileWrite::New => self.make_folders(path, parent)?,
-                FileWrite::Save { expected: None, .. } => return Err(missing()),
+                FileWrite::Save { expected: None, sha256: None, .. } => return Err(missing()),
                 // Moved or deleted with its folder: told below, as one gone from it is.
                 FileWrite::Save { .. } => {}
             }
         }
         let new = matches!(write, FileWrite::New);
         let still = || match write {
-            FileWrite::Save { expected: Some(expected), .. } => expected.allows(&target),
-            _ => true,
+            FileWrite::Save { expected, sha256, .. } => {
+                expected.is_none_or(|expected| expected.allows(&target)) && sha256.is_none_or(|sha256| holds(&target, sha256))
+            }
+            FileWrite::New => true,
         };
         let changed = || KitError::Kit {
             reason: Some(ErrorReason::FileConflict),
@@ -2756,7 +2786,8 @@ impl KitManager {
     /// The calls that still run are waited for first ([`TURNS`]), so what is saved is what a call left,
     /// not what it is doing; one that comes later finds no turn before the host is done.
     pub async fn shutdown(&self) -> Vec<String> {
-        let stopping: Vec<Arc<RunningKit>> = self.inner.running.lock().await.values().cloned().collect();
+        let mut stopping: Vec<Arc<RunningKit>> = self.inner.running.lock().await.values().cloned().collect();
+        stopping.extend(self.inner.lent.lock().await.values().cloned());
         let mut turns: HashMap<String, crate::control::Ticket> = HashMap::new();
         for kit in &stopping {
             turns.entry(kit.key()).or_insert_with_key(|key| self.inner.documents.reserve(key));
@@ -2775,6 +2806,7 @@ impl KitManager {
             kit.stop().await;
         }
         self.inner.running.lock().await.clear();
+        self.inner.lent.lock().await.clear();
         lost.extend(crate::document_data::store_taken(self));
         lost
     }
@@ -2967,7 +2999,10 @@ impl KitManager {
     async fn reclaim(&self, kit: &Arc<RunningKit>) {
         let due = || {
             let activity = kit.activity.lock().unwrap_or_else(PoisonError::into_inner);
-            !activity.stopped && crate::control::idle_due(activity.active, activity.last.elapsed(), kit.limits.idle_timeout)
+            let reviewed = || self.inner.reviews.lock().unwrap_or_else(PoisonError::into_inner).get(kit.definition.id).is_none_or(|left| *left == 0);
+            !activity.stopped
+                && (crate::control::idle_due(activity.active, activity.last.elapsed(), kit.limits.idle_timeout)
+                    || kit.lent && activity.active == 0 && reviewed())
         };
         if !due() {
             return;
@@ -2997,10 +3032,7 @@ impl KitManager {
             activity.stopped = true;
         }
         kit.stop().await;
-        let mut running = self.inner.running.lock().await;
-        if running.get(&kit.slot).is_some_and(|held| Arc::ptr_eq(held, kit)) {
-            running.remove(&kit.slot);
-        }
+        self.retire(kit).await;
     }
 
     /// Resolves a workspace-relative path without letting it leave the workspace.

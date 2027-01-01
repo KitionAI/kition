@@ -777,7 +777,7 @@ fn write(
         },
     };
     let write = Write { meta: &meta, snapshot: &snapshot, version: &version, blobs: blobs.as_deref(), comments: Some(&bytes) };
-    store.write_entry(access, &file_id, Save { write, checkpoint: None, expected: Some(expected) }).map(|saved| saved.written.generation)
+    store.write_entry(access, &file_id, Save { write, checkpoint: None, expected: Some(expected), file: None }).map(|saved| saved.written.generation)
 }
 
 fn file_sha256(path: &Path) -> Option<String> {
@@ -866,6 +866,7 @@ mod tests {
             write: Write { meta: &meta, snapshot: b"editor", version: "Ag==", blobs: None, comments: None },
             checkpoint: None,
             expected: None,
+            file: None,
         };
         ok(store.write_entry(Access::Writer, &file_id, save));
         let second = part(CommentsRole::Home, "Second");
@@ -936,7 +937,7 @@ mod tests {
         let first = part(CommentsRole::Home, "First").to_json();
         let write_editor = |comments: &[u8], expected| {
             let write = Write { meta: &meta, snapshot: b"editor", version: "Ag==", blobs: None, comments: Some(comments) };
-            ok(store.write_entry(Access::Writer, &file_id, Save { write, checkpoint: None, expected })).written.generation
+            ok(store.write_entry(Access::Writer, &file_id, Save { write, checkpoint: None, expected, file: None })).written.generation
         };
         let read = write_editor(&first, None);
         held.begin("doc-1", "a.memo", session("1"), Read::At(read));
@@ -1018,6 +1019,7 @@ mod tests {
             write: Write { meta: &meta, snapshot: b"editor", version: "Ag==", blobs: None, comments: Some(&bytes) },
             checkpoint: None,
             expected: None,
+            file: None,
         };
         ok(store.write_entry(Access::Writer, &file_id, save));
         assert_eq!(entry(&store, "a.memo").file.map(|file| file.sha256), Some(hex::encode(Sha256::digest(b"text"))));

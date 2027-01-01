@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use super::*;
 use crate::comments::{self, Anchors, Caller};
+use crate::kdm::batch::{self, KdmStateTarget};
 use crate::kdm::comment::{COMMENT_MENTIONS_FIELD_JSON, COMMENT_THREAD_TYPE_DESCRIBED_JSON, COMMENT_TYPE_JSON, CommentAnchor};
 use crate::kdm::tick::Tick;
 use crate::kdm::{ActorId, DocId, KdmError, KdmState, ObjectId, Origin, Schema, Tx, UndoScope};
@@ -92,6 +93,8 @@ enum Fault {
     RecordsARefusal,
     /// A refusal has another code than its words.
     RefusesByAnotherCode,
+    /// The object model writes comments as any other object, and says so.
+    WritesByABatch,
 }
 
 /// The items of the list.
@@ -405,6 +408,26 @@ impl CommentKit for List {
         Ok(if self.fault == Fault::AnswersNull && answer == json!({}) { Value::Null } else { answer })
     }
 
+    fn describe(&mut self) -> Result<Option<Value>, String> {
+        let mut described = batch::describe(&self.doc);
+        if self.fault == Fault::WritesByABatch {
+            described["types"]["Comment"].as_object_mut().unwrap().remove("readOnly");
+        }
+        Ok(Some(described))
+    }
+
+    fn batch(&mut self, ops: Value) -> Result<Value, CommentRefusal> {
+        if self.fault == Fault::WritesByABatch {
+            let (agent, thread) = (Origin::agent("person:local"), self.doc.objects_of_type("CommentThread").remove(0));
+            return self
+                .transact(&agent, |tx| Ok(tx.set(&thread, "resolved", json!(true)).map(|()| Value::Null)?))
+                .map_err(|words| CommentRefusal::new(words, "failed"));
+        }
+        let request = json!({ "ops": ops, "origin": { "kind": "agent", "principal": "person:local" } });
+        batch::run(&mut KdmStateTarget(&mut self.doc), &request)
+            .map_err(|error| CommentRefusal { code: error.code.as_str().into(), words: error.message })
+    }
+
     fn state(&mut self) -> Result<Value, String> {
         Ok(json!({ "revision": self.revision, "dirty": self.revision != self.saved }))
     }
@@ -482,6 +505,8 @@ fn each_way_to_go_wrong_is_a_failure_of_its_part() {
         (Fault::IgnoresTheRole, "rights of a viewer", "it is refused as [\"read-only\"]"),
         (Fault::OpenerOwnsTheThread, "rights of a commenter over an answered thread", "comment.delete … ran and answered"),
         (Fault::OpenerOwnsTheThread, "rights of a commenter over an answered thread", "comment.move … ran and answered"),
+        (Fault::WritesByABatch, "a batch", "`model.describe` does not say that `Comment` is read-only"),
+        (Fault::WritesByABatch, "a batch", "the batch … \"op\":\"text.set\" … ran and answered"),
         (Fault::Forgets, "reopen", "is not there after a save and an open"),
         (Fault::ForgetsTheTime, "reopen", "after a save and an open the anchor reads"),
         (Fault::KeepsOnUndo, "undo", "an undo left the comment the agent had just written"),
@@ -524,6 +549,12 @@ fn a_kit_says_why_a_part_does_not_apply() {
         }
         fn run(&mut self, caller: CommentCaller, command: &str, params: Value) -> Result<Value, CommentRefusal> {
             self.0.run(caller, command, params)
+        }
+        fn describe(&mut self) -> Result<Option<Value>, String> {
+            self.0.describe()
+        }
+        fn batch(&mut self, ops: Value) -> Result<Value, CommentRefusal> {
+            self.0.batch(ops)
         }
         fn state(&mut self) -> Result<Value, String> {
             self.0.state()

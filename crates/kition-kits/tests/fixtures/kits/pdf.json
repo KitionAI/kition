@@ -5,7 +5,7 @@
   "common": "1.0",
   "id": "kit.pdf",
   "name": "PDF",
-  "version": "0.2.2026122913",
+  "version": "0.2.2026123021",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {
@@ -24,7 +24,10 @@
       "fonts/biz-udpgothic",
       "fonts/biz-udmincho",
       "fonts/shippori-mincho",
-      "fonts/noto-sans-arabic"
+      "fonts/noto-sans-arabic",
+      "fonts/arimo",
+      "fonts/tinos",
+      "fonts/nanum-gothic"
     ]
   },
   "formats": [

@@ -889,6 +889,129 @@ async fn an_overwrite_replaces_only_what_the_person_reviewed() {
     assert!(has_draft(workspace));
 }
 
+/// A merge and a discard that name a version a list or a comparison answered are refused as `stale`
+/// when the draft is of another version as they check it, and the draft stays.
+#[tokio::test]
+async fn a_draft_is_merged_or_discarded_by_the_version_that_was_seen() {
+    let (_kit, executable) = commenting_kit("1");
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path();
+    std::fs::write(workspace.join("Plan.example"), "plan").unwrap();
+    let edit = |text: &'static str| json!([{ "command": "text.append", "params": { "text": text } }]);
+    draft_with(workspace, &executable, edit(" more")).await;
+    let (listed, _) = drafts(workspace, &executable, &["list"]).await;
+    let seen = listed["drafts"][0]["version"].as_str().unwrap_or_else(|| panic!("no version: {listed}")).to_owned();
+    draft_with(workspace, &executable, edit(" and more")).await;
+    for command in ["merge", "discard"] {
+        let (refused, ok) = drafts(workspace, &executable, &[command, "Plan.example", "--draft-version", &seen]).await;
+        assert!(!ok, "{command}: {refused}");
+        assert_eq!((&refused["error"]["code"], &refused["error"]["data"]["changed"]), (&json!("stale"), &json!(["draft"])), "{command}: {refused}");
+        assert!(has_draft(workspace), "{command}: the edited draft stays");
+    }
+    assert_eq!(std::fs::read_to_string(workspace.join("Plan.example")).unwrap(), "plan", "the file stays");
+    let (listed, _) = drafts(workspace, &executable, &["list"]).await;
+    let seen = listed["drafts"][0]["version"].as_str().unwrap_or_default().to_owned();
+    let (discarded, ok) = drafts(workspace, &executable, &["discard", "Plan.example", "--draft-version", &seen]).await;
+    assert!(ok, "{discarded}");
+    assert_eq!(discarded, json!({ "path": "Plan.example", "discarded": true }));
+    assert!(!has_draft(workspace));
+}
+
+/// regressions/issue-draft-changed-as-it-merges: a draft made anew, with the same edit of the same file, is
+/// another one than the draft that was seen, though what it holds is the same byte for byte.
+#[tokio::test]
+async fn a_draft_made_anew_is_not_the_one_that_was_seen() {
+    let (_kit, executable) = copying_kit();
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path();
+    std::fs::write(workspace.join("Plan.example"), "plan").unwrap();
+    let edit = || json!([{ "command": "text.append", "params": { "text": " more" } }]);
+    let copy = || std::fs::read(draft_folder(workspace).join("draft.example")).unwrap();
+    draft_with(workspace, &executable, edit()).await;
+    let first = copy();
+    let (compared, _) = drafts(workspace, &executable, &["compare", "Plan.example"]).await;
+    let seen = compared["version"].as_str().unwrap_or_else(|| panic!("no version: {compared}")).to_owned();
+    let (discarded, ok) = drafts(workspace, &executable, &["discard", "Plan.example", "--draft-version", &seen]).await;
+    assert!(ok, "{discarded}");
+    draft_with(workspace, &executable, edit()).await;
+    assert_eq!(copy(), first, "both hold the same");
+    for command in ["merge", "discard"] {
+        let (refused, ok) = drafts(workspace, &executable, &[command, "Plan.example", "--draft-version", &seen]).await;
+        assert!(!ok, "{command}: {refused}");
+        assert_eq!(refused["error"]["data"]["changed"], json!(["draft"]), "{command}: {refused}");
+        assert!(has_draft(workspace), "{command}: the new draft stays");
+    }
+    assert_eq!(std::fs::read_to_string(workspace.join("Plan.example")).unwrap(), "plan", "the file stays");
+}
+
+/// regressions/issue-draft-changed-as-it-merges: a merge writes the draft it checked. What the agent stores
+/// after the check stays in the draft, for the person to look at. Both a state and a copy of the file.
+#[tokio::test]
+async fn a_merge_writes_the_draft_it_checked() {
+    for (bin, executable) in [kdm_state_kit(), copying_kit()] {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = dir.path();
+        let file = workspace.join("Plan.example");
+        std::fs::write(&file, "plan").unwrap();
+        let edit = |text: &str| json!([{ "command": "text.append", "params": { "text": text } }]);
+        draft_with(workspace, &executable, edit(" seen")).await;
+        // Over a file that changed, the kit is asked for that file after the check: as it starts for that, the
+        // agent edits the draft.
+        std::fs::write(&file, "another plan").unwrap();
+        let (compared, ok) = drafts(workspace, &executable, &["compare", "Plan.example"]).await;
+        assert!(ok, "{compared}");
+        let of = |member: &Value| member.as_str().unwrap_or_else(|| panic!("{compared}")).to_owned();
+        let (seen, theirs, data) = (of(&compared["version"]), of(&compared["versions"]["file"]), of(&compared["versions"]["data"]));
+        let (slow, waiting, go) = starting_slowly(bin.path(), &executable);
+        let between = async {
+            while !waiting.exists() {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            draft_with(workspace, &executable, edit(" and not seen")).await;
+            std::fs::write(&go, "").unwrap();
+            std::future::pending::<()>().await;
+        };
+        let merge = ["merge", "Plan.example", "--draft-version", &seen, "--overwrite", "--file-version", &theirs, "--data-version", &data];
+        // A merge that ends before the kit starts again ends the wait too, and fails below.
+        let (merged, ok) = tokio::select! { merged = drafts(workspace, &slow, &merge) => merged, () = between => unreachable!() };
+        let mode = &compared["mode"];
+        assert!(ok, "{mode}: {merged}");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "plan seen", "{mode}: the draft that was compared");
+        assert_eq!(merged["draftKept"], true, "{mode}: {merged}");
+        assert!(merged["warnings"].to_string().contains("changed while it was merged"), "{mode}: {merged}");
+        let (listed, _) = drafts(workspace, &executable, &["list"]).await;
+        assert_ne!(listed["drafts"][0]["version"], compared["version"], "{mode}: {listed}");
+        // What is refused for sure does not wait for an edit under way.
+        std::fs::write(&file, "a third plan").unwrap();
+        let store = kition_document_store::DocumentStore::new(workspace);
+        let editing = store.lock_drafts(&store.file_id("Plan.example").unwrap().unwrap()).unwrap();
+        let (refused, ok) = drafts(workspace, &executable, &["merge", "Plan.example"]).await;
+        drop(editing);
+        assert!(!ok, "{mode}: {refused}");
+        assert_eq!(refused["error"]["code"], "stale", "{mode}: {refused}");
+        let (merged, ok) = drafts(workspace, &executable, &["merge", "Plan.example", "--overwrite"]).await;
+        assert!(ok, "{mode}: {merged}");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "plan seen and not seen", "{mode}: the later edit was kept");
+    }
+}
+
+/// The kit `executable` whose second start waits: the command starts it once to read its manifest, and a merge
+/// again after its check. Its launcher, the file that is there while it waits, and the one that lets it go on.
+fn starting_slowly(bin: &Path, executable: &Path) -> (PathBuf, PathBuf, PathBuf) {
+    let (read, waiting, go) = (bin.join("read"), bin.join("waiting"), bin.join("go"));
+    let slow = bin.join("kition-example-slow");
+    let script = format!(
+        "#!/bin/sh\nif [ -e '{read}' ]; then touch '{waiting}'; n=0; while [ ! -e '{go}' ] && [ $n -lt 1500 ]; do sleep 0.02; n=$((n+1)); done; fi\ntouch '{read}'\nexec '{kit}' \"$@\"\n",
+        read = read.display(),
+        waiting = waiting.display(),
+        go = go.display(),
+        kit = executable.display()
+    );
+    std::fs::write(&slow, script).unwrap();
+    std::fs::set_permissions(&slow, std::fs::Permissions::from_mode(0o755)).unwrap();
+    (slow, waiting, go)
+}
+
 /// A draft whose fork could not read the stored comments (they did not read then) never writes
 /// comments over them, with or without overwrite: the file is merged and the draft kept.
 #[tokio::test]

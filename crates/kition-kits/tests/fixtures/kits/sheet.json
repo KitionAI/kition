@@ -4,7 +4,7 @@
   "level": "agent-ready",
   "id": "kit.sheet",
   "name": "Sheet",
-  "version": "0.2.2026122913",
+  "version": "0.2.2026123020",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "common": "1.0",
@@ -21,7 +21,10 @@
       "fonts/arimo", "fonts/caladea", "fonts/carlito", "fonts/cousine", "fonts/tinos",
       "fonts/droid-sans-fallback", "fonts/nanum-gothic"
     ],
-    "use": ["fonts/ma-shan-zheng"]
+    "use": [
+      "fonts/ma-shan-zheng", "fonts/biz-udpgothic", "fonts/noto-sans-arabic", "fonts/noto-sans-thai", "fonts/noto-sans-devanagari",
+      "fonts/noto-sans-symbols-2", "fonts/noto-sans-symbols", "fonts/noto-sans-math"
+    ]
   },
   "formats": [
     {

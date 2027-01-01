@@ -2,7 +2,7 @@
 [package]
 name = "kition-kits"
 description = "Kits through their KHP manifests and headless executables: the KHP agent tools, drafts, file grants, and the kits' MCP server (kition-kits-mcp)."
-version = "0.2.2026123007"
+version = "0.2.2027010100"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

@@ -22,9 +22,9 @@
 //! as [`COMMENT_MENTIONS_FIELD_JSON`], typed as the shared type `kdm.CommentMentions`, and writes
 //! them with [`set_mentions`].
 //!
-//! Both types declare direct raw batches: field replacements hold the written field, list edits
-//! hold their insertion/removal place, and deletion holds the object's identity. No kit command name
-//! is required. A missing thread refuses a reply as `deleted`.
+//! Both types are read-only in a batch (rule OM8), whatever a kit's schema declares for them, and so
+//! is a list of them in another type: comments are written by the comment commands alone, which
+//! check who may change what (CM-C12). A batch runs them as its `command` operations.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -37,7 +37,7 @@ pub const COMMENT_THREAD_TYPE: &str = "CommentThread";
 pub const COMMENT_TYPE: &str = "Comment";
 
 /// The `CommentThread` type's definition, as a kit adds it to its `model/schema.json` `types`.
-pub const COMMENT_THREAD_TYPE_JSON: &str = r#"{ "fields": { "anchor": { "kind": "json" }, "resolved": { "kind": "boolean", "optional": true }, "comments": { "kind": "list", "of": "Comment" } }, "batchOps": { "*": { "direct": true } } }"#;
+pub const COMMENT_THREAD_TYPE_JSON: &str = r#"{ "fields": { "anchor": { "kind": "json" }, "resolved": { "kind": "boolean", "optional": true }, "comments": { "kind": "list", "of": "Comment" } }, "readOnly": true }"#;
 
 /// [`COMMENT_THREAD_TYPE_JSON`] with its `anchor` described as the shared type
 /// `kdm.CommentAnchor` (M31), so a kit's schema leaves no comment value undescribed. The anchor is
@@ -45,7 +45,7 @@ pub const COMMENT_THREAD_TYPE_JSON: &str = r#"{ "fields": { "anchor": { "kind": 
 /// ([`CommentAnchor`]). A kit whose anchors carry members of its own adds them as the field's
 /// `members` beside the `type` (`"anchor": { "kind": "json", "type": "kdm.CommentAnchor", "members":
 /// { "node": { "kind": "integer", "optional": true } } }`).
-pub const COMMENT_THREAD_TYPE_DESCRIBED_JSON: &str = r#"{ "fields": { "anchor": { "kind": "json", "type": "kdm.CommentAnchor" }, "resolved": { "kind": "boolean", "optional": true }, "comments": { "kind": "list", "of": "Comment" } }, "batchOps": { "*": { "direct": true } } }"#;
+pub const COMMENT_THREAD_TYPE_DESCRIBED_JSON: &str = r#"{ "fields": { "anchor": { "kind": "json", "type": "kdm.CommentAnchor" }, "resolved": { "kind": "boolean", "optional": true }, "comments": { "kind": "list", "of": "Comment" } }, "readOnly": true }"#;
 
 /// The `toolId` of `CommentThread` in a kit whose comment commands are the shared ones
 /// (`kition_kit::comments`), which name a thread `thread:<its object id>`: with it the object model,
@@ -58,7 +58,7 @@ pub const COMMENT_THREAD_TOOL_ID_JSON: &str = r#"{ "field": "$id", "prefix": "th
 pub const COMMENT_TOOL_ID_JSON: &str = r#"{ "field": "$id", "prefix": "comment:" }"#;
 
 /// The `Comment` type's definition, as a kit adds it to its `model/schema.json` `types`.
-pub const COMMENT_TYPE_JSON: &str = r#"{ "fields": { "author": { "kind": "string" }, "name": { "kind": "string", "optional": true }, "body": { "kind": "text" }, "created": { "kind": "string", "optional": true } }, "batchOps": { "*": { "direct": true } } }"#;
+pub const COMMENT_TYPE_JSON: &str = r#"{ "fields": { "author": { "kind": "string" }, "name": { "kind": "string", "optional": true }, "body": { "kind": "text" }, "created": { "kind": "string", "optional": true } }, "readOnly": true }"#;
 
 /// The `mentions` field of `Comment`, as a kit that keeps mentions adds it to the type's `fields`
 /// beside [`COMMENT_TYPE_JSON`]'s: the people the comment's text mentions, the shared type
@@ -71,6 +71,15 @@ pub const COMMENT_MENTIONS_TYPE: &str = "kdm.CommentMentions";
 /// Whether `ty` is one of the comment types: the only types a commenter's change may touch.
 pub fn is_comment_type(ty: &str) -> bool {
     ty == COMMENT_THREAD_TYPE || ty == COMMENT_TYPE
+}
+
+/// Why a batch refuses to write `what` (a comment, a thread, a list of them), with the commands that
+/// do.
+pub fn batch_refusal(what: &str) -> String {
+    format!(
+        "{what}: a batch only reads comments. `comment.add`, `comment.reply`, `comment.edit`, `comment.resolve`, `comment.move` and `comment.delete` \
+         write them, and check who may change them"
+    )
 }
 
 /// Where a thread is anchored (`KitCommon 1.0` CM-C3): the same structure in every kit and in the

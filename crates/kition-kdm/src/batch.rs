@@ -15,6 +15,7 @@ use std::fmt;
 
 use serde_json::{Map, Value, json};
 
+use crate::comment::{batch_refusal, is_comment_type};
 use crate::schema::FieldDef;
 use crate::tool_ids::{ToolIds, Unresolved};
 use crate::{FieldKind, KdmError, KdmState, ObjectId, Origin, OriginKind, Schema, Tx};
@@ -1128,16 +1129,22 @@ fn guard(tx: &Tx<'_>, schema: &Schema, names: &ToolIds, index: usize, id: &Objec
     let Ok(ty) = tx.object_type(id) else { return Ok(()) };
     let Ok(def) = schema.type_def(&ty) else { return Ok(()) };
     if def.object_read_only(|name| tx.get(id, name).ok()) {
-        return Err(BatchError::new(
-            BatchErrorCode::ReadOnly,
-            Some(index),
-            format!("`{}` is a read-only `{ty}`: the kit keeps it as it is", names.show(id)),
-        ));
+        let message = if is_comment_type(&ty) {
+            batch_refusal(&format!("`{}` is a `{ty}`", names.show(id)))
+        } else {
+            format!("`{}` is a read-only `{ty}`: the kit keeps it as it is", names.show(id))
+        };
+        return Err(BatchError::new(BatchErrorCode::ReadOnly, Some(index), message));
     }
     if let Some(field) = field
-        && def.fields.get(field).is_some_and(|def| def.read_only)
+        && let Some(kept) = def.fields.get(field).filter(|def| def.read_only)
     {
-        return Err(BatchError::new(BatchErrorCode::ReadOnly, Some(index), format!("`{ty}.{field}` is read-only: the kit keeps it as it is")));
+        let message = if kept.holds_comments() {
+            batch_refusal(&format!("`{ty}.{field}` holds comments"))
+        } else {
+            format!("`{ty}.{field}` is read-only: the kit keeps it as it is")
+        };
+        return Err(BatchError::new(BatchErrorCode::ReadOnly, Some(index), message));
     }
     Ok(())
 }
@@ -1147,7 +1154,12 @@ fn guard(tx: &Tx<'_>, schema: &Schema, names: &ToolIds, index: usize, id: &Objec
 fn guard_new(schema: &Schema, index: usize, ty: &str, fields: &Map<String, Value>) -> Result<(), BatchError> {
     let Ok(def) = schema.type_def(ty) else { return Ok(()) };
     if def.object_read_only(|name| fields.get(name).cloned()) {
-        return Err(BatchError::new(BatchErrorCode::ReadOnly, Some(index), format!("a new `{ty}` would be read-only: only the kit makes one")));
+        let message = if is_comment_type(ty) {
+            batch_refusal(&format!("no new `{ty}` is made here"))
+        } else {
+            format!("a new `{ty}` would be read-only: only the kit makes one")
+        };
+        return Err(BatchError::new(BatchErrorCode::ReadOnly, Some(index), message));
     }
     Ok(())
 }

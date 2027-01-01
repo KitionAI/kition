@@ -2,7 +2,7 @@
 [package]
 name = "kition-document-store"
 description = "The workspace's document data (.kition/data/): the path-to-fileId index, each document's KDM state, blobs, checkpoints and agent drafts, with one writer per store."
-version = "0.2.2026123007"
+version = "0.2.2027010100"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
