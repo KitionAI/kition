@@ -4,6 +4,10 @@
 //! first use; `POST .../terminal/input`, `/resize` and `/restart` drive it
 //! (`contracts/runtime/agent-terminal.schema.json`).
 //!
+//! Claude Code says which conversation it is in ([`conversation`], and the
+//! context server's `terminal::NOTE_CONVERSATION`), and the next start goes
+//! on with that one, after its exit and after Kition was quit.
+//!
 //! The agent reaches the kit tools at `POST .../mcp/kits`, the session's own
 //! route ([`kits_mcp`]), as an agent of its own: each kit write it asks for
 //! is logged in the session's log as `tool/call` when it starts and
@@ -12,6 +16,7 @@
 //! the writes under way. So the window reads what the session changed as it
 //! reads a chat turn's changes.
 
+use std::path::PathBuf;
 use std::sync::{Arc, PoisonError, Weak};
 
 use axum::extract::{Path, Query, State};
@@ -29,10 +34,11 @@ use serde_json::{Value, json};
 use crate::external::terminal::{self, Launch, Terminal};
 use crate::external::{AgentSpec, Protocol, TerminalTurn, locate, spec};
 use crate::log::log_key;
+use crate::prompts;
 use crate::routes::AgentState;
 use crate::run::Agent;
 use crate::session::owned_session;
-use crate::store::AgentSession;
+use crate::store::{self, AgentSession};
 use crate::stream::Emitter;
 
 #[derive(Debug, Deserialize)]
@@ -85,14 +91,23 @@ async fn terminal_session(
     Ok((session, spec))
 }
 
-/// Starts the session's agent in a new terminal.
+/// The version of the session's agent, where its start asks for one.
+async fn version(agent: &Agent, spec: &AgentSpec) -> Option<terminal::Version> {
+    if spec.id != "claude" {
+        return None;
+    }
+    crate::external::version(&agent.external().find(spec.program)?).await
+}
+
+/// Starts the session's agent, of the version `version`, in a new terminal.
 fn start(
     agent: &Agent,
     session: &AgentSession,
     spec: &AgentSpec,
+    version: Option<terminal::Version>,
     size: &Size,
 ) -> AppResult<Arc<Terminal>> {
-    let program = locate::find(spec.program).ok_or_else(|| {
+    let program = agent.external().find(spec.program).ok_or_else(|| {
         AppError::bad_request(format!(
             "{} is not installed on this computer. Install it from {}, then try again.",
             spec.name, spec.install_url
@@ -117,7 +132,34 @@ fn start(
     if let Some(mcp) = &mcp {
         env.push(("KITION_MCP_TOKEN".into(), mcp.token.clone()));
     }
-    let mut args = terminal::args(
+    let mut args = Vec::new();
+    let mut missing = false;
+    if spec.id == "claude" {
+        let (config_dir, home) = claude_places(agent);
+        let mut start = terminal::claude_start(
+            terminal::claude_folder(config_dir.as_deref(), home.as_deref()).as_deref(),
+            &session.agent_session_id,
+            &session.chat_id,
+        );
+        // Claude Code knows better which records it has: a chat never stays where it cannot start.
+        let last = agent.external().terminal(session.id);
+        if let (Some(last), Some(id)) = (last, start.args.last())
+            && last.refused(id)
+        {
+            start = terminal::ClaudeStart::anew();
+        }
+        let theme = terminal::claude_theme(config_dir.as_deref(), home.as_deref());
+        let hooks = mcp
+            .as_ref()
+            .filter(|_| claude_config.is_some())
+            .map(|mcp| terminal::claude_hooks(version, &mcp.conversation_url, start.resumes()))
+            .unwrap_or_default();
+        args.extend(terminal::claude_settings(theme.as_deref(), hooks));
+        args.extend(start.args);
+        missing = start.missing;
+    }
+    // The instructions are last: they have lines, and a Windows command file gets nothing after the first.
+    args.extend(terminal::args(
         spec.id,
         mcp.as_ref().map(|mcp| mcp.kits_url.as_str()),
         mcp.as_ref().map(|mcp| mcp.context_url.as_str()),
@@ -126,15 +168,7 @@ fn start(
             &crate::external::guide::kit_files(agent.kits()),
             crate::external::guide::Channel::Terminal,
         ),
-    );
-    if spec.id == "claude" {
-        let path = |name| std::env::var_os(name).map(std::path::PathBuf::from);
-        let theme = terminal::claude_theme(
-            path("CLAUDE_CONFIG_DIR").as_deref(),
-            path("HOME").or_else(|| path("USERPROFILE")).as_deref(),
-        );
-        args.extend(terminal::claude_colors(theme.as_deref()));
-    }
+    ));
     let cwd = agent.workspace().root().to_path_buf();
     let terminal = Terminal::start(Launch {
         program: &program,
@@ -145,9 +179,79 @@ fn start(
         rows: size.rows,
     })
     .map_err(AppError::internal)?;
+    if missing {
+        terminal.note_conversation_missing();
+    }
     agent.external().set_terminal(session.id, terminal.clone());
     end_turn_on_exit(agent.clone(), session.id, &terminal);
     Ok(terminal)
+}
+
+/// Where Claude Code's files may be: `CLAUDE_CONFIG_DIR`, and the person's home folder, which Windows
+/// has in `USERPROFILE` also where a shell sets `HOME`.
+fn claude_places(agent: &Agent) -> (Option<PathBuf>, Option<PathBuf>) {
+    let folder = |name| agent.external().folder(name);
+    let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    (folder("CLAUDE_CONFIG_DIR"), folder(home))
+}
+
+/// What Claude Code says of the conversation it is in: what its hooks get
+/// (`terminal::claude_hooks`), of which only this is read.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Said {
+    session_id: String,
+    /// What the person asked; empty at the end of a turn and when they change the conversation.
+    prompt: String,
+}
+
+/// `POST .../terminal/conversation`: Claude Code says which conversation it is
+/// in, with every message and at the end of every turn. The answer is empty:
+/// Claude Code would show the person anything else as an error.
+pub async fn conversation(
+    State(state): State<AgentState>,
+    user: CurrentUser,
+    Path(id): Path<String>,
+    JsonBody(said): JsonBody<Said>,
+) -> AppResult<Response> {
+    let (session, _) = terminal_session(&state, &id, &user).await?;
+    note_conversation(&state.agent, &session, &said).await?;
+    Ok(axum::http::StatusCode::NO_CONTENT.into_response())
+}
+
+/// Keeps the conversation the session's Claude Code said it is in: the chat
+/// goes on with it at the next start, and is called what Claude Code calls it.
+pub(crate) async fn note_conversation(
+    agent: &Agent,
+    session: &AgentSession,
+    said: &Said,
+) -> AppResult<()> {
+    if session.agent != "claude" {
+        return Err(AppError::bad_request(
+            "This session's agent does not say its conversation.",
+        ));
+    }
+    let conversation = uuid::Uuid::parse_str(said.session_id.trim())
+        .map_err(|_| AppError::bad_request("Invalid conversation ID"))?;
+    let places = claude_places(agent);
+    let name = tokio::task::spawn_blocking(move || {
+        let (config_dir, home) = places;
+        terminal::claude_folder(config_dir.as_deref(), home.as_deref())
+            .and_then(|folder| terminal::claude_record(&folder, conversation))
+            .map(|record| terminal::claude_title(&record))
+            .unwrap_or_default()
+    })
+    .await
+    .unwrap_or_default();
+    let conversation = store::Conversation {
+        id: conversation.to_string(),
+        name,
+        asked: prompts::title_from_asked(&said.prompt),
+    };
+    let session_id = session.id;
+    agent
+        .with_db(move |conn| store::save_conversation(conn, session_id, &conversation))
+        .await
 }
 
 /// Ends the session's open turn once `terminal` exits, unless another
@@ -508,7 +612,14 @@ pub async fn stream(
             terminal.resize(size.cols, size.rows);
             terminal
         }
-        None => start(&state.agent, &session, spec, &size)?,
+        None => {
+            let version = version(&state.agent, spec).await;
+            // Another window may have started it meanwhile.
+            match state.agent.external().terminal(session.id) {
+                Some(terminal) => terminal,
+                None => start(&state.agent, &session, spec, version, &size)?,
+            }
+        }
     };
     let (emitter, response) = Emitter::channel();
     tokio::spawn(follow(terminal, emitter, query.after));
@@ -518,6 +629,9 @@ pub async fn stream(
 async fn follow(terminal: Arc<Terminal>, emitter: Emitter, after: u64) {
     let mut watch = terminal.watch();
     let mut last = after;
+    if terminal.conversation_missing() && !emitter.line(&json!({ "conversation": "missing" })) {
+        return;
+    }
     loop {
         for chunk in terminal.after(last) {
             last = chunk.seq;
@@ -587,7 +701,8 @@ pub async fn restart(
     JsonBody(size): JsonBody<Size>,
 ) -> AppResult<Response> {
     let (session, spec) = terminal_session(&state, &id, &user).await?;
-    start(&state.agent, &session, spec, &size)?;
+    let version = version(&state.agent, spec).await;
+    start(&state.agent, &session, spec, version, &size)?;
     Ok(ok(json!({ "restarted": true })))
 }
 
@@ -772,6 +887,272 @@ mod tests {
             ]
         );
         restarted.kill();
+    }
+
+    /// A runtime over `db` whose Claude Code is a program that writes down how it was started, whose
+    /// folder is `dir/claude`, and which goes on with nothing while there is a file `dir/refuses`.
+    fn with_claude(db: &Db, dir: &std::path::Path) -> Agent {
+        use std::os::unix::fs::PermissionsExt;
+        let agent = agent(db, dir);
+        let program = dir.join("claude.sh");
+        let started = dir.join("started");
+        let script = format!(
+            "#!/bin/sh\n[ \"$1\" = --version ] && echo '2.1.354 (Claude Code)' && exit\n\
+             for arg; do printf '%s ' \"$arg\" >> '{0}'; done\necho >> '{0}'\n\
+             [ -e '{1}' ] && echo \"No conversation found: $4\" && exit 1\nexec cat\n",
+            started.display(),
+            dir.join("refuses").display(),
+        );
+        std::fs::write(&program, script).unwrap_or_else(|error| panic!("{error}"));
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755))
+            .unwrap_or_else(|error| panic!("{error}"));
+        agent.external().stand_in("claude", program);
+        agent
+            .external()
+            .stand_in("CLAUDE_CONFIG_DIR", dir.join("claude"));
+        agent
+    }
+
+    /// Opens the session's terminal as the window does: how its agent was started, and the first line
+    /// of the stream when it is no output.
+    async fn open(state: &AgentState, dir: &std::path::Path, id: i64) -> (String, Option<Value>) {
+        use http_body_util::BodyExt;
+        let _ = std::fs::remove_file(dir.join("started"));
+        let response = stream(
+            State(state.clone()),
+            user(),
+            Path(id.to_string()),
+            Query(StreamQuery::default()),
+        )
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+        let mut started = String::new();
+        for _ in 0..100 {
+            started = std::fs::read_to_string(dir.join("started")).unwrap_or_default();
+            if started.ends_with('\n') {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        let first = tokio::time::timeout(
+            std::time::Duration::from_millis(300),
+            response.into_body().frame(),
+        )
+        .await
+        .ok()
+        .flatten()
+        .and_then(Result::ok)
+        .and_then(|frame| frame.into_data().ok())
+        .and_then(|line| serde_json::from_slice::<Value>(&line).ok())
+        .filter(|line| line.get("seq").is_none());
+        (started, first)
+    }
+
+    fn user() -> CurrentUser {
+        CurrentUser {
+            user: kition_store::users::User { id: 1 },
+        }
+    }
+
+    fn state(agent: Agent, db: &Db) -> AgentState {
+        AgentState {
+            auth: kition_http::AuthConfig { db: db.clone() },
+            agent,
+            ai_gate: Arc::new(|| true),
+            workspace_id: "0123456789abcdef".into(),
+        }
+    }
+
+    /// What Claude Code's hook says of the conversation `id`, with what the person asked.
+    async fn say(state: &AgentState, session_id: i64, id: &str, prompt: &str) {
+        let said = Said {
+            session_id: id.to_owned(),
+            prompt: prompt.to_owned(),
+        };
+        let answer = conversation(
+            State(state.clone()),
+            user(),
+            Path(session_id.to_string()),
+            JsonBody(said),
+        )
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(answer.status(), axum::http::StatusCode::NO_CONTENT);
+    }
+
+    /// What Claude Code's hook says when the person changed to the conversation `id`.
+    async fn change(state: &AgentState, session_id: i64, id: &str) -> Value {
+        use http_body_util::BodyExt;
+        let message = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+            "name": terminal::NOTE_CONVERSATION, "arguments": { "session_id": id },
+        } });
+        let answer = crate::context::mcp(
+            State(state.clone()),
+            user(),
+            Path(session_id.to_string()),
+            JsonBody(message),
+        )
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+        let body = answer.into_body().collect().await;
+        let body = body.unwrap_or_else(|error| panic!("{error}")).to_bytes();
+        serde_json::from_slice(&body).unwrap_or_default()
+    }
+
+    fn row(db: &Db, id: i64) -> AgentSession {
+        let conn = db.conn().unwrap_or_else(|error| panic!("{error}"));
+        store::find_session(&conn, id, 1)
+            .ok()
+            .flatten()
+            .unwrap_or_default()
+    }
+
+    /// Kition is quit with a chat in Claude Code's terminal and started again: the history calls the
+    /// chat what it is about, and opening it goes on with its conversation.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_claude_code_chat_goes_on_after_kition_was_quit() {
+        let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let db = Db::open_in_memory().unwrap_or_else(|error| panic!("{error}"));
+        let id = {
+            let conn = db.conn().unwrap_or_else(|error| panic!("{error}"));
+            let mut session = store::new_session(1, "New chat", "/ws", "", "claude");
+            session.updated_at = 1;
+            store::create(&conn, &session).unwrap_or_else(|error| panic!("{error}"))
+        };
+        let own = uuid::Uuid::parse_str(&row(&db, id).chat_id)
+            .unwrap_or_else(|error| panic!("{error}"))
+            .to_string();
+        let project = dir.path().join("claude/projects/-ws");
+        std::fs::create_dir_all(&project).unwrap_or_else(|error| panic!("{error}"));
+        let record = |id: &str, title: &str| {
+            let line = json!({ "type": "ai-title", "aiTitle": title });
+            std::fs::write(project.join(format!("{id}.jsonl")), format!("{line}\n"))
+                .unwrap_or_else(|error| panic!("{error}"));
+        };
+        // Kition, started again each time over the same chats.
+        let run = || state(with_claude(&db, dir.path()), &db);
+
+        // Opened and quit with nothing said: the chat is as it was.
+        let (started, first) = open(&run(), dir.path(), id).await;
+        assert!(
+            started.contains(&format!("--session-id {own}")),
+            "{started}"
+        );
+        assert_eq!(first, None);
+        assert_eq!(row(&db, id).agent_session_id, "");
+
+        // The first message names the chat; Claude Code's own title takes its place.
+        let kition = run();
+        open(&kition, dir.path(), id).await;
+        say(&kition, id, &own, "Plan the year in review\nin detail").await;
+        let named = row(&db, id);
+        assert_eq!(named.title, "Plan the year in review");
+        assert_eq!(named.agent_session_id, own);
+        assert!(
+            named.updated_at > 1,
+            "the history says when it was last used"
+        );
+        record(&own, "Year in review");
+        say(&kition, id, &own, "").await;
+        assert_eq!(row(&db, id).title, "Year in review");
+
+        // Quit and opened again: the same conversation.
+        let (started, first) = open(&run(), dir.path(), id).await;
+        assert!(started.contains(&format!("--resume {own}")), "{started}");
+        assert_eq!(first, None);
+
+        // `/clear` begins another conversation, which has no name yet: the chat goes on with that one.
+        let later = "2fb1eead-2e6d-4d11-96c4-1b048797d417";
+        let kition = run();
+        open(&kition, dir.path(), id).await;
+        let answer = change(&kition, id, later).await;
+        assert_eq!(answer["result"]["content"], json!([]), "{answer}");
+        assert_eq!(row(&db, id).title, "New chat");
+        assert_eq!(row(&db, id).agent_session_id, later);
+        say(&kition, id, later, "Now the harbour").await;
+        assert_eq!(row(&db, id).title, "Now the harbour");
+        record(later, "The harbour");
+        say(&kition, id, later, "").await;
+        let (started, _) = open(&run(), dir.path(), id).await;
+        assert!(started.contains(&format!("--resume {later}")), "{started}");
+        assert_eq!(row(&db, id).title, "The harbour");
+
+        // `/resume` goes back to the first one.
+        let kition = run();
+        change(&kition, id, &own).await;
+        assert_eq!(row(&db, id).title, "Year in review");
+        let (started, _) = open(&run(), dir.path(), id).await;
+        assert!(started.contains(&format!("--resume {own}")), "{started}");
+        change(&kition, id, later).await;
+
+        // Its record is gone: a new conversation, and the window says so.
+        std::fs::remove_file(project.join(format!("{later}.jsonl")))
+            .unwrap_or_else(|error| panic!("{error}"));
+        let (started, first) = open(&run(), dir.path(), id).await;
+        assert!(!started.contains("--resume"), "{started}");
+        assert_eq!(first, Some(json!({ "conversation": "missing" })));
+    }
+
+    /// Claude Code has no record of a conversation that Kition found one of: Restart begins another.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_chat_that_claude_code_cannot_go_on_with_begins_anew_at_restart() {
+        let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let db = Db::open_in_memory().unwrap_or_else(|error| panic!("{error}"));
+        let id = {
+            let conn = db.conn().unwrap_or_else(|error| panic!("{error}"));
+            let session = store::new_session(1, "New chat", "/ws", "", "claude");
+            store::create(&conn, &session).unwrap_or_else(|error| panic!("{error}"))
+        };
+        let refuses = dir.path().join("refuses");
+        std::fs::write(&refuses, "").unwrap_or_else(|error| panic!("{error}"));
+        let kition = state(with_claude(&db, dir.path()), &db);
+        let (started, _) = open(&kition, dir.path(), id).await;
+        assert!(started.contains("--session-id"), "{started}");
+        let terminal = kition.agent.external().terminal(id);
+        let terminal = terminal.unwrap_or_else(|| panic!("no terminal"));
+        for _ in 0..200 {
+            if terminal.exited().is_some() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        std::fs::remove_file(&refuses).unwrap_or_else(|error| panic!("{error}"));
+        restart(
+            State(kition.clone()),
+            user(),
+            Path(id.to_string()),
+            JsonBody(Size::default()),
+        )
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+        for _ in 0..200 {
+            let started = std::fs::read_to_string(dir.path().join("started")).unwrap_or_default();
+            if started.lines().count() > 1 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        let started = std::fs::read_to_string(dir.path().join("started")).unwrap_or_default();
+        let last = started.lines().last().unwrap_or_default();
+        assert!(!last.contains("--session-id"), "{started}");
+        let terminal = kition.agent.external().terminal(id);
+        assert!(terminal.is_some_and(|terminal| terminal.conversation_missing()));
+    }
+
+    /// The conversation is Claude Code's to say, of its own session.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn another_agent_s_session_has_no_conversation_to_say() {
+        let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let db = Db::open_in_memory().unwrap_or_else(|error| panic!("{error}"));
+        let id = {
+            let conn = db.conn().unwrap_or_else(|error| panic!("{error}"));
+            let session = store::new_session(1, "New chat", "/ws", "", "codex-terminal");
+            store::create(&conn, &session).unwrap_or_else(|error| panic!("{error}"))
+        };
+        let kition = state(with_claude(&db, dir.path()), &db);
+        let answer = change(&kition, id, "2fb1eead-2e6d-4d11-96c4-1b048797d417").await;
+        assert_eq!(answer["result"]["isError"], true, "{answer}");
+        assert_eq!(row(&db, id).agent_session_id, "");
     }
 
     #[test]

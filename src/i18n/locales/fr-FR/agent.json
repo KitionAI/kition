@@ -597,6 +597,7 @@
     "restart": "Redémarrer",
     "restartFailed": "Le terminal n’a pas pu redémarrer.",
     "ended": "La session est terminée. Redémarrez-la ou choisissez un autre agent.",
+    "conversationMissing": "{{agent}} n’a pas de trace de la conversation de ce chat sur cet ordinateur ; une nouvelle commence ici.",
     "changes": "Ce que {{agent}} a modifié pendant cette session"
   },
   "turnChanges": {

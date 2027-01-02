@@ -105,6 +105,22 @@ describe('AgentTerminalPanel', () => {
     expect(mocks.pasted).toEqual(['Decks/Launch.kslide'])
   })
 
+  it('says that the chat\'s conversation is not on this computer, until the agent is started again', async () => {
+    mocks.streamAgentTerminal.mockImplementation(async ({ onLine }: any) => {
+      onLine({ conversation: 'missing' })
+      onLine({ seq: 1, data: 'aGk=' })
+      onLine({ exited: 0 })
+    })
+    await render()
+    const notice = () => container.querySelector('[data-testid="agent-terminal-conversation-missing"]')
+    expect(notice()!.textContent).toBe('Claude Code has no record of this chat\'s conversation on this computer, so a new one begins here.')
+    expect(mocks.written).toHaveLength(1)
+
+    mocks.streamAgentTerminal.mockImplementation(() => new Promise(() => {}))
+    await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="agent-terminal-restart"]')!.click())
+    expect(notice()).toBeNull()
+  })
+
   it('tells the runtime which document is open beside the terminal', async () => {
     mocks.streamAgentTerminal.mockImplementation(() => new Promise(() => {}))
     await render()

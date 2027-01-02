@@ -175,6 +175,24 @@ pub fn title_from(content: &str, fallback: &str) -> String {
     }
 }
 
+/// The longest title taken from what was asked in a terminal.
+const ASKED_TITLE: usize = 48;
+
+/// A title from what the person asked an agent in its terminal: the first line with words of it.
+/// A line that is only a tag is the agent's own, around a pasted text. Empty when there is none.
+pub fn title_from_asked(prompt: &str) -> String {
+    let line = prompt
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty() && !(line.starts_with('<') && line.ends_with('>')))
+        .unwrap_or_default();
+    if line.chars().count() <= ASKED_TITLE {
+        return line.to_owned();
+    }
+    let kept: String = line.chars().take(ASKED_TITLE).collect();
+    format!("{}…", kept.trim_end())
+}
+
 #[cfg(test)]
 mod tests {
 
@@ -258,6 +276,22 @@ mod tests {
         assert!(pane("gallery")[0].contains("Kition media gallery pane"));
         assert_eq!(title_from("intro\n# Report\nbody", "x"), "Report");
         assert_eq!(title_from("no heading", ""), "Agent output");
+    }
+
+    #[test]
+    fn a_terminal_chat_is_called_what_was_asked_first() {
+        assert_eq!(
+            title_from_asked("  Plan the week\nwith care"),
+            "Plan the week"
+        );
+        let pasted =
+            "\n\n<pasted_content id=\"8e27\">\nThe harbour report\n</pasted_content id=\"8e27\">";
+        assert_eq!(title_from_asked(pasted), "The harbour report");
+        assert_eq!(
+            title_from_asked(&"字".repeat(60)),
+            format!("{}…", "字".repeat(48))
+        );
+        assert_eq!(title_from_asked(" \n "), "");
     }
 
     /// The prompt says when to make a kit's file from the kit's manifest, and names no kit itself.

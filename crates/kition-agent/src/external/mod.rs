@@ -200,6 +200,31 @@ pub async fn check(spec: &AgentSpec, cwd: &std::path::Path) -> Check {
     check
 }
 
+/// What `program` answers to `--version`.
+async fn ask_version(program: &std::path::Path) -> std::io::Result<std::process::Output> {
+    let mut command = tokio::process::Command::new(program);
+    command
+        .arg("--version")
+        .envs(locate::agent_env())
+        .kill_on_drop(true);
+    // Kition has no console on Windows: a program of the command line would open a window of its own.
+    #[cfg(windows)]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command.output().await
+}
+
+/// How long an agent's start waits for its version.
+const VERSION_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The version of the installed `program`; `None` when it does not say one in time.
+pub(crate) async fn version(program: &std::path::Path) -> Option<terminal::Version> {
+    let answer = tokio::time::timeout(VERSION_WAIT, ask_version(program)).await;
+    terminal::version_in(&String::from_utf8_lossy(&answer.ok()?.ok()?.stdout))
+}
+
 async fn check_once(spec: &AgentSpec, cwd: &std::path::Path) -> Result<Check, String> {
     let program = locate::find(spec.program).ok_or_else(|| {
         format!(
@@ -208,11 +233,7 @@ async fn check_once(spec: &AgentSpec, cwd: &std::path::Path) -> Result<Check, St
         )
     })?;
     if spec.protocol == Protocol::Terminal {
-        let output = tokio::process::Command::new(&program)
-            .arg("--version")
-            .envs(locate::agent_env())
-            .kill_on_drop(true)
-            .output()
+        let output = ask_version(&program)
             .await
             .map_err(|error| format!("could not start {}: {error}", program.display()))?;
         let version = String::from_utf8_lossy(&output.stdout).trim().to_owned();
@@ -354,7 +375,7 @@ pub struct External {
     /// terminal whose exit ends it (`crate::terminals`).
     terminal_turns: Mutex<HashMap<i64, TerminalTurn>>,
     dir: Option<PathBuf>,
-    /// Programs that stand in for the installed ones.
+    /// Programs that stand in for the installed ones, and folders for those the environment names.
     #[cfg(test)]
     stand_ins: Mutex<HashMap<String, PathBuf>>,
 }
@@ -386,6 +407,20 @@ impl External {
             return Some(path.clone());
         }
         locate::find(program)
+    }
+
+    /// The folder that the environment names `name`.
+    pub(crate) fn folder(&self, name: &str) -> Option<PathBuf> {
+        #[cfg(test)]
+        if let Some(path) = self
+            .stand_ins
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(name)
+        {
+            return Some(path.clone());
+        }
+        std::env::var_os(name).map(PathBuf::from)
     }
 
     #[cfg(all(test, unix))]

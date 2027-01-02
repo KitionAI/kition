@@ -269,6 +269,7 @@ features:
       - crates/kition-http/src/gate.rs
       - contracts/runtime/agent-terminal.schema.json
       - src/features/agent/components/AgentTerminalPanel.tsx
+      - src/features/workspace/hooks/useWorkspaceAgentPanel.ts
       - src/features/settings/LocalAgentsSection.tsx
       - crates/kition-agent/src/external/rpc.rs
       - crates/kition-agent/src/external/locate.rs
@@ -300,6 +301,7 @@ features:
       - kition.agent.local-agents/names-of-their-own
       - kition.agent.local-agents/login-shell
       - regressions/issue-terminal-copies-garbled
+      - regressions/issue-terminal-chat-lost-after-quit
       - regressions/issue-agent-opens-a-read-file
     since: "2026-12-16"
   - id: kition.agent.kit-export

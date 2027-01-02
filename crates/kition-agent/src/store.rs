@@ -193,6 +193,41 @@ pub fn save_session(conn: &Connection, session: &mut AgentSession) -> AppResult<
     Ok(())
 }
 
+/// What a terminal agent says of the conversation it is in: its own id of it, what it calls it
+/// (empty when it has no name yet), and a title from what the person just asked (empty for none).
+#[derive(Debug, Default)]
+pub struct Conversation {
+    pub id: String,
+    pub name: String,
+    pub asked: String,
+}
+
+/// Keeps the conversation the session's terminal agent is in now, for the next start to go on with.
+/// The chat is called what the agent calls it; until it does, what was asked first in it. Another
+/// conversation (`/clear`) begins with no name.
+pub fn save_conversation(
+    conn: &Connection,
+    session_id: i64,
+    conversation: &Conversation,
+) -> AppResult<()> {
+    conn.execute(
+        "UPDATE agent_sessions SET title = CASE WHEN ?3 <> '' THEN ?3 \
+         WHEN COALESCE(title, '') NOT IN ('', 'New chat') \
+           AND COALESCE(agent_session_id, '') IN ('', ?2) THEN title \
+         WHEN ?4 <> '' THEN ?4 ELSE 'New chat' END, \
+         agent_session_id = ?2, updated_at = ?5 WHERE id = ?1 AND deleted_at IS NULL",
+        rusqlite::params![
+            session_id,
+            conversation.id,
+            conversation.name,
+            conversation.asked,
+            now_millis(),
+        ],
+    )
+    .map_err(db_error)?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use kition_store::Db;

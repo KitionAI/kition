@@ -8,6 +8,9 @@
 //!   it on the runtime bridge (`workspace/openDocument`), and the tool answers
 //!   once the file's editor is live.
 //!
+//! Claude Code says here which conversation it is in when the person changes
+//! it (`terminal::NOTE_CONVERSATION`), a call of its hook and of no model.
+//!
 //! A kit's tools work only on a file open in its editor when the app has no
 //! headless kit. For a call on another file the window opens one the person
 //! does not see (`unseen_opener`), so an agent that reads a file changes
@@ -27,9 +30,11 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::external::terminal::NOTE_CONVERSATION;
 use crate::routes::AgentState;
 use crate::run::Agent;
 use crate::session::owned_session;
+use crate::store::AgentSession;
 
 const TOOL: &str = "open_document";
 /// The tool that opens an existing workspace file in its kit editor; the kit tools' refusal of a
@@ -84,7 +89,7 @@ pub async fn mcp(
     JsonBody(message): JsonBody<Value>,
 ) -> AppResult<Response> {
     let session = owned_session(&state.agent, parse_id(&id)?, user.id).await?;
-    Ok(match answer(&state.agent, session.id, &message).await {
+    Ok(match answer(&state.agent, &session, &message).await {
         Some(answer) => (
             [(header::CONTENT_TYPE, "application/json")],
             answer.to_string(),
@@ -95,7 +100,7 @@ pub async fn mcp(
 }
 
 /// The answer to one message; `None` for a notification.
-async fn answer(agent: &Agent, session_id: i64, message: &Value) -> Option<Value> {
+async fn answer(agent: &Agent, session: &AgentSession, message: &Value) -> Option<Value> {
     let id = message.get("id").filter(|id| !id.is_null())?.clone();
     let method = message.get("method").and_then(Value::as_str).unwrap_or("");
     let result = match method {
@@ -123,9 +128,17 @@ async fn answer(agent: &Agent, session_id: i64, message: &Value) -> Option<Value
                 .cloned()
                 .unwrap_or_else(|| json!({}));
             match name {
-                TOOL => open_document(agent, session_id),
+                TOOL => open_document(agent, session.id),
                 SHOW => show_document(agent, &arguments).await,
                 NEW => new_document(agent, &arguments).await,
+                NOTE_CONVERSATION => {
+                    let said = serde_json::from_value(arguments).unwrap_or_default();
+                    match crate::terminals::note_conversation(agent, session, &said).await {
+                        // Claude Code shows nothing of an empty answer.
+                        Ok(()) => json!({ "content": [], "isError": false }),
+                        Err(why) => text_result(why.to_string(), Value::Null, true),
+                    }
+                }
                 _ => return Some(error(id, -32602, &format!("Unknown tool: {name}"))),
             }
         }

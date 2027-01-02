@@ -433,6 +433,21 @@ describe('useWorkspaceAgent hosted console restore', () => {
     container.remove()
   })
 
+  it('says that the chats of a workspace are listed once the runtime listed them, not when it could not', async () => {
+    let rootPath = '/test/listed'
+    mocks.listAgentSessions.mockRejectedValueOnce(new Error('The runtime is starting'))
+    const { state, render, unmount } = await mountWorkspaceAgent(() => ({ rootPath }))
+    expect(state.latest.agentSessionsListed).toBe(false)
+    await act(async () => state.latest.refreshAgentSessions(undefined, { silent: true }))
+    expect(state.latest.agentSessionsListed).toBe(true)
+
+    mocks.listAgentSessions.mockReturnValueOnce(new Promise(() => {}))
+    rootPath = '/test/listed-next'
+    await render()
+    expect(state.latest.agentSessionsListed).toBe(false)
+    await unmount()
+  })
+
   it('keeps a newly created session when an older list request resolves later', async () => {
     const { useWorkspaceAgent } = await import('./useWorkspaceAgent')
     let latest: any = null

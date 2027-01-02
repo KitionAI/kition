@@ -577,6 +577,7 @@
     "restart": "重新启动",
     "restartFailed": "终端没能重新启动。",
     "ended": "会话已结束。可以重新启动，或换一个助手。",
+    "conversationMissing": "这台电脑上没有 {{agent}} 之前的对话记录，已在这里开始新的对话。",
     "changes": "{{agent}} 在本次会话中的修改"
   },
   "turnChanges": {

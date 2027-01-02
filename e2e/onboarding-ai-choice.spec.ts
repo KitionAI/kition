@@ -109,8 +109,9 @@ test('AI Chat asks how to use AI inline, offline and with no model, and Not now 
 
     await page.reload()
     await expect(page.getByTestId('document-tree')).toBeVisible({ timeout: 30_000 })
-    await page.getByRole('button', { name: 'Open AI Chat' }).click()
+    // AI Chat is open again by itself, as it was left.
     await expect(page.getByTestId('agent-empty-configure-model')).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByRole('button', { name: 'Open AI Chat' })).toHaveCount(0)
     await expect(choice).toHaveCount(0)
     // Offline throughout: nothing of this reached another host.
     expect(blocked.filter((url) => !url.startsWith('https://example.test/'))).toEqual([])

@@ -6,8 +6,9 @@
 //! replays what it missed.
 
 use std::collections::VecDeque;
-use std::io::{Read, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
@@ -56,6 +57,10 @@ impl Buffer {
     }
 }
 
+/// The most a program says when it refuses to start ([`Terminal::refused`]);
+/// one that started draws its screen, which is more.
+const REFUSAL_BYTES: usize = 1024;
+
 /// What a running terminal reports: its last output, and its exit.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct State {
@@ -78,6 +83,9 @@ pub struct Terminal {
     /// the session's turn ended (`crate::terminals`). Until then the exit
     /// is not published.
     settled: watch::Sender<bool>,
+    /// The chat had a conversation that this computer has no record of: the
+    /// agent began a new one.
+    conversation_missing: AtomicBool,
 }
 
 /// How to start a terminal agent.
@@ -132,6 +140,7 @@ impl Terminal {
             state: rx,
             writes: tokio::sync::RwLock::new(()),
             settled: watch::channel(false).0,
+            conversation_missing: AtomicBool::new(false),
         });
         let waiter = Arc::downgrade(&terminal);
         std::thread::spawn(move || {
@@ -204,6 +213,30 @@ impl Terminal {
         self.settled.send_replace(true);
     }
 
+    /// Notes that the agent began a new conversation in place of the chat's.
+    pub fn note_conversation_missing(&self) {
+        self.conversation_missing.store(true, Ordering::Relaxed);
+    }
+
+    pub fn conversation_missing(&self) -> bool {
+        self.conversation_missing.load(Ordering::Relaxed)
+    }
+
+    /// Whether the program ended at once over the conversation `id`, with no
+    /// more than a line that names it: Claude Code goes on with none it has
+    /// no record of, and gives no new one an id that it has a record of.
+    pub fn refused(&self, id: &str) -> bool {
+        if matches!(self.exited(), None | Some(0)) {
+            return false;
+        }
+        let said: Vec<u8> = self
+            .after(0)
+            .into_iter()
+            .flat_map(|chunk| chunk.data)
+            .collect();
+        said.len() <= REFUSAL_BYTES && String::from_utf8_lossy(&said).contains(id)
+    }
+
     /// Writes what the user typed or pasted.
     pub fn input(&self, data: &[u8]) -> Result<(), String> {
         let mut writer = self.writer.lock().unwrap_or_else(PoisonError::into_inner);
@@ -244,8 +277,8 @@ impl Drop for Terminal {
 /// Kition's MCP servers for Claude Code in session `session_id`, as an
 /// `--mcp-config` file only the user can read: the kit tools at `url` and
 /// the session's context server at `context_url` (the open document). The
-/// file holds the session's token, which opens those two endpoints and
-/// nothing else.
+/// file holds the session's token, which opens the session's endpoints for
+/// its agent and nothing else (`crate::run::McpAccess`).
 pub fn claude_mcp_config(
     dir: &Path,
     session_id: i64,
@@ -283,19 +316,187 @@ fn write_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
     file.write_all(bytes).map_err(|error| error.to_string())
 }
 
-/// The arguments that make Claude Code take its colors from the terminal it
-/// runs in, for this start only: it asks the terminal for its background
-/// (`auto`) and draws for a light or a dark one. Its own setting is for the
-/// person's other terminals, and `dark` in Kition's light one is black text
-/// on dark gray. A theme chosen for more than light or dark (for color
-/// blindness, the terminal's own colors, a custom one) stays.
-pub fn claude_colors(theme: Option<&str>) -> Vec<String> {
-    match theme {
-        None | Some("dark" | "light") => {
-            vec!["--settings".to_owned(), r#"{"theme":"auto"}"#.to_owned()]
-        }
-        Some(_) => Vec::new(),
+/// The settings Claude Code gets for this start only, beside the person's own.
+///
+/// It takes its colors from the terminal it runs in: it asks the terminal for
+/// its background (`auto`) and draws for a light or a dark one. Its own
+/// setting is for the person's other terminals, and `dark` in Kition's light
+/// one is black text on dark gray. A theme chosen for more than light or dark
+/// (for color blindness, the terminal's own colors, a custom one) stays.
+///
+/// It says which conversation it is in ([`claude_hooks`]): `/clear` and
+/// `/resume` change it while it runs.
+pub fn claude_settings(theme: Option<&str>, hooks: serde_json::Value) -> Vec<String> {
+    let mut settings = serde_json::Map::new();
+    if matches!(theme, None | Some("dark" | "light")) {
+        settings.insert("theme".into(), "auto".into());
     }
+    if !hooks.is_null() {
+        settings.insert("hooks".into(), hooks);
+    }
+    if settings.is_empty() {
+        return Vec::new();
+    }
+    vec![
+        "--settings".to_owned(),
+        serde_json::Value::Object(settings).to_string(),
+    ]
+}
+
+/// A program's version: its three numbers.
+pub type Version = (u32, u32, u32);
+
+/// The version in what a program answers to `--version`: `2.1.354 (Claude Code)`.
+pub fn version_in(answer: &str) -> Option<Version> {
+    let mut numbers = answer.split_whitespace().next()?.split('.');
+    let mut next = || numbers.next()?.parse().ok();
+    Some((next()?, next()?, next()?))
+}
+
+/// The first Claude Code whose [`claude_hooks`] were seen to work with
+/// nothing on the person's screen. An earlier one calls a kind of hook it
+/// does not know an error in its settings, and asks the person what to do
+/// before it starts.
+const CLAUDE_HOOKS_SINCE: Version = (2, 1, 281);
+
+/// The MCP tool Claude Code's hook calls to say its conversation. It is not
+/// among those the server lists: it is not for the model.
+pub const NOTE_CONVERSATION: &str = "note_conversation";
+
+/// How Claude Code of this `version` says which conversation it is in: at
+/// `url` with every message and at the end of every turn, and with the tool
+/// [`NOTE_CONVERSATION`] of the session's context server when the person
+/// changes it (`/clear`, `/resume`), which no request to a URL can be made
+/// for. Null for a version that cannot. The session's token is in its
+/// environment, not here.
+///
+/// A start that `resumes` a conversation would call the tool before it
+/// reached the server, and show the person that it failed: there a
+/// `/resume` is said with the next message.
+pub fn claude_hooks(version: Option<Version>, url: &str, resumes: bool) -> serde_json::Value {
+    if version.is_none_or(|version| version < CLAUDE_HOOKS_SINCE) {
+        return serde_json::Value::Null;
+    }
+    let says = serde_json::json!([{ "hooks": [{
+        "type": "http",
+        "url": url,
+        "headers": { "Kition-Token": "$KITION_MCP_TOKEN" },
+        "allowedEnvVars": ["KITION_MCP_TOKEN"],
+        "timeout": 5,
+    }] }]);
+    let changes: &[&str] = if resumes {
+        &["clear", "fork"]
+    } else {
+        &["clear", "fork", "resume"]
+    };
+    let changed: Vec<serde_json::Value> = changes
+        .iter()
+        .map(|how| {
+            serde_json::json!({ "matcher": how, "hooks": [{
+                "type": "mcp_tool",
+                "server": "kition-context",
+                "tool": NOTE_CONVERSATION,
+                "input": { "session_id": "${session_id}" },
+                "timeout": 5,
+            }] })
+        })
+        .collect();
+    serde_json::json!({ "UserPromptSubmit": says, "Stop": says, "SessionStart": changed })
+}
+
+/// Claude Code's folder: `CLAUDE_CONFIG_DIR`, else `.claude` in `home`.
+pub fn claude_folder(config_dir: Option<&Path>, home: Option<&Path>) -> Option<PathBuf> {
+    config_dir
+        .map(Path::to_path_buf)
+        .or_else(|| home.map(|home| home.join(".claude")))
+}
+
+/// The record Claude Code keeps of the conversation `id` in its `folder`:
+/// `projects/<the folder it ran in>/<id>.jsonl`, from its first message on.
+pub fn claude_record(folder: &Path, id: uuid::Uuid) -> Option<PathBuf> {
+    let name = format!("{id}.jsonl");
+    std::fs::read_dir(folder.join("projects"))
+        .ok()?
+        .flatten()
+        .map(|project| project.path().join(&name))
+        .find(|record| record.is_file())
+}
+
+/// How Claude Code starts in a chat.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct ClaudeStart {
+    pub args: Vec<String>,
+    /// The chat's conversation has no record here: it is of another computer,
+    /// or Claude Code deleted it. A new one begins.
+    pub missing: bool,
+}
+
+impl ClaudeStart {
+    /// Whether it goes on with a conversation.
+    pub fn resumes(&self) -> bool {
+        self.args.first().is_some_and(|arg| arg == "--resume")
+    }
+
+    /// A new conversation in place of the chat's, with an id Claude Code gives it.
+    pub fn anew() -> Self {
+        Self {
+            args: Vec::new(),
+            missing: true,
+        }
+    }
+}
+
+/// How Claude Code starts in the chat `chat_id`, whose conversation it last
+/// said was `known` (empty when it has not): it goes on with that one. The
+/// first conversation of a chat has the chat's own id, so it is found too
+/// when Claude Code could not say anything.
+pub fn claude_start(folder: Option<&Path>, known: &str, chat_id: &str) -> ClaudeStart {
+    let id = |text: &str| uuid::Uuid::parse_str(text.trim()).ok();
+    let known = id(known);
+    let Some(conversation) = known.or_else(|| id(chat_id)) else {
+        return ClaudeStart::default();
+    };
+    let recorded = folder.is_some_and(|folder| claude_record(folder, conversation).is_some());
+    let how = match (recorded, known) {
+        (true, _) => "--resume",
+        (false, None) => "--session-id",
+        // The chat's own id was its first conversation's, which another computer may have.
+        (false, Some(_)) => return ClaudeStart::anew(),
+    };
+    ClaudeStart {
+        args: vec![how.to_owned(), conversation.to_string()],
+        missing: false,
+    }
+}
+
+/// How much of the end of a record is read for its title: Claude Code writes
+/// the title there again with every turn, and a long conversation's record is
+/// over a hundred megabytes.
+const RECORD_END: u64 = 256 * 1024;
+
+/// What Claude Code calls the conversation of `record`: the name the person
+/// gave it there (`/rename`), else the one it made; empty while it has none.
+pub fn claude_title(record: &Path) -> String {
+    let end = || -> std::io::Result<Vec<u8>> {
+        let mut file = std::fs::File::open(record)?;
+        let size = file.metadata()?.len();
+        file.seek(SeekFrom::Start(size.saturating_sub(RECORD_END)))?;
+        let mut end = Vec::new();
+        file.take(RECORD_END).read_to_end(&mut end)?;
+        Ok(end)
+    };
+    let end = end().unwrap_or_default();
+    let last = |kind: &str, field: &str| {
+        end.split(|byte| *byte == b'\n').rev().find_map(|line| {
+            let line: serde_json::Value = serde_json::from_slice(line).ok()?;
+            let title = (line["type"] == kind).then(|| line[field].as_str())??;
+            let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
+            (!title.is_empty()).then_some(title)
+        })
+    };
+    last("custom-title", "customTitle")
+        .or_else(|| last("ai-title", "aiTitle"))
+        .unwrap_or_default()
 }
 
 /// The theme the person set in Claude Code: `settings.json` in its folder
@@ -464,12 +665,157 @@ mod tests {
     #[test]
     fn claude_code_draws_for_the_terminal_kition_shows_it_in() {
         let follows = ["--settings", r#"{"theme":"auto"}"#];
-        assert_eq!(claude_colors(None), follows);
-        assert_eq!(claude_colors(Some("dark")), follows);
-        assert_eq!(claude_colors(Some("light")), follows);
+        let colors = |theme| claude_settings(theme, serde_json::Value::Null);
+        assert_eq!(colors(None), follows);
+        assert_eq!(colors(Some("dark")), follows);
+        assert_eq!(colors(Some("light")), follows);
         // Chosen for more than light or dark: it stays.
-        assert_eq!(claude_colors(Some("dark-daltonized")), [""; 0]);
-        assert_eq!(claude_colors(Some("light-ansi")), [""; 0]);
+        assert_eq!(colors(Some("dark-daltonized")), [""; 0]);
+        assert_eq!(colors(Some("light-ansi")), [""; 0]);
+    }
+
+    #[test]
+    fn claude_code_says_its_conversation_without_its_token_on_the_command_line() {
+        let url = "http://127.0.0.1:5/api/v1/agent/sessions/3/terminal/conversation";
+        let now = version_in("2.1.354 (Claude Code)\n");
+        assert_eq!(now, Some((2, 1, 354)));
+        let args = claude_settings(Some("light-ansi"), claude_hooks(now, url, false));
+        assert_eq!(args[0], "--settings");
+        let settings: serde_json::Value = serde_json::from_str(&args[1]).unwrap_or_default();
+        assert_eq!(settings.get("theme"), None, "the person's theme stays");
+        for event in ["UserPromptSubmit", "Stop"] {
+            let hook = &settings["hooks"][event][0]["hooks"][0];
+            assert_eq!(hook["type"], "http", "{event}");
+            assert_eq!(hook["url"], url, "{event}");
+            assert_eq!(hook["headers"]["Kition-Token"], "$KITION_MCP_TOKEN");
+            assert_eq!(hook["allowedEnvVars"][0], "KITION_MCP_TOKEN");
+        }
+        let both = claude_settings(None, claude_hooks(now, url, false)).concat();
+        assert!(both.contains(r#""theme":"auto""#), "{both}");
+        // A Windows command file takes `|` for its own.
+        assert!(!both.contains('|'), "{both}");
+    }
+
+    #[test]
+    fn claude_code_says_a_conversation_the_person_changed_to() {
+        let changes = |resumes: bool| -> Vec<String> {
+            let hooks = claude_hooks(Some((2, 1, 281)), "http://127.0.0.1:5/", resumes);
+            let changes = hooks["SessionStart"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
+            for change in &changes {
+                let hook = &change["hooks"][0];
+                assert_eq!(hook["type"], "mcp_tool");
+                assert_eq!(hook["server"], "kition-context");
+                assert_eq!(hook["tool"], NOTE_CONVERSATION);
+                assert_eq!(hook["input"]["session_id"], "${session_id}");
+            }
+            let how = |change: &serde_json::Value| change["matcher"].as_str().map(str::to_owned);
+            changes.iter().filter_map(how).collect()
+        };
+        assert_eq!(changes(false), ["clear", "fork", "resume"]);
+        // Its own start would fail to say it, on the person's screen.
+        assert_eq!(changes(true), ["clear", "fork"]);
+    }
+
+    #[test]
+    fn a_claude_code_without_these_hooks_gets_none() {
+        let hooks = |version| claude_hooks(version, "http://127.0.0.1:5/", false);
+        assert!(hooks(Some((2, 1, 280))).is_null());
+        assert!(hooks(Some((2, 0, 999))).is_null());
+        assert!(hooks(None).is_null());
+        assert!(!hooks(Some((2, 2, 0))).is_null());
+        assert_eq!(version_in(""), None);
+        assert_eq!(version_in("claude: not found"), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_that_ends_at_once_over_a_conversation_refused_it() {
+        let ends = |script: &str| {
+            let terminal = Terminal::start(Launch {
+                program: Path::new("/bin/sh"),
+                args: vec!["-c".to_owned(), script.to_owned()],
+                cwd: Path::new("/"),
+                env: Vec::new(),
+                cols: 80,
+                rows: 24,
+            })
+            .unwrap_or_else(|error| panic!("{error}"));
+            for _ in 0..200 {
+                if terminal.exited().is_some() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            terminal
+        };
+        let says = format!("echo 'Error: Session ID {CHAT_ID} is already in use.'");
+        assert!(ends(&format!("{says}; exit 1")).refused(CHAT_ID));
+        assert!(!ends(&format!("{says}; exit 1")).refused(LATER));
+        assert!(!ends(&says).refused(CHAT_ID), "it ended well");
+        // One that drew its screen had started.
+        let screen = format!("head -c 4096 /dev/zero | tr '\\0' x; {says}; exit 1");
+        assert!(!ends(&screen).refused(CHAT_ID));
+    }
+
+    const CHAT: &str = "7ce503723766412893ef75dc5a5565bd";
+    const CHAT_ID: &str = "7ce50372-3766-4128-93ef-75dc5a5565bd";
+    const LATER: &str = "2fb1eead-2e6d-4d11-96c4-1b048797d417";
+
+    fn record(folder: &Path, id: &str, text: &str) -> PathBuf {
+        let project = folder.join("projects").join("-Users-me-book");
+        std::fs::create_dir_all(&project).unwrap_or_else(|error| panic!("{error}"));
+        let path = project.join(format!("{id}.jsonl"));
+        std::fs::write(&path, text).unwrap_or_else(|error| panic!("{error}"));
+        path
+    }
+
+    #[test]
+    fn claude_code_goes_on_with_the_chat_s_conversation() {
+        let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let folder = Some(dir.path());
+        let start = |known: &str| claude_start(folder, known, CHAT);
+        let with = |args: &[&str], missing: bool| ClaudeStart {
+            args: args.iter().map(|arg| (*arg).to_owned()).collect(),
+            missing,
+        };
+        // Nothing was said in the chat yet: its first conversation has the chat's id.
+        assert_eq!(start(""), with(&["--session-id", CHAT_ID], false));
+        // One of another computer, or that Claude Code deleted. The chat's id was the first one's.
+        assert_eq!(start(LATER), with(&[], true));
+        assert_eq!(start(CHAT_ID), with(&[], true));
+        record(dir.path(), CHAT_ID, "{}\n");
+        assert_eq!(start(""), with(&["--resume", CHAT_ID], false));
+        assert_eq!(start(CHAT_ID), with(&["--resume", CHAT_ID], false));
+        assert_eq!(start(LATER), with(&[], true));
+        record(dir.path(), LATER, "{}\n");
+        assert_eq!(start(LATER), with(&["--resume", LATER], false));
+        // Without a folder or an id there is nothing to go on with.
+        assert_eq!(
+            claude_start(None, "", CHAT),
+            with(&["--session-id", CHAT_ID], false)
+        );
+        assert_eq!(claude_start(folder, "", ""), with(&[], false));
+    }
+
+    #[test]
+    fn a_conversation_is_called_what_claude_code_calls_it_last() {
+        let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let title = |text: &str| claude_title(&record(dir.path(), LATER, text));
+        let made = |name: &str| format!("{{\"type\":\"ai-title\",\"aiTitle\":\"{name}\"}}\n");
+        assert_eq!(title("{\"type\":\"user\"}\n"), "");
+        assert_eq!(
+            title(&(made("First") + &made("Year in  review"))),
+            "Year in review"
+        );
+        let named = "{\"type\":\"custom-title\",\"customTitle\":\"My own\"}\n";
+        assert_eq!(title(&(named.to_owned() + &made("Made"))), "My own");
+        // A long record is read from its end, where the title is again.
+        let long = made("Early") + &"x".repeat(RECORD_END as usize) + "\n" + &made("Late");
+        assert_eq!(title(&long), "Late");
+        assert_eq!(claude_title(&dir.path().join("none.jsonl")), "");
     }
 
     #[test]

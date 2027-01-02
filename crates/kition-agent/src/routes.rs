@@ -71,6 +71,10 @@ pub fn router(state: AgentState) -> Router {
             "/agent/sessions/{id}/terminal/document",
             post(crate::context::set_document),
         )
+        .route(
+            "/agent/sessions/{id}/terminal/conversation",
+            post(crate::terminals::conversation),
+        )
         .route("/agent/sessions/{id}/mcp", post(crate::context::mcp))
         .route(
             "/agent/sessions/{id}/mcp/kits",

@@ -89,6 +89,7 @@ export function AgentTerminalPanel({
   const lastSeqRef = useRef(0)
   const lastOutputRef = useRef<number | null>(null)
   const [exited, setExited] = useState(false)
+  const [conversationMissing, setConversationMissing] = useState(false)
   const [generation, setGeneration] = useState(0)
   const [now, setNow] = useState(() => Date.now())
   const status: AgentTerminalStatus = agentTerminalStatus({ lastOutputAt: lastOutputRef.current, exited, now })
@@ -175,6 +176,10 @@ export function AgentTerminalPanel({
             size: { cols: term.cols, rows: term.rows },
             signal: controller.signal,
             onLine: (line) => {
+              if ('conversation' in line) {
+                setConversationMissing(true)
+                return
+              }
               if ('exited' in line) {
                 ended = true
                 setExited(true)
@@ -218,6 +223,7 @@ export function AgentTerminalPanel({
     term.reset()
     lastSeqRef.current = 0
     lastOutputRef.current = null
+    setConversationMissing(false)
     setExited(false)
     setGeneration((value) => value + 1)
   }
@@ -241,6 +247,11 @@ export function AgentTerminalPanel({
         <span className="agent-terminal__spacer" />
         {agentPicker}
       </div>
+      {conversationMissing ? (
+        <p className="agent-terminal__ended" role="status" data-testid="agent-terminal-conversation-missing">
+          {t('terminal.conversationMissing', { agent: agentName })}
+        </p>
+      ) : null}
       <div className="agent-terminal__frame">
         <div ref={hostRef} className="agent-terminal__screen" />
         <AgentTerminalTools

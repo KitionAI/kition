@@ -597,6 +597,7 @@
     "restart": "Reiniciar",
     "restartFailed": "Não foi possível reiniciar o terminal.",
     "ended": "A sessão terminou. Reinicie ou escolha outro agente.",
+    "conversationMissing": "{{agent}} não tem registro da conversa deste chat neste computador, então uma nova começa aqui.",
     "changes": "O que {{agent}} alterou nesta sessão"
   },
   "turnChanges": {

@@ -202,6 +202,7 @@ export function WorkspaceScreen({
     agentLocalSources,
     agentModifiedDocumentPaths,
     agentSessions,
+    agentSessionsListed,
     agentSessionViews,
     clearPendingFocusedSessionId,
     clearModifiedDocumentPath,
@@ -280,6 +281,7 @@ export function WorkspaceScreen({
   const agentPanel = useWorkspaceAgentPanel({
     rootPath,
     agentSessions: agentChats.sessions,
+    agentSessionsListed,
     deletingChats: agentChats.deletingCount,
     refreshAgentSessions,
     createNewAgentChat,

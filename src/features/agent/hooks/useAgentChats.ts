@@ -50,6 +50,8 @@ export function useAgentChats({
 }) {
   const [agentSessions, setAgentSessions] = useState<AgentSession[]>([])
   const agentSessionsRevisionRef = useRef(0)
+  /** The workspace whose chats were listed: no chats then means that it has none. */
+  const [listedRoot, setListedRoot] = useState<string | null>(null)
   const [pendingFocusedSessionId, setPendingFocusedSessionId] = useState<number | null>(null)
   const [selectedAgentModelKey, setSelectedAgentModelKey] = useState('')
   const [agents, setAgents] = useState<AgentStatus[]>([KITION_AGENT])
@@ -110,6 +112,7 @@ export function useAgentChats({
       const sessions = response.items || []
       onListed(sessions)
       setAgentSessions(sessions)
+      setListedRoot(workspace.root)
       if (preferredSessionId) {
         setPendingFocusedSessionId(preferredSessionId)
       }
@@ -118,7 +121,7 @@ export function useAgentChats({
         onError(requestError?.message || i18next.t('errors.loadSessions', { ns: 'agent' }))
       }
     }
-  }, [onError, onListed, openChats])
+  }, [onError, onListed, openChats, workspace])
 
   /**
    * Names a chat or pins it: shown at once, and kept with the chat by the runtime. A change of the person's that the
@@ -220,13 +223,17 @@ export function useAgentChats({
       || usedTerminals.has(sessionId),
   [agentBusySessions, agentSessionViews, usedTerminals])
 
-  /** Another workspace: no session of the last one stays, and late answers about them are dropped. */
-  const resetChats = useCallback(() => {
+  /**
+   * Another workspace: no session of the last one stays, and late answers about them are dropped. `unlisted` says that
+   * its chats are never listed.
+   */
+  const resetChats = useCallback((unlisted: boolean) => {
     agentSessionsRevisionRef.current += 1
     setAgentSessions([])
+    setListedRoot(unlisted ? workspace.root : null)
     resetChatHistories()
     setPendingFocusedSessionId(null)
-  }, [resetChatHistories])
+  }, [resetChatHistories, workspace])
 
   /** A deleted chat leaves the list and its history leaves this window (`forgetAgentChat` forgets the stored one). */
   const forgetChat = useCallback((sessionId: number) => {
@@ -255,6 +262,7 @@ export function useAgentChats({
     createNewAgentChat,
     markTerminalUsed,
     isAgentLocked,
+    listedRoot,
     resetChats,
     forgetChat,
   }

@@ -47,11 +47,14 @@ pub struct KitionMcp {
 /// Kition's MCP endpoints and a token valid there, for one session alone:
 /// the kit tools at `url`, the same tools at `kits_url`, where the session's
 /// kit writes are logged (a terminal agent's, `crate::terminals::kits_mcp`),
-/// and the session's context server at `context_url` (`crate::context`).
+/// the session's context server at `context_url` (`crate::context`), and
+/// where its terminal agent says which conversation it is in at
+/// `conversation_url` (`crate::terminals::conversation`).
 pub(crate) struct McpAccess {
     pub url: String,
     pub kits_url: String,
     pub context_url: String,
+    pub conversation_url: String,
     pub token: String,
 }
 
@@ -71,6 +74,14 @@ impl KitionMcp {
     /// The path of session `session_id`'s own kit tools.
     fn kits_path(&self, session_id: i64) -> String {
         format!("{}/agent/sessions/{session_id}/mcp/kits", self.prefix())
+    }
+
+    /// The path session `session_id`'s terminal agent says its conversation at.
+    fn conversation_path(&self, session_id: i64) -> String {
+        format!(
+            "{}/agent/sessions/{session_id}/terminal/conversation",
+            self.prefix()
+        )
     }
 
     /// The URL of `path` on this launch's origin.
@@ -207,7 +218,7 @@ impl Agent {
 
     /// Kition's MCP endpoints with the session's own token, issued on first
     /// use and revoked when the session is deleted. The token opens those
-    /// two endpoints only (`kition_http::gate::ScopedTokens`).
+    /// endpoints only (`kition_http::gate::ScopedTokens`).
     pub(crate) fn mcp_access(&self, session_id: i64) -> Option<McpAccess> {
         let mcp = self.inner.kition_mcp.as_ref()?;
         let token = self
@@ -219,10 +230,12 @@ impl Agent {
             .or_insert_with(|| {
                 let context = mcp.context_path(session_id);
                 let kits = mcp.kits_path(session_id);
+                let conversation = mcp.conversation_path(session_id);
                 mcp.tokens.issue_all(&[
                     (http::Method::POST, &mcp.path),
                     (http::Method::POST, &kits),
                     (http::Method::POST, &context),
+                    (http::Method::POST, &conversation),
                 ])
             })
             .clone();
@@ -230,6 +243,7 @@ impl Agent {
             url: mcp.url.clone(),
             kits_url: mcp.url_of(&mcp.kits_path(session_id)),
             context_url: mcp.context_url(session_id),
+            conversation_url: mcp.url_of(&mcp.conversation_path(session_id)),
             token,
         })
     }
@@ -599,6 +613,22 @@ mod tests {
         assert_eq!(
             agent.mcp_access(1).map(|access| access.kits_url).as_deref(),
             Some("http://127.0.0.1:5/api/v1/agent/sessions/1/mcp/kits")
+        );
+        // Where its terminal agent says which conversation it is in.
+        let conversation = "/api/v1/agent/sessions/1/terminal/conversation";
+        assert!(tokens.allows(first.as_bytes(), &post, conversation));
+        assert!(!tokens.allows(other.as_bytes(), &post, conversation));
+        assert!(!tokens.allows(
+            first.as_bytes(),
+            &post,
+            "/api/v1/agent/sessions/1/terminal/input"
+        ));
+        assert_eq!(
+            agent
+                .mcp_access(1)
+                .map(|access| access.conversation_url)
+                .as_deref(),
+            Some("http://127.0.0.1:5/api/v1/agent/sessions/1/terminal/conversation")
         );
         agent.forget_session(1);
         assert!(!tokens.allows(first.as_bytes(), &post, "/api/v1/mcp/kits"));

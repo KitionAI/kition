@@ -1113,8 +1113,9 @@ test.describe('app shell navigation', () => {
     await choice.getByRole('button', { name: 'Not now' }).click()
     await expect(choice).toHaveCount(0)
     await page.reload()
-    await openAgentPane(page)
+    // AI Chat is open again by itself, as it was left.
     await expect(page.getByTestId('agent-empty-configure-model')).toBeVisible({ timeout: AGENT_UI_TIMEOUT_MS })
+    await expect(page.getByRole('button', { name: 'Open AI Chat' })).toHaveCount(0)
     await expect(choice).toHaveCount(0)
     await expect(page.getByTestId('first-run-activation')).toHaveCount(0)
     // Not now after a choice keeps that choice.

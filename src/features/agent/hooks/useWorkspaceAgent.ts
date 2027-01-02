@@ -121,13 +121,14 @@ export function useWorkspaceAgent({
     workspace.root = nextRoot
     workspace.generation += 1
     workspace.deletedChats = new Set()
-    resetChats()
+    const unlisted = !nextRoot || isWebPreviewMode()
+    resetChats(unlisted)
     resetSending()
     resetReceipts()
     resetComposerDrafts()
     resetDocumentContexts()
 
-    if (!nextRoot || isWebPreviewMode()) {
+    if (unlisted) {
       return
     }
     void refreshAgentSessions(undefined, { silent: silentInitialSessionLoad })
@@ -233,6 +234,7 @@ export function useWorkspaceAgent({
     agentSendFailures: receipts.agentSendFailures,
     agentLiveTurnEnds: receipts.agentLiveTurnEnds,
     agentSessions,
+    agentSessionsListed: chats.listedRoot === (rootPath || ''),
     continueAgentTurn: followups.continueAgentTurn,
     retryAgentTurn: followups.retryAgentTurn,
     regenerateAgentTurn: followups.regenerateAgentTurn,

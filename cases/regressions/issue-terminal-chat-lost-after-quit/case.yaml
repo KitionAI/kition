@@ -1,0 +1,28 @@
+format: 1
+id: regressions/issue-terminal-chat-lost-after-quit
+feature: kition.agent.local-agents
+intent: >-
+  A chat with Claude Code in its terminal goes on after Kition was quit. AI Chat is as each workspace was left: open
+  or closed, with the same chat and the same tabs. Claude Code tells Kition which conversation it is in, also after
+  /clear and /resume; the chat is called what Claude Code calls it, else what was asked first, and the history says
+  when it was last used. Opening the chat goes on with that conversation, and runs nothing by itself. A conversation
+  with no record on this computer is said to be missing, and a new one begins; Restart begins one too when Claude
+  Code would not go on with the chat's.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: a chat with Claude Code after Kition Desktop 0.2.2027010117 was quit and started again
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-agent, filter: "a_claude_code_chat_goes_on_after_kition_was_quit" }
+  - cargo-test: { package: kition-agent, filter: "a_chat_that_claude_code_cannot_go_on_with_begins_anew_at_restart" }
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/workspace/hooks/useWorkspaceAgentPanel.left.spec.ts, src/features/agent/components/AgentTerminalPanel.spec.tsx]
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2027-01-02"
+timeout_s: 900

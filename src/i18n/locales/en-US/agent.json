@@ -587,6 +587,7 @@
     "restart": "Restart",
     "restartFailed": "The terminal could not restart.",
     "ended": "The session ended. Restart it, or pick another agent.",
+    "conversationMissing": "{{agent}} has no record of this chat's conversation on this computer, so a new one begins here.",
     "changes": "What {{agent}} changed in this session"
   },
   "turnChanges": {

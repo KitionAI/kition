@@ -15,8 +15,9 @@ const agentSidebarWidthStorageKey = 'kition.document.agent-sidebar.width.v1'
 const recentWorkspacePathsStorageKey = 'kition.document.recent.workspaces.v1'
 const lastActiveWorkspacePathStorageKey = 'kition.document.last-active-path.v1'
 const workspaceTabsStorageKey = 'kition.document.workspace-tabs.v2'
-const workspaceAgentActiveSessionStorageKey =
-  'kition.workspace.agent.active-session.v2'
+const workspaceAgentPanelStorageKey = 'kition.workspace.agent.panel.v1'
+/** The closed chat tabs kept for a workspace, the ones closed last. */
+const closedChatsKept = 500
 const workspaceSidebarDefaultWidth = 276
 const workspaceSidebarMinWidth = 220
 const workspaceSidebarMaxWidth = 480
@@ -305,78 +306,39 @@ function parseWorkspaceTabList(items: unknown[]): WorkspaceTab[] {
   return deduped
 }
 
-type WorkspaceAgentActiveSessionMap = Record<string, number>
+/** AI Chat of a workspace as it was left: whether it was open, the chat it showed and those whose tabs were closed, by their own ids. */
+export type WorkspaceAgentPanelLeft = { open: boolean; activeChat: string; closedChats: string[] }
 
-function readWorkspaceAgentActiveSessionMap(): WorkspaceAgentActiveSessionMap {
-  if (typeof window === 'undefined') {
-    return {}
-  }
-  const raw = window.localStorage.getItem(workspaceAgentActiveSessionStorageKey)
-  if (!raw) {
-    return {}
-  }
+function readWorkspaceAgentPanels(): Record<string, unknown> {
   try {
-    const parsed = JSON.parse(raw)
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      return {}
-    }
-    const result: WorkspaceAgentActiveSessionMap = {}
-    for (const [rootPath, value] of Object.entries(parsed as Record<string, unknown>)) {
-      if (typeof rootPath !== 'string' || !rootPath) {
-        continue
-      }
-      const sessionId = typeof value === 'number' ? value : Number(value)
-      if (Number.isFinite(sessionId) && sessionId > 0) {
-        result[rootPath] = sessionId
-      }
-    }
-    return result
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(workspaceAgentPanelStorageKey) || '{}')
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {}
   } catch {
     return {}
   }
 }
 
-function writeWorkspaceAgentActiveSessionMap(map: WorkspaceAgentActiveSessionMap) {
-  if (typeof window === 'undefined') {
-    return
+/** How AI Chat was left in the workspace; null when it was not opened there yet. */
+export function readWorkspaceAgentPanel(rootPath: string): WorkspaceAgentPanelLeft | null {
+  const key = rootPath.trim()
+  const kept = key ? readWorkspaceAgentPanels()[key] as Partial<WorkspaceAgentPanelLeft> | null | undefined : null
+  if (!kept || typeof kept !== 'object') return null
+  return {
+    open: kept.open === true,
+    activeChat: typeof kept.activeChat === 'string' ? kept.activeChat : '',
+    closedChats: Array.isArray(kept.closedChats)
+      ? kept.closedChats.filter((chat): chat is string => typeof chat === 'string')
+      : [],
   }
-  window.localStorage.setItem(
-    workspaceAgentActiveSessionStorageKey,
-    JSON.stringify(map),
-  )
 }
 
-export function readWorkspaceAgentActiveSessionId(rootPath: string): number | null {
-  if (typeof window === 'undefined') {
-    return null
+export function writeWorkspaceAgentPanel(rootPath: string, left: WorkspaceAgentPanelLeft) {
+  const key = rootPath.trim()
+  if (!key) return
+  const panels = { ...readWorkspaceAgentPanels(), [key]: { ...left, closedChats: left.closedChats.slice(-closedChatsKept) } }
+  try {
+    window.localStorage.setItem(workspaceAgentPanelStorageKey, JSON.stringify(panels))
+  } catch {
+    // A full storage: the panel is as it is until the window closes.
   }
-  const key = String(rootPath || '').trim()
-  if (!key) {
-    return null
-  }
-  const map = readWorkspaceAgentActiveSessionMap()
-  return key in map ? map[key] : null
-}
-
-export function writeWorkspaceAgentActiveSessionId(
-  rootPath: string,
-  sessionId: number | null,
-) {
-  if (typeof window === 'undefined') {
-    return
-  }
-  const key = String(rootPath || '').trim()
-  if (!key) {
-    return
-  }
-  const map = readWorkspaceAgentActiveSessionMap()
-  if (!sessionId || sessionId <= 0) {
-    if (!(key in map)) {
-      return
-    }
-    const { [key]: _omit, ...rest } = map
-    writeWorkspaceAgentActiveSessionMap(rest)
-    return
-  }
-  writeWorkspaceAgentActiveSessionMap({ ...map, [key]: sessionId })
 }
