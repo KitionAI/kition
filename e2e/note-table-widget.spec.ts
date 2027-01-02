@@ -49,6 +49,9 @@ async function columnMenu(page: Page, kit: FrameLocator, column: number) {
   await expect(kit.getByTestId('note-table-menu')).toBeVisible()
 }
 
+/** The open column menu's items, top to bottom. */
+const menuItems = (kit: FrameLocator) => kit.getByTestId('note-table-menu').getByRole('menuitem')
+
 /** Saves the note with the kit's Save and answers the bytes Kition wrote, as text. */
 async function save(kit: FrameLocator, saves: Saved) {
   const before = saves.length
@@ -173,7 +176,7 @@ test('right-clicking a column header opens a vertically laid-out menu', async ({
   const { kit } = await openTable(page, baseURL!, '| Col 1 | Col 2 | Col 3 |\n|---|---|---|\n| a | b | c |\n')
   await columnMenu(page, kit, 0)
 
-  const items = kit.getByTestId('note-table-menu-item')
+  const items = menuItems(kit)
   const count = await items.count()
   expect(count).toBeGreaterThan(3)
   const boxes = []
@@ -195,7 +198,7 @@ test('clicking outside the column menu closes it', async ({ page, baseURL }) => 
 test('the Delete column menu item shows the warning colour', async ({ page, baseURL }) => {
   const { kit } = await openTable(page, baseURL!, '| A | B |\n|---|---|\n| 1 | 2 |\n')
   await columnMenu(page, kit, 0)
-  const deleteItem = kit.getByTestId('note-table-menu-item').filter({ hasText: 'Delete column' })
+  const deleteItem = menuItems(kit).filter({ hasText: 'Delete column' })
   await expect(deleteItem).toBeVisible()
   // Tessera's MenuItem marks the warning (danger) tone with `data-tone`.
   await expect(deleteItem).toHaveAttribute('data-tone', 'danger')
@@ -205,9 +208,9 @@ test('arrow keys move through the column menu items, and Enter runs the selected
   const original = '| A | B | C |\n|---|---|---|\n| 1 | 2 | 3 |\n'
   const { kit, saves } = await openTable(page, baseURL!, original)
   await columnMenu(page, kit, 1)
-  const items = kit.getByTestId('note-table-menu-item')
+  const items = menuItems(kit)
   // Tessera's ContextMenu: the keyboard's selected item is the focused one.
-  await expect(kit.locator('[data-testid="note-table-menu-item"]:focus')).toHaveCount(1)
+  await expect(kit.getByTestId('note-table-menu').locator('[role="menuitem"]:focus')).toHaveCount(1)
   await expect(items.nth(0)).toBeFocused()
 
   await page.keyboard.press('ArrowDown')
@@ -253,7 +256,7 @@ test('the column align menu items align every cell of the column', async ({ page
   const original = '| A | B | C |\n|---|---|---|\n| 1 | 2 | 3 |\n| x | y | z |\n'
   const { kit, saves } = await openTable(page, baseURL!, original)
   await columnMenu(page, kit, 1)
-  await kit.getByTestId('note-table-menu-item').filter({ hasText: 'Align center' }).click()
+  await menuItems(kit).filter({ hasText: 'Align center' }).click()
   await expect(kit.getByTestId('note-table-menu')).toHaveCount(0)
   await expect.poll(async () => (await noteText(page)).split('\n')[1].split('|')[2]).toMatch(/^\s*:-+:\s*$/)
 
