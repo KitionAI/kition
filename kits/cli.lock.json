@@ -1,27 +1,27 @@
 {
   "$comment": "The kition command line Kition Desktop ships, pinned by scripts/pin-kits.mjs cli[@<version>] and downloaded by scripts/fetch-kits.mjs --command. Its packages are <scope>/cli-<platform>.",
   "scope": "@kition",
-  "version": "0.2.2027010100",
+  "version": "0.2.2027010117",
   "platforms": {
     "darwin-arm64": {
-      "integrity": "sha512-SjvMMhFbEihbnTGa89iEPJhGKR6721eM7fX/Cdmbu8R+m9YAP03nzSrbmVy0mTIPneT/FfzsSi+QKDSJfzm+9g==",
-      "size": 14121931
+      "integrity": "sha512-zbbpD/RexQOnhtQTzmuR1yL6Pdd4BU9ofX3PEj+QMoZ5y06tDE+mKe82CCZ7zbfxf0P2Gvb210FeC1d/HfexAA==",
+      "size": 14144707
     },
     "darwin-x64": {
-      "integrity": "sha512-DkHKN5dbfIaJn0M+c/h15brJY/R/jLOUOVa24KQj1w+PVcXRMjkodR+mVp8qJaCuF34HWBf4wN48PkRY+Crczg==",
-      "size": 15221844
+      "integrity": "sha512-Es382PHlSx3BYTpHsW6dos7TgWgDb8gUSAfO+ys14We7nWsBtPLZMVv5Svh3Rkxl8GFsrwsR7T6Iuf5BXXEG+Q==",
+      "size": 15242456
     },
     "linux-arm64": {
-      "integrity": "sha512-LdxORFvisk/mdkvPC6SS2u99j2f4lcQC0GjcMmlfTVgBHov6BT9j9fNjBQap36xe4XzMfJ7GvRA24Uhv5QaGjw==",
-      "size": 14559106
+      "integrity": "sha512-6ZioLCRAZkMp+VVNjqBqX4yPTN8LfIr4KEU733r7/++/OLb/DPtr16KdKJEj/x8t1hpOZ3cCvJD49a+1CCsyKQ==",
+      "size": 14578019
     },
     "linux-x64": {
-      "integrity": "sha512-UFIebii/23mFYKUOkzyBYYssEdRUVfQ+WtkUH8BbEZkbIrhqSqCuhs+VWH8nGxRxrGQvfDF5z4NVgQgrWN0Prg==",
-      "size": 15756012
+      "integrity": "sha512-FWk15Tq3GtCGVhmGfVNZhbqM0wZML3avNNGjVqhGU099hnXRPRDlKgACOH+a4BQvPVbpFZBKQcuD0/FaJOw8wQ==",
+      "size": 15773932
     },
     "win32-x64": {
-      "integrity": "sha512-Hw//uVpigsEsF2u117nSUJPYaZue1ebHpLzU2ZXq7TNv2qUWnqFhr64GUmUgIKTtrfpf4HrtRkkbev25tgxndQ==",
-      "size": 16563378
+      "integrity": "sha512-DTn7m5TJwQmyPm3S5RqZX8QX1HFHD05aHnru2IvDWCMmdFJ5GJFQNMQDWFhwXD+ciEzYtNAu+U80+0pETMmt1w==",
+      "size": 16586901
     }
   }
 }
