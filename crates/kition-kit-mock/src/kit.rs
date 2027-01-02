@@ -478,6 +478,10 @@ fn told_to_fail(method: &str) -> bool {
 /// document with unsaved edits, as one that crashes between a run's last step and its save does.
 static CONTEXT: LazyLock<bool> = LazyLock::new(|| std::env::var("KITION_KIT_MOCK_CONTEXT").map_or(true, |value| value.trim() != "none"));
 
+/// Whether a deck's editor state has a caret, in the first shape of the current slide
+/// (`KITION_KIT_MOCK_CARET=1`): deleting that shape moves it, and no `context.restore` puts it back.
+static CARET: LazyLock<bool> = LazyLock::new(|| std::env::var("KITION_KIT_MOCK_CARET").is_ok_and(|value| value.trim() == "1"));
+
 /// The stable id of the slide at `index` (counted from 0), as `slide.inspect` lists it and
 /// `slide.go` takes it.
 fn slide_id(index: usize) -> u64 {
@@ -3052,7 +3056,14 @@ impl Kit {
 /// or `{slideId}`) and the selected shapes (`on`, by tool id).
 fn deck_context(document: &mut Document, method: &str, params: &Value) -> Handled {
     match method {
-        "context.get" => Ok(json!({ "state": { "slide": document.current, "selection": document.selection } })),
+        "context.get" => {
+            let mut state = json!({ "slide": document.current, "selection": document.selection });
+            if *CARET {
+                document.model()?;
+                state["caret"] = json!(document.model.as_ref().and_then(|kdm_state| deck::first_shape(kdm_state, document.current)));
+            }
+            Ok(json!({ "state": state }))
+        }
         "context.restore" => {
             let state = &params["state"];
             if state.is_null() {

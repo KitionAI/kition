@@ -68,7 +68,7 @@ const checkout = process.env.KITION_SDK || path.join(repo, '..', 'kition-sdk')
 // person's own by that name; OwnComments), phases 6 and 7 (links name their target by fileId; one
 // comment permission rule by role) and phases 3 to 5A (KDM state names, the document store, the
 // comments part).
-const revision = '342d6689e34d35376d63595e355da75b87b8e326'
+const revision = '52a6bb9c57910dae6d7376dd4acd9fa233457025'
 let sdk = checkout
 if (fs.existsSync(path.join(checkout, '.git'))) {
   sdk = fs.mkdtempSync(path.join(os.tmpdir(), 'kition-sdk-snapshot-'))

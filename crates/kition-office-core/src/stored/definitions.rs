@@ -454,7 +454,7 @@ fn frame_and_geometry(put: &mut impl FnMut(&str, Value)) {
             "variants": {
                 "preset": object(json!({
                     "preset": described(string(), "A DrawingML preset shape name."),
-                    "adjust": described(defaulting(json!({ "members": { "*": number() } }), json!({})), "Guide values by guide name, in the guide's own units (DrawingML `a:gd` `val`)."),
+                    "adjust": described(defaulting(json!({ "members": { "*": number() } }), json!({})), "Guide values by guide name, whole numbers in the guide's own units (DrawingML `a:gd` `val`): 100000 for the whole, so 20000 for 20 %, and 60000 for a degree."),
                 })),
                 "paths": object(json!({
                     "paths": array_of(typed("office.Geometry.Path")),

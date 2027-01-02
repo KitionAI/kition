@@ -257,6 +257,7 @@
     "prefix": "table",
     "tools": "document",
     "drafts": true,
+    "createSize": false,
     "objectModel": true,
     "layout": false,
     "editorOnly": {

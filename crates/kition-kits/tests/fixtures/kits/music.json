@@ -4,7 +4,7 @@
   "level": "agent-ready",
   "id": "kit.music",
   "name": "Music",
-  "version": "0.2.2026123007",
+  "version": "0.2.2027010100",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {
@@ -58,6 +58,7 @@
     "prefix": "music",
     "tools": "document",
     "drafts": true,
+    "createSize": false,
     "objectModel": true,
     "on": "none",
     "layout": false,

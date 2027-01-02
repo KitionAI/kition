@@ -1845,7 +1845,11 @@ impl KitManager {
             None
         };
         let running = self.running_at(kit, Some(&path)).await?;
-        let grant = self.document_grant(&running, &path, false, false)?;
+        let mut grant = self.document_grant(&running, &path, false, false)?;
+        if !grant.rights.contains(&Right::Create) && !target_path.exists() {
+            self.let_go_of_deleted(caller, &running, &path, &grant.handle).await?;
+            grant = self.document_grant(&running, &path, false, false)?;
+        }
         if grant.version.is_some() || !grant.rights.contains(&Right::Create) {
             return Err(KitError::InvalidPath(format!("`{path}` already exists")));
         }
@@ -1880,8 +1884,28 @@ impl KitManager {
             }
         };
         self.wrote(&running, &saved.document_id);
+        // Before anything asks for the file's id: it is a new document (D13), also when a deleted one
+        // had the same content, as two blank files have.
+        if let Some(Err(error)) = self.document_store().map(|store| store.assign_new_file_id(&path)) {
+            eprintln!("document data: the new document {path} has no id of its own yet: {error}");
+        }
         let (_, state) = self.state(kit, caller, &saved.document_id).await?;
         self.view(kit, &running, caller, state).await
+    }
+
+    /// Closes what `running` still holds of the deleted file `path`, and gives its `handle` back: a new
+    /// file of that name is another document. One with unsaved edits stays, as nothing else has them.
+    async fn let_go_of_deleted(&self, caller: Caller, running: &RunningKit, path: &str, handle: &str) -> Result<(), KitError> {
+        if let Some((kit, _, state)) = self.held_state(caller, path).await {
+            if state.dirty {
+                return Err(KitError::InvalidPath(format!(
+                    "`{path}` was deleted while its document has unsaved edits here: give the new file another name"
+                )));
+            }
+            self.close_inner(kit.id, &state.document_id, true).await?;
+        }
+        running.files.release(handle);
+        Ok(())
     }
 
     /// The agent's `<prefix>_create` (KHP A41): a new document at `path`, a workspace path whose
@@ -1895,13 +1919,26 @@ impl KitManager {
             .find_map(|kit| kit.creates.iter().find(|(known, _)| *known == extension).map(|(_, format)| (kit, *format)))
             .ok_or_else(|| KitError::InvalidPath(format!("no kit creates .{extension} files")))?;
         let (target, made) = self.free_target(path)?;
-        let created = self.create_file(caller, kit, format, &target, options).await;
+        let mut created = self.create_file(caller, kit, format, &target, options).await;
         if created.is_err()
             && let Some(made) = made
         {
             remove_made_folders(&made);
         }
+        if let Ok(view) = &mut created {
+            view.warnings.extend(self.passed_over_for_a_draft(path, &target));
+        }
         created
+    }
+
+    /// Why a new file asked for at `path` is `target`, when `path` was free: a draft of an earlier
+    /// file of that name waits for the person.
+    fn passed_over_for_a_draft(&self, path: &str, target: &Path) -> Option<String> {
+        let wanted = self.resolve(path).ok().filter(|wanted| wanted != target && !wanted.exists())?;
+        let (wanted, target) = (self.relative(&wanted)?, self.relative(target)?);
+        Some(format!(
+            "`{wanted}` is gone and a draft of it is still here, so the new file is `{target}`. The person can discard the draft, or put the file back and merge it."
+        ))
     }
 
     /// [`KitManager::create_at`] from the workspace file `template` (KHP A41 `from`) through the kit's
@@ -1931,6 +1968,7 @@ impl KitManager {
         };
         // The file is written: a failure to read it back is no failure to make it.
         let mut view = self.open(caller, &target).await.map_err(|error| KitError::Saved(Box::new(error)))?;
+        view.warnings.extend(self.resolve(&target).ok().and_then(|target| self.passed_over_for_a_draft(path, &target)));
         view.warnings.extend(result.lossy.into_iter().map(|lossy| lossy.detail));
         if !result.assets.missing.is_empty() {
             view.warnings.push(format!(
@@ -1941,8 +1979,9 @@ impl KitManager {
         Ok(view)
     }
 
-    /// Where a new file asked for at `path` goes: `path`, or the next free name when it exists; and
-    /// the folders made for it, to take away when nothing is written.
+    /// Where a new file asked for at `path` goes: `path`, or the next free name when it exists or is
+    /// the name of a deleted file whose draft is still here, which the new file would take for its
+    /// own; and the folders made for it, to take away when nothing is written.
     fn free_target(&self, path: &str) -> Result<(PathBuf, Option<Vec<PathBuf>>), KitError> {
         let mut wanted = self.resolve(path)?;
         let mut made = None;
@@ -1954,12 +1993,13 @@ impl KitManager {
         if !wanted.parent().is_some_and(Path::is_dir) {
             return Err(KitError::InvalidPath(format!("the folder of `{path}` is a file, not a folder")));
         }
-        let target = if wanted.exists() {
+        let taken = |candidate: &Path| candidate.exists() || self.relative(candidate).is_some_and(|path| crate::drafts::exists(self, &path));
+        let target = if taken(&wanted) {
             let file = wanted.file_name().and_then(|name| name.to_str()).unwrap_or_default().to_owned();
             let (stem, extension) = file.rsplit_once('.').unwrap_or((file.as_str(), ""));
             (2..1000)
                 .map(|n| wanted.with_file_name(if extension.is_empty() { format!("{stem} {n}") } else { format!("{stem} {n}.{extension}") }))
-                .find(|candidate| !candidate.exists())
+                .find(|candidate| !taken(candidate))
                 .ok_or_else(|| KitError::InvalidPath(format!("too many files named like `{path}`")))?
         } else {
             wanted
@@ -2733,12 +2773,13 @@ impl KitManager {
         Ok(written)
     }
 
-    /// Writes `bytes` as a new workspace file: at `path`, or under the next name no file has, also
-    /// when another write takes a name meanwhile. Answers the path written.
+    /// Writes `bytes` as a new workspace file: at `path`, or under the next name no file has and no
+    /// draft of a deleted one, also when another write takes a name meanwhile. Answers the path written.
     pub(crate) fn write_new_file(&self, path: &str, bytes: &[u8]) -> Result<String, KitError> {
         let exists = |candidate: &str| self.resolve(candidate).is_ok_and(|real| real.exists());
+        let taken = |candidate: &str| exists(candidate) || crate::drafts::exists(self, candidate);
         loop {
-            let free = crate::tools::free_name(path, exists);
+            let free = crate::tools::free_name(path, taken);
             match self.write_file(&free, bytes, FileWrite::New) {
                 Err(KitError::InvalidPath(_)) if exists(&free) => {}
                 written => return written.map(|_| free),

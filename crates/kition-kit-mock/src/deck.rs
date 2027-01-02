@@ -716,6 +716,11 @@ pub fn has_shape(kdm_state: &KdmState, id: &str) -> bool {
     shape(kdm_state, id).is_ok()
 }
 
+/// The tool id of the first shape of the slide at `index`, if it has one.
+pub fn first_shape(kdm_state: &KdmState, index: usize) -> Option<Value> {
+    Some(inspect(kdm_state, index).ok()?["shapes"].get(0)?["id"].clone())
+}
+
 /// `slide.inspect` of the slide at `index`: its number (`id`), and its shapes by tool id (a nested
 /// deck's text with its paragraphs joined by line breaks).
 pub fn inspect(kdm_state: &KdmState, index: usize) -> Result<Value, String> {

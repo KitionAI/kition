@@ -43,6 +43,17 @@ pub enum Item {
     Image { rect: [f32; 4], media: String },
 }
 
+/// An [`Item`] with what it is drawn from, for a kit that paints it as its shape's properties say: with
+/// gradients, opacity, dashes, effects or the theme's formats, which an item's plain colours leave out.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShapeItem<'a, E> {
+    pub item: Item,
+    /// The shape of the drawing (`dsp:sp`) it is a part of.
+    pub shape: &'a E,
+    /// How the part is filled by its shape's fill. An item's `fill` is this already.
+    pub fill: FillMode,
+}
+
 /// A path element, points.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Seg {
@@ -243,11 +254,24 @@ pub fn items_laid_out<E: Xml>(
     h: f32,
     image: &mut dyn FnMut(&str) -> Option<String>,
 ) -> Vec<Item> {
+    shape_items(drawing, data, layout, theme, w, h, image).into_iter().map(|drawn| drawn.item).collect()
+}
+
+/// [`items_laid_out`], each item with the shape it is of.
+pub fn shape_items<'a, E: Xml>(
+    drawing: &'a E,
+    data: Option<&E>,
+    layout: Option<&E>,
+    theme: &[Rgb],
+    w: f32,
+    h: f32,
+    image: &mut dyn FnMut(&str) -> Option<String>,
+) -> Vec<ShapeItem<'a, E>> {
     let Some(tree) = drawing.qfind("dsp:spTree") else { return Vec::new() };
     let prompts = data.map(prompts).unwrap_or_default();
     let mut shapes = Vec::new();
     collect(tree, Xf::ID, 0, &mut shapes);
-    let placed: Vec<(Xf, &E, [f64; 4])> = shapes
+    let placed: Vec<(Xf, &'a E, [f64; 4])> = shapes
         .into_iter()
         .filter_map(|(xf, sp)| {
             let b = sp.qchild("dsp:spPr").and_then(|p| p.qchild("a:xfrm")).and_then(xfrm_box)?;
@@ -270,10 +294,13 @@ pub fn items_laid_out<E: Xml>(
     let fit = [1.0, fit_of(frame(w), ext_x), fit_of(frame(h), ext_y)].into_iter().fold(f64::INFINITY, f64::min);
     let root = Xf { kx: fit / EMU_PT, ox: 0.0, ky: fit / EMU_PT, oy: 0.0 };
     let mut out = Vec::new();
-    let mut draw = |sp: &E, place: Place, b: [f64; 4]| {
+    let mut draw = |sp: &'a E, place: Place, b: [f64; 4]| {
         if out.len() < MAX_ITEMS {
             let slots = sp.qattr("modelId").and_then(|id| prompts.get(id)).map_or(&[][..], Vec::as_slice);
-            shape(sp, place, b, theme, slots, image, &mut out);
+            let mut parts = Vec::new();
+            shape(sp, place, b, theme, slots, image, &mut parts);
+            out.extend(parts.into_iter().map(|(item, fill)| ShapeItem { item, shape: sp, fill }));
+            out.truncate(MAX_ITEMS);
         }
     };
     let (fw, fh) = (frame(w), frame(h));
@@ -416,7 +443,7 @@ impl Snake {
 }
 
 /// One `dsp:sp`: its picture or outline, then its text. `prompts` are the placeholder prompts of
-/// its paragraphs.
+/// its paragraphs. Each item with how it is filled.
 fn shape<E: Xml>(
     sp: &E,
     place: Place,
@@ -424,7 +451,7 @@ fn shape<E: Xml>(
     theme: &[Rgb],
     prompts: &[Option<&str>],
     image: &mut dyn FnMut(&str) -> Option<String>,
-    out: &mut Vec<Item>,
+    out: &mut Vec<(Item, FillMode)>,
 ) {
     let [x0, y0, x1, y1] = place.xf.rect(b);
     if ![x0, y0, x1, y1].iter().all(|v| v.is_finite()) {
@@ -443,7 +470,7 @@ fn shape<E: Xml>(
     if let Some(blip) = sppr.and_then(|p| p.qchild("a:blipFill")).and_then(|f| f.qfind("a:blip")) {
         // A picture fill stretches into the shape's box; no clipping to the outline.
         if let Some(media) = blip.qattr("r:embed").and_then(image) {
-            out.push(Item::Image { rect, media });
+            out.push((Item::Image { rect, media }, FillMode::None));
         }
         filled = false;
     } else {
@@ -455,7 +482,7 @@ fn shape<E: Xml>(
         let prst = geom.and_then(|g| g.qattr("prst")).unwrap_or("rect");
         let adjusted = geom.and_then(|g| g.qchild("a:avLst")).is_some_and(|l| l.qchildren("a:gd").next().is_some());
         match SIMPLE_PRESETS.contains(&prst).then_some(prst).filter(|_| custom.is_none() && !adjusted && (!turned || prst == "ellipse")) {
-            Some(prst) => out.push(Item::Preset { rect, prst: prst.to_string(), fill, stroke, stroke_width }),
+            Some(prst) => out.push((Item::Preset { rect, prst: prst.to_string(), fill, stroke, stroke_width }, FillMode::Norm)),
             None => {
                 // Flip in the box, then turn about its centre (clockwise, y down).
                 let centre = Vec2::new(x0 + w / 2.0, y0 + h / 2.0);
@@ -480,8 +507,8 @@ fn shape<E: Xml>(
                         continue;
                     }
                     let shade = |keep: f64, to: f64| fill.map(|c| mix(c, to, keep));
-                    let sub_fill = match sub.fill {
-                        _ if !segs.contains(&Seg::Close) => None,
+                    let mode = if segs.contains(&Seg::Close) { sub.fill } else { FillMode::None };
+                    let sub_fill = match mode {
                         FillMode::Norm => fill,
                         FillMode::None => None,
                         FillMode::Lighten => shade(0.6, 255.0),
@@ -490,14 +517,16 @@ fn shape<E: Xml>(
                         FillMode::DarkenLess => shade(0.8, 0.0),
                     };
                     if sub_fill.is_some() || sub.stroke {
-                        out.push(Item::Path { segs, fill: sub_fill, stroke: if sub.stroke { stroke } else { None }, stroke_width });
+                        out.push((Item::Path { segs, fill: sub_fill, stroke: if sub.stroke { stroke } else { None }, stroke_width }, mode));
                     }
                 }
             }
         }
         filled = fill.is_some();
     }
-    text(sp, place, b, theme, filled, prompts, out);
+    let mut lines = Vec::new();
+    text(sp, place, b, theme, filled, prompts, &mut lines);
+    out.extend(lines.into_iter().map(|line| (line, FillMode::None)));
 }
 
 /// `c` with `keep` of itself, the rest `to` (255 lightens, 0 darkens).
@@ -959,6 +988,29 @@ mod tests {
         assert_eq!(t.iter().map(|t| t.0).collect::<Vec<_>>(), ["B0", "B1", "B2", "B3", "B4"]);
         assert!(t[1].1[0] > b[1][0] && t[1].1[0] < b[1][0] + b[1][2], "{t:?}");
         assert!(near(t[0].2, 10.0 * w / 50.0), "{t:?}");
+    }
+
+    #[test]
+    fn an_item_comes_with_the_shape_it_is_of() {
+        // A box with a line of text and a cube, whose faces are filled in their own ways.
+        let sp = |id: &str, prst: &str, text: &str| {
+            format!(
+                r#"<dsp:sp modelId="{id}"><dsp:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="635000" cy="381000"/></a:xfrm><a:prstGeom prst="{prst}"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="4472C4"/></a:solidFill></dsp:spPr>{text}</dsp:sp>"#
+            )
+        };
+        let text = r#"<dsp:txBody><a:bodyPr/><a:p><a:r><a:rPr sz="1000"/><a:t>One</a:t></a:r></a:p></dsp:txBody>"#;
+        let root = drawing(&(sp("box", "rect", text) + &sp("cube", "cube", "")));
+        let out = super::shape_items(&root, None, None, &THEME, 50.0, 30.0, &mut |_| None);
+        let seen: Vec<_> =
+            out.iter().map(|drawn| (drawn.shape.qattr("modelId").unwrap(), matches!(drawn.item, Item::Text { .. }), drawn.fill)).collect();
+        assert_eq!(seen[..2], [("box", false, FillMode::Norm), ("box", true, FillMode::None)]);
+        assert!(seen[2..].iter().all(|part| part.0 == "cube" && !part.1), "{seen:?}");
+        for (fill, color) in [(FillMode::Norm, 0x44), (FillMode::LightenLess, 0x69), (FillMode::DarkenLess, 0x36)] {
+            let found = out[2..].iter().find(|drawn| drawn.fill == fill).map(|drawn| &drawn.item);
+            assert!(matches!(found, Some(Item::Path { fill: Some(c), .. }) if c.0 == color), "{fill:?}: {found:?}");
+        }
+        // The same items, without their shapes.
+        assert_eq!(out.into_iter().map(|drawn| drawn.item).collect::<Vec<_>>(), super::items(&root, None, &THEME, 50.0, 30.0, &mut |_| None));
     }
 
     #[test]

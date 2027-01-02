@@ -2,7 +2,7 @@
 [package]
 name = "kition-kit"
 description = "Kition SDK: make an engine editable inside Kition. Implement KitDocument, export it to WebAssembly with the exact JavaScript interface Kition's in-page editors use, and prove it with check_contract."
-version = "0.2.2027010100"
+version = "0.2.2027010117"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

@@ -165,6 +165,23 @@ fn commands(steps: &Value) -> Vec<&str> {
     steps.as_array().map(|steps| steps.iter().filter_map(|step| step["command"].as_str()).collect()).unwrap_or_default()
 }
 
+// ---- A1: a run takes at most 50 steps ----
+
+/// regressions/issue-run-step-limit: 51 steps are refused with nothing run, 50 run.
+#[tokio::test]
+async fn a_run_takes_the_steps_its_schema_says_and_no_more() {
+    let Some(f) = Fixture::new("fiftysteps", "", &[("a.fiftysteps", "hello")]) else { return };
+    let run = |count: usize| json!({ "path": "a.fiftysteps", "steps": (0..count).map(|_| append("x")).collect::<Vec<_>>() });
+    let refused = f.refused("fiftysteps_run", run(51)).await;
+    assert_eq!(refused["error"]["code"], "invalid-params", "{refused}");
+    assert!(refused["error"]["message"].as_str().is_some_and(|said| said.contains("51 steps") && said.contains("at most 50")), "{refused}");
+    assert_eq!(f.read("a.fiftysteps"), "hello", "nothing was run");
+    let ran = f.ok("fiftysteps_run", run(50)).await;
+    assert_eq!(ran["completed"].as_array().map(Vec::len), Some(50), "{ran}");
+    assert_eq!(f.read("a.fiftysteps"), format!("hello{}", "x".repeat(50)));
+    f.shutdown().await;
+}
+
 // ---- A53: a run is atomic ----
 
 #[tokio::test]

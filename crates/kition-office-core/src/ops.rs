@@ -796,6 +796,7 @@ fn geometry(v: &Value) -> Result<Geometry> {
             if adjust.len() > 16 || adjust.iter().any(|(k, v)| model::guide_index(k).is_none() || !v.is_finite()) {
                 return Err(DrawingError::invalid("adjust values are numbers named adj, adj1…adj16"));
             }
+            check_guide_values(adjust)?;
         }
         Geometry::Custom { paths } => {
             if paths.is_empty() || paths.len() > 1000 || paths.iter().any(|p| p.d.len() > 1_000_000 || !(p.width.is_finite() && p.height.is_finite()))
@@ -805,6 +806,18 @@ fn geometry(v: &Value) -> Result<Geometry> {
         }
     }
     Ok(g)
+}
+
+/// A guide value is a whole number of the guide's own unit, and a file keeps it whole: a number
+/// between 0 and 1 is a fraction of the shape (`0.2` for a fifth), which a file would keep as 0.
+fn check_guide_values(adjust: &std::collections::BTreeMap<String, f64>) -> Result<()> {
+    let Some((name, value)) = adjust.iter().find(|(_, v)| v.abs() > 0.0 && v.abs() < 1.0) else { return Ok(()) };
+    let right = (value * 100_000.0).round();
+    let right = if right == 0.0 { String::new() } else { format!("; a fraction of {value} is {{\"{name}\": {right}}}") };
+    Err(DrawingError::invalid(format!(
+        "adjust `{name}` is {value}: a guide value is no fraction but a whole number in the guide's own unit, 100000 for the whole \
+         (an angle: 60000 for a degree){right}"
+    )))
 }
 
 /// What `text` is, for the error when it is not: the text object, the one form every kit takes.
@@ -1099,7 +1112,7 @@ fn check_warp(w: &model::Warp) -> Result<()> {
     if w.adjust.len() > 8 || w.adjust.values().any(|v| !v.is_finite()) {
         return Err(DrawingError::invalid("warp adjust values"));
     }
-    Ok(())
+    check_guide_values(&w.adjust)
 }
 
 fn check_text(body: &TextBody) -> Result<()> {
@@ -1599,6 +1612,33 @@ mod tests {
         let inside = json!({ "kind": "textBox", "text": { "paragraphs": [{ "runs": [{ "text": "Hi" }] }], "warp": "textInflate" } });
         let ins = DrawingOp::parse("drawing.insert", &inside).unwrap();
         assert!(matches!(ins, DrawingOp::Insert(o) if o.text.as_ref().unwrap().warp.as_ref().unwrap().preset == "textInflate"));
+    }
+
+    /// A fraction given as a guide value is refused with the value to write: a file keeps whole
+    /// numbers, so 0.2 was answered as done and was 0 once saved.
+    #[test]
+    fn a_fraction_is_no_guide_value() {
+        let shape = |adjust: Value| json!({ "kind": "shape", "geometry": { "preset": "roundRect", "adjust": adjust } });
+        for (given, name, right) in [
+            (json!({ "adj": 0.2 }), "adj", "20000"),
+            (json!({ "adj1": 50000, "adj2": -0.125 }), "adj2", "-12500"),
+            (json!({ "adj": 0.99999 }), "adj", "99999"),
+        ] {
+            let refused = DrawingOp::parse("drawing.insert", &shape(given.clone())).unwrap_err();
+            assert_eq!(refused.code, "invalid", "{given}");
+            assert!(refused.message.contains(&format!("{{\"{name}\": {right}}}")), "{}", refused.message);
+            let format = json!({ "ids": ["1"], "geometry": { "preset": "roundRect", "adjust": given } });
+            assert_eq!(DrawingOp::parse("drawing.format", &format).unwrap_err().message, refused.message);
+        }
+        let warp = json!({ "ids": ["1"], "warp": { "preset": "textWave1", "adjust": { "adj1": 0.125 } } });
+        assert!(DrawingOp::parse("drawing.text", &warp).unwrap_err().message.contains("{\"adj1\": 12500}"));
+        // A fraction too small to be a guide value is refused without one to write.
+        let none = DrawingOp::parse("drawing.insert", &shape(json!({ "adj": 0.000001 }))).unwrap_err();
+        assert!(none.message.contains("no fraction") && !none.message.contains("{\"adj\""), "{}", none.message);
+        // Whole numbers, 0 and 1 too, and what a dragged handle gives are guide values.
+        for given in [json!({ "adj": 0 }), json!({ "adj": 1 }), json!({ "adj": -20833 }), json!({ "adj": 16666.5 })] {
+            assert!(DrawingOp::parse("drawing.insert", &shape(given.clone())).is_ok(), "{given}");
+        }
     }
 
     /// `drawing.text {id, text}` with a text object without `paragraphs` lays the text out and

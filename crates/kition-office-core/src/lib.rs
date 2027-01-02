@@ -20,6 +20,7 @@
 //!   operation on release, nothing on cancel);
 //! - [`display`]: what to paint for an object, as paths and paints for the kit's renderer;
 //! - [`chart`] and [`ink`]: charts (`KitDrawing` 1.1) and ink strokes (1.2);
+//! - [`camera`]: where a 3-D rotation (`a:scene3d`) shows the points of a drawing;
 //! - [`custgeom`]: DrawingML custom geometry (`a:custGeom`) read from a kit's XML tree into
 //!   stored paths, and written back;
 //! - [`encryption`]: Office files that open only with a password, decrypted and encrypted;
@@ -30,6 +31,7 @@
 #![forbid(unsafe_code)]
 
 pub mod arrange;
+pub mod camera;
 pub mod chart;
 pub mod connect;
 pub mod custgeom;

@@ -99,6 +99,11 @@ impl KitFiles {
         self.documents.lock().unwrap_or_else(PoisonError::into_inner).remove(document_id);
     }
 
+    /// Gives `handle` back: the file it named is no longer this session's.
+    pub fn release(&self, handle: &str) {
+        self.store.release(&self.session, &self.principal, &[handle.to_owned()]);
+    }
+
     /// A read-only handle for a file referred to by the document's handle.
     pub fn resolve(&self, document: &str, link: &str) -> Result<FileStat, FileError> {
         self.store.resolve(&self.session, &self.principal, document, link)

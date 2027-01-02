@@ -29,6 +29,8 @@ const FILE: &str = "Plan.example";
 fn kit() -> &'static KitDefinition {
     let mut manifest: Value = serde_json::from_str(include_str!("support/example.json")).unwrap();
     manifest["collaboration"] = json!({ "comments": { "home": [".example"] } });
+    // The mock makes new files of its own format.
+    manifest["creates"][0]["id"] = json!("mock.text");
     KitDefinition::from_manifest(&manifest).unwrap_or_else(|error| panic!("{error}"))
 }
 
@@ -968,4 +970,25 @@ fn a_file_put_there_while_a_save_is_made_is_left_when_the_save_names_the_content
     assert_eq!(asked, Some(2));
     assert_eq!(std::fs::read(&file).unwrap(), b"PLAN");
     assert_eq!(originals(&f), [content], "the file the editor read was kept before that");
+}
+
+/// regressions/issue-new-file-like-a-deleted-one: a new file is a document of its own, also when a
+/// deleted one had the same content, as two blank files have: it has neither its id nor its comments.
+#[tokio::test]
+async fn a_new_file_is_not_taken_for_a_deleted_one_with_the_same_content() {
+    let f = Fixture::new();
+    let blank = |path: &'static str| f.kits.create_at(Caller::Agent, path, Map::new());
+    let first = blank("One.example").await.unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(first.path.as_deref(), Some("One.example"));
+    f.commit_at("One.example", &["Of the first file"]);
+    let store = f.store();
+    let id = store.file_id("One.example").unwrap().unwrap();
+    let content = std::fs::read(f.root().join("One.example")).unwrap();
+    std::fs::remove_file(f.root().join("One.example")).unwrap();
+
+    blank("Two.example").await.unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(std::fs::read(f.root().join("Two.example")).unwrap(), content, "both are blank");
+    let own = store.recognize("Two.example").unwrap();
+    assert!(own.is_some_and(|own| own != id), "the deleted file's id");
+    assert_eq!(f.stored_at("Two.example"), Vec::<String>::new());
 }

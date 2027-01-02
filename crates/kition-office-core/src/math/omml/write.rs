@@ -1,15 +1,67 @@
 // Copied from kition-sdk crates/kition-office-core/src/math/omml/write.rs by scripts/sync-kit-host.mjs; change it there, not here.
 //! Math tree → OMML.
 
-use crate::math::{BrkBin, BrkBinSub, ColJc, FracKind, LimLoc, MAX_DEPTH, MNode, MRun, MScr, MSty, MathJc, MathProps, ScriptKind};
+use crate::math::edit::{child_count, child_mut};
+use crate::math::{Arg, BrkBin, BrkBinSub, ColJc, FracKind, LimLoc, MAX_DEPTH, MNode, MRun, MScr, MSty, MathJc, MathProps, ScriptKind};
 
 /// `m:oMath` holding `nodes`.
 pub fn write(nodes: &[MNode]) -> String {
     let mut w = W::default();
     w.open("m:oMath", &[]);
-    arg_inner(&mut w, nodes, 0);
+    let mut nodes = nodes.to_vec();
+    say_upright(&mut nodes, false, 0);
+    arg_inner(&mut w, &nodes, 0);
     w.close("m:oMath");
     w.s
+}
+
+/// A letter without a style is italic in a file, and upright here in the name of a function (`name`) and
+/// where it is a Greek capital or the nabla: runs of such letters say they are upright, in runs of their
+/// own where others stand beside them.
+fn say_upright(nodes: &mut Arg, name: bool, depth: usize) {
+    if depth > MAX_DEPTH {
+        return;
+    }
+    let mut out = Vec::with_capacity(nodes.len());
+    for mut node in std::mem::take(nodes) {
+        if let MNode::Run(run) = node {
+            upright_runs(run, name, &mut out);
+            continue;
+        }
+        let func = matches!(node, MNode::Func { .. });
+        for i in 0..child_count(&node) {
+            if let Some(arg) = child_mut(&mut node, i) {
+                say_upright(arg, if func { i == 0 } else { name }, depth + 1);
+            }
+        }
+        out.push(node);
+    }
+    *nodes = out;
+}
+
+/// `run` for a file, see [`say_upright`].
+fn upright_runs(run: MRun, name: bool, out: &mut Arg) {
+    let upright = |c: char| matches!(c, '\u{391}'..='\u{3A9}' | '\u{2207}') || name && (c.is_alphabetic() || c == '\u{2202}');
+    if run.sty.is_some() || run.scr != MScr::Roman || run.nor || run.lit || !run.text.contains(upright) {
+        out.push(MNode::Run(run));
+        return;
+    }
+    // Signs, digits and spaces look the same either way and stay with the letters before them.
+    let mut parts: Vec<(Option<bool>, String)> = Vec::new();
+    for c in run.text.chars() {
+        let own = (upright(c) || c.is_alphabetic() || c == '\u{2202}').then(|| upright(c));
+        match parts.last_mut() {
+            Some((part, text)) if own.is_none() || part.is_none() || *part == own => {
+                text.push(c);
+                *part = part.or(own);
+            }
+            _ => parts.push((own, c.to_string())),
+        }
+    }
+    for (i, (part, text)) in parts.into_iter().enumerate() {
+        let sty = (part == Some(true)).then_some(MSty::Plain);
+        out.push(MNode::Run(MRun { text, sty, brk: run.brk.filter(|_| i == 0), ..run.clone() }));
+    }
 }
 
 /// A display equation's `m:oMathParaPr` for justification `jc`; empty for the default (centred
@@ -482,5 +534,30 @@ mod tests {
         assert_eq!(para_pr(MathJc::CenterGroup), "");
         assert_eq!(para_pr(MathJc::Left), r#"<m:oMathParaPr><m:jc m:val="left"/></m:oMathParaPr>"#);
         assert!(math_pr(&MathProps::default()).starts_with("<m:mathPr><m:brkBin m:val=\"before\"/>"));
+    }
+
+    #[test]
+    fn letters_upright_in_an_equation_are_upright_when_its_file_is_opened_again() {
+        let back = |nodes: &[MNode]| super::super::read(&crate::xml::parse(&write(nodes)).unwrap().root);
+        let runs = |nodes: &[MNode]| -> Vec<(String, Option<MSty>)> {
+            nodes.iter().map(|n| if let MNode::Run(r) = n { (r.text.clone(), r.sty) } else { panic!("{n:?}") }).collect()
+        };
+        let run = |text: &str| vec![MNode::Run(MRun::new(text))];
+        // Greek capitals and the nabla are upright as typed, the letters beside them italic.
+        assert_eq!(
+            runs(&back(&run("xΓ+y∇2"))),
+            [("x".into(), None), ("Γ+".into(), Some(MSty::Plain)), ("y".into(), None), ("∇2".into(), Some(MSty::Plain))]
+        );
+        assert_eq!(runs(&back(&run("x+1"))), [("x+1".into(), None)]);
+        // So is every letter of a function's name, below its limit too, and not what it is applied to.
+        let limit = MNode::Lim { upper: false, e: run("lim"), lim: run("n") };
+        let mut read = back(&[MNode::Func { name: vec![limit], e: run("x") }]);
+        let Some(MNode::Func { mut name, e }) = read.pop() else { panic!("{read:?}") };
+        let Some(MNode::Lim { e: word, lim, .. }) = name.pop() else { panic!("{name:?}") };
+        assert_eq!((runs(&word), runs(&lim)), (vec![("lim".into(), Some(MSty::Plain))], vec![("n".into(), Some(MSty::Plain))]));
+        assert_eq!(runs(&e), [("x".into(), None)]);
+        // A style of its own stays.
+        let bold = vec![MNode::Run(MRun { sty: Some(MSty::Bold), ..MRun::new("Γx") })];
+        assert_eq!(runs(&back(&bold)), [("Γx".into(), Some(MSty::Bold))]);
     }
 }

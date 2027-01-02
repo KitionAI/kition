@@ -479,6 +479,56 @@ async fn start_with(workspace: &Path, executable: &Path, arguments: &[&str]) -> 
     (server, child)
 }
 
+/// regressions/issue-draft-of-a-deleted-file: a new file made at the name of a deleted one does not
+/// take that one's draft for its own. The draft is the person's to merge or discard, so the new file
+/// takes the next free name, as it does when the file is still there, and the answer says why.
+#[tokio::test]
+async fn a_new_file_does_not_take_the_draft_of_a_deleted_one() {
+    let (kit, executable) = kdm_state_kit();
+    // The mock makes new files of its own format.
+    let mut manifest: Value = serde_json::from_str(include_str!("support/example.json")).unwrap_or_else(|err| panic!("{err}"));
+    manifest["creates"][0]["id"] = json!("mock.text");
+    manifest["exports"] = json!([{ "id": "example", "extension": "example" }]);
+    manifest["agent"]["export"] = json!({ "command": "file.export", "data": "data" });
+    std::fs::write(kit.path().join("kit.json"), manifest.to_string()).unwrap_or_else(|err| panic!("{err}"));
+    let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+    let workspace = dir.path();
+    let file = workspace.join("Plan.example");
+    std::fs::copy(kit.path().join("Plan.example"), &file).unwrap_or_else(|err| panic!("{err}"));
+    let (mut server, _child) = start(workspace, &executable).await;
+    let append = |text: &str| json!([{ "command": "text.append", "params": { "text": text } }]);
+    let ran = server.tool("example_run", json!({ "path": "Plan.example", "draft": true, "steps": append("DRAFT") })).await;
+    assert_eq!(ran["isError"], false, "{ran}");
+    std::fs::remove_file(&file).unwrap_or_else(|err| panic!("{err}"));
+
+    for name in ["Plan 2.example", "Plan 3.example"] {
+        let made = server.tool("example_create", json!({ "path": "Plan.example" })).await;
+        assert_eq!(made["isError"], false, "{made}");
+        assert_eq!(made["structuredContent"]["files"][0]["path"], name, "{made}");
+        let warnings = made["structuredContent"]["document"]["warnings"].to_string();
+        assert!(warnings.contains("a draft of it is still here"), "{made}");
+        let read = server.tool("example_inspect", json!({ "path": name, "draft": true })).await;
+        assert!(!read.to_string().contains("DRAFT"), "{read}");
+    }
+    let copied = server.tool("example_export", json!({ "path": "Plan 2.example", "to": "Plan.example" })).await;
+    assert_eq!(copied["structuredContent"]["files"][0]["path"], "Plan 4.example", "{copied}");
+    assert!(!file.exists(), "nothing was written at the draft's name");
+
+    // The draft is as it was, and once it is gone the name is free again, also in the program that
+    // had the deleted file open.
+    let (listed, _) = drafts(workspace, &executable, &["list"]).await;
+    assert_eq!(listed["drafts"][0]["path"], "Plan.example", "{listed}");
+    let (gone, ok) = drafts(workspace, &executable, &["discard", "Plan.example"]).await;
+    assert!(ok, "{gone}");
+    let made = server.tool("example_create", json!({ "path": "Plan.example" })).await;
+    assert_eq!(made["structuredContent"]["files"][0]["path"], "Plan.example", "{made}");
+    assert!(made["structuredContent"]["document"].get("warnings").is_none_or(|warnings| *warnings == json!([])), "{made}");
+    let basis = made["structuredContent"]["revision"].clone();
+    let ran = server.tool("example_run", json!({ "path": "Plan.example", "draft": false, "basis": basis, "steps": append("New") })).await;
+    assert_eq!(ran["isError"], false, "{ran}");
+    assert_eq!(ran["structuredContent"]["document"]["summary"], "3 characters", "only what the new file was given: {ran}");
+}
+
 /// What a live `<prefix>_inspect` answers about the document, without its preview and without
 /// object ids, which some kits number per session (a KDM state opened first takes the next ones).
 async fn live_state(server: &mut Server, prefix: &str, path: &str) -> Value {

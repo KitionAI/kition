@@ -5,7 +5,7 @@
   "common": "1.0",
   "id": "kit.pdf",
   "name": "PDF",
-  "version": "0.2.2026123021",
+  "version": "0.2.2027010100",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {
@@ -191,7 +191,7 @@
       "text.edit#page": "`id`, a paragraph's id from text.listParagraphs or a line's from text.listLines",
       "text.edit#paragraph": "`id`, a paragraph's id from text.listParagraphs (\"paragraph:…\")",
       "text.edit#line": "`id`, a line's id from text.listLines (\"line:…\")",
-      "measure.setScale#at": "measure.getInfo {page, at}, which reads the scale at a point; measure.setScale only sets one"
+      "measure.setScale#at": "measure.getInfo {page, points: [[x, y]]}, which reads the scale at a point; measure.setScale only sets one"
     },
     "describe": {
       "noun": "PDF",

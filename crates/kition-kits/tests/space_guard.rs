@@ -1223,8 +1223,10 @@ async fn covers_a_parent_moved_that_left_its_child_at_the_point_applies() {
 #[tokio::test]
 async fn receipts_two_hundred_objects_moved_by_one_offset_are_one_entry() {
     let Some(f) = Fixture::new("sp200", &scene(200)) else { return };
-    let steps: Vec<Value> = (1..=200).map(|key| move_by(key, [0.0, 0.0, 1.0])).collect();
-    let ran = f.ok(OTHER, "run", json!({ "steps": steps })).await;
+    // What `node.move` writes, one op a node: a run takes at most 50 steps, a batch 200 ops.
+    let moves: Vec<Value> =
+        (1..=200_u64).map(|key| json!({ "op": "set", "target": key, "field": "location", "value": [3.0 * (key - 1) as f64, 0.0, 1.0] })).collect();
+    let ran = f.ok(OTHER, "batch", json!({ "ops": moves })).await;
     let changes = &ran["changes"];
     let size = changes.to_string().len();
     println!("receipt of 200 nodes moved by one offset: {size} bytes");

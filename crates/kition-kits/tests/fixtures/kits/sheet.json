@@ -4,7 +4,7 @@
   "level": "agent-ready",
   "id": "kit.sheet",
   "name": "Sheet",
-  "version": "0.2.2026123020",
+  "version": "0.2.2027010100",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "common": "1.0",
@@ -199,6 +199,7 @@
     "drafts": true,
     "objectModel": true,
     "layout": false,
+    "createSize": false,
     "partIds": "sheet",
     "values": { "kdm.Color": ["rgb", "theme"], "office.TextBody": ["object"] },
     "editorOnly": {

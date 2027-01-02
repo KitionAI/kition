@@ -2,7 +2,7 @@
 [package]
 name = "kition-kit-process-protocol"
 description = "Kit Process Protocol message types, error codes, launch constants, and line framing shared by hosts and kits."
-version = "0.2.2027010100"
+version = "0.2.2027010117"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

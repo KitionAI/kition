@@ -1194,6 +1194,40 @@ async fn render_the_view_reaches_the_editor_s_render_command_intact() {
     editor.close().await;
 }
 
+/// regressions/issue-enabled-of-an-editor: a command that acts on what a step names is not marked
+/// because nothing is selected in the editor; one this editor refuses whatever a step names is, with why.
+#[tokio::test]
+async fn a_command_the_editor_refuses_is_marked_with_why_and_a_grey_menu_is_not() {
+    let editor = Editor::open(
+        "lvenabled",
+        &[],
+        Box::new(|tool, _| {
+            let schema =
+                json!({ "type": "object", "properties": { "ids": { "type": "array", "items": { "type": "string" }, "x-khp-role": "targets" } } });
+            let command = |id: &str, enabled: bool| json!({ "id": id, "title": id, "enabled": enabled, "mutates": true, "schema": schema });
+            let mut kept = command("shape.lock", false);
+            kept["refused"] = json!("read-only");
+            match tool {
+                "commands" => json!({ "result": { "commands": [kept, command("shape.group", false), command("shape.show", true)], "total": 3 } }),
+                _ => json!({ "error": { "code": -32000, "message": "unexpected call" } }),
+            }
+        }),
+    );
+    for input in
+        [json!({ "query": "shape" }), json!({ "query": "shape", "detail": true }), json!({ "query": "shape.lock shape.group shape.show" }), json!({})]
+    {
+        let answer = editor.call("commands", input.clone()).await.unwrap_or_else(|error| panic!("{input}: {error}"));
+        let listed = answer["commands"].as_array().unwrap_or_else(|| panic!("{answer}"));
+        let marks = |id: &str| {
+            let command = listed.iter().find(|command| command["id"] == id).unwrap_or_else(|| panic!("{id}: {answer}"));
+            (command.get("enabled").cloned(), command.get("refused").cloned())
+        };
+        assert_eq!(marks("shape.lock"), (Some(json!(false)), Some(json!("read-only"))), "{answer}");
+        assert_eq!(marks("shape.group"), (None, None), "{answer}");
+        assert_eq!(marks("shape.show"), (None, None), "{answer}");
+    }
+}
+
 // ---- The tools' own reads of a command the kit keeps from agents ----
 
 /// A kit whose render and export commands are kept from agents, as its editor refuses them: the

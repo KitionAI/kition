@@ -3090,7 +3090,7 @@
           "members": {
             "adjust": {
               "default": {},
-              "description": "Guide values by guide name, in the guide's own units (DrawingML `a:gd` `val`).",
+              "description": "Guide values by guide name, whole numbers in the guide's own units (DrawingML `a:gd` `val`): 100000 for the whole, so 20000 for 20 %, and 60000 for a degree.",
               "members": {
                 "*": {
                   "kind": "number"

@@ -116,6 +116,7 @@
     "prefix": "cad",
     "tools": "document",
     "drafts": true,
+    "createSize": false,
     "objectModel": true,
     "on": "none",
     "layout": false,

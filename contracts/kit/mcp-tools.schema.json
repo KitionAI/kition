@@ -1271,7 +1271,7 @@
       "writes": false
     },
     "<prefix>_commands": {
-      "description": "Search <Kit>'s editing commands (the kit's commands) by keywords. Returns command ids, what each does, and its parameters in one line; pass `detail: true` (or a command id as the query) for the full parameter schema, with what the command acts on (`targets`, the parameter a run step's `on` fills) and the editor state it reads (`reads`: selection, part, time). Without a query it lists every command by id in one line each, a page at a time (`next` while more follow: pass it as `cursor`). A parameter that holds a shared value (a colour, fill, stroke, frame, geometry, effects, a shape's text, a chart) names its type (`fill?: office.Fill`), and the answer lists each type it names once under `types`, in one line with its one way to write it as an example; <prefix>_query with `describe: \"<type>\"` answers a type's whole schema. A command's id as the query answers that command alone, in full, and several ids, with spaces between, each of them; phrases between commas are each a search of their own, so ask in one call for all you will use. Pass an id to <prefix>_run.",
+      "description": "Search <Kit>'s editing commands (the kit's commands) by keywords. Returns command ids, what each does, and its parameters in one line; pass `detail: true` (or a command id as the query) for the full parameter schema, with what the command acts on (`targets`, the parameter a run step's `on` fills) and the editor state it reads (`reads`: selection, part, time). Without a query it lists every command by id in one line each, a page at a time (`next` while more follow: pass it as `cursor`). A parameter that holds a shared value (a colour, fill, stroke, frame, geometry, effects, a shape's text, a chart) names its type (`fill?: office.Fill`), and the answer lists each type it names once under `types`, in one line with its one way to write it as an example; <prefix>_query with `describe: \"<type>\"` answers a type's whole schema. A command's id as the query answers that command alone, in full, and several ids, with spaces between, each of them; phrases between commas are each a search of their own, so ask in one call for all you will use. `enabled: false` marks a command that cannot run as the document is now, whatever a step names: no step to undo, no password to take off, or an open editor that refuses it (`refused` says why: `read-only`, `not-allowed`). Pass an id to <prefix>_run.",
       "input": {
         "additionalProperties": false,
         "properties": {
@@ -1430,7 +1430,7 @@
       "writes": false
     },
     "<prefix>_create": {
-      "description": "Create a new document in <Kit> at `path` () and save it. The file is always new: when `path` exists the next free name is used. Returns the saved path and revision. Pass them as path and basis on the first edit.",
+      "description": "Create a new document in <Kit> at `path` () and save it. The file is always new: when `path` exists, or is a deleted file whose draft is still here, the next free name is used. Returns the saved path and revision. Pass them as path and basis on the first edit.",
       "input": {
         "additionalProperties": false,
         "properties": {

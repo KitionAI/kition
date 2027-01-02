@@ -11,7 +11,7 @@
 //! a paragraph spacing its `a:spcPct` or `a:spcPts` element ([`spacing_ooxml`]), and a paragraph's
 //! `align`, `alignLast` and `justifyBy` together their `algn` ([`paragraph_align_ooxml`]).
 
-use kition_kdm::color::{Rgb, SchemeSlot};
+use kition_kdm::color::{ColorMod, Rgb, SchemeSlot};
 
 use crate::stored::{Align, AlignLast, JustifyBy, Spacing, quant};
 use crate::xml::Xml;
@@ -102,7 +102,7 @@ fn is_color<E: Xml>(e: &E) -> bool {
 }
 
 /// A colour element (`a:srgbClr`, `a:schemeClr`, `a:sysClr`), or the one inside `e`, with its
-/// `lumMod` / `lumOff` / `tint` / `shade` applied in document order.
+/// transforms applied in document order ([`crate::display::transformed`]).
 pub fn color<E: Xml>(e: &E, theme: &[Rgb]) -> Option<Rgb> {
     let c = if is_color(e) { e } else { e.qels().find(|c| is_color(*c))? };
     let base = match c.qname() {
@@ -111,18 +111,12 @@ pub fn color<E: Xml>(e: &E, theme: &[Rgb]) -> Option<Rgb> {
         "a:sysClr" => Rgb::parse(c.qattr("lastClr")?)?,
         _ => return None,
     };
-    let val = |m: &E| m.qattr("val").and_then(int).map_or(0.0, |v| (v as f64 / 100_000.0).clamp(-10.0, 10.0));
-    let mut rgb = base;
-    for m in c.qels() {
-        rgb = match m.qname() {
-            "a:lumMod" => adjust_lum(rgb, |l| l * val(m)),
-            "a:lumOff" => adjust_lum(rgb, |l| l + val(m)),
-            "a:tint" => mix(rgb, 255.0, val(m)),
-            "a:shade" => mix(rgb, 0.0, val(m)),
-            _ => rgb,
-        };
-    }
-    Some(rgb)
+    let transform = |m: &E| {
+        let amount = m.qattr("val").and_then(int).map_or(0, |v| v.clamp(-21_600_000, 21_600_000) as i32);
+        ColorMod::from_units(m.qname().strip_prefix("a:")?, amount)
+    };
+    let mods: Vec<ColorMod> = c.qels().filter_map(transform).collect();
+    Some(crate::display::transformed(base, &mods))
 }
 
 /// The opacity of a colour element (or the one inside `e`): its last `a:alpha`, 1 without one.
@@ -155,57 +149,10 @@ fn scheme_slot(name: &str) -> Option<usize> {
     })
 }
 
-/// `tint` (towards `to` = 255) and `shade` (towards 0): `v` is the share of the original colour kept.
+/// `c` with `v` of itself, the rest `to` in every channel.
 fn mix(c: Rgb, to: f64, v: f64) -> Rgb {
     let f = |x: u8| (x as f64 * v + to * (1.0 - v)).round().clamp(0.0, 255.0) as u8;
     Rgb(f(c.0), f(c.1), f(c.2))
-}
-
-fn adjust_lum(c: Rgb, f: impl Fn(f64) -> f64) -> Rgb {
-    let (h, s, l) = to_hsl(c);
-    from_hsl(h, s, f(l).clamp(0.0, 1.0))
-}
-
-fn to_hsl(c: Rgb) -> (f64, f64, f64) {
-    let (r, g, b) = (c.0 as f64 / 255.0, c.1 as f64 / 255.0, c.2 as f64 / 255.0);
-    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
-    let l = (max + min) / 2.0;
-    if max == min {
-        return (0.0, 0.0, l);
-    }
-    let d = max - min;
-    let s = if l > 0.5 { d / (2.0 - max - min) } else { d / (max + min) };
-    let h = if max == r {
-        (g - b) / d + if g < b { 6.0 } else { 0.0 }
-    } else if max == g {
-        (b - r) / d + 2.0
-    } else {
-        (r - g) / d + 4.0
-    };
-    (h / 6.0, s, l)
-}
-
-fn from_hsl(h: f64, s: f64, l: f64) -> Rgb {
-    let byte = |v: f64| (v * 255.0).round().clamp(0.0, 255.0) as u8;
-    if s == 0.0 {
-        return Rgb(byte(l), byte(l), byte(l));
-    }
-    let q = if l < 0.5 { l * (1.0 + s) } else { l + s - l * s };
-    let p = 2.0 * l - q;
-    let channel = |t: f64| {
-        let t = t.rem_euclid(1.0);
-        let v = if t < 1.0 / 6.0 {
-            p + (q - p) * 6.0 * t
-        } else if t < 0.5 {
-            q
-        } else if t < 2.0 / 3.0 {
-            p + (q - p) * (2.0 / 3.0 - t) * 6.0
-        } else {
-            p
-        };
-        byte(v)
-    };
-    Rgb(channel(h + 1.0 / 3.0), channel(h), channel(h - 1.0 / 3.0))
 }
 
 /// The DrawingML name of a theme colour slot (`ST_SchemeColorVal`): `dk1` for `dark1`,
@@ -936,9 +883,28 @@ mod tests {
     #[test]
     fn tint_and_shade_move_towards_white_and_black() {
         let theme = THEME.to_vec();
-        let near = |c: Option<Rgb>| c.is_some_and(|Rgb(r, g, b)| [r, g, b].iter().all(|x| x.abs_diff(128) <= 1));
+        // Half the light between black and white, which is not half way between their values.
+        let near = |c: Option<Rgb>| c.is_some_and(|Rgb(r, g, b)| [r, g, b].iter().all(|x| x.abs_diff(188) <= 1));
         assert!(near(color(&el("a:srgbClr", r#"val="000000""#, r#"<a:tint val="50000"/>"#), &theme)));
         assert!(near(color(&el("a:srgbClr", r#"val="FFFFFF""#, r#"<a:shade val="50000"/>"#), &theme)));
+    }
+
+    #[test]
+    fn tint_and_shade_mix_by_the_amount_of_light() {
+        // The colours Office shows for these: a style's outline, a table style's bands.
+        let shown = |rgb: &str, rest: &str| color(&el("a:srgbClr", &format!(r#"val="{rgb}""#), rest), &THEME).unwrap();
+        assert_eq!(shown("5B9BD5", r#"<a:shade val="50000"/>"#), Rgb(0x41, 0x71, 0x9C));
+        assert_eq!(shown("4F81BD", r#"<a:tint val="40000"/>"#), Rgb(0xD0, 0xD8, 0xE8));
+    }
+
+    #[test]
+    fn hue_and_saturation_transforms_turn_and_fade_the_colour() {
+        let shown = |rgb: &str, rest: &str| color(&el("a:srgbClr", &format!(r#"val="{rgb}""#), rest), &THEME).unwrap();
+        assert_eq!(shown("FF0000", r#"<a:hueOff val="7200000"/>"#), Rgb(0, 255, 0));
+        assert_eq!(shown("FF0000", r#"<a:hueOff val="-7200000"/><a:satOff val="0"/><a:lumOff val="0"/>"#), Rgb(0, 0, 255));
+        assert_eq!(shown("00FF00", r#"<a:hueMod val="50000"/>"#), Rgb(255, 255, 0));
+        assert_eq!(shown("FF0000", r#"<a:hue val="10800000"/>"#), Rgb(0, 255, 255));
+        assert_eq!(shown("FF0000", r#"<a:satMod val="0"/>"#), Rgb(128, 128, 128));
     }
 
     #[test]

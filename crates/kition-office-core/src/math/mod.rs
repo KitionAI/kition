@@ -446,11 +446,19 @@ pub fn plain_letter(c: char) -> Option<(char, bool, bool)> {
     if !matches!(u32::from(c), 0x210E | 0x1D400..=0x1D49B | 0x1D6A8..=0x1D755 | 0x1D7CE..=0x1D7D7) {
         return None;
     }
-    let plain = ('0'..='9').chain('A'..='Z').chain('a'..='z').chain('\u{391}'..='\u{3f5}').chain(['\u{2202}']);
+    let plain = ('0'..='9').chain('A'..='Z').chain('a'..='z').chain('\u{391}'..='\u{3f5}').chain(['\u{2202}', '\u{2207}']);
     let styles = [(true, false), (false, true), (true, true)];
     plain
         .flat_map(|plain| styles.map(|(bold, italic)| (plain, bold, italic)))
         .find(|(plain, bold, italic)| math_alnum(*plain, *bold, *italic, MScr::Roman) == c)
+}
+
+/// Whether an equation sets `c` as a letter, of the math alphabets too: any letter, the partial
+/// differential and nabla, but not the signs drawn as letters (ℵ, ℏ, ℝ), which are set as signs are.
+pub fn is_letter(c: char) -> bool {
+    matches!(c, '\u{2202}' | '\u{2207}')
+        || plain_letter(c).is_some_and(|(plain, ..)| !plain.is_ascii_digit())
+        || c.is_alphabetic() && !matches!(c, '\u{2100}'..='\u{214F}')
 }
 
 /// Mathematical alphanumeric for `c` in a style and alphabet (Unicode block U+1D400).
@@ -536,6 +544,9 @@ pub fn math_alnum(c: char, bold: bool, italic: bool, scr: MScr) -> char {
         }
         if (0x3B1..=0x3C9).contains(&u) {
             return off(small, u - 0x3B1);
+        }
+        if c == '∇' {
+            return off(cap, 25);
         }
         let extra = match c {
             '∂' => Some(25),
@@ -886,6 +897,19 @@ mod tests {
 
     fn run(t: &str) -> MNode {
         MNode::Run(MRun::new(t))
+    }
+
+    #[test]
+    fn the_signs_drawn_as_letters_are_no_letters() {
+        for c in ['a', 'Ω', '中', '∂', '∇', '\u{1d465}', '\u{1d6fb}'] {
+            assert!(is_letter(c), "{c}");
+        }
+        for c in ['2', '+', 'ℵ', 'ℏ', 'ℝ', '\u{1d7ce}', '∞'] {
+            assert!(!is_letter(c), "{c}");
+        }
+        // The nabla has its bold and italic forms, as the letters have.
+        assert_eq!(math_alnum('∇', false, true, MScr::Roman), '\u{1d6fb}');
+        assert_eq!(plain_letter('\u{1d6fb}'), Some(('∇', false, true)));
     }
 
     #[test]

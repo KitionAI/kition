@@ -3128,7 +3128,7 @@ dependencies = [
 
 [[package]]
 name = "kition-cli"
-version = "0.2.2027010100"
+version = "0.2.2027010117"
 dependencies = [
  "flate2",
  "hex",
@@ -3198,7 +3198,7 @@ dependencies = [
 
 [[package]]
 name = "kition-document-store"
-version = "0.2.2027010100"
+version = "0.2.2027010117"
 dependencies = [
  "hex",
  "kition-kdm",
@@ -3213,7 +3213,7 @@ dependencies = [
 
 [[package]]
 name = "kition-fontbook"
-version = "0.2.2027010100"
+version = "0.2.2027010117"
 dependencies = [
  "kition-fontbook",
  "ttf-parser",
@@ -3257,7 +3257,7 @@ dependencies = [
 
 [[package]]
 name = "kition-kdm"
-version = "0.2.2027010100"
+version = "0.2.2027010117"
 dependencies = [
  "cap",
  "kition-kdm",
@@ -3270,7 +3270,7 @@ dependencies = [
 
 [[package]]
 name = "kition-kit"
-version = "0.2.2027010100"
+version = "0.2.2027010117"
 dependencies = [
  "js-sys",
  "kition-kdm",
@@ -3302,7 +3302,7 @@ dependencies = [
 
 [[package]]
 name = "kition-kit-host"
-version = "0.2.2027010100"
+version = "0.2.2027010117"
 dependencies = [
  "fontdb",
  "hex",
@@ -3326,7 +3326,7 @@ dependencies = [
 
 [[package]]
 name = "kition-kit-mock"
-version = "0.2.2027010100"
+version = "0.2.2027010117"
 dependencies = [
  "kition-kdm",
  "kition-kit",
@@ -3341,7 +3341,7 @@ dependencies = [
 
 [[package]]
 name = "kition-kit-process-protocol"
-version = "0.2.2027010100"
+version = "0.2.2027010117"
 dependencies = [
  "jsonschema",
  "kition-kdm",
@@ -3354,7 +3354,7 @@ dependencies = [
 
 [[package]]
 name = "kition-kits"
-version = "0.2.2027010100"
+version = "0.2.2027010117"
 dependencies = [
  "base64 0.22.1",
  "hex",
@@ -3405,7 +3405,7 @@ dependencies = [
 
 [[package]]
 name = "kition-office-core"
-version = "0.2.2027010100"
+version = "0.2.2027010117"
 dependencies = [
  "aes 0.9.4",
  "base64 0.22.1",
@@ -3424,7 +3424,7 @@ dependencies = [
 
 [[package]]
 name = "kition-package"
-version = "0.2.2027010100"
+version = "0.2.2027010117"
 dependencies = [
  "kition-kdm",
  "serde_json",
@@ -3433,7 +3433,7 @@ dependencies = [
 
 [[package]]
 name = "kition-resources"
-version = "0.2.2027010100"
+version = "0.2.2027010117"
 dependencies = [
  "flate2",
  "hex",

@@ -59,6 +59,9 @@ use kition_kit_process_protocol::{ErrorReason, Origin};
 
 const PREVIEW_SIZE: u32 = 1024;
 const MAX_COMMANDS: usize = 12;
+
+/// The most steps one `<prefix>_run` takes (KHP A1, its schema's `maxItems`).
+const MAX_STEPS: usize = 50;
 /// Commands a page when `<prefix>_commands` lists every command (no query, KHP A5b): the default
 /// and the most a page may hold. A page also stops at [`PAGE_BUDGET`] characters, so a kit's whole
 /// catalogue (485 commands for Doc) is listed in a few pages of one line each.
@@ -482,7 +485,7 @@ fn unified_specs(on: &[&'static KitDefinition], offer: impl Fn(&KitDefinition, A
                 && let Some(example) = creating.first()
             {
                 unified.description = format!(
-                    "Create a new file at `path` and save it, in the kit for its extension: {}. A kit's first extension is its usual format: use it unless the person names another. The file is always new: when `path` exists the next free name is used. Returns the saved path and revision. Pass them as path and basis on the first edit.",
+                    "Create a new file at `path` and save it, in the kit for its extension: {}. A kit's first extension is its usual format: use it unless the person names another. The file is always new: when `path` exists, or is a deleted file whose draft is still here, the next free name is used. Returns the saved path and revision. Pass them as path and basis on the first edit.",
                     creating.iter().map(|kit| format!("{} {}", kit.name, kit.creates.iter().map(|(extension, _)| format!(".{extension}")).collect::<Vec<_>>().join(" or "))).collect::<Vec<_>>().join("; ")
                 );
                 if creating.iter().any(|kit| kit.id == "kit.photo") {
@@ -721,7 +724,7 @@ fn specs_described(kit: &KitDefinition, described: Option<&Value>) -> [KitToolSp
         KitToolSpec {
             name: commands.clone(),
             description: format!(
-                "Search {name}'s editing commands ({}) by keywords. Returns command ids, what each does, and its parameters in one line; pass `detail: true` (or a command id as the query) for the full parameter schema, with what the command acts on (`targets`, the parameter a run step's `on` fills) and the editor state it reads (`reads`: selection, part, time). Without a query it lists every command by id in one line each, a page at a time (`next` while more follow: pass it as `cursor`). A parameter that holds a shared value (a colour, fill, stroke, frame, geometry, effects, a shape's text, a chart) names its type (`fill?: office.Fill`), and the answer lists each type it names once under `types`, in one line with its one way to write it as an example; {query} with `describe: \"<type>\"` answers a type's whole schema. A command's id as the query answers that command alone, in full, and several ids, with spaces between, each of them; phrases between commas are each a search of their own, so ask in one call for all you will use. Pass an id to {run}.",
+                "Search {name}'s editing commands ({}) by keywords. Returns command ids, what each does, and its parameters in one line; pass `detail: true` (or a command id as the query) for the full parameter schema, with what the command acts on (`targets`, the parameter a run step's `on` fills) and the editor state it reads (`reads`: selection, part, time). Without a query it lists every command by id in one line each, a page at a time (`next` while more follow: pass it as `cursor`). A parameter that holds a shared value (a colour, fill, stroke, frame, geometry, effects, a shape's text, a chart) names its type (`fill?: office.Fill`), and the answer lists each type it names once under `types`, in one line with its one way to write it as an example; {query} with `describe: \"<type>\"` answers a type's whole schema. A command's id as the query answers that command alone, in full, and several ids, with spaces between, each of them; phrases between commas are each a search of their own, so ask in one call for all you will use. `enabled: false` marks a command that cannot run as the document is now, whatever a step names: no step to undo, no password to take off, or an open editor that refuses it (`refused` says why: `read-only`, `not-allowed`). Pass an id to {run}.",
                 agent.covers
             ),
             input_schema: json!({
@@ -750,7 +753,7 @@ fn specs_described(kit: &KitDefinition, described: Option<&Value>) -> [KitToolSp
                     "steps": {
                         "type": "array",
                         "minItems": 1,
-                        "maxItems": 50,
+                        "maxItems": MAX_STEPS,
                         "items": {
                             "type": "object",
                             "properties": {
@@ -844,7 +847,7 @@ fn specs_described(kit: &KitDefinition, described: Option<&Value>) -> [KitToolSp
         KitToolSpec {
             name: tool_name(kit, Action::Create),
             description: format!(
-                "Create a new {noun} in {name} at `path` ({}) and save it. The file is always new: when `path` exists the next free name is used. Returns the saved path and revision. Pass them as path and basis on the first edit.",
+                "Create a new {noun} in {name} at `path` ({}) and save it. The file is always new: when `path` exists, or is a deleted file whose draft is still here, the next free name is used. Returns the saved path and revision. Pass them as path and basis on the first edit.",
                 kit.creates.iter().map(|(extension, _)| format!(".{extension}")).collect::<Vec<_>>().join(", ")
             ),
             input_schema: create_schema(kit),
@@ -2760,6 +2763,9 @@ async fn call_as_inner(
     environment: bool,
     overtaken: &Overtaken,
 ) -> Option<KitToolResult> {
+    if let Err(refused) = refuse_too_many_steps(action, input) {
+        return Some(Err(refused));
+    }
     if let Err(refused) = refuse_editor_only(kit, action, input) {
         // An earlier step's own refusal comes first (C7).
         let earlier = match (action, refused.index) {
@@ -3158,6 +3164,13 @@ async fn call_as_inner(
                     history::capture(kits, key, &view).await;
                     derived::capture(kits, key, &view).await;
                 }
+                if !closed
+                    && writes
+                    && !in_editor
+                    && let Some(path) = &path
+                {
+                    settle_state(kits, kit, key, path, draft).await;
+                }
                 // The agent's write is in the journal: the editor's KDM state is followed from after it.
                 if !closed
                     && writes
@@ -3234,6 +3247,12 @@ async fn call_as_inner(
                 && (output["completed"].as_array().is_some_and(|completed| !completed.is_empty()) || output["saved"] == true)
             {
                 journal_write(kits, kit, key, action, input, output, Some(receipts::Recorded::Unknown), agent, options.system.is_none());
+                if !closed
+                    && !in_editor
+                    && let Some(path) = &path
+                {
+                    settle_state(kits, kit, key, path, draft).await;
+                }
             }
             if let Some(told) = told {
                 let mut output = match failure.output.take() {
@@ -3247,6 +3266,20 @@ async fn call_as_inner(
             Err(failure)
         }
     })
+}
+
+/// Notes the editor state the agent's write left in the headless kit as its own doing. A run puts the
+/// state back, but the caret in a paragraph the run deleted cannot be where it was: the next call
+/// would take the difference for the person's change, and refuse what reads the caret.
+async fn settle_state(kits: &KitManager, kit: &'static KitDefinition, key: &str, path: &str, draft: bool) {
+    let document =
+        if draft { drafts::document(kits, kit, path, false).await.ok() } else { kits.held_id(Caller::Agent, path).await.map(|(_, id)| id) };
+    let Some(document) = document else { return };
+    let state = match context::save(kits, kit.id, &document).await {
+        Ok(context::Saved::State(state)) => state,
+        _ => Value::Null,
+    };
+    kits.inner.journals.settle_state(key, state);
 }
 
 /// What others changed since the call's `basis` (`others`): their entries merged, a shift of
@@ -5251,7 +5284,21 @@ async fn commands(kits: &KitManager, kit: &KitDefinition, input: &Value) -> KitT
         // word of the query, and takes several ids or phrases for one.
         let answer = kits.bridge().call(&document, "commands", json!({ "query": "" })).await?;
         let listed: Vec<CommandInfo> = answer["commands"].as_array().into_iter().flatten().filter_map(editors_command).collect();
-        let found: Vec<Value> = crate::manager::found(&listed, &query).into_iter().map(found_command).collect();
+        let refused: std::collections::HashMap<&str, &Value> = answer["commands"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|command| Some((command["id"].as_str()?, command.get("refused")?)))
+            .collect();
+        let found: Vec<Value> = crate::manager::found(&listed, &query)
+            .into_iter()
+            .map(|command| {
+                let why = refused.get(command.id.as_str());
+                let mut entry = found_command(command);
+                why.into_iter().for_each(|why| entry["refused"] = (*why).clone());
+                entry
+            })
+            .collect();
         let persons = person_commands(kits, kit, None, &query, &found).await;
         let hint = if page.is_none() { file_tool_hint(kit, &query) } else { None };
         // A host whose kits are its editors makes a new file by a tool of its own.
@@ -5709,13 +5756,26 @@ fn file_tool_hint(kit: &KitDefinition, query: &str) -> Option<String> {
     None
 }
 
-/// A `size` given to `<prefix>_create` of a kit whose new documents have none
-/// (`agent.createSize: false`): refused, never passed on as a size nothing reads back.
-fn refuse_create_size(kit: &KitDefinition, input: &Value) -> Result<(), KitToolError> {
-    if kit.agent.create_size || input.get("size").is_none_or(Value::is_null) {
-        return Ok(());
+/// The `size` given to `<prefix>_create`, as the options of the new document. One that is not whole
+/// numbers of `width` and `height` is refused, and so is any given for a kit whose new documents
+/// have none (`agent.createSize: false`): never dropped, or passed on as a size nothing reads back.
+fn create_size(kit: &KitDefinition, input: &Value) -> Result<Map<String, Value>, KitToolError> {
+    let Some(size) = input.get("size").filter(|size| !size.is_null()) else { return Ok(Map::new()) };
+    if !kit.agent.create_size {
+        return Err(KitToolError::invalid(format!("{}'s new documents have no size of their own: leave `size` out. Nothing was created.", kit.name)));
     }
-    Err(KitToolError::invalid(format!("{}'s new documents have no size of their own: leave `size` out. Nothing was created.", kit.name)))
+    // A whole number may be written `960.0`.
+    let side = |value: &Value| {
+        value.as_f64().filter(|side| side.fract() == 0.0 && (1.0..=f64::from(u32::MAX)).contains(side)).map(|side| json!(side as u32))
+    };
+    let sides = |sides: &Map<String, Value>| {
+        sides.iter().map(|(key, value)| ["width", "height"].contains(&key.as_str()).then(|| Some((key.clone(), side(value)?)))?).collect()
+    };
+    size.as_object().and_then(sides).ok_or_else(|| {
+        KitToolError::invalid(format!(
+            "`size` is {size}: give the whole numbers `width` and `height`, for example {{\"width\": 1920, \"height\": 1080}}, or leave `size` out. Nothing was created."
+        ))
+    })
 }
 
 /// Why no document was made at `path` from `from`. A refusal of what `from` makes
@@ -5804,11 +5864,7 @@ async fn create(kits: &KitManager, kit: &'static KitDefinition, input: &Value) -
             "`{beside}` and `from` are not given together: a new file made from a template has the template's own size and content. Nothing was created."
         )));
     }
-    let mut options = Map::new();
-    refuse_create_size(kit, input)?;
-    if let Some(size) = input.get("size").and_then(Value::as_object) {
-        options.extend(size.iter().filter(|(key, _)| *key == "width" || *key == "height").map(|(key, value)| (key.clone(), value.clone())));
-    }
+    let mut options = create_size(kit, input)?;
     if let Some(source) = input.get("source") {
         if kit.id != "kit.photo" {
             return Err(KitToolError::invalid("Only Photo can create from a source image"));
@@ -5909,9 +5965,24 @@ fn flags(command: &Value, out: &mut Value) {
     if command["matched"].as_array().is_some_and(|matched| !matched.is_empty()) {
         out["matched"] = command["matched"].clone();
     }
-    if command["enabled"] == Value::Bool(false) {
+    // A command this editor runs for nobody (`refused`: a file open read-only, one the host disabled)
+    // is marked whatever a step names, with why.
+    if let Some(why) = command.get("refused").filter(|why| why.is_string()) {
+        out["enabled"] = Value::Bool(false);
+        out["refused"] = why.clone();
+    } else if command["enabled"] == Value::Bool(false) && !acts_on_what_a_step_names(command) {
         out["enabled"] = Value::Bool(false);
     }
+}
+
+/// Whether `command` acts on what the step that runs it names: an id parameter, or the selection or
+/// part the server sets for the step. Its `enabled` is the editor's, whose menu is grey while nothing
+/// is selected, and says nothing about a step. Undo and redo mark the selection too, which they put
+/// back, and have nothing to do with it: theirs says whether there is a step to take back.
+fn acts_on_what_a_step_names(command: &Value) -> bool {
+    let acts = context::Acts::of(&command["params"]);
+    !matches!(command["id"].as_str(), Some("edit.undo" | "edit.redo"))
+        && (acts.targets.is_some() || acts.reads.iter().any(|read| read == "selection" || read == "part"))
 }
 
 /// The first sentence of `text`, at most `max` characters (cut at a word, with `…`).
@@ -6093,7 +6164,7 @@ fn paged_commands(mut found: Vec<Value>, page: Page, detail: bool) -> KitToolOut
 fn listed_row(command: Value) -> Value {
     let brief = brief_command(command);
     let mut row = json!({ "id": brief["id"], "title": brief["title"], "params": brief["params"] });
-    for flag in ["enabled", "dependsOn"] {
+    for flag in ["enabled", "refused", "dependsOn"] {
         if let Some(value) = brief.get(flag) {
             row[flag] = value.clone();
         }
@@ -6705,6 +6776,19 @@ pub(crate) fn editor_only_params<'a>(kit: &'a KitDefinition, command: &str) -> V
 /// offered (`agent.editorOnly` `<command>#*`, `kition_kit::schema::form_key`).
 pub(crate) fn written_form(kit: &KitDefinition, command: &str) -> Option<&'static str> {
     editor_only(kit, &kition_kit::schema::form_key(command))
+}
+
+/// Refuses a run of more steps than its schema takes, before anything runs: a client that checks a
+/// call against the schema never sends one, and the others are told the same.
+fn refuse_too_many_steps(action: Action, input: &Value) -> Result<(), KitToolError> {
+    let given = input["steps"].as_array().map_or(0, Vec::len);
+    if action != Action::Run || given <= MAX_STEPS {
+        return Ok(());
+    }
+    Err(KitToolError::invalid(format!(
+        "`steps` holds {given} steps and a run takes at most {MAX_STEPS}. Nothing was run. Send them in {} runs, in order: a step uses a `$name` only of its own run, so a later run gives the id the earlier one answered.",
+        given.div_ceil(MAX_STEPS)
+    )))
 }
 
 /// Refuses a run step or a batch `command` operation that names a command the kit keeps for a
@@ -8637,17 +8721,48 @@ mod tests {
         assert!(sized.agent.create_size);
         assert!(create_schema(sized)["properties"].get("size").is_some());
         let given = json!({ "path": "a.x", "size": { "width": 1920, "height": 1080 } });
-        assert!(refuse_create_size(sized, &given).is_ok());
+        assert!(create_size(sized, &given).is_ok());
         let sizeless =
             KitDefinition::from_manifest(&manifest(json!({ "prefix": "x", "createSize": false }))).unwrap_or_else(|error| panic!("{error}"));
         assert!(!sizeless.agent.create_size);
         let schema = create_schema(sizeless);
         assert!(schema["properties"].get("size").is_none() && schema["properties"].get("path").is_some(), "{schema}");
-        let refused = refuse_create_size(sizeless, &given).err().unwrap_or_else(|| panic!("a size is refused"));
+        let refused = create_size(sizeless, &given).err().unwrap_or_else(|| panic!("a size is refused"));
         assert_eq!(refused.code, ErrorCode::InvalidParams);
         assert!(refused.message.contains("leave `size` out"), "{}", refused.message);
-        assert!(refuse_create_size(sizeless, &json!({ "path": "a.x" })).is_ok());
-        assert!(refuse_create_size(sizeless, &json!({ "path": "a.x", "size": null })).is_ok());
+        assert!(create_size(sizeless, &json!({ "path": "a.x" })).is_ok());
+        assert!(create_size(sizeless, &json!({ "path": "a.x", "size": null })).is_ok());
+    }
+
+    /// regressions/issue-size-of-a-new-file: a `size` that is no size was dropped, and the file had
+    /// the size new files have.
+    #[test]
+    fn a_size_that_is_no_size_is_refused_and_never_dropped() {
+        let manifest = json!({ "id": "kit.x", "name": "X", "formats": [{ "id": "x", "extensions": ["x"], "role": "edit" }], "creates": [{ "id": "x", "extension": "x", "baseName": "Untitled" }], "agent": { "prefix": "x" } });
+        let kit = KitDefinition::from_manifest(&manifest).unwrap_or_else(|error| panic!("{error}"));
+        let size = |size: Value| create_size(kit, &json!({ "path": "a.x", "size": size })).map(Value::Object);
+        let given = |value: Value| size(value).unwrap_or_else(|error| panic!("{}", error.message));
+        assert_eq!(given(json!({ "width": 400, "height": 300 })), json!({ "width": 400, "height": 300 }));
+        assert_eq!(given(json!({ "width": 400.0 })), json!({ "width": 400 }), "the other side is the kit's");
+        assert_eq!(given(Value::Null), json!({}));
+        for wrong in [
+            json!([400, 300]),
+            json!("400x300"),
+            json!({ "width": "400", "height": 300 }),
+            json!({ "width": 400.5, "height": 300 }),
+            json!({ "width": 0, "height": 300 }),
+            json!({ "width": -400, "height": 300 }),
+            json!({ "w": 400, "h": 300 }),
+            json!({ "width": 400, "height": 300, "unit": "px" }),
+        ] {
+            let refused = size(wrong.clone()).err().unwrap_or_else(|| panic!("{wrong} is refused"));
+            assert_eq!(refused.code, ErrorCode::InvalidParams);
+            assert!(
+                refused.message.contains("whole numbers `width` and `height`") && refused.message.contains("Nothing was created"),
+                "{}",
+                refused.message
+            );
+        }
     }
 
     #[test]
@@ -8922,6 +9037,69 @@ mod tests {
         let view = RenderView::of(&json!({ "properties": { "slide": {}, "target": { "properties": { "time": {} } } } }));
         let params = render_params(&json!({ "target": { "slide": 2, "objectId": "shape:1" } }), Some(2), &view, &[]).unwrap_or_default();
         assert_eq!((&params["slide"], params.get("target")), (&json!(1), None));
+    }
+
+    /// regressions/issue-run-step-limit
+    #[test]
+    fn a_run_of_more_steps_than_its_schema_takes_is_refused() {
+        let steps = |count: usize| json!({ "path": "a.kslide", "steps": vec![json!({ "command": "text.append" }); count] });
+        let run = specs_of(kit("kit.slide")).into_iter().find(|spec| spec.name == "slide_run").unwrap_or_else(|| panic!("slide_run is offered"));
+        assert_eq!(run.input_schema["properties"]["steps"]["maxItems"], 50);
+        for count in [0, 1, 50] {
+            assert!(refuse_too_many_steps(Action::Run, &steps(count)).is_ok(), "{count}");
+        }
+        for (count, runs) in [(51, "in 2 runs"), (101, "in 3 runs")] {
+            let refused = refuse_too_many_steps(Action::Run, &steps(count)).err().unwrap_or_else(|| panic!("{count} steps are refused"));
+            assert_eq!(refused.code, ErrorCode::InvalidParams);
+            for said in [format!("holds {count} steps"), "at most 50".into(), "Nothing was run".into(), runs.into()] {
+                assert!(refused.message.contains(&said), "{said}: {}", refused.message);
+            }
+        }
+    }
+
+    /// regressions/issue-enabled-of-an-editor
+    #[test]
+    fn enabled_false_is_said_only_of_what_no_step_can_change() {
+        let command = |id: &str, params: Value| json!({ "id": id, "title": id, "params": params, "enabled": false });
+        let typed = |more: Value| {
+            let mut schema = json!({ "type": "object", "properties": {} });
+            schema.as_object_mut().into_iter().for_each(|schema| schema.extend(more.as_object().cloned().unwrap_or_default()));
+            schema
+        };
+        // The editor's menu is grey while nothing is selected; a step names its objects.
+        let by_id = typed(json!({ "properties": { "ids": { "type": "array", "items": { "type": "string" }, "x-khp-role": "targets" } } }));
+        let runs = [
+            command("shape.lock", by_id.clone()),
+            command("table.split", typed(json!({ "x-khp-reads": ["selection"] }))),
+            command("slide.hide", typed(json!({ "x-khp-reads": ["part"] }))),
+        ];
+        for command in runs {
+            for listed in [detailed_command(command.clone()), brief_command(command.clone()), listed_row(command.clone())] {
+                assert!(listed.get("enabled").is_none(), "{listed}");
+            }
+        }
+        // Nothing to take back, no password, no data to merge: no step changes that.
+        let cannot = [
+            command("edit.undo", typed(json!({ "x-khp-reads": ["selection", "part"] }))),
+            command("edit.redo", typed(json!({ "x-khp-reads": ["selection"] }))),
+            command("file.unprotect", typed(json!({}))),
+            command("mailMerge.next", typed(json!({ "x-khp-reads": ["time"] }))),
+        ];
+        for command in cannot {
+            for listed in [detailed_command(command.clone()), brief_command(command.clone()), listed_row(command.clone())] {
+                assert_eq!(listed["enabled"], false, "{listed}");
+            }
+        }
+        // The editor refuses it for everybody, whatever a step names.
+        for why in ["read-only", "not-allowed"] {
+            let mut command = command("shape.lock", by_id.clone());
+            command["refused"] = json!(why);
+            for listed in [detailed_command(command.clone()), brief_command(command.clone()), listed_row(command.clone())] {
+                assert_eq!((&listed["enabled"], &listed["refused"]), (&json!(false), &json!(why)), "{listed}");
+            }
+        }
+        let commands = specs_of(kit("kit.slide")).into_iter().find(|spec| spec.name == "slide_commands").unwrap_or_else(|| panic!("offered"));
+        assert!(commands.description.contains("`enabled: false` marks"), "{}", commands.description);
     }
 
     /// regressions/issue-create-kind-from: `kind` is one of the manifest's `creates` ids, each once.

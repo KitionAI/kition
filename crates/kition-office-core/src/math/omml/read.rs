@@ -1,6 +1,7 @@
 // Copied from kition-sdk crates/kition-office-core/src/math/omml/read.rs by scripts/sync-kit-host.mjs; change it there, not here.
 //! OMML → math tree.
 
+use crate::math::edit::{child_count, child_mut};
 use crate::math::{Arg, BrkBin, BrkBinSub, ColJc, FracKind, LimLoc, MAX_DEPTH, MNode, MRun, MScr, MSty, MathJc, MathProps, ScriptKind, merge_runs};
 use crate::xml::Xml;
 use kition_kdm::color::Rgb;
@@ -187,7 +188,11 @@ fn node<E: Xml>(k: &E, depth: usize, out: &mut Arg) {
                 elems: if elems.is_empty() { vec![Vec::new()] } else { elems },
             });
         }
-        "m:func" => out.push(MNode::Func { name: sub_arg(k, "m:fName", d), e: sub_arg(k, "m:e", d) }),
+        "m:func" => {
+            let mut name = sub_arg(k, "m:fName", d);
+            italic_letters(&mut name);
+            out.push(MNode::Func { name, e: sub_arg(k, "m:e", d) });
+        }
         "m:limLow" => out.push(MNode::Lim { upper: false, e: sub_arg(k, "m:e", d), lim: sub_arg(k, "m:lim", d) }),
         "m:limUpp" => out.push(MNode::Lim { upper: true, e: sub_arg(k, "m:e", d), lim: sub_arg(k, "m:lim", d) }),
         "m:acc" => {
@@ -307,7 +312,32 @@ fn run<E: Xml>(r: &E) -> Option<MRun> {
     }
     wrpr(r.qchild("w:rPr"), &mut out);
     arpr(r.qchild("a:rPr"), &mut out);
+    if out.text.chars().any(|c| ('\u{391}'..='\u{3A9}').contains(&c) || c == '∇') {
+        italic_by_default(&mut out);
+    }
     Some(out)
+}
+
+/// A letter without an `m:sty` is italic in a file, also where an equation typed here has upright ones: in
+/// the name of a function, and the Greek capitals and the nabla. The run says so.
+fn italic_by_default(run: &mut MRun) {
+    if run.sty.is_none() && run.scr == MScr::Roman && !run.nor && !run.lit && run.text.chars().any(|c| c.is_alphabetic() || c == '∇') {
+        run.sty = Some(MSty::Italic);
+    }
+}
+
+/// [`italic_by_default`] for every run of a function's name.
+fn italic_letters(name: &mut Arg) {
+    for node in name {
+        if let MNode::Run(run) = node {
+            italic_by_default(run);
+        }
+        for i in 0..child_count(node) {
+            if let Some(arg) = child_mut(node, i) {
+                italic_letters(arg);
+            }
+        }
+    }
 }
 
 /// The run formatting a math run takes from `w:rPr`: size, colour, normal-text font and weight.
@@ -406,6 +436,29 @@ mod tests {
         assert_eq!((*beg, *end, *sep, elems.len()), (Some('['), None, Some('|'), 2));
         assert!(matches!(m.nodes[2], MNode::Nary { chr: '∫', .. }));
         assert!(matches!(&m.nodes[3], MNode::Matrix { rows, .. } if rows.len() == 1 && rows[0].len() == 2));
+    }
+
+    #[test]
+    fn letters_an_equation_would_set_upright_are_italic_unless_the_file_says_otherwise() {
+        let r = |pr: &str, text: &str| format!("<m:r>{pr}<m:t>{text}</m:t></m:r>");
+        let upright = r#"<m:rPr><m:sty m:val="p"/></m:rPr>"#;
+        let func = |name: String| format!("<m:func><m:fName>{name}</m:fName><m:e>{}</m:e></m:func>", r("", "x"));
+        let named = |name: String| match read(&omath(&func(name))).remove(0) {
+            MNode::Func { mut name, .. } => match name.remove(0) {
+                MNode::Run(run) => run.sty,
+                other => panic!("{other:?}"),
+            },
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(named(r("", "sin")), Some(MSty::Italic));
+        assert_eq!(named(r(upright, "sin")), Some(MSty::Plain));
+        let style = |pr: &str, text: &str| match read(&omath(&r(pr, text))).remove(0) {
+            MNode::Run(run) => run.sty,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!((style("", "Γ"), style("", "∇"), style(upright, "Γ")), (Some(MSty::Italic), Some(MSty::Italic), Some(MSty::Plain)));
+        // What is italic or upright anyway needs no word of it.
+        assert_eq!((style("", "x"), style("", "2"), style("", "+")), (None, None, None));
     }
 
     #[test]

@@ -31,7 +31,7 @@ const EXAMPLES: &[(&str, &str)] = &[
     ("office.Fill", r##"{"color": {"rgb": "#FFFFFF"}}"##),
     ("office.Stroke", r##"{"color": {"rgb": "#E2DED5"}, "width": 1}"##),
     ("office.Frame", r#"{"x": 48, "y": 150, "width": 276, "height": 120}"#),
-    ("office.Geometry", r#"{"preset": "roundRect"}"#),
+    ("office.Geometry", r#"{"preset": "roundRect", "adjust": {"adj": 16667}}"#),
     ("office.Effects", r##"{"shadow": {"color": {"rgb": "#000000", "alpha": 0.25}, "blur": 6, "distance": 3, "angle": 90}}"##),
     ("office.Shadow", r##"{"color": {"rgb": "#000000", "alpha": 0.25}, "blur": 6, "distance": 3, "angle": 90}"##),
     ("office.Glow", r##"{"color": {"rgb": "#FFD700"}, "size": 8}"##),

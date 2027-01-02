@@ -93,22 +93,15 @@ pub fn display_list(o: &DrawingObject, res: &dyn Resources) -> DisplayList {
 /// becomes display sRGB here, at the edge, and nowhere before: a floating-point colour clamped to
 /// 0 to 1 and rounded, a grey level, a CMYK or Lab colour converted ([`base_rgb`]).
 pub fn resolve(c: &Color, res: &dyn Resources) -> Option<Rgba> {
-    let Rgb(mut r, mut g, mut b) = base_rgb(c, &|slot: &str| res.theme_color(slot))?;
-    for m in &c.mods {
-        (r, g, b) = apply_mod(m, (r, g, b));
-    }
+    let Rgb(r, g, b) = transformed(base_rgb(c, &|slot: &str| res.theme_color(slot))?, &c.mods);
     let a = c.alpha.map_or(255, |a| (a.clamp(0.0, 1.0) * 255.0).round() as u8);
     Some(Rgba(r, g, b, a))
 }
 
-/// The sRGB a colour shows as: its base ([`base_rgb`]) with its luminance transforms applied, its
-/// opacity left aside. `None` where the base has no value of its own here.
+/// The sRGB a colour shows as: its base ([`base_rgb`]) with its transforms applied
+/// ([`transformed`]), its opacity left aside. `None` where the base has no value of its own here.
 pub fn shown_rgb(c: &Color, theme: &dyn Fn(&str) -> Option<Rgb>) -> Option<Rgb> {
-    let Rgb(mut r, mut g, mut b) = base_rgb(c, theme)?;
-    for m in &c.mods {
-        (r, g, b) = apply_mod(m, (r, g, b));
-    }
-    Some(Rgb(r, g, b))
+    Some(transformed(base_rgb(c, theme)?, &c.mods))
 }
 
 /// The sRGB a colour's base shows as, before its transforms: `theme` resolves a theme slot by
@@ -141,34 +134,64 @@ fn lab_rgb(l: f64, a: f64, b: f64) -> Rgb {
     let r = 3.1338561 * x - 1.6168667 * y - 0.4906146 * z;
     let g = -0.9787684 * x + 1.9161415 * y + 0.0334540 * z;
     let bl = 0.0719453 * x - 0.2289914 * y + 1.4052427 * z;
-    let encode = |v: f64| {
-        let v = v.clamp(0.0, 1.0);
-        let v = if v <= 0.003_130_8 { 12.92 * v } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 };
-        (v * 255.0).round() as u8
-    };
+    let encode = |v: f64| (encoded(v.clamp(0.0, 1.0)) * 255.0).round() as u8;
     Rgb(encode(r), encode(g), encode(bl))
 }
 
-/// The DrawingML luminance transforms most theme colors use (`lumMod`, `lumOff`, `tint`,
-/// `shade`); other transforms leave the color as it is.
-fn apply_mod(m: &ColorMod, (r, g, b): (u8, u8, u8)) -> (u8, u8, u8) {
-    // The amount is a fraction (DR-S2): 0.75 is 75%.
-    let f = m.amount().unwrap_or(0.0);
-    let ch = |c: u8, k: &dyn Fn(f64) -> f64| (k(f64::from(c) / 255.0).clamp(0.0, 1.0) * 255.0).round() as u8;
-    match m {
-        ColorMod::LumMod(_) | ColorMod::LumOff(_) => {
-            let (h, s, l) = to_hsl(r, g, b);
-            let l = if matches!(m, ColorMod::LumMod(_)) { l * f } else { l + f };
-            from_hsl(h, s, l.clamp(0.0, 1.0))
+/// `base` with `mods` applied in order. The hue, saturation and luminance transforms work in HSL,
+/// carried from one to the next without rounding; `tint` and `shade` mix with white and black by
+/// the amount of light, not by the sRGB values (half the light of `#5B9BD5` is `#41719C`). The
+/// transforms of one channel and of the gamma leave the colour as it is.
+pub fn transformed(base: Rgb, mods: &[ColorMod]) -> Rgb {
+    let mut rgb = [base.0, base.1, base.2].map(|c| f64::from(c) / 255.0);
+    let mut hsl: Option<(f64, f64, f64)> = None;
+    for m in mods {
+        // A fraction (0.75 is 75%), or degrees for the hue's own angles.
+        let f = m.amount().unwrap_or(0.0);
+        if matches!(m, ColorMod::Tint(_) | ColorMod::Shade(_) | ColorMod::Inv | ColorMod::Gray)
+            && let Some(turned) = hsl.take()
+        {
+            rgb = from_hsl(turned);
         }
-        ColorMod::Tint(_) => (ch(r, &|c| c + (1.0 - c) * (1.0 - f)), ch(g, &|c| c + (1.0 - c) * (1.0 - f)), ch(b, &|c| c + (1.0 - c) * (1.0 - f))),
-        ColorMod::Shade(_) => (ch(r, &|c| c * f), ch(g, &|c| c * f), ch(b, &|c| c * f)),
-        _ => (r, g, b),
+        match m {
+            ColorMod::Tint(_) => rgb = rgb.map(|c| encoded(light(c) * f + 1.0 - f)),
+            ColorMod::Shade(_) => rgb = rgb.map(|c| encoded(light(c) * f)),
+            ColorMod::Inv => rgb = rgb.map(|c| 1.0 - c),
+            ColorMod::Gray => rgb = [0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]; 3],
+            _ => {
+                let (h, s, l) = hsl.unwrap_or_else(|| to_hsl(rgb));
+                // The hue is a part of a whole turn.
+                let (h, s, l) = match m {
+                    ColorMod::Hue(_) => (f / 360.0, s, l),
+                    ColorMod::HueOff(_) => (h + f / 360.0, s, l),
+                    ColorMod::HueMod(_) => (h * f, s, l),
+                    ColorMod::Comp => (h + 0.5, s, l),
+                    ColorMod::Sat(_) => (h, f, l),
+                    ColorMod::SatOff(_) => (h, s + f, l),
+                    ColorMod::SatMod(_) => (h, s * f, l),
+                    ColorMod::Lum(_) => (h, s, f),
+                    ColorMod::LumOff(_) => (h, s, l + f),
+                    ColorMod::LumMod(_) => (h, s, l * f),
+                    _ => continue,
+                };
+                hsl = Some((h.rem_euclid(1.0), s.clamp(0.0, 1.0), l.clamp(0.0, 1.0)));
+            }
+        }
     }
+    Rgb::from_float(hsl.map_or(rgb, from_hsl))
 }
 
-fn to_hsl(r: u8, g: u8, b: u8) -> (f64, f64, f64) {
-    let (r, g, b) = (f64::from(r) / 255.0, f64::from(g) / 255.0, f64::from(b) / 255.0);
+/// The amount of light an sRGB channel (0 to 1) stands for.
+fn light(c: f64) -> f64 {
+    if c <= 0.040_45 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+}
+
+/// The sRGB channel for an amount of light ([`light`]'s inverse).
+fn encoded(c: f64) -> f64 {
+    if c <= 0.003_130_8 { 12.92 * c } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 }
+}
+
+fn to_hsl([r, g, b]: [f64; 3]) -> (f64, f64, f64) {
     let (max, min) = (r.max(g).max(b), r.min(g).min(b));
     let l = (max + min) / 2.0;
     if (max - min).abs() < 1e-12 {
@@ -186,15 +209,14 @@ fn to_hsl(r: u8, g: u8, b: u8) -> (f64, f64, f64) {
     (h / 6.0, s, l)
 }
 
-fn from_hsl(h: f64, s: f64, l: f64) -> (u8, u8, u8) {
-    let to = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+fn from_hsl((h, s, l): (f64, f64, f64)) -> [f64; 3] {
     if s.abs() < 1e-12 {
-        return (to(l), to(l), to(l));
+        return [l; 3];
     }
     let q = if l < 0.5 { l * (1.0 + s) } else { l + s - l * s };
     let p = 2.0 * l - q;
-    let hue = |mut t: f64| {
-        t = t.rem_euclid(1.0);
+    [h + 1.0 / 3.0, h, h - 1.0 / 3.0].map(|t| {
+        let t = t.rem_euclid(1.0);
         if t < 1.0 / 6.0 {
             p + (q - p) * 6.0 * t
         } else if t < 0.5 {
@@ -204,8 +226,7 @@ fn from_hsl(h: f64, s: f64, l: f64) -> (u8, u8, u8) {
         } else {
             p
         }
-    };
-    (to(hue(h + 1.0 / 3.0)), to(hue(h)), to(hue(h - 1.0 / 3.0)))
+    })
 }
 
 /// The 3-D faces of some presets are their fill made lighter or darker.
@@ -313,7 +334,8 @@ mod tests {
         let Rgba(r, g, b, _) = resolve(&c, &Theme).unwrap();
         assert!(r < 0x44 && g < 0x72 && b < 0xC4);
         c.mods = vec![ColorMod::from_drawingml("shade", Some(0.5)).unwrap()];
-        assert_eq!(resolve(&c, &Theme), Some(Rgba(0x22, 0x39, 0x62, 255)));
+        // Half its light: the outline a style gives a shape filled with it.
+        assert_eq!(resolve(&c, &Theme), Some(Rgba(0x2F, 0x52, 0x8F, 255)));
         let missing = Color::theme(kition_kdm::color::SchemeSlot::Accent6);
         assert_eq!(resolve(&missing, &Theme), None);
     }
